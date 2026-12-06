@@ -39,6 +39,8 @@ class Pictures {
   // encryptionKey  ключ шифрования чата
   constructor(store, encryptionKey) {
     this.store = store
+    // Строка 'messenger-p2p/pictures' — часть формата, а не название приложения. Из неё выводится ключ
+    // шифрования картинок: заменить её — и картинки в уже существующих чатах перестанут читаться
     this.encryption = { key: crypto.hash(b4a.concat([b4a.from('messenger-p2p/pictures'), encryptionKey])) }
     this.own = null // свой журнал; заводится при первой отправленной картинке
     this.cores = new Map() // открытые журналы: ключ (hex) -> обещание журнала

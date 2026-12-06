@@ -98,8 +98,9 @@ const args = readArgs(process.argv.slice(app.isPackaged ? 1 : 2))
 // У установленного приложения — в профиле пользователя, в той его части, которая не переезжает
 // на другие компьютеры (в Windows это %LOCALAPPDATA%): ключ устройства привязан к этому компьютеру,
 // и два компьютера с одним ключом писали бы в базы от имени одного устройства.
-// Папка названа не по названию приложения: программ с названием «Messenger» много
-const DATA_FOLDER = 'messenger-p2p-data'
+// Это не папка программы (%LOCALAPPDATA%\kot): ту установщик при удалении приложения очищает,
+// а личность и переписка должны пережить удаление и повторную установку
+const DATA_FOLDER = 'kot-data'
 const dataDir = app.isPackaged
   ? path.join(process.env.LOCALAPPDATA || app.getPath('appData'), DATA_FOLDER, args.name)
   : path.join(__dirname, '..', '.data', 'app-' + args.name)
@@ -315,7 +316,7 @@ async function createWindow() {
     minWidth: 720,
     minHeight: 480,
     show: !args.hidden,
-    title: 'Messenger: ' + args.name,
+    title: 'Kot: ' + args.name,
     icon: path.join(__dirname, '..', 'build', 'icon.ico'),
     // Цвет окна до загрузки страницы: под тему системы. Свою тему страница ставит сама
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#17212b' : '#ffffff',
@@ -426,7 +427,7 @@ if (installerRun) {
     } catch (err) {
       log('запуск не удался: ' + err.message)
       selftestSend({ event: 'failed', text: err.message })
-      if (!args.hidden) dialog.showErrorBox('Messenger не запустился', err.message)
+      if (!args.hidden) dialog.showErrorBox('Kot не запустился', err.message)
       app.quit()
     }
   })

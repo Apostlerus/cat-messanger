@@ -1,6 +1,6 @@
 {
-  "name": "messenger-p2p",
-  "productName": "Messenger",
+  "name": "kot",
+  "productName": "Kot",
   "private": true,
   "version": "0.1.0",
   "description": "Децентрализованный мессенджер на модулях Holepunch. Ступени 1 и 2: чат на двоих, несколько устройств одного человека",

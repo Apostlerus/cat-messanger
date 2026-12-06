@@ -15,7 +15,7 @@ export function App() {
   useEffect(() => {
     appInfo().then((value) => {
       setInfo(value)
-      document.title = 'Messenger: ' + value.name
+      document.title = 'Kot: ' + value.name
     })
     fetchSetupState().then(setSetup, (err) => setFatal(err.message))
   }, [])

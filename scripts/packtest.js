@@ -1,12 +1,12 @@
 // Проверка собранного приложения: того, что получит человек, а не кода из папки проекта.
 //
-// Запускает два экземпляра Messenger.exe и проходит в их окнах путь «личность → чат → сообщение».
+// Запускает два экземпляра Kot.exe и проходит в их окнах путь «личность → чат → сообщение».
 // Собранное приложение команд самопроверки не принимает (см. electron/main.js), поэтому окном здесь
 // управляют через порт отладки Chromium: его открывает флаг --remote-debugging-port.
 // Кнопки нажимаются и поля заполняются в настоящей странице; результат читается из неё же.
 //
-// Запуск: npm run packtest                       папка после npm run package: out/Messenger-win32-x64
-//   npm run packtest -- --exe "<Messenger.exe>"  другой экземпляр: установленный или распакованный из zip
+// Запуск: npm run packtest                       папка после npm run package: out/Kot-win32-x64
+//   npm run packtest -- --exe "<Kot.exe>"        другой экземпляр: установленный или распакованный из zip
 //   npm run packtest -- --public                 через общую сеть Holepunch, а не местные узлы DHT
 //   npm run packtest -- --show                   показывать окна и снимать их (по умолчанию скрыты)
 //
@@ -15,7 +15,7 @@
 // окно, целиком закрытое другим, тоже не рисуется.
 //
 // Данные экземпляров проверки лежат там же, где у установленного приложения:
-// %LOCALAPPDATA%\messenger-p2p-data\pack-a и pack-b. Проверка удаляет их до и после себя.
+// %LOCALAPPDATA%\kot-data\pack-a и pack-b. Проверка удаляет их до и после себя.
 // Данные обычного экземпляра (папка «a» рядом с ними) она не трогает.
 require('../core/guard')
 const { spawn, spawnSync } = require('child_process')
@@ -41,7 +41,7 @@ const show = process.argv.includes('--show')
 const EXE = path.resolve(option('--exe') || path.join(ROOT, 'out', pkg.productName + '-win32-x64', pkg.productName + '.exe'))
 const APP_DIR = path.dirname(EXE)
 // Сюда пишет собранное приложение: та же папка, что в electron/main.js
-const DATA = path.join(process.env.LOCALAPPDATA || '', 'messenger-p2p-data')
+const DATA = path.join(process.env.LOCALAPPDATA || '', 'kot-data')
 
 const q = (testId) => `document.querySelector('[data-testid="${testId}"]')`
 
@@ -282,7 +282,7 @@ async function main() {
   }
   if (!fs.existsSync(EXE)) {
     console.error('Нет файла ' + EXE)
-    console.error('Сначала соберите приложение: npm run package. Или укажите путь: npm run packtest -- --exe "<Messenger.exe>"')
+    console.error('Сначала соберите приложение: npm run package. Или укажите путь: npm run packtest -- --exe "<Kot.exe>"')
     process.exit(2)
   }
 

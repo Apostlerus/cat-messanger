@@ -19,7 +19,7 @@ export function SetupPage({ state, onState }: Props) {
   return (
     <Wallpaper centered data-testid="setup" data-stage={state.stage}>
       <Card variant="elevated" className={s.card}>
-        <h1>Messenger</h1>
+        <h1>Kot</h1>
 
         {state.stage === 'choose' && (
           <>

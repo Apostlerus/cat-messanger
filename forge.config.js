@@ -1,5 +1,5 @@
 // Сборка приложения для раздачи (Electron Forge).
-//   npm run package   папка с приложением: out/Messenger-win32-x64/Messenger.exe
+//   npm run package   папка с приложением: out/Kot-win32-x64/Kot.exe
 //   npm run make      из неё же установщик Setup.exe и zip: out/make/
 // Собирается только Windows x64. Подписи у сборки нет.
 const path = require('path')
@@ -48,9 +48,9 @@ module.exports = {
     asar: false,
     prune: true,
     ignore,
-    appCopyright: 'Messenger',
+    appCopyright: 'Kot',
     win32metadata: {
-      CompanyName: 'Messenger',
+      CompanyName: 'Kot',
       ProductName: pkg.productName,
       FileDescription: pkg.productName
     }
@@ -76,15 +76,15 @@ module.exports = {
         name: pkg.name.replace(/-/g, '_'),
         title: pkg.productName,
         // Автор в сведениях об установленной программе и имя папки в меню «Пуск»
-        authors: 'Messenger',
-        description: 'Messenger: децентрализованный мессенджер',
+        authors: 'Kot',
+        description: 'Kot: децентрализованный мессенджер',
         exe: pkg.productName + '.exe',
         setupExe: pkg.productName + '-Setup-' + pkg.version + '.exe',
         setupIcon: path.join(__dirname, 'build', 'icon.ico'),
         // Значок для списка установленных программ установщик берёт только по адресу и по умолчанию
         // скачивает с GitHub значок Electron. Здесь адрес, по которому ничего нет и за которым не надо
         // идти в сеть: значок кладёт само приложение при установке (electron/main.js, programIcon)
-        iconUrl: 'file:///messenger-icon-is-set-by-the-app/icon.ico',
+        iconUrl: 'file:///kot-icon-is-set-by-the-app/icon.ico',
         noMsi: true
       }
     },
