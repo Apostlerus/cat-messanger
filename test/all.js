@@ -1,0 +1,51 @@
+// Все проверки ядра одной командой: npm run check
+// Выборочно: npm run check -- devices feed
+// Те же проверки внутри Bare: npm run check:bare
+const { isBare, exit, createReport } = require('./helpers')
+if (!isBare) require('../core/guard')
+
+const SUITES = {
+  // ступень 1: чат на двоих
+  devices: ['Устройства и справки', () => require('./devices')],
+  feed: ['Лента по приходу', () => require('./feed')],
+  messenger: ['Два приложения через Hyperswarm', () => require('./messenger')],
+  // ступень 2: несколько устройств одного человека
+  account: ['Личная база и сопряжение', () => require('./account')],
+  multi: ['Второе устройство через Hyperswarm', () => require('./multi')],
+  revoke: ['Отзыв устройства', () => require('./revoke')],
+  reminder: ['Напоминание о молчащих устройствах', () => require('./reminder')],
+  // картинки
+  pictures: ['Картинки в отдельном журнале', () => require('./pictures')],
+  // имена людей и счётчик непрочитанных
+  names: ['Имена людей', () => require('./names')],
+  unread: ['Счётчик непрочитанных', () => require('./unread')]
+}
+
+// Набор, который завис, не должен держать проверку вечно
+const LIMIT = 10 * 60 * 1000
+
+async function main() {
+  const argv = isBare ? Bare.argv.slice(2) : process.argv.slice(2)
+  const only = argv.filter((name) => SUITES[name])
+  const names = only.length > 0 ? only : Object.keys(SUITES)
+
+  const report = createReport('Проверки ядра, ' + (isBare ? 'Bare ' + Bare.version : 'Node ' + process.version))
+  let current = ''
+  setTimeout(() => {
+    console.error('\nПроверки не уложились в ' + LIMIT / 60000 + ' минут. Остановились на наборе «' + current + '»')
+    exit(3)
+  }, LIMIT)
+
+  for (const name of names) {
+    const [title, load] = SUITES[name]
+    current = title
+    report.step('--- ' + title + ' ---')
+    await load()(report)
+  }
+  exit(report.finish() === 0 ? 0 : 1)
+}
+
+main().catch((err) => {
+  console.error('\nПроверка упала:', err)
+  exit(2)
+})

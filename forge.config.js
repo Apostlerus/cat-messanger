@@ -1,0 +1,96 @@
+// Сборка приложения для раздачи (Electron Forge).
+//   npm run package   папка с приложением: out/Messenger-win32-x64/Messenger.exe
+//   npm run make      из неё же установщик Setup.exe и zip: out/make/
+// Собирается только Windows x64. Подписи у сборки нет.
+const path = require('path')
+const fs = require('fs')
+const pkg = require('./package.json')
+
+// В сборку идёт только то, что нужно для работы. Проверок, документов, исходников окна и данных в ней нет
+const KEEP = ['/package.json', '/electron', '/worker', '/core', '/renderer/dist', '/build/icon.ico', '/node_modules']
+
+// Сборщик спрашивает про каждый файл и папку проекта: пропустить? Путь начинается с «/»
+function ignore(file) {
+  if (file === '') return false
+  // Записи с точки в node_modules — не модули, а служебное: запускалки инструментов (.bin), список
+  // установленных пакетов (.package-lock.json), кэш сервера разработки Vite (.vite, появляется после
+  // npm run kit). Приложению они не нужны
+  if (file.includes('/node_modules/.')) return true
+  return !KEEP.some((keep) => file === keep || file.startsWith(keep + '/') || keep.startsWith(file + '/'))
+}
+
+// Модули Holepunch несут готовые сборки под все системы сразу (папки prebuilds/<система>-<процессор>),
+// а пакет bare-sidecar так же несёт среду Bare. В сборке остаётся только своя система
+function prunePrebuilds(dir, wanted) {
+  let removed = 0
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const full = path.join(dir, entry.name)
+    if (entry.name !== 'prebuilds') {
+      removed += prunePrebuilds(full, wanted)
+      continue
+    }
+    for (const target of fs.readdirSync(full, { withFileTypes: true })) {
+      if (target.name === wanted) continue
+      fs.rmSync(path.join(full, target.name), { recursive: true, force: true })
+      removed++
+    }
+  }
+  return removed
+}
+
+module.exports = {
+  packagerConfig: {
+    name: pkg.productName,
+    executableName: pkg.productName,
+    icon: 'build/icon',
+    // Без архива asar: ядро работает в отдельном процессе Bare, а он читает обычные файлы с диска
+    asar: false,
+    prune: true,
+    ignore,
+    appCopyright: 'Messenger',
+    win32metadata: {
+      CompanyName: 'Messenger',
+      ProductName: pkg.productName,
+      FileDescription: pkg.productName
+    }
+  },
+
+  // Ничего не пересобираем под Electron: в главном процессе нет модулей на C++, а ядру в Bare
+  // нужны готовые сборки *.bare, которые модули несут с собой
+  rebuildConfig: { onlyModules: [] },
+
+  hooks: {
+    packageAfterPrune: async (config, buildPath, electronVersion, platform, arch) => {
+      const removed = prunePrebuilds(path.join(buildPath, 'node_modules'), platform + '-' + arch)
+      console.log('\n  убрано готовых сборок под другие системы: ' + removed)
+    }
+  },
+
+  makers: [
+    {
+      name: '@electron-forge/maker-squirrel',
+      platforms: ['win32'],
+      config: {
+        // Имя пакета: по нему названа папка программы в %LOCALAPPDATA%. Дефис в нём недопустим
+        name: pkg.name.replace(/-/g, '_'),
+        title: pkg.productName,
+        // Автор в сведениях об установленной программе и имя папки в меню «Пуск»
+        authors: 'Messenger',
+        description: 'Messenger: децентрализованный мессенджер',
+        exe: pkg.productName + '.exe',
+        setupExe: pkg.productName + '-Setup-' + pkg.version + '.exe',
+        setupIcon: path.join(__dirname, 'build', 'icon.ico'),
+        // Значок для списка установленных программ установщик берёт только по адресу и по умолчанию
+        // скачивает с GitHub значок Electron. Здесь адрес, по которому ничего нет и за которым не надо
+        // идти в сеть: значок кладёт само приложение при установке (electron/main.js, programIcon)
+        iconUrl: 'file:///messenger-icon-is-set-by-the-app/icon.ico',
+        noMsi: true
+      }
+    },
+    {
+      name: '@electron-forge/maker-zip',
+      platforms: ['win32']
+    }
+  ]
+}

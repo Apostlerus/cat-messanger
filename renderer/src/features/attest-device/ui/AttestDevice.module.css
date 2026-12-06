@@ -1,0 +1,14 @@
+/* Форма отделена от списка устройств линией */
+.root {
+  margin-top: var(--space-l);
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.warning {
+  margin: var(--space-s) 0;
+}
+
+.submit {
+  margin-top: 10px;
+}

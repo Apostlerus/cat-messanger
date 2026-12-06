@@ -1,0 +1,32 @@
+/* Панель стоит над кнопкой смайликов и выступает вправо, до края окна */
+.root {
+  position: absolute;
+  right: -44px;
+  bottom: calc(100% + 10px);
+  z-index: var(--z-popover);
+  width: 332px;
+  font-family: var(--font-emoji);
+}
+
+.tabs {
+  display: flex;
+  gap: var(--space-2xs);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tab {
+  flex: 1;
+}
+
+.title {
+  margin: 6px var(--space-xs) var(--space-xs);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: var(--space-2xs);
+  max-height: 196px;
+  overflow-y: auto;
+}

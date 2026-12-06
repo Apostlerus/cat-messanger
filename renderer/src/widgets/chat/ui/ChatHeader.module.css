@@ -1,0 +1,15 @@
+.root {
+  gap: var(--space-s);
+  padding: 0 10px 0 var(--space-l);
+}
+
+/* Название над состоянием, на всю высоту шапки */
+.head {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+  height: 100%;
+}

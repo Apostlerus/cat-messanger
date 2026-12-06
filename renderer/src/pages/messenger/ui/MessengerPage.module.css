@@ -1,0 +1,25 @@
+/* Каркас окна: колонка со списком чатов и всё остальное место под чат */
+.root {
+  display: grid;
+  grid-template-columns: var(--size-sidebar) 1fr;
+  height: 100%;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Чат не выбран: подсказка посередине */
+.empty {
+  margin: auto;
+  max-width: 400px;
+  padding: 0 var(--space-l);
+  text-align: center;
+}
+
+.hint {
+  margin-top: 10px;
+}

@@ -1,0 +1,17 @@
+/* Кружок, имя и как собеседник называет себя */
+.card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: var(--space-l);
+}
+
+.cardText {
+  min-width: 0;
+}
+
+/* 17 точек: на одну крупнее размера xl. Такого шага в шкале UI kit нет; оставлен, чтобы вид окна не изменился */
+.title {
+  font-size: calc(var(--font-size-xl) + 1px);
+  overflow-wrap: anywhere;
+}

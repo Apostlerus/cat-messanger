@@ -1,0 +1,72 @@
+.default {
+  color: inherit;
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-s);
+}
+
+.danger {
+  color: var(--color-danger);
+}
+
+.warning {
+  color: var(--color-warning);
+}
+
+.accent {
+  color: var(--color-accent);
+}
+
+/* Размеры стоят после оттенков: заданный размер главнее размера оттенка */
+
+.size-xs {
+  font-size: var(--font-size-xs);
+}
+
+.size-s {
+  font-size: var(--font-size-s);
+}
+
+.size-m {
+  font-size: var(--font-size-m);
+}
+
+.size-l {
+  font-size: var(--font-size-l);
+}
+
+.size-xl {
+  font-size: var(--font-size-xl);
+}
+
+.weight-normal {
+  font-weight: var(--font-weight-normal);
+}
+
+.weight-medium {
+  font-weight: var(--font-weight-medium);
+}
+
+.weight-bold {
+  font-weight: var(--font-weight-bold);
+}
+
+.truncate {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.error {
+  margin: var(--space-s) 0;
+  color: var(--color-danger);
+}
+
+.label {
+  display: block;
+  font-weight: var(--font-weight-bold);
+}

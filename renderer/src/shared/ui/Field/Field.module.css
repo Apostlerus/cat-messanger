@@ -1,0 +1,15 @@
+.root {
+  margin-top: var(--space-m);
+}
+
+.root:first-child {
+  margin-top: 0;
+}
+
+.label {
+  margin-bottom: 6px;
+}
+
+.hint {
+  margin: var(--space-s) 0;
+}

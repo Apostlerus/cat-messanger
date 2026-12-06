@@ -1,0 +1,8 @@
+.step {
+  margin-top: var(--space-l);
+}
+
+/* Пояснения под полем и рядом с кнопкой «Скопировать запрос» */
+.hint {
+  margin: var(--space-s) 0 var(--space-m);
+}

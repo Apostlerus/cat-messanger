@@ -1,0 +1,90 @@
+.row {
+  --bubble-bg: var(--color-bubble-in);
+  --bubble-meta: var(--color-bubble-meta-in);
+
+  display: flex;
+}
+
+.out {
+  --bubble-bg: var(--color-bubble-out);
+  --bubble-meta: var(--color-bubble-meta-out);
+
+  justify-content: flex-end;
+}
+
+.bubble {
+  position: relative;
+  max-width: min(72%, 560px);
+  padding: 6px 10px 7px;
+  border-radius: var(--radius-bubble);
+  background: var(--bubble-bg);
+  box-shadow: var(--shadow-s);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Последнее сообщение пачки — с «хвостиком» в сторону автора */
+.tail .bubble {
+  border-bottom-left-radius: 0;
+}
+
+.tail.out .bubble {
+  border-bottom-left-radius: var(--radius-bubble);
+  border-bottom-right-radius: 0;
+}
+
+.tail .bubble::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: -8px;
+  width: 9px;
+  height: 17px;
+  background: inherit;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 17'%3E%3Cpath d='M9 0C8.5 9 5 15 0 17H9Z'/%3E%3C/svg%3E") no-repeat center / 100% 100%;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 17'%3E%3Cpath d='M9 0C8.5 9 5 15 0 17H9Z'/%3E%3C/svg%3E") no-repeat center / 100% 100%;
+}
+
+.tail.out .bubble::after {
+  left: auto;
+  right: -8px;
+  transform: scaleX(-1);
+}
+
+.marked .bubble {
+  box-shadow:
+    inset 3px 0 0 var(--color-warning),
+    var(--shadow-s);
+}
+
+.jumbo {
+  font-size: var(--font-size-jumbo);
+  line-height: 1.2;
+}
+
+.meta {
+  position: relative;
+  top: 5px;
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 0 0 var(--space-m);
+  color: var(--bubble-meta);
+  font-size: var(--font-size-2xs);
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.metaOverlay {
+  position: absolute;
+  top: auto;
+  right: 16px;
+  bottom: 13px;
+  float: none;
+  margin: 0;
+  padding: 1px 7px;
+  border-radius: var(--radius-m);
+  background: var(--color-scrim);
+  color: var(--color-on-dark);
+}

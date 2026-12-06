@@ -1,0 +1,40 @@
+.root {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-round);
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast);
+}
+
+.root:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.root:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.neutral {
+  color: var(--color-text-muted);
+}
+
+.accent {
+  color: var(--color-accent);
+}
+
+.m {
+  width: var(--size-control);
+  height: var(--size-control);
+}
+
+.s {
+  width: 24px;
+  height: 24px;
+}

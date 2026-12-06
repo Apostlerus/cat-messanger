@@ -1,0 +1,38 @@
+import { CreateIdentityChoice } from '@/features/create-identity'
+import { PairDeviceChoice, PairingForm } from '@/features/pair-device'
+import { type SetupState } from '@/entities/identity'
+import { useAction } from '@/shared/lib'
+import { Card, ErrorText, Wallpaper } from '@/shared/ui'
+import s from './SetupPage.module.css'
+
+interface Props {
+  state: SetupState
+  onState: (state: SetupState) => void
+}
+
+// Первый запуск: личности на устройстве ещё нет. Человек либо создаёт новую,
+// либо подключает это устройство к личности, которая у него уже есть на другом
+export function SetupPage({ state, onState }: Props) {
+  // Действие на этом экране одно на всех: пока идёт одно, остальные кнопки выключены, отказ показан внизу карточки
+  const { busy, error, run } = useAction()
+
+  return (
+    <Wallpaper centered data-testid="setup" data-stage={state.stage}>
+      <Card variant="elevated" className={s.card}>
+        <h1>Messenger</h1>
+
+        {state.stage === 'choose' && (
+          <>
+            <p>На этом устройстве ещё нет личности. Личность — это ваш адрес и ключ, которым подписаны ваши сообщения.</p>
+            <CreateIdentityChoice busy={busy} run={run} onState={onState} />
+            <PairDeviceChoice busy={busy} run={run} onState={onState} />
+          </>
+        )}
+
+        {state.stage === 'pairing' && <PairingForm request={state.request ?? ''} busy={busy} run={run} onState={onState} />}
+
+        {error !== null && <ErrorText data-testid="setup-error">{error}</ErrorText>}
+      </Card>
+    </Wallpaper>
+  )
+}

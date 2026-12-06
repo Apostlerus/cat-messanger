@@ -1,0 +1,8 @@
+.waiting {
+  padding-block: var(--space-m);
+  font-size: var(--font-size-s);
+}
+
+.waiting p + p {
+  margin-top: 6px;
+}

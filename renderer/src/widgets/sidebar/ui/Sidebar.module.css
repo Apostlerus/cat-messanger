@@ -1,0 +1,22 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-bg);
+  border-right: 1px solid var(--color-border);
+}
+
+.top {
+  gap: 6px;
+  padding: 0 var(--space-m) 0 var(--space-s);
+}
+
+.list {
+  flex: 1;
+  overflow-y: auto;
+}
+
+/* Надпись на месте списка: чатов нет или ничего не нашлось */
+.note {
+  padding: 14px var(--space-l);
+}

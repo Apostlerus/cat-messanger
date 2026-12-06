@@ -1,0 +1,409 @@
+// Стенд сверки окна: выдуманные данные и сцены.
+// Данные одинаковы для обоих окон: всё, чем снимки различаются, — отличие вида, а не данных.
+//
+// Сцена — это имя, по желанию правка данных (state), размер окна (size), тема (theme) и шаги (steps),
+// которыми окно доводится до нужного состояния. Шаг — код для страницы (строка) или действие стенда:
+// { hover: [метка, номер] } — мышь над элементом, { mouse: [x, y] } — нажатие мышью в точке окна,
+// { key: 'Tab', times, shift } — клавиша, { event: … } — событие от ядра. Элементы ищутся по меткам data-testid.
+// Новую сцену дописывают в конец списка SCENES.
+const DAY = 24 * 60 * 60 * 1000
+const HOUR = 60 * 60 * 1000
+const MIN = 60 * 1000
+
+// Полдень сегодняшнего дня: от него отсчитаны все времена
+const NOON = (() => {
+  const date = new Date()
+  date.setHours(12, 0, 0, 0)
+  return date.getTime()
+})()
+
+const ME = 'ymeh4k3m9x7c1o5b8n6q8wye4r7t9y1u3i5o7p9a1s3d5f7g9h1j'
+const ALICE = 'yr8f4k3m9x7c1o5b8n6q8wye4r7t9y1u3i5o7p9a1s3d5f7g3j5k'
+const ALICE2 = 'bq6nd1e8p5t3zwx7c4hkm9gsu3a5i7o1rfy4j8w6e3t5z7nbk1mc'
+const BORIS = 'kx7p3w9d5s1g6h8j4zctbnmqwertyuiopasdfghjk1345679xcbn'
+const NONAME = 'g3t5z7nbk1mcbq6nd1e8p5t3zwx7c4hkm9gsu3a5i7o1rfy4j8w6'
+const VERA = 'n6q8wye4r7t9y1u3i5o7p9a1s3d5f7g9h1jymeh4k3m9x7c1o5b8'
+const GLEB = 'tbnmqwertyuiopasdfghjk1345679xcbnkx7p3w9d5s1g6h8j4zc'
+const DEVICES = ['d1aa', 'd2bb', 'd3cc', 'd4dd', 'd5ee', 'd6ff'].map((head) => head + '9x7c1o5b8n6q8wye4r7t9y1u3i5o7p9a1s3d5f7g9h1j3k5m7p9r')
+
+const INVITE = 'inv1' + 'yr8f4k3m9x7c1o5b8n6q8wye4r7t9y1u3i5o7p9a1s3d5f7g3j5k'.repeat(3)
+const PAIR_REQUEST = 'req1' + 'kx7p3w9d5s1g6h8j4zctbnmqwertyuiopasdfghjk1345679xcbn'.repeat(4)
+const PAIR_RESPONSE = 'res1' + 'bq6nd1e8p5t3zwx7c4hkm9gsu3a5i7o1rfy4j8w6e3t5z7nbk1mc'.repeat(6)
+
+const last = (text, ts, mine, image = false) => ({ text, image, ts, at: ts, history: false, mine })
+
+const chats = () => [
+  { id: 'c1', peer: ALICE, peerName: 'Алиса', contactName: '', peerJoined: true, state: 'ready', createdAt: NOON - 30 * DAY, size: 18, unread: 0, last: last('до встречи', NOON - 5 * MIN, true) },
+  {
+    id: 'c2', peer: BORIS, peerName: 'Борис', contactName: 'Боря (работа)', peerJoined: true, state: 'ready', createdAt: NOON - 29 * DAY, size: 130, unread: 3,
+    last: last('Длинное последнее сообщение, которое не помещается в строку списка чатов целиком', NOON - DAY, false)
+  },
+  { id: 'c3', peer: ALICE2, peerName: 'Алиса', contactName: '', peerJoined: true, state: 'ready', createdAt: NOON - 28 * DAY, size: 2, unread: 12, last: last('Подпись к картинке', NOON - 3 * DAY, false, true) },
+  { id: 'c4', peer: NONAME, peerName: '', contactName: '', peerJoined: true, state: 'ready', createdAt: NOON - 27 * DAY, size: 1, unread: 1000, last: last('', NOON - 40 * DAY, true, true) },
+  { id: 'c5', peer: VERA, peerName: '', contactName: 'Вера', peerJoined: false, state: 'waiting', createdAt: NOON - 26 * DAY, size: 0, unread: 0, last: null },
+  { id: 'c6', peer: null, peerName: '', contactName: '', peerJoined: false, state: 'joining', createdAt: NOON - 25 * DAY, size: 0, unread: 0, last: null },
+  { id: 'c7', peer: GLEB, peerName: 'Глеб', contactName: '', peerJoined: true, state: 'revoked', createdAt: NOON - 500 * DAY, size: 1, unread: 0, last: last('старое сообщение', NOON - 400 * DAY, false) }
+]
+
+const picture = (width, height, state = 'ready', size = 24000) => ({ mime: 'image/png', width, height, size, state })
+
+// Лента: записи идут по порядку, место в ленте — номер по счёту
+function feed(items) {
+  return items.map((item, index) => ({
+    pos: index + 1,
+    id: 'log' + index,
+    mine: false,
+    text: '',
+    image: null,
+    history: false,
+    late: false,
+    fixed: true,
+    at: item.ts,
+    ...item
+  }))
+}
+
+const feedAlice = () =>
+  feed([
+    { text: 'Привет! Это сообщение из истории', ts: NOON - 2 * DAY - 3 * HOUR, history: true },
+    { mine: true, text: 'И мой ответ, тоже из истории', ts: NOON - 2 * DAY - 2 * HOUR, history: true },
+    { text: 'Вчерашнее сообщение', ts: NOON - DAY - 2 * HOUR },
+    { text: 'Второе подряд: длинный текст, который не помещается в одну строку пузыря и поэтому переносится на следующую, а потом ещё на одну', ts: NOON - DAY - 2 * HOUR + MIN },
+    { mine: true, text: 'Мой ответ', ts: NOON - DAY - HOUR },
+    { mine: true, text: 'Ещё мой, порядок пока не закреплён', ts: NOON - DAY - HOUR + MIN, fixed: false },
+    { text: '🔥👍', ts: NOON - 3 * HOUR },
+    { mine: true, text: '😀', ts: NOON - 3 * HOUR + MIN },
+    { text: 'Строка первая\nСтрока вторая', ts: NOON - 2 * HOUR },
+    { text: 'Опоздавшее сообщение', ts: NOON - DAY - 5 * HOUR, at: NOON - 100 * MIN, late: true },
+    { mine: true, text: 'Опоздавшее своё', ts: NOON - 4 * HOUR, at: NOON - 90 * MIN, late: true },
+    { text: 'Подпись к картинке', ts: NOON - 80 * MIN, image: picture(320, 200) },
+    { mine: true, ts: NOON - 70 * MIN, image: picture(640, 200) },
+    { ts: NOON - 60 * MIN, image: picture(200, 400) },
+    { ts: NOON - 50 * MIN, image: picture(1600, 1200, 'wanted', 245760) },
+    { mine: true, text: 'Картинка не та, что заявлена', ts: NOON - 40 * MIN, image: picture(320, 200, 'bad', 1536000) },
+    { text: 'ok', ts: NOON - 10 * MIN },
+    { mine: true, text: 'до встречи', ts: NOON - 5 * MIN }
+  ])
+
+// Длинная лента: больше одной страницы, сверху кнопка «Показать более ранние»
+const feedBoris = () =>
+  feed(
+    Array.from({ length: 130 }, (unused, index) => ({
+      mine: index % 3 === 0,
+      text: 'Сообщение № ' + (index + 1) + (index % 7 === 0 ? ': подлиннее, чтобы пузыри были разной ширины' : ''),
+      ts: NOON - 6 * DAY + Math.floor(index / 30) * DAY + index * MIN
+    }))
+  )
+
+const deviceChats = (state, other = state) => [
+  { id: 'c1', peer: ALICE, name: 'Алиса', state },
+  { id: 'c2', peer: BORIS, name: 'Боря (работа)', state: other },
+  { id: 'c4', peer: NONAME, name: '', state },
+  { id: 'c6', peer: null, name: '', state: other }
+]
+
+const devices = () => ({
+  silentAfter: 14 * DAY,
+  quiet: false,
+  accountReady: true,
+  devices: [
+    { device: DEVICES[0], name: 'Ноутбук', current: true, seen: NOON - HOUR, silent: false, account: 'active', chats: deviceChats('active'), revoke: null },
+    { device: DEVICES[1], name: 'Телефон', current: false, seen: NOON - DAY, silent: false, account: 'active', chats: deviceChats('active', 'joining'), revoke: null },
+    { device: DEVICES[2], name: '', current: false, seen: NOON - 20 * DAY, silent: true, account: 'active', chats: deviceChats('active'), revoke: null },
+    { device: DEVICES[3], name: 'Новый планшет', current: false, seen: null, silent: false, account: 'joining', chats: deviceChats('absent', 'joining'), revoke: null },
+    { device: DEVICES[4], name: 'Старый телефон', current: false, seen: NOON - 60 * DAY, silent: true, account: 'revoking', chats: deviceChats('revoking', 'revoked'), revoke: 'pending' },
+    { device: DEVICES[5], name: 'Потерянный', current: false, seen: NOON - 400 * DAY, silent: false, account: 'revoked', chats: deviceChats('revoked'), revoke: 'done' }
+  ]
+})
+
+// Состояние подставного ядра для одной сцены
+function base() {
+  return {
+    setup: { stage: 'ready' },
+    profile: { address: ME, identity: 'identity' + ME, device: DEVICES[0], name: 'Владимир', deviceName: 'Ноутбук', accountReady: true, revoked: null },
+    peers: 2,
+    chats: chats(),
+    feeds: { c1: feedAlice(), c2: feedBoris(), c3: feed([{ text: 'привет', ts: NOON - 3 * DAY - MIN }, { text: 'Подпись к картинке', ts: NOON - 3 * DAY, image: picture(320, 200) }]), c4: feed([{ mine: true, ts: NOON - 40 * DAY, image: picture(640, 200) }]) },
+    devices: devices(),
+    invite: INVITE,
+    pairRequest: PAIR_REQUEST,
+    attestResponse: PAIR_RESPONSE,
+    // Какие запросы ядро отклоняет и с каким текстом
+    fail: {},
+    slow: {}
+  }
+}
+
+// Шаги сцены — код, который выполняется на странице. t.click, t.type, t.q и t.wait ставит стенд (shoot.js)
+const click = (id, n = 0) => `t.click(${JSON.stringify(id)}, ${n})`
+const type = (id, text, n = 0) => `t.type(${JSON.stringify(id)}, ${JSON.stringify(text)}, ${n})`
+const openChat = (n) => click('chat-item', n)
+const tab = (times) => ({ key: 'Tab', times })
+const lookAt = `document.hasFocus = () => true; window.dispatchEvent(new Event('focus'))`
+const scrolled = `t.q('feed').dispatchEvent(new Event('scroll'))`
+const earlier = `Array.from(document.querySelectorAll('button')).find((el) => el.textContent.includes('Показать более ранние')).click()`
+// Нажатие мышью в левый нижний угол окна: там нет ни меню, ни диалога, ни панели смайликов
+const outside = { mouse: [6, -6] }
+// То же в правый нижний угол: меню выезжает слева и левый угол закрывает
+const outsideRight = { mouse: [-6, -6] }
+// Кнопка копирования пишет «Скопировано» полторы секунды, а снимок делается позже. Таймер возврата надписи не заводим
+const holdCopied = `const real = window.setTimeout; window.setTimeout = (fn, ms, ...rest) => (ms === 1500 ? 0 : real(fn, ms, ...rest))`
+const menu = click('menu-button')
+const dark = [menu, click('theme-toggle'), `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`]
+const feedTop = `t.q('feed').scrollTop = 0`
+// Картинка, вставленная в поле сообщения из буфера обмена: рисуется на странице, из сети ничего не берётся
+const paste = (width, height) => `
+  const canvas = document.createElement('canvas')
+  canvas.width = ${width}
+  canvas.height = ${height}
+  const ctx = canvas.getContext('2d')
+  const fill = ctx.createLinearGradient(0, 0, ${width}, ${height})
+  fill.addColorStop(0, '#64b5ef')
+  fill.addColorStop(1, '#5aa957')
+  ctx.fillStyle = fill
+  ctx.fillRect(0, 0, ${width}, ${height})
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+  const data = new DataTransfer()
+  data.items.add(new File([blob], 'picture.png', { type: 'image/png' }))
+  t.q('composer-input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  await t.wait('picture-draft')
+`
+const LONG = 'Очень длинное имя, которое не помещается ни в строку списка, ни в шапку чата, ни в карточку собеседника целиком'
+const longNames = (s) => {
+  s.profile.name = LONG
+  s.profile.deviceName = LONG
+  s.chats[0].contactName = LONG
+  s.chats[1].peerName = LONG
+  s.chats[1].contactName = ''
+  s.devices.devices[0].name = LONG
+  s.devices.devices[1].name = LONG
+}
+const pairing = (s) => (s.setup = { stage: 'pairing', request: PAIR_REQUEST })
+
+const SCENES = [
+  { name: 'setup-choose', state: (s) => (s.setup = { stage: 'choose' }) },
+  { name: 'setup-pairing', state: (s) => (s.setup = { stage: 'pairing', request: PAIR_REQUEST }) },
+  { name: 'setup-pairing-filled', state: (s) => (s.setup = { stage: 'pairing', request: PAIR_REQUEST }), steps: [type('pair-response', PAIR_RESPONSE)] },
+  { name: 'setup-choose-error', state: (s) => ((s.setup = { stage: 'choose' }), (s.fail['setup.create'] = 'Не удалось создать личность: папка занята другим экземпляром')), steps: [click('setup-create')] },
+  { name: 'setup-choose-dark', state: (s) => (s.setup = { stage: 'choose' }), theme: 'dark' },
+
+  { name: 'main-empty' },
+  { name: 'main-empty-dark', steps: [...dark] },
+  { name: 'main-no-chats', state: (s) => ((s.chats = []), (s.devices.devices = s.devices.devices.slice(0, 1))) },
+  { name: 'main-min-size', size: [720, 480], steps: [openChat(0)] },
+  { name: 'main-large', size: [1500, 900], steps: [openChat(0)] },
+
+  { name: 'chat-alice', steps: [openChat(0)] },
+  { name: 'chat-alice-top', steps: [openChat(0), feedTop] },
+  { name: 'chat-alice-dark', steps: [...dark, openChat(0)] },
+  { name: 'chat-alice-dark-top', steps: [...dark, openChat(0), feedTop] },
+  { name: 'chat-boris-long', steps: [openChat(1)] },
+  { name: 'chat-boris-long-top', steps: [openChat(1), feedTop] },
+  { name: 'chat-twin-picture', steps: [openChat(2)] },
+  { name: 'chat-noname', steps: [openChat(3)] },
+  { name: 'chat-waiting', steps: [openChat(4)] },
+  { name: 'chat-joining', steps: [openChat(5)] },
+  { name: 'chat-revoked', steps: [openChat(6)] },
+  { name: 'chat-typed', steps: [openChat(0), type('composer-input', 'Набранный текст\nв две строки')] },
+  { name: 'chat-send-error', state: (s) => (s.fail['msg.send'] = 'Сообщение не отправлено: устройство отозвано'), steps: [openChat(0), type('composer-input', 'не уйдёт'), click('composer-send')] },
+  { name: 'chat-emoji', steps: [openChat(0), click('emoji-button')] },
+  { name: 'chat-emoji-tab', steps: [openChat(0), click('emoji-button'), click('emoji-tab', 2)] },
+  { name: 'chat-emoji-dark', steps: [...dark, openChat(0), click('emoji-button')] },
+  { name: 'chat-lightbox', steps: [openChat(0), `t.q('message-picture').querySelector('img').click()`] },
+  { name: 'chat-contact', steps: [openChat(1), click('chat-info')] },
+  { name: 'chat-contact-noname', steps: [openChat(3), click('chat-info')] },
+  { name: 'chat-contact-joining', steps: [openChat(5), click('chat-info')] },
+  { name: 'chat-contact-dark', steps: [...dark, openChat(1), click('chat-info')] },
+
+  { name: 'search', steps: [type('chat-search', 'али')] },
+  { name: 'search-empty', steps: [type('chat-search', 'нет такого')] },
+  { name: 'search-dark', steps: [...dark, type('chat-search', 'бор')] },
+
+  { name: 'menu', steps: [menu] },
+  { name: 'menu-dark', steps: [...dark, menu] },
+  { name: 'menu-noname', state: (s) => ((s.profile.name = ''), (s.peers = 0)), steps: [menu] },
+  { name: 'menu-revoked', state: (s) => (s.profile.revoked = 'done'), steps: [menu] },
+
+  { name: 'dialog-new', steps: [menu, click('new-chat-button')] },
+  { name: 'dialog-new-filled', steps: [menu, click('new-chat-button'), type('new-chat-address', BORIS), type('new-chat-name', 'Боря')] },
+  { name: 'dialog-new-created', steps: [menu, click('new-chat-button'), type('new-chat-address', BORIS), click('new-chat-submit')] },
+  { name: 'dialog-new-error', state: (s) => (s.fail['chats.create'] = 'Это не адрес: в нём должно быть 52 знака'), steps: [menu, click('new-chat-button'), type('new-chat-address', 'abc'), click('new-chat-submit')] },
+  { name: 'dialog-new-dark', steps: [...dark, menu, click('new-chat-button')] },
+  { name: 'dialog-join', steps: [menu, click('join-button')] },
+  { name: 'dialog-join-error', state: (s) => (s.fail['chats.join'] = 'Приглашение не разобрано'), steps: [menu, click('join-button'), type('join-invite', 'abc'), click('join-submit')] },
+  { name: 'dialog-name', steps: [menu, click('my-name-button')] },
+  { name: 'dialog-name-dark', steps: [...dark, menu, click('my-name-button')] },
+
+  { name: 'devices', steps: [menu, click('devices-button')] },
+  { name: 'devices-bottom', steps: [menu, click('devices-button'), `t.q('dialog').scrollTop = 100000`, `t.q('devices').scrollTop = 100000`] },
+  { name: 'devices-dark', steps: [...dark, menu, click('devices-button')] },
+  { name: 'devices-rename', steps: [menu, click('devices-button'), click('device-rename')] },
+  { name: 'devices-revoke-confirm', steps: [menu, click('devices-button'), click('device-revoke')] },
+  { name: 'devices-revoke-error', state: (s) => (s.fail['devices.revoke'] = 'Отзыв не записан'), steps: [menu, click('devices-button'), click('device-revoke'), click('device-revoke-confirm')] },
+  { name: 'devices-attest', steps: [menu, click('devices-button'), click('device-add'), `t.q('attest-request').scrollIntoView()`] },
+  { name: 'devices-attest-done', steps: [menu, click('devices-button'), click('device-add'), type('attest-request', PAIR_REQUEST), click('attest-submit'), `t.q('attest-response').scrollIntoView()`] },
+  { name: 'devices-attest-error', state: (s) => (s.fail['devices.attest'] = 'Запрос не разобран'), steps: [menu, click('devices-button'), click('device-add'), type('attest-request', 'abc'), click('attest-submit'), `t.q('attest-error').scrollIntoView()`] },
+  { name: 'devices-quiet', state: (s) => (s.devices.quiet = true), steps: [menu, click('devices-button')] },
+  { name: 'devices-waiting', state: (s) => ((s.devices.accountReady = false), (s.devices.devices = []), (s.profile.accountReady = false), (s.chats = [])), steps: [menu, click('devices-button')] },
+  { name: 'devices-from-reminder', steps: [click('reminder-open')] },
+
+  { name: 'account-waiting', state: (s) => ((s.devices.accountReady = false), (s.devices.devices = []), (s.profile.accountReady = false), (s.chats = [])) },
+  { name: 'revoked-done', state: (s) => ((s.profile.revoked = 'done'), (s.devices.devices[0].revoke = 'done'), (s.devices.devices[0].account = 'revoked')), steps: [openChat(0)] },
+  { name: 'revoked-pending', state: (s) => ((s.profile.revoked = 'pending'), (s.devices.devices[0].revoke = 'pending'), (s.devices.devices[0].account = 'revoking')), steps: [openChat(0)] },
+  { name: 'revoked-dark', state: (s) => (s.profile.revoked = 'done'), steps: [...dark, openChat(0)] },
+  { name: 'fatal', steps: [openChat(0), { event: { event: 'fatal', data: { text: 'Ядро остановилось: диск переполнен' } } }] },
+  { name: 'fatal-dark', steps: [...dark, openChat(0), { event: { event: 'fatal', data: { text: 'Ядро остановилось: диск переполнен' } } }] },
+
+  { name: 'starting', starting: true, state: (s) => (s.hang = true) },
+  { name: 'starting-dark', starting: true, theme: 'dark', state: (s) => (s.hang = true) },
+  { name: 'starting-fatal', starting: true, state: (s) => (s.fail['setup.state'] = 'Папка данных занята другим экземпляром') },
+  { name: 'setup-pairing-dark', theme: 'dark', state: pairing },
+  { name: 'setup-pairing-min', size: [720, 480], state: pairing },
+  { name: 'setup-pairing-error', state: (s) => (pairing(s), (s.fail['setup.finish'] = 'Ответ не разобран: это не ответ на запрос этого устройства')), steps: [type('pair-response', 'abc'), click('pair-submit')] },
+  { name: 'setup-choose-min', size: [720, 480], state: (s) => (s.setup = { stage: 'choose' }) },
+
+  { name: 'hover-chat', steps: [{ hover: ['chat-item', 1] }] },
+  { name: 'hover-chat-dark', steps: [...dark, { hover: ['chat-item', 1] }] },
+  { name: 'hover-send', steps: [openChat(0), type('composer-input', 'текст'), { hover: ['composer-send'] }] },
+  { name: 'hover-emoji', steps: [openChat(0), click('emoji-button'), { hover: ['emoji-item', 5] }] },
+  { name: 'hover-menu-item', steps: [menu, { hover: ['devices-button'] }] },
+  { name: 'hover-button', steps: [menu, click('new-chat-button'), type('new-chat-address', BORIS), { hover: ['new-chat-submit'] }] },
+  { name: 'hover-device-revoke', steps: [menu, click('devices-button'), { hover: ['device-revoke'] }] },
+  { name: 'hover-chat-info', steps: [openChat(0), { hover: ['chat-info'] }] },
+  { name: 'focus-search', steps: [`t.q('chat-search').focus()`] },
+  { name: 'focus-composer', steps: [openChat(0), `t.q('composer-input').focus()`] },
+  { name: 'focus-composer-dark', steps: [...dark, openChat(0), `t.q('composer-input').focus()`] },
+
+  { name: 'picture-draft', steps: [openChat(0), paste(320, 200)] },
+  { name: 'picture-draft-caption', steps: [openChat(0), paste(320, 200), type('composer-input', 'Подпись к картинке')] },
+  { name: 'picture-draft-large', steps: [openChat(0), paste(4200, 2800)] },
+  { name: 'picture-draft-dark', steps: [...dark, openChat(0), paste(200, 400)] },
+  { name: 'composer-many-lines', steps: [openChat(0), type('composer-input', Array.from({ length: 14 }, (unused, i) => 'Строка ' + (i + 1)).join('\n'))] },
+  { name: 'chat-empty-feed', state: (s) => ((s.feeds.c1 = []), (s.chats[0].last = null), (s.chats[0].size = 0)), steps: [openChat(0)] },
+  { name: 'chat-read-error', state: (s) => (s.fail['feed.read'] = 'Лента не читается'), steps: [openChat(0)] },
+
+  { name: 'long-names', state: longNames, steps: [openChat(0)] },
+  { name: 'long-names-second', state: longNames, steps: [openChat(1)] },
+  { name: 'long-names-menu', state: longNames, steps: [menu] },
+  { name: 'long-names-contact', state: longNames, steps: [openChat(0), click('chat-info')] },
+  { name: 'long-names-devices', state: longNames, steps: [menu, click('devices-button')] },
+  { name: 'long-names-min', size: [720, 480], state: longNames, steps: [openChat(0)] },
+
+  { name: 'menu-copied', steps: [menu, holdCopied, click('my-address-copy')] },
+  { name: 'menu-min', size: [720, 480], steps: [menu] },
+  { name: 'menu-peers-one', state: (s) => (s.peers = 1), steps: [menu] },
+  { name: 'menu-peers-five', state: (s) => (s.peers = 5), steps: [menu] },
+  { name: 'chat-waiting-dark', steps: [...dark, openChat(4)] },
+  { name: 'chat-invite-copied', state: (s) => Object.assign(s.chats[0], { peerJoined: false, last: null, size: 0 }) && (s.feeds.c1 = []), steps: [openChat(0), holdCopied, `await t.wait('invite-banner'); t.q('invite-banner').querySelector('button').click()`] },
+  { name: 'chat-lightbox-dark', steps: [...dark, openChat(0), `t.q('message-picture').querySelector('img').click()`] },
+  { name: 'dialog-join-dark', steps: [...dark, menu, click('join-button')] },
+  { name: 'dialog-new-created-dark', steps: [...dark, menu, click('new-chat-button'), type('new-chat-address', BORIS), click('new-chat-submit')] },
+  { name: 'dialog-new-min', size: [720, 480], steps: [menu, click('new-chat-button'), type('new-chat-address', BORIS), click('new-chat-submit')] },
+  { name: 'dialog-name-error', state: (s) => (s.fail['profile.rename'] = 'Имя длиннее 64 знаков'), steps: [menu, click('my-name-button'), type('my-name-input', 'Новое имя'), click('my-name-submit')] },
+  { name: 'contact-rename-error', state: (s) => (s.fail['contacts.rename'] = 'Подпись не записана'), steps: [openChat(1), click('chat-info'), type('contact-name-input', 'Борис Петрович'), click('contact-name-submit')] },
+  { name: 'devices-min', size: [720, 480], steps: [menu, click('devices-button')] },
+  { name: 'devices-large', size: [1500, 900], steps: [menu, click('devices-button')] },
+  { name: 'devices-rename-dark', steps: [...dark, menu, click('devices-button'), click('device-rename')] },
+  { name: 'devices-rename-error', state: (s) => (s.fail['devices.rename'] = 'Имя не записано'), steps: [menu, click('devices-button'), click('device-rename'), type('device-rename-input', 'Рабочий ноутбук'), click('device-rename-submit')] },
+  { name: 'devices-revoke-confirm-dark', steps: [...dark, menu, click('devices-button'), click('device-revoke')] },
+  { name: 'devices-attest-done-dark', steps: [...dark, menu, click('devices-button'), click('device-add'), type('attest-request', PAIR_REQUEST), click('attest-submit'), `t.q('attest-response').scrollIntoView()`] },
+  { name: 'devices-revoked-self', state: (s) => ((s.profile.revoked = 'done'), (s.devices.devices[0].revoke = 'done'), (s.devices.devices[0].account = 'revoked')), steps: [menu, click('devices-button')] },
+  { name: 'account-waiting-dark', state: (s) => ((s.devices.accountReady = false), (s.devices.devices = []), (s.profile.accountReady = false), (s.chats = [])), steps: [...dark] },
+  { name: 'reminder-two', state: (s) => ((s.devices.devices[1].silent = true), (s.devices.devices[1].seen = NOON - 30 * DAY)) },
+  { name: 'reminder-none', state: (s) => (s.devices.devices = s.devices.devices.filter((device) => !device.silent)) },
+
+  // Чат готов, но собеседник ещё не вошёл: приглашение над лентой; и чат без сообщений
+  { name: 'chat-peer-not-joined', state: (s) => Object.assign(s.chats[0], { peerJoined: false, last: null, size: 0 }) && (s.feeds.c1 = []), steps: [openChat(0)] },
+  { name: 'chat-peer-not-joined-dark', state: (s) => Object.assign(s.chats[0], { peerJoined: false, last: null, size: 0 }) && (s.feeds.c1 = []), steps: [...dark, openChat(0)] },
+  { name: 'chat-history-last', state: (s) => (s.chats[1].last = { text: 'Сообщение из истории', image: false, ts: NOON - 9 * DAY, at: NOON - HOUR, history: true, mine: false }) },
+  { name: 'dialog-new-existing', state: (s) => (s.existing = true), steps: [menu, click('new-chat-button'), type('new-chat-address', BORIS), click('new-chat-submit')] },
+  { name: 'dialog-join-filled', steps: [menu, click('join-button'), type('join-invite', INVITE)] },
+  { name: 'dialog-name-filled', steps: [menu, click('my-name-button'), type('my-name-input', 'Владимир Петрович')] },
+  { name: 'dialog-name-empty', state: (s) => (s.profile.name = ''), steps: [menu, click('my-name-button')] },
+  { name: 'contact-filled', steps: [openChat(0), click('chat-info'), type('contact-name-input', 'Алиса из отдела')] },
+  { name: 'contact-revoked', steps: [openChat(6), click('chat-info')] },
+  { name: 'emoji-all-tabs-3', steps: [openChat(0), click('emoji-button'), click('emoji-tab', 3)] },
+  { name: 'emoji-all-tabs-5', steps: [openChat(0), click('emoji-button'), click('emoji-tab', 5)] },
+  { name: 'emoji-picked', steps: [openChat(0), click('emoji-button'), click('emoji-item', 0), click('emoji-item', 9)] },
+  { name: 'large-empty', size: [1500, 900] },
+  { name: 'large-dark-chat', size: [1500, 900], steps: [...dark, openChat(0)] },
+  { name: 'min-dark-chat', size: [720, 480], steps: [...dark, openChat(1)] },
+  { name: 'min-contact', size: [720, 480], steps: [openChat(1), click('chat-info')] },
+  { name: 'min-emoji', size: [720, 480], steps: [openChat(0), click('emoji-button')] },
+  { name: 'min-picture-draft', size: [720, 480], steps: [openChat(0), paste(320, 200)] },
+  { name: 'tall-narrow', size: [720, 1000], steps: [openChat(0)] },
+  // Переход клавишей Tab: какой элемент получает ввод и как он при этом выглядит
+  { name: 'tab-main-1', steps: [tab(1)] },
+  { name: 'tab-main-2', steps: [tab(2)] },
+  { name: 'tab-main-4', steps: [tab(4)] },
+  { name: 'tab-main-dark-3', steps: [...dark, tab(3)] },
+  { name: 'tab-chat-1', steps: [openChat(0), tab(1)] },
+  { name: 'tab-chat-2', steps: [openChat(0), tab(2)] },
+  { name: 'tab-chat-back-1', steps: [openChat(0), { key: 'Tab', times: 1, shift: true }] },
+  { name: 'tab-menu-1', steps: [menu, tab(1)] },
+  { name: 'tab-menu-3', steps: [menu, tab(3)] },
+  { name: 'tab-dialog-new-1', steps: [menu, click('new-chat-button'), tab(1)] },
+  { name: 'tab-dialog-new-2', steps: [menu, click('new-chat-button'), tab(2)] },
+  { name: 'tab-devices-2', steps: [menu, click('devices-button'), tab(2)] },
+  { name: 'tab-setup-1', state: (s) => (s.setup = { stage: 'choose' }), steps: [tab(1)] },
+  { name: 'tab-setup-2', state: (s) => (s.setup = { stage: 'choose' }), steps: [tab(2)] },
+  // Запрос ещё выполняется: ядро не ответило, окно показывает ожидание
+  { name: 'busy-setup-create', state: (s) => ((s.setup = { stage: 'choose' }), (s.slow['setup.create'] = true)), steps: [click('setup-create')] },
+  { name: 'busy-setup-pair', state: (s) => ((s.setup = { stage: 'choose' }), (s.slow['setup.pair'] = true)), steps: [click('setup-pair')] },
+  { name: 'busy-setup-finish', state: (s) => (pairing(s), (s.slow['setup.finish'] = true)), steps: [type('pair-response', 'abc'), click('pair-submit')] },
+  { name: 'busy-send', state: (s) => (s.slow['msg.send'] = true), steps: [openChat(0), type('composer-input', 'ещё уходит'), click('composer-send')] },
+  { name: 'busy-send-dark', state: (s) => (s.slow['msg.send'] = true), steps: [...dark, openChat(0), type('composer-input', 'ещё уходит'), click('composer-send')] },
+  { name: 'busy-picture-send', state: (s) => (s.slow['picture.send'] = true), steps: [openChat(0), paste(320, 200), click('composer-send')] },
+  { name: 'busy-new-chat', state: (s) => (s.slow['chats.create'] = true), steps: [menu, click('new-chat-button'), type('new-chat-address', BORIS), click('new-chat-submit')] },
+  { name: 'busy-join', state: (s) => (s.slow['chats.join'] = true), steps: [menu, click('join-button'), type('join-invite', 'abc'), click('join-submit')] },
+  { name: 'busy-name', state: (s) => (s.slow['profile.rename'] = true), steps: [menu, click('my-name-button'), type('my-name-input', 'Новое имя'), click('my-name-submit')] },
+  { name: 'busy-contact', state: (s) => (s.slow['contacts.rename'] = true), steps: [openChat(1), click('chat-info'), type('contact-name-input', 'Борис Петрович'), click('contact-name-submit')] },
+  { name: 'busy-revoke', state: (s) => (s.slow['devices.revoke'] = true), steps: [menu, click('devices-button'), click('device-revoke'), click('device-revoke-confirm')] },
+  { name: 'busy-attest', state: (s) => (s.slow['devices.attest'] = true), steps: [menu, click('devices-button'), click('device-add'), type('attest-request', 'abc'), click('attest-submit')] },
+  { name: 'busy-device-rename', state: (s) => (s.slow['devices.rename'] = true), steps: [menu, click('devices-button'), click('device-rename'), type('device-rename-input', 'Рабочий ноутбук'), click('device-rename-submit')] },
+  { name: 'busy-feed', state: (s) => (s.slow['feed.read'] = true), steps: [openChat(0)] },
+  { name: 'busy-feed-dark', state: (s) => (s.slow['feed.read'] = true), steps: [...dark, openChat(0)] },
+  { name: 'busy-chats', state: (s) => (s.slow['chats.list'] = true) },
+  { name: 'busy-profile', starting: true, state: (s) => (s.slow['profile'] = true) },
+  { name: 'busy-devices', state: (s) => (s.slow['devices.list'] = true), steps: [menu, click('devices-button')] },
+  { name: 'busy-invite', state: (s) => (Object.assign(s.chats[0], { peerJoined: false, last: null, size: 0 }), (s.feeds.c1 = []), (s.slow['chats.invite'] = true)), steps: [openChat(0)] },
+  { name: 'busy-picture-read', state: (s) => (s.slow['picture.read'] = true), steps: [openChat(0)] },
+  // Клавиши: что окно делает по Enter и Esc. Видно по снимку после нажатия и по запросам к ядру
+  { name: 'key-enter-send', steps: [openChat(0), type('composer-input', 'по Enter'), `t.q('composer-input').focus()`, { key: 'Enter' }] },
+  { name: 'key-shift-enter', steps: [openChat(0), type('composer-input', 'не уходит'), `t.q('composer-input').focus()`, { key: 'Enter', shift: true }] },
+  { name: 'key-enter-empty', steps: [openChat(0), `t.q('composer-input').focus()`, { key: 'Enter' }] },
+  { name: 'key-escape-dialog', steps: [menu, click('new-chat-button'), { key: 'Escape' }] },
+  { name: 'key-escape-menu', steps: [menu, { key: 'Escape' }] },
+  { name: 'key-escape-lightbox', steps: [openChat(0), `t.q('message-picture').querySelector('img').click()`, { key: 'Escape' }] },
+  { name: 'key-escape-emoji', steps: [openChat(0), click('emoji-button'), `t.q('composer-input').focus()`, { key: 'Escape' }] },
+  { name: 'key-escape-search', steps: [type('chat-search', 'али'), `t.q('chat-search').focus()`, { key: 'Escape' }] },
+  { name: 'key-escape-contact', steps: [openChat(1), click('chat-info'), { key: 'Escape' }] },
+  { name: 'key-escape-devices', steps: [menu, click('devices-button'), { key: 'Escape' }] },
+  { name: 'key-escape-revoke-confirm', steps: [menu, click('devices-button'), click('device-revoke'), { key: 'Escape' }] },
+  { name: 'key-enter-search', steps: [type('chat-search', 'али'), `t.q('chat-search').focus()`, { key: 'Enter' }] },
+  // Более ранние сообщения: второй запрос ленты и вид после него
+  { name: 'chat-earlier', steps: [openChat(1), feedTop, earlier] },
+  { name: 'chat-earlier-top', steps: [openChat(1), feedTop, earlier, feedTop] },
+  // Нажатие мимо: закрывает меню, диалог, смайлики, крупную картинку
+  { name: 'click-out-menu', steps: [menu, outsideRight] },
+  { name: 'click-in-menu', steps: [menu, outside] },
+  { name: 'click-out-dialog', steps: [menu, click('new-chat-button'), outsideRight] },
+  { name: 'click-out-devices', steps: [menu, click('devices-button'), outsideRight] },
+  { name: 'click-out-emoji', steps: [openChat(0), click('emoji-button'), outside] },
+  { name: 'click-out-lightbox', steps: [openChat(0), `t.q('message-picture').querySelector('img').click()`, outside] },
+  // Отметка «прочитано»: окно ставит её, только когда в него смотрят. Скрытое окно так не считает,
+  // поэтому страница получает ответ «в окно смотрят» и событие возврата в окно
+  { name: 'seen-on-focus', steps: [openChat(0), lookAt] },
+  { name: 'seen-unread-chat', steps: [openChat(1), lookAt] },
+  { name: 'seen-before-open', steps: [lookAt, openChat(1)] },
+  { name: 'seen-twice', steps: [openChat(0), lookAt, lookAt] },
+  { name: 'seen-two-chats', steps: [lookAt, openChat(0), openChat(1), openChat(0)] },
+  // События прокрутки от самого окна стенд до страницы не допускает (см. shoot.js), и та считает,
+  // что лента всё ещё внизу. Сообщаем сами: шаг scrolled
+  { name: 'seen-not-at-bottom', steps: [openChat(1), feedTop, scrolled, lookAt] },
+  { name: 'seen-back-at-bottom', steps: [openChat(1), feedTop, scrolled, lookAt, `t.q('feed').scrollTop = 100000`, scrolled] },
+  { name: 'chat-earlier-kept', steps: [openChat(1), feedTop, scrolled, earlier] },
+  { name: 'chat-earlier-kept-dark', steps: [...dark, openChat(1), feedTop, scrolled, earlier] }
+]
+
+module.exports = { SCENES, base }

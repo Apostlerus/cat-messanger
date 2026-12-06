@@ -1,0 +1,20 @@
+// Единственная связь окна с главным процессом. У страницы есть эти функции и больше ничего.
+// Страница работает с ограничениями обычного браузера: ни диска, ни сети, ни Node у неё нет.
+const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('bridge', {
+  // Имя экземпляра и версия приложения
+  info: () => ipcRenderer.invoke('info'),
+  // Первый запуск: есть ли на устройстве личность и как её завести.
+  // action: state, create, pair, finish, cancel. Возвращает { ok: true, result } или { ok: false, error }
+  setup: (action, payload) => ipcRenderer.invoke('setup', action, payload),
+  // Запрос к ядру. Возвращает { ok: true, result } или { ok: false, error }
+  request: (method, params) => ipcRenderer.invoke('rpc', method, params),
+  // Подписка на события ядра. Возвращает функцию, которая отменяет подписку
+  onEvent: (listener) => {
+    const wrap = (evt, message) => listener(message)
+    ipcRenderer.on('event', wrap)
+    return () => ipcRenderer.removeListener('event', wrap)
+  },
+  copy: (text) => ipcRenderer.invoke('copy', text)
+})

@@ -1,0 +1,88 @@
+import { type ReactNode } from 'react'
+import { formatSeen, formatSpan, shortAddress } from '@/shared/lib'
+import { Badge, Card, Text } from '@/shared/ui'
+import { isAccepted, revokeLabel, revokeSettled } from '../lib/state'
+import { type DeviceInfo, type DeviceState } from '../model/types'
+import s from './DeviceCard.module.css'
+
+interface Props {
+  device: DeviceInfo
+  // Порог молчания, мс
+  silentAfter: number
+  // Что с устройством можно сделать: кнопки и формы под сведениями о нём
+  children?: ReactNode
+}
+
+// Где отзыв ещё не доведён до конца, строка выделена: там устройство пока может писать
+const tone = (state: DeviceState) => (revokeSettled(state) ? 'muted' : 'warning')
+
+// Одно своё устройство: имя, когда было в сети, принято ли оно везде и как идёт его отзыв
+export function DeviceCard({ device, silentAfter, children }: Props) {
+  const accepted = isAccepted(device)
+  const inChats = device.chats.filter((chat) => chat.state === 'active').length
+
+  return (
+    <Card
+      tone={device.silent ? 'warning' : 'default'}
+      className={s.root}
+      data-testid="device-item"
+      data-device={device.device}
+      data-current={device.current}
+      data-silent={device.silent}
+      data-account={device.account}
+      data-accepted={accepted}
+      data-revoke={device.revoke ?? 'none'}
+    >
+      <div className={s.head}>
+        <Text as="span" weight="bold" className={s.name} data-testid="device-name">
+          {device.name}
+        </Text>
+        {device.current && <Badge>это устройство</Badge>}
+        {device.revoke === 'done' && <Badge tone="neutral">отозвано</Badge>}
+        {device.revoke === 'pending' && <Badge tone="warning">отзыв ждёт подтверждения</Badge>}
+      </div>
+      <Text as="div" tone="muted" className={s.line} data-testid="device-seen">
+        {device.current ? 'в сети сейчас' : formatSeen(device.seen)} · ключ {device.device.slice(0, 8)}
+      </Text>
+
+      {device.silent && (
+        <Text tone="warning" size="s" className={s.note} data-testid="device-silent">
+          Не отмечалось в сети дольше {formatSpan(silentAfter)}. Пока оно числится в чатах, его голос нужен, чтобы
+          закреплять порядок сообщений. Если устройство потеряно или заброшено, отзовите его сейчас, пока остальные
+          устройства бывают в сети: позже отзыв может уже не подтвердиться.
+        </Text>
+      )}
+
+      {device.revoke === null && !accepted && (
+        <Text tone="muted" className={s.line} data-testid="device-joining">
+          Подключается: {device.account === 'active' ? 'в списке устройств принято' : 'в список устройств ещё входит'}, в чатах
+          принято в {inChats} из {device.chats.length}. Вход подтверждают остальные устройства каждого чата, когда бывают в
+          сети.
+        </Text>
+      )}
+
+      {device.revoke !== null && (
+        <div className={s.status} data-testid="device-status" data-state={device.revoke}>
+          {device.revoke === 'pending' && (
+            <p>
+              Отзыв записан, но ещё не подтверждён везде. Там, где он не подтверждён, устройство пока может писать. Отзыв
+              подтверждает большинство устройств базы, в каждой своё: им нужно побывать в сети.
+            </p>
+          )}
+          <ul>
+            <Text as="li" tone={tone(device.account)} size="s" data-testid="device-account" data-state={device.account}>
+              Список моих устройств — {revokeLabel(device.account)}
+            </Text>
+            {device.chats.map((chat) => (
+              <Text as="li" tone={tone(chat.state)} size="s" key={chat.id} data-testid="device-chat" data-state={chat.state}>
+                Чат {chat.peer === null ? 'без собеседника' : 'с ' + (chat.name || shortAddress(chat.peer))} — {revokeLabel(chat.state)}
+              </Text>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {children}
+    </Card>
+  )
+}

@@ -1,0 +1,89 @@
+/* Цвета второстепенного текста, выделения и счётчика внутри строки идут через свои переменные:
+   выбранная строка меняет их разом, и вложенным частям не надо знать, выбрана ли она */
+.root {
+  --item-muted: var(--color-text-muted);
+  --item-accent: var(--color-accent);
+  --item-opacity: 1;
+
+  display: flex;
+  gap: var(--space-m);
+  align-items: center;
+  width: 100%;
+  height: var(--size-list-item);
+  padding: 0 var(--space-m);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.root:hover {
+  background: var(--color-hover);
+}
+
+.selected,
+.selected:hover {
+  --item-muted: var(--color-on-selected);
+  --item-accent: var(--color-on-selected);
+  --item-opacity: 0.85;
+  --counter-bg: var(--color-on-selected);
+  --counter-text: var(--color-selected);
+
+  background: var(--color-selected);
+  color: var(--color-on-selected);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aside {
+  flex: none;
+  color: var(--item-muted);
+  font-size: var(--font-size-xs);
+  opacity: var(--item-opacity);
+}
+
+.subtitle {
+  flex: 1;
+  min-width: 0;
+  color: var(--item-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: var(--item-opacity);
+}
+
+.note {
+  color: var(--item-muted);
+  font-weight: var(--font-weight-normal);
+  font-size: var(--font-size-xs);
+  opacity: var(--item-opacity);
+}
+
+/* В выбранной строке выделение тускнеет ещё раз поверх своей строки: так «Вы:» читается тише самого сообщения */
+.accent {
+  color: var(--item-accent);
+  opacity: var(--item-opacity);
+}

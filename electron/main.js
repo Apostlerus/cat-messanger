@@ -1,0 +1,449 @@
+// Главный процесс Electron. Он посредник: создаёт окно, запускает фоновый процесс на Bare
+// и пересылает между ними запросы и события. Чатов, сети и диска с перепиской здесь нет.
+//
+// Кроме пересылки у него одна своя обязанность: хранить секрет личности.
+// Секрет шифруется защищённым хранилищем системы (safeStorage, в Windows это DPAPI)
+// и лежит файлом в папке данных. Окну секрет не выдаётся никогда.
+//
+// При первом запуске секрета ещё нет: человек выбирает в окне, создать новую личность
+// или подключить это устройство к уже существующей (см. «первый запуск» ниже).
+//
+// Запуск: npm start
+// Второй экземпляр на этом же компьютере: npm start -- --name b
+const { app, BrowserWindow, ipcMain, clipboard, safeStorage, dialog, nativeTheme } = require('electron')
+const path = require('path')
+const fs = require('fs')
+const os = require('os')
+const { spawn, spawnSync } = require('child_process')
+const Sidecar = require('bare-sidecar')
+const FramedStream = require('framed-stream')
+const pkg = require('../package.json')
+
+// Установщик Windows (Squirrel) при установке, обновлении и удалении запускает приложение с особым
+// флагом и ждёт, что оно быстро завершится. Окно в это время не открывается. Ярлыки в меню «Пуск»
+// и на рабочем столе ставит и убирает Update.exe, который установщик кладёт рядом с папкой приложения.
+// Обычный запуск возвращает false
+//
+// Имя пакета установщика: по нему названы папка программы в %LOCALAPPDATA% и запись в списке
+// установленных программ. То же имя стоит в forge.config.js
+const PACKAGE_ID = pkg.name.replace(/-/g, '_')
+
+// Значок в списке установленных программ. Установщик умеет ставить его только одним способом:
+// скачать из сети по адресу, записанному при сборке. Мессенджер при установке в сеть не ходит,
+// поэтому значок кладёт само приложение: файл app.ico рядом с Update.exe (увидев его, установщик
+// ничего не скачивает) и путь к нему в записи о программе
+function programIcon(root, install) {
+  const icon = path.join(root, 'app.ico')
+  if (!install) return fs.rmSync(icon, { force: true })
+  fs.copyFileSync(path.join(__dirname, '..', 'build', 'icon.ico'), icon)
+  const reg = path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'reg.exe')
+  const key = ['HKCU', 'Software', 'Microsoft', 'Windows', 'CurrentVersion', 'Uninstall', PACKAGE_ID].join(path.sep)
+  spawnSync(reg, ['add', key, '/v', 'DisplayIcon', '/t', 'REG_SZ', '/d', icon, '/f'], { stdio: 'ignore', windowsHide: true })
+}
+
+function squirrelRun() {
+  if (process.platform !== 'win32' || !app.isPackaged) return false
+  const flag = process.argv[1]
+  if (!['--squirrel-install', '--squirrel-updated', '--squirrel-uninstall', '--squirrel-obsolete'].includes(flag)) return false
+  if (flag === '--squirrel-obsolete') {
+    app.quit()
+    return true
+  }
+  const root = path.resolve(path.dirname(process.execPath), '..')
+  const update = path.join(root, 'Update.exe')
+  const action = flag === '--squirrel-uninstall' ? '--removeShortcut' : '--createShortcut'
+  try {
+    programIcon(root, flag !== '--squirrel-uninstall')
+  } catch {}
+  try {
+    const child = spawn(update, [action, path.basename(process.execPath)], { detached: true, stdio: 'ignore' })
+    child.on('error', () => app.quit())
+    child.on('close', () => app.quit())
+  } catch {
+    app.quit()
+  }
+  return true
+}
+
+const installerRun = squirrelRun()
+
+// --name <имя>        отдельная папка данных, чтобы запустить несколько экземпляров
+// --bootstrap <узлы>  свои узлы DHT «хост:порт,хост:порт» вместо общей сети (для самопроверки)
+// --hidden            окно не показывать (для самопроверки)
+// --selftest          принимать команды самопроверки от запустившего процесса
+// --late-ms <мс>      на сколько сообщение должно быть старше соседних, чтобы считаться опоздавшим
+//                     (по умолчанию минута; самопроверка ставит меньше, чтобы не ждать)
+// --silent-ms <мс>    через сколько молчания своё устройство считается заброшенным
+//                     (по умолчанию 14 дней; самопроверка ставит секунды)
+function readArgs(argv) {
+  const args = { name: 'a', bootstrap: '', hidden: false, selftest: false, lateMs: '', silentMs: '' }
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--name') args.name = String(argv[++i] || '')
+    else if (argv[i] === '--bootstrap') args.bootstrap = String(argv[++i] || '')
+    else if (argv[i] === '--late-ms') args.lateMs = String(argv[++i] || '')
+    else if (argv[i] === '--silent-ms') args.silentMs = String(argv[++i] || '')
+    else if (argv[i] === '--hidden') args.hidden = true
+    else if (argv[i] === '--selftest') args.selftest = true
+  }
+  if (!/^[a-z0-9_-]{1,32}$/i.test(args.name)) {
+    console.error('Имя экземпляра: латинские буквы, цифры, «-» и «_», не длиннее 32 знаков')
+    process.exit(2)
+  }
+  return args
+}
+
+const args = readArgs(process.argv.slice(app.isPackaged ? 1 : 2))
+
+// В разработке данные лежат в папке проекта, а не в AppData: так их видно и легко удалить.
+// У установленного приложения — в профиле пользователя, в той его части, которая не переезжает
+// на другие компьютеры (в Windows это %LOCALAPPDATA%): ключ устройства привязан к этому компьютеру,
+// и два компьютера с одним ключом писали бы в базы от имени одного устройства.
+// Папка названа не по названию приложения: программ с названием «Messenger» много
+const DATA_FOLDER = 'messenger-p2p-data'
+const dataDir = app.isPackaged
+  ? path.join(process.env.LOCALAPPDATA || app.getPath('appData'), DATA_FOLDER, args.name)
+  : path.join(__dirname, '..', '.data', 'app-' + args.name)
+// При служебном запуске установщика папок не создаём: приложение сразу завершится
+if (!installerRun) fs.mkdirSync(dataDir, { recursive: true })
+app.setPath('userData', path.join(dataDir, 'electron'))
+// По этому имени Windows связывает окно с ярлыком, который поставил установщик
+if (app.isPackaged && process.platform === 'win32') app.setAppUserModelId('com.squirrel.' + PACKAGE_ID + '.' + pkg.productName)
+
+const secretFile = path.join(dataDir, 'identity.secret')
+// Заготовка подключаемого устройства: его ключ есть, ответа от первого устройства ещё нет
+const pendingFile = path.join(dataDir, 'identity.pending')
+const WORKER = path.join(__dirname, '..', 'worker', 'main.js')
+const SHUTDOWN_TIMEOUT = 8000
+
+// Команды, которые окно может передать ядру. Служебные (boot, secret.create, pair.*, shutdown) сюда не входят
+const WINDOW_METHODS = new Set([
+  'profile',
+  'profile.rename',
+  'contacts.rename',
+  'peers',
+  'chats.list',
+  'chats.create',
+  'chats.join',
+  'chats.invite',
+  'feed.read',
+  'feed.seen',
+  'msg.send',
+  'picture.send',
+  'picture.read',
+  'devices.list',
+  'devices.attest',
+  'devices.revoke',
+  'devices.rename'
+])
+
+function log(line) {
+  console.log('[msgr:' + args.name + '] ' + line)
+}
+
+// Имя, которым устройство назовёт себя в списке «Мои устройства». Потом его можно сменить в окне
+const deviceName = (args.name === 'a' ? os.hostname() : os.hostname() + ' (' + args.name + ')').slice(0, 64)
+
+let win = null
+let worker = null
+let pipe = null
+let nextId = 1
+const pending = new Map()
+let started = null
+let quitting = false
+// starting — идёт запуск; choose — личности нет, человек выбирает; pairing — устройство ждёт ответа
+// от первого; ready — ядро запущено
+let stage = 'starting'
+let profile = null
+
+const toWindow = (message) => {
+  if (win && !win.isDestroyed()) win.webContents.send('event', message)
+}
+
+// ------------------------------------------------------------------ фоновый процесс
+
+function startWorker() {
+  worker = new Sidecar(WORKER, [path.join(dataDir, 'core'), args.bootstrap, args.lateMs], {
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
+  // Вывод фонового процесса идёт в общий журнал
+  worker.stdout.on('data', (data) => process.stdout.write(data))
+  worker.stderr.on('data', (data) => process.stderr.write(data))
+
+  pipe = new FramedStream(worker)
+  pipe.on('data', (data) => {
+    let message = null
+    try {
+      message = JSON.parse(data.toString())
+    } catch {
+      return
+    }
+    if (message.event) {
+      if (message.event === 'warning') log('предупреждение ядра: ' + message.data.text)
+      toWindow(message)
+      return
+    }
+    const request = pending.get(message.id)
+    if (!request) return
+    pending.delete(message.id)
+    if (message.error) request.reject(new Error(message.error))
+    else request.resolve(message.result)
+  })
+  pipe.on('error', () => {})
+
+  worker.on('exit', (code) => {
+    for (const request of pending.values()) request.reject(new Error('Фоновый процесс завершился'))
+    pending.clear()
+    worker = null
+    if (quitting) return
+    log('фоновый процесс завершился сам, код ' + code)
+    toWindow({ event: 'fatal', data: { text: 'Фоновый процесс завершился (код ' + code + '). Перезапустите приложение.' } })
+  })
+}
+
+// Запрос к ядру
+function call(method, params = {}) {
+  if (worker === null) return Promise.reject(new Error('Фоновый процесс не запущен'))
+  const id = nextId++
+  const reply = new Promise((resolve, reject) => pending.set(id, { resolve, reject }))
+  pipe.write(JSON.stringify({ id, method, params }))
+  return reply
+}
+
+// ------------------------------------------------------------------ секрет личности
+
+const readSealed = (file) => safeStorage.decryptString(fs.readFileSync(file))
+
+function writeSealed(file, text) {
+  // Сначала во временный файл: если запись оборвётся, испорченного секрета не останется
+  const tmp = file + '.tmp'
+  fs.writeFileSync(tmp, safeStorage.encryptString(text))
+  fs.renameSync(tmp, file)
+}
+
+async function bootWith(secret) {
+  profile = await call('boot', { secret, deviceName, silentAfter: Number(args.silentMs) || 0 })
+  stage = 'ready'
+  log('адрес ' + profile.address)
+  selftestSend({ event: 'booted', profile })
+}
+
+// Запускает фоновый процесс. Если секрет уже есть, сразу запускает и ядро;
+// если нет, ядро ждёт выбора человека в окне
+async function start() {
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('Защищённое хранилище системы недоступно: хранить ключ личности негде')
+  }
+  startWorker()
+  if (fs.existsSync(secretFile)) await bootWith(readSealed(secretFile))
+  else stage = fs.existsSync(pendingFile) ? 'pairing' : 'choose'
+}
+
+// ------------------------------------------------------------------ первый запуск
+
+// Что показать окну: выбор, ожидание ответа (вместе с запросом) или обычную работу
+async function setupState() {
+  if (stage !== 'pairing') return { stage }
+  return { stage, request: await call('pair.request', { pending: readSealed(pendingFile) }) }
+}
+
+//   create   новая личность на этом устройстве
+//   pair     это второе устройство: создать его ключ и показать запрос
+//   finish   ответ первого устройства получен: собрать секрет и запустить ядро
+//   cancel   передумал подключать: вернуться к выбору
+async function setup(action, payload) {
+  await started
+  if (action === 'state') return setupState()
+  if (stage === 'ready') throw new Error('Личность на этом устройстве уже есть')
+
+  if (action === 'create' && stage === 'choose') {
+    const secret = await call('secret.create')
+    writeSealed(secretFile, secret)
+    log('создана новая личность')
+    await bootWith(secret)
+  } else if (action === 'pair' && stage === 'choose') {
+    const created = await call('pair.create')
+    writeSealed(pendingFile, created.pending)
+    stage = 'pairing'
+  } else if (action === 'finish' && stage === 'pairing') {
+    const secret = await call('pair.finish', { pending: readSealed(pendingFile), response: String(payload.response || '') })
+    writeSealed(secretFile, secret)
+    fs.rmSync(pendingFile, { force: true })
+    log('устройство подключено к существующей личности')
+    await bootWith(secret)
+  } else if (action === 'cancel' && stage === 'pairing') {
+    fs.rmSync(pendingFile, { force: true })
+    stage = 'choose'
+  } else {
+    throw new Error('Сейчас это действие недоступно')
+  }
+  return setupState()
+}
+
+// Действия первого запуска идут по одному: двойное нажатие не создаст две личности
+let setupQueue = Promise.resolve()
+ipcMain.handle('setup', (evt, action, payload) => {
+  const run = setupQueue.then(() => setup(String(action), payload || {}))
+  setupQueue = run.catch(() => {})
+  return run.then(
+    (result) => ({ ok: true, result }),
+    (err) => ({ ok: false, error: err.message })
+  )
+})
+
+// ------------------------------------------------------------------ окно
+
+ipcMain.handle('info', () => ({ name: args.name, version: pkg.version }))
+
+// Ответ всегда объект { ok, ... }: так текст ошибки доходит до окна без обёрток Electron
+ipcMain.handle('rpc', async (evt, method, params) => {
+  try {
+    if (!WINDOW_METHODS.has(method)) throw new Error('Неизвестная команда: ' + method)
+    await started
+    if (stage !== 'ready') throw new Error('На этом устройстве ещё нет личности')
+    return { ok: true, result: await call(method, params || {}) }
+  } catch (err) {
+    return { ok: false, error: err.message }
+  }
+})
+
+ipcMain.handle('copy', (evt, text) => clipboard.writeText(String(text)))
+
+async function createWindow() {
+  win = new BrowserWindow({
+    width: 1040,
+    height: 720,
+    minWidth: 720,
+    minHeight: 480,
+    show: !args.hidden,
+    title: 'Messenger: ' + args.name,
+    icon: path.join(__dirname, '..', 'build', 'icon.ico'),
+    // Цвет окна до загрузки страницы: под тему системы. Свою тему страница ставит сама
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#17212b' : '#ffffff',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      sandbox: true,
+      nodeIntegration: false,
+      contextIsolation: true,
+      // Скрытое окно самопроверки должно рисоваться, иначе снимок будет пустым
+      backgroundThrottling: !args.hidden
+    }
+  })
+  win.setMenuBarVisibility(false)
+
+  // Окно показывает только свою страницу: никаких переходов и новых окон
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (evt) => evt.preventDefault())
+
+  // Ошибки страницы пишем в общий журнал, иначе их не видно
+  win.webContents.on('console-message', (evt) => {
+    if (evt.level === 'error') {
+      log('ошибка в окне: ' + evt.message)
+      selftestSend({ event: 'window-error', text: evt.message })
+    }
+  })
+  win.webContents.on('preload-error', (evt, file, err) => log('ошибка preload: ' + err.message))
+
+  await win.loadFile(path.join(__dirname, '..', 'renderer', 'dist', 'index.html'))
+  // Скрытое окно кадров само не рисует, и анимация в нём застывает на первом кадре: меню на снимке
+  // было бы прозрачным. Поэтому в скрытом окне анимации выключены, снимок показывает готовый вид
+  if (args.hidden) {
+    await win.webContents.insertCSS('*, *::before, *::after { animation: none !important; transition: none !important; }')
+  }
+}
+
+// ------------------------------------------------------------------ самопроверка
+
+// С флагом --selftest запустивший процесс (scripts/selftest.js) управляет окном:
+// выполняет в нём код, снимает его и закрывает приложение. Команда window — для опыта с настоящим окном
+// (.data/probe/window.js). В собранном приложении этого нет.
+function selftestSend(message) {
+  if (args.selftest && process.send) process.send(message)
+}
+
+// Сколько разных цветов на снимке (смотрим каждую 53-ю точку). У пустого окна цвет один
+function countColors(image) {
+  const bitmap = image.getBitmap()
+  const colors = new Set()
+  for (let i = 0; i + 3 < bitmap.length && colors.size < 256; i += 4 * 53) {
+    colors.add((bitmap[i] << 16) | (bitmap[i + 1] << 8) | bitmap[i + 2])
+  }
+  return colors.size
+}
+
+function listenSelftest() {
+  if (!args.selftest || app.isPackaged || !process.send) return
+  process.on('message', async (message) => {
+    const reply = (data) => process.send({ id: message.id, ...data })
+    try {
+      if (message.cmd === 'eval') {
+        reply({ ok: true, value: await win.webContents.executeJavaScript(message.code, true) })
+      } else if (message.cmd === 'shot') {
+        const image = await win.webContents.capturePage(undefined, { stayHidden: true })
+        fs.writeFileSync(message.file, image.toPNG())
+        reply({ ok: true, value: { ...image.getSize(), colors: countColors(image) } })
+      } else if (message.cmd === 'window') {
+        // Для опыта с настоящим окном: выбрать его, снять выбор, свернуть, вернуть — и что о нём знает система
+        if (message.action === 'focus') win.focus()
+        else if (message.action === 'blur') win.blur()
+        else if (message.action === 'minimize') win.minimize()
+        else if (message.action === 'restore') win.restore()
+        reply({ ok: true, value: { focused: win.isFocused(), visible: win.isVisible(), minimized: win.isMinimized() } })
+      } else if (message.cmd === 'quit') {
+        reply({ ok: true })
+        app.quit()
+      } else {
+        reply({ ok: false, error: 'Неизвестная команда самопроверки' })
+      }
+    } catch (err) {
+      reply({ ok: false, error: err.message })
+    }
+  })
+}
+
+// ------------------------------------------------------------------ запуск и выход
+
+// Один экземпляр на одну папку данных. Второй с другим --name запускается без помех
+if (installerRun) {
+  // Служебный запуск установщика: ярлыки поставлены или убраны, приложение завершается само
+} else if (!app.requestSingleInstanceLock()) {
+  console.error('Экземпляр «' + args.name + '» уже запущен. Второй запускается с другим именем: npm start -- --name b')
+  app.exit(1)
+} else {
+  app.on('second-instance', () => {
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.focus()
+  })
+
+  app.whenReady().then(async () => {
+    listenSelftest()
+    started = start()
+    try {
+      await started
+      await createWindow()
+      // profile есть, только если личность на этом устройстве уже была
+      selftestSend({ event: 'ready', stage, profile })
+    } catch (err) {
+      log('запуск не удался: ' + err.message)
+      selftestSend({ event: 'failed', text: err.message })
+      if (!args.hidden) dialog.showErrorBox('Messenger не запустился', err.message)
+      app.quit()
+    }
+  })
+
+  app.on('window-all-closed', () => app.quit())
+
+  // Перед выходом даём ядру закрыть хранилища: иначе последние записи могут не дойти до диска
+  app.on('before-quit', (evt) => {
+    if (quitting || worker === null) return
+    quitting = true
+    evt.preventDefault()
+    const done = new Promise((resolve) => worker.once('exit', resolve))
+    const timeout = new Promise((resolve) => setTimeout(resolve, SHUTDOWN_TIMEOUT))
+    call('shutdown').catch(() => {})
+    Promise.race([done, timeout]).then(() => {
+      if (worker !== null) worker.kill()
+      app.quit()
+    })
+  })
+}

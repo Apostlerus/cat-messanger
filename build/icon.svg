@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Значок приложения: облачко сообщения, внутри два узла, соединённые напрямую.
+       Из него scripts/icon.js делает build/icon.ico: npm run icon -->
+  <defs>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5bb8f5"/>
+      <stop offset="1" stop-color="#2a79d8"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="58" fill="url(#back)"/>
+  <path fill="#ffffff" d="M84 62h88a32 32 0 0 1 32 32v46a32 32 0 0 1-32 32h-52l-38 30c-4 3-9 0-8-5l5-27a32 32 0 0 1-27-31V94a32 32 0 0 1 32-32z"/>
+  <path fill="none" stroke="#2a79d8" stroke-width="9" stroke-linecap="round" d="M102 117h52"/>
+  <circle cx="100" cy="117" r="13" fill="#2a79d8"/>
+  <circle cx="156" cy="117" r="13" fill="#2a79d8"/>
+</svg>

@@ -1,0 +1,71 @@
+import { useState, type FormEvent } from 'react'
+import { ChatAvatar, chatTitle, renameContact, type ChatInfo } from '@/entities/chat'
+import { CopyButton } from '@/shared/clipboard'
+import { useAction } from '@/shared/lib'
+import { Button, Code, Dialog, DialogActions, ErrorText, Field, Input, Label, Text } from '@/shared/ui'
+import s from './ContactDialog.module.css'
+
+interface Props {
+  chat: ChatInfo
+  // Можно ли менять подпись: с отозванного устройства нельзя
+  canEdit: boolean
+  onClose: () => void
+}
+
+// Сведения о собеседнике: адрес, как он называет себя, и подпись, которую ему даёт владелец устройства
+export function ContactDialog({ chat, canEdit, onClose }: Props) {
+  const [value, setValue] = useState(chat.contactName)
+  const { busy, error, run } = useAction()
+  const address = chat.peer ?? ''
+
+  const submit = (evt: FormEvent) => {
+    evt.preventDefault()
+    run(() => renameContact(address, value), onClose)
+  }
+
+  return (
+    <Dialog title="Собеседник" onClose={onClose}>
+      <div className={s.card}>
+        <ChatAvatar chat={chat} size={64} />
+        <div className={s.cardText}>
+          <Text as="div" weight="bold" className={s.title} data-testid="contact-title">
+            {chatTitle(chat)}
+          </Text>
+          <Text as="div" tone="muted" data-testid="contact-own-name" data-name={chat.peerName}>
+            {chat.peerName === '' ? 'Сам себя пока никак не назвал' : 'Называет себя: «' + chat.peerName + '»'}
+          </Text>
+        </div>
+      </div>
+
+      <Label>Адрес</Label>
+      <Code data-testid="contact-address">{address}</Code>
+      <Text tone="muted">Имя ничего не доказывает: назваться можно как угодно. Отличает человека только адрес, сверяйте его.</Text>
+
+      <form onSubmit={submit}>
+        <Field
+          label="Ваша подпись"
+          htmlFor="contact-name-input"
+          hint="Подпись стоит в списке чатов вместо имени и адреса. Её видят только ваши устройства, собеседник о ней не узнаёт. Пустое поле убирает подпись."
+        >
+          <Input
+            block
+            id="contact-name-input"
+            data-testid="contact-name-input"
+            value={value}
+            maxLength={64}
+            disabled={!canEdit}
+            placeholder={chat.peerName === '' ? 'Например, Саша' : chat.peerName}
+            onChange={(evt) => setValue(evt.target.value)}
+          />
+        </Field>
+        {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
+        <DialogActions>
+          <CopyButton text={address} label="Скопировать адрес" />
+          <Button type="submit" data-testid="contact-name-submit" disabled={busy || !canEdit}>
+            Сохранить
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  )
+}

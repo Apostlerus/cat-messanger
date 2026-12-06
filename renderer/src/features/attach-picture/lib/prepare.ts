@@ -1,0 +1,112 @@
+// Подготовка выбранного файла к отправке.
+//
+// Хранит и передаёт картинки ядро (core/pictures.js). Окно делает то, чего ядро не умеет:
+// открывает картинку, узнаёт её размеры в точках и при необходимости уменьшает.
+import { type PictureDraft } from '@/entities/message'
+
+// Какие файлы можно выбрать. WebP принимается, но уходит уже как JPEG
+export const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'
+const TYPES = ACCEPT.split(',')
+
+// Столько принимает ядро (core/chat.js, MAX_IMAGE_BYTES)
+const MAX_BYTES = 8 * 1024 * 1024
+// Файл больше этого окно даже не открывает
+const MAX_SOURCE = 64 * 1024 * 1024
+// Длинная сторона после уменьшения, в точках
+const MAX_SIDE = 2048
+// PNG крупнее этого уходит как JPEG: так отправляются снимки с камеры, сохранённые в PNG
+const PNG_LIMIT = 2 * 1024 * 1024
+const JPEG_QUALITY = 0.85
+
+// Картинка, подготовленная к отправке
+export interface PreparedPicture extends PictureDraft {
+  // Размер в байтах после подготовки
+  size: number
+  // Адрес data: для предпросмотра
+  url: string
+  // Картинку пришлось уменьшить
+  reduced: boolean
+}
+
+const FAILED = 'Картинку не удалось обработать'
+
+function draw(bitmap: ImageBitmap, width: number, height: number, background: string | null): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d')
+  if (context === null) throw new Error(FAILED)
+  // У JPEG прозрачности нет: под прозрачные места кладётся белый лист
+  if (background !== null) {
+    context.fillStyle = background
+    context.fillRect(0, 0, width, height)
+  }
+  context.drawImage(bitmap, 0, 0, width, height)
+  return canvas
+}
+
+const encode = (canvas: HTMLCanvasElement, mime: string, quality?: number) =>
+  new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => (blob === null ? reject(new Error(FAILED)) : resolve(blob)), mime, quality)
+  })
+
+// Байты строкой base64
+const toBase64 = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const url = String(reader.result)
+      resolve(url.slice(url.indexOf(',') + 1))
+    }
+    reader.onerror = () => reject(new Error('Файл не удалось прочитать'))
+    reader.readAsDataURL(blob)
+  })
+
+// Готовит выбранный файл к отправке.
+//
+// Всё, кроме GIF, перерисовывается заново. Заодно из файла уходят сведения, которые камера
+// и телефон пишут внутрь снимка: место съёмки, модель, время. Слишком большая картинка
+// при этом уменьшается. GIF идёт как есть: от перерисовки остался бы один кадр
+export async function preparePicture(file: File): Promise<PreparedPicture> {
+  if (!TYPES.includes(file.type)) throw new Error('Это не картинка. Подходят JPEG, PNG, WebP и GIF')
+  if (file.size > MAX_SOURCE) throw new Error('Файл больше 64 МБ: такие картинки не отправляются')
+
+  let bitmap: ImageBitmap
+  try {
+    bitmap = await createImageBitmap(file)
+  } catch {
+    throw new Error('Файл не открывается как картинка')
+  }
+
+  try {
+    let blob: Blob
+    let width = bitmap.width
+    let height = bitmap.height
+    let reduced = false
+
+    if (file.type === 'image/gif') {
+      if (file.size > MAX_BYTES) throw new Error('GIF больше 8 МБ не отправляется')
+      blob = file
+    } else {
+      const scale = Math.min(1, MAX_SIDE / Math.max(width, height))
+      reduced = scale < 1
+      width = Math.max(1, Math.round(width * scale))
+      height = Math.max(1, Math.round(height * scale))
+      // PNG остаётся PNG, пока он невелик: у снимков экрана так сохраняются чёткость и прозрачность
+      const png = file.type === 'image/png' ? await encode(draw(bitmap, width, height, null), 'image/png') : null
+      blob = png !== null && png.size <= PNG_LIMIT ? png : await encode(draw(bitmap, width, height, '#ffffff'), 'image/jpeg', JPEG_QUALITY)
+    }
+
+    if (blob.size > MAX_BYTES) throw new Error('Картинка и после сжатия больше 8 МБ')
+    const mime = blob.type
+    const data = await toBase64(blob)
+    return { data, mime, width, height, size: blob.size, url: 'data:' + mime + ';base64,' + data, reduced }
+  } finally {
+    bitmap.close()
+  }
+}
+
+// Картинка из буфера обмена, например снимок экрана. null — картинки там нет
+export function pictureFromClipboard(data: DataTransfer): File | null {
+  return Array.from(data.files).find((item) => item.type.startsWith('image/')) ?? null
+}

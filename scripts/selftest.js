@@ -1,0 +1,1548 @@
+// Самопроверка приложения на одном компьютере.
+//
+// Запускает экземпляры приложения без показа окна и проходит в их окнах тот же путь, что и человек.
+// Кнопки нажимаются и поля заполняются в настоящей странице; результат читается из неё же.
+// Проверяется вся цепочка: окно -> главный процесс -> процесс Bare -> ядро -> Hyperswarm и обратно.
+//
+// Проход 1, два экземпляра: первый запуск, адрес, новый чат, приглашение, вход, сообщения, перезапуск,
+// смайлики (шаг 8а), картинки (шаг 8б), имена и поиск (шаг 8в), непрочитанные (шаг 8г),
+// ночной режим и меню (шаг 8д).
+// Проход 2, три экземпляра (первое и второе устройство одного человека и собеседник):
+// подключение второго устройства, прежняя переписка на нём, работа без первого, напоминание
+// о молчащем устройстве, новый чат на обоих устройствах, отзыв через «Мои устройства».
+// Первое устройство в нём закрывают раньше времени, как чаще всего и делает человек: сразу после
+// выдачи ответа (шаг 11а) и до того, как вход второго устройства в чат закрепился (шаг 12а).
+//
+// Запуск: npm run selftest
+//   по умолчанию экземпляры ищут друг друга через свои, местные узлы DHT: интернет не нужен;
+//   npm run selftest -- --public   через общую сеть Holepunch, как в обычной работе.
+require('../core/guard')
+const { spawn } = require('child_process')
+const path = require('path')
+const fs = require('fs')
+const electron = require('electron') // из Node это путь к electron.exe
+const crypto = require('crypto')
+const createTestnet = require('hyperdht/testnet')
+const { encodeAddress } = require('../core/codec')
+const { createReport, sleep } = require('../test/helpers')
+
+const ROOT = path.join(__dirname, '..')
+const DATA = path.join(ROOT, '.data')
+const SHOTS = path.join(DATA, 'selftest')
+const TIMEOUT = 600000
+// Порог опоздания для самопроверки: две секунды вместо минуты, чтобы не ждать
+const LATE_MS = 2000
+// Порог молчания своего устройства во втором проходе: секунды вместо 14 дней
+const SILENT_MS = 12000
+const usePublic = process.argv.includes('--public')
+
+const q = (testId) => `document.querySelector('[data-testid="${testId}"]')`
+const sel = (selector) => `document.querySelector(${JSON.stringify(selector)})`
+const chatItem = (address) => `[data-testid="chat-item"][data-peer="${address}"]`
+// Строка под названием выбранного чата в списке
+const ACTIVE_PREVIEW = '[data-testid="chat-item"][data-active="true"] [data-testid="chat-preview"]'
+// Чужое (не это) устройство в окне «Мои устройства»
+const OTHER = '[data-testid="device-item"][data-current="false"]'
+
+// Один запущенный экземпляр приложения и управление его окном
+class Instance {
+  constructor(name, extra) {
+    this.name = name
+    this.errors = []
+    this.lines = []
+    this.pending = new Map()
+    this.nextId = 1
+
+    const env = { ...process.env }
+    delete env.ELECTRON_RUN_AS_NODE
+    const args = [ROOT, '--name', 'selftest-' + name, '--hidden', '--selftest', '--late-ms', String(LATE_MS), ...extra]
+    this.child = spawn(electron, args, { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
+    this.child.stdout.on('data', (data) => this.lines.push(data.toString('utf8')))
+    this.child.stderr.on('data', () => {})
+    this.exited = new Promise((resolve) => this.child.once('exit', resolve))
+
+    // booted: ядро запущено, личность есть. При первом запуске это происходит после выбора в окне
+    this.stage = null
+    this.booted = new Promise((resolve) => {
+      this.onBooted = resolve
+    })
+    // ready: окно открыто. Значение — профиль или null, если личности на устройстве ещё нет
+    this.ready = new Promise((resolve, reject) => {
+      this.child.on('message', (message) => {
+        if (message.event === 'booted') return this.onBooted(message.profile)
+        if (message.event === 'ready') {
+          this.stage = message.stage
+          return resolve(message.profile)
+        }
+        if (message.event === 'failed') return reject(new Error(message.text))
+        if (message.event === 'window-error') return this.errors.push(message.text)
+        const request = this.pending.get(message.id)
+        if (!request) return
+        this.pending.delete(message.id)
+        if (message.ok) request.resolve(message.value)
+        else request.reject(new Error(message.error))
+      })
+      this.exited.then((code) => reject(new Error('экземпляр ' + name + ' завершился, код ' + code)))
+    })
+    this.ready.catch(() => {})
+  }
+
+  command(message) {
+    const id = this.nextId++
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject })
+      this.child.send({ id, ...message })
+    })
+  }
+
+  // Выполняет код в странице окна
+  eval(code) {
+    return this.command({ cmd: 'eval', code })
+  }
+
+  // Ждёт, пока выражение в странице станет истинным, и возвращает его значение
+  async waitFor(code, what, timeout = 30000) {
+    const started = Date.now()
+    while (Date.now() - started < timeout) {
+      const value = await this.eval(code)
+      if (value) return value
+      await sleep(150)
+    }
+    throw new Error(this.name + ': не дождались — ' + what)
+  }
+
+  async click(testId) {
+    await this.waitFor(`(() => { const el = ${q(testId)}; return !!el && !el.disabled })()`, 'кнопка ' + testId)
+    await this.eval(`${q(testId)}.click()`)
+  }
+
+  // То же по произвольному селектору
+  async clickSel(selector, timeout = 30000) {
+    await this.waitFor(`(() => { const el = ${sel(selector)}; return !!el && !el.disabled })()`, 'кнопка ' + selector, timeout)
+    await this.eval(`${sel(selector)}.click()`)
+  }
+
+  // Есть ли сейчас в окне такой элемент
+  has(testId) {
+    return this.eval(`!!${q(testId)}`)
+  }
+
+  // Адрес, устройства, новый чат и остальное лежат в меню слева вверху: его открывают кнопкой, как человек
+  async openMenu() {
+    if (await this.has('menu')) return
+    await this.click('menu-button')
+    await this.waitFor(`!!${q('menu')}`, 'меню открыто')
+  }
+
+  async closeMenu() {
+    if (!(await this.has('menu'))) return
+    await this.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    await this.waitFor(`!${q('menu')}`, 'меню закрыто')
+  }
+
+  // Нажать пункт меню
+  async menu(testId) {
+    await this.openMenu()
+    await this.click(testId)
+  }
+
+  // Прочесть надпись из меню
+  async menuText(testId) {
+    await this.openMenu()
+    const text = await this.text(testId)
+    await this.closeMenu()
+    return text
+  }
+
+  // Окно самопроверки скрыто, а «прочитано» окно ставит, только когда в него смотрят: оно выбрано и его видно.
+  // Выбрано ли окно и видно ли его, проверка говорит странице сама
+  focus(on, visible = on) {
+    return this.eval(`(() => {
+      document.hasFocus = () => ${on ? 'true' : 'false'}
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${visible ? 'visible' : 'hidden'}' })
+      window.dispatchEvent(new Event('${on ? 'focus' : 'blur'}'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      return true
+    })()`)
+  }
+
+  // Чаты так, как они нарисованы в списке
+  chats() {
+    return this.eval(`[...document.querySelectorAll('[data-testid="chat-item"]')].map((el) => ({
+      peer: el.dataset.peer,
+      title: el.dataset.title,
+      shownTitle: el.querySelector('[data-testid="chat-item-title"]').textContent,
+      letters: el.querySelector('[data-testid="avatar"]').textContent,
+      unread: Number(el.dataset.unread),
+      badge: (el.querySelector('[data-testid="chat-unread"]') || {}).textContent || null,
+      preview: el.querySelector('[data-testid="chat-preview"]').textContent,
+      active: el.dataset.active === 'true',
+      twin: !!el.querySelector('[data-testid="chat-twin"]')
+    }))`)
+  }
+
+  // Устройства так, как они нарисованы в окне «Мои устройства»
+  devices() {
+    return this.eval(`[...document.querySelectorAll('[data-testid="device-item"]')].map((el) => ({
+      device: el.dataset.device,
+      name: el.querySelector('[data-testid="device-name"]').textContent,
+      current: el.dataset.current === 'true',
+      silent: el.dataset.silent === 'true',
+      accepted: el.dataset.accepted === 'true',
+      revoke: el.dataset.revoke,
+      account: el.dataset.account,
+      chats: [...el.querySelectorAll('[data-testid="device-chat"]')].map((c) => c.dataset.state).sort(),
+      status: (el.querySelector('[data-testid="device-status"]') || {}).textContent || '',
+      canRevoke: !!el.querySelector('[data-testid="device-revoke"]')
+    }))`)
+  }
+
+  // Ждёт, пока чужое устройство в окне «Мои устройства» не окажется в нужном состоянии
+  async waitDevice(test, what, timeout = 60000) {
+    const started = Date.now()
+    let last = null
+    while (Date.now() - started < timeout) {
+      last = (await this.devices()).find((d) => !d.current) || null
+      if (last !== null && test(last)) return last
+      await sleep(200)
+    }
+    throw new Error(this.name + ': не дождались — ' + what + ' (' + JSON.stringify(last) + ')')
+  }
+
+  // Вводит текст в поле так, чтобы React это заметил: через родной сеттер и событие input
+  async type(testId, text) {
+    await this.waitFor(`!!${q(testId)}`, 'поле ' + testId)
+    await this.eval(`(() => {
+      const el = ${q(testId)}
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(text)})
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+  }
+
+  text(testId) {
+    return this.waitFor(`(${q(testId)} || {}).textContent`, 'текст ' + testId)
+  }
+
+  // Сообщения так, как они нарисованы в ленте
+  messages() {
+    return this.eval(`[...document.querySelectorAll('[data-testid="message"]')].map((el) => ({
+      text: el.querySelector('[data-testid="message-text"]').textContent,
+      mine: el.dataset.mine === 'true',
+      late: el.dataset.late === 'true',
+      history: el.dataset.history === 'true',
+      fixed: el.dataset.fixed === 'true',
+      emojiOnly: el.dataset.emojiOnly === 'true',
+      picture: el.dataset.picture === 'true',
+      size: getComputedStyle(el.querySelector('[data-testid="message-text"]')).fontSize,
+      note: (el.querySelector('[data-testid="message-late"]') || {}).textContent || null
+    }))`)
+  }
+
+  // Ждёт, пока в ленте будет нарисовано сообщение с таким текстом
+  async waitMessage(text, { fixed = false } = {}, timeout = 40000) {
+    const started = Date.now()
+    while (Date.now() - started < timeout) {
+      const found = (await this.messages()).find((m) => m.text === text)
+      if (found && (!fixed || found.fixed)) return found
+      await sleep(150)
+    }
+    return null
+  }
+
+  async send(text) {
+    await this.type('composer-input', text)
+    await this.click('composer-send')
+  }
+
+  async shot(name) {
+    // Скрытое окно рисует кадры с задержкой: ждём, пока страница нарисует то, что сейчас в ней есть,
+    // иначе на снимок попадёт прежний кадр
+    await Promise.race([this.eval('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))'), sleep(3000)])
+    await sleep(400)
+    const file = path.join(SHOTS, name + '.png')
+    const info = await this.command({ cmd: 'shot', file })
+    return { file, ...info }
+  }
+
+  async quit() {
+    if (this.child.exitCode !== null) return
+    this.command({ cmd: 'quit' }).catch(() => {})
+    await this.exited
+  }
+}
+
+async function main() {
+  const report = createReport('Самопроверка приложения: чат на двоих, имена, второе устройство, отзыв')
+
+  // Каждый прогон начинается с чистых данных: личности создаются заново
+  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-p', 'selftest']) {
+    fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
+  }
+  fs.mkdirSync(SHOTS, { recursive: true })
+
+  const testnet = usePublic ? null : await createTestnet(3)
+  const net = usePublic ? [] : ['--bootstrap', testnet.bootstrap.map((n) => n.host + ':' + n.port).join(',')]
+  report.note(usePublic ? 'сеть: общая DHT Holepunch' : 'сеть: местные узлы DHT, интернет не нужен')
+
+  const running = new Set()
+  const launch = (name, extra = []) => {
+    const instance = new Instance(name, [...net, ...extra])
+    running.add(instance)
+    instance.exited.then(() => running.delete(instance))
+    // По умолчанию в окно «смотрят»: открытый чат считается прочитанным. Шаг 8г это выключает
+    instance.ready.then(() => instance.focus(true)).catch(() => {})
+    return instance
+  }
+  const killer = setTimeout(() => {
+    console.log('\nНе уложились в ' + TIMEOUT / 1000 + ' секунд, останавливаю')
+    for (const instance of running) instance.child.kill()
+    process.exit(1)
+  }, TIMEOUT)
+
+  const errors = []
+  const stop = async (instance) => {
+    await instance.quit()
+    errors.push(...instance.errors.map((text) => instance.name + ': ' + text))
+  }
+  // Первый запуск: личности на устройстве нет, окно предлагает выбор. Создаём новую
+  const create = async (instance) => {
+    await instance.ready
+    await instance.click('setup-create')
+    return instance.booted
+  }
+
+  try {
+    // ---------------------------------------------------------------
+    report.step('1. Первый запуск: создаётся личность, окно показывает адрес')
+    let a = launch('a')
+    const firstProfile = await create(a)
+    // Адрес лежит в меню. Пока профиль не загружен, на его месте стоит многоточие: ждём сам адрес
+    await a.openMenu()
+    const firstAddress = await a
+      .waitFor(`(() => { const t = (${q('my-address')} || {}).textContent || ''; return t.length === 52 && t })()`, 'адрес в окне')
+      .catch(() => '')
+    await a.closeMenu()
+    report.check('экземпляр А запустился, окно открылось', true)
+    report.check('в меню показан адрес из 52 знаков', firstAddress.length === 52 && firstAddress === firstProfile.address, firstAddress)
+    report.check('секрет личности лежит зашифрованным файлом', fs.existsSync(path.join(DATA, 'app-selftest-a', 'identity.secret')))
+    const secretBytes = fs.readFileSync(path.join(DATA, 'app-selftest-a', 'identity.secret'))
+    report.check('в файле секрета нет открытого текста', !secretBytes.toString('latin1').includes('mnemonic'))
+    await stop(a)
+
+    report.step('2. Перезапуск: личность и устройство те же')
+    a = launch('a')
+    const profileA = await a.ready
+    report.check('адрес после перезапуска тот же', profileA.address === firstAddress)
+    report.check('ключ устройства тот же', profileA.device === firstProfile.device)
+
+    // ---------------------------------------------------------------
+    report.step('3. Второй экземпляр со своим именем и своей папкой данных')
+    let b = launch('b')
+    const profileB = await create(b)
+    report.check('экземпляр Б запустился рядом с А', true)
+    report.check('у него своя личность', profileB.address !== profileA.address && profileB.address.length === 52)
+
+    // ---------------------------------------------------------------
+    report.step('4. Б создаёт чат с адресом А и получает приглашение')
+    await b.menu('new-chat-button')
+    await b.type('new-chat-address', profileA.address)
+    await b.click('new-chat-submit')
+    const invite = await b.text('invite-text')
+    report.check('окно Б показало приглашение из 104 знаков', invite.length === 104)
+    await b.click('dialog-close')
+    const stateB = await b.waitFor(`(${q('chat-state')} || { dataset: {} }).dataset.state`, 'состояние чата у Б')
+    report.check('чат у Б открыт, писать можно сразу', stateB === 'ready')
+    report.check('пока А не вошёл, Б видит приглашение в чате', (await b.text('chat-invite')) === invite)
+
+    // ---------------------------------------------------------------
+    report.step('5. А вставляет приглашение и входит в чат')
+    await a.menu('join-button')
+    await a.type('join-invite', invite)
+    await a.click('join-submit')
+    const joined = await a
+      .waitFor(`(${q('chat-state')} || { dataset: {} }).dataset.state === 'ready'`, 'вход А в чат', 60000)
+      .catch(() => false)
+    report.check('А нашёл Б через Hyperswarm и вошёл в чат по справке', joined === true)
+
+    // ---------------------------------------------------------------
+    report.step('6. Сообщения в обе стороны')
+    await a.send('Привет! Это А.')
+    const atB = await b.waitMessage('Привет! Это А.')
+    report.check('сообщение А нарисовано в ленте Б как чужое', atB !== null && atB.mine === false)
+    await b.send('Привет, А. Это Б.')
+    const atA = await a.waitMessage('Привет, А. Это Б.')
+    report.check('сообщение Б нарисовано в ленте А как чужое', atA !== null && atA.mine === false)
+    const fixedA = await a.waitMessage('Привет! Это А.', { fixed: true })
+    const fixedB = await b.waitMessage('Привет, А. Это Б.', { fixed: true })
+    report.check('оба сообщения закреплены (у своих стоит ✓✓)', fixedA !== null && fixedB !== null)
+    const shotA = await a.shot('1-a-chat')
+    const shotB = await b.shot('1-b-chat')
+    report.check('снимок окна А не пустой', shotA.colors > 8, shotA.width + '×' + shotA.height + ', цветов ' + shotA.colors)
+    report.check('снимок окна Б не пустой', shotB.colors > 8, shotB.width + '×' + shotB.height + ', цветов ' + shotB.colors)
+
+    // ---------------------------------------------------------------
+    report.step('7. Перезапуск без собеседника: переписка читается с диска')
+    await stop(a)
+    await stop(b)
+    a = launch('a')
+    await a.ready
+    await a.click('chat-item')
+    const restored = await a.waitMessage('Привет, А. Это Б.')
+    const feedA = (await a.messages()).map((m) => (m.mine ? 'я: ' : 'он: ') + m.text)
+    report.check('лента А после перезапуска на месте', restored !== null && feedA.length === 2, feedA.join('  /  '))
+
+    // ---------------------------------------------------------------
+    report.step('8. Писали порознь: лента по приходу и подпись опоздавшего')
+    await a.send('А пишет, пока Б не в сети')
+    const pending = await a.waitMessage('А пишет, пока Б не в сети')
+    report.check('сообщение без собеседника в ленте есть, но не закреплено (✓)', pending !== null && !pending.fixed)
+    await stop(a)
+
+    await sleep(LATE_MS + 1500) // Б пишет заметно позже
+    b = launch('b')
+    await b.ready
+    await b.click('chat-item')
+    await b.waitMessage('Привет, А. Это Б.')
+    await b.send('Б пишет позже, пока А не в сети')
+    await b.waitMessage('Б пишет позже, пока А не в сети')
+
+    a = launch('a')
+    await a.ready
+    await a.click('chat-item')
+    const lateAtB = await b.waitMessage('А пишет, пока Б не в сети', { fixed: true }, 60000)
+    await a.waitMessage('Б пишет позже, пока А не в сети', { fixed: true }, 60000)
+    const endB = (await b.messages()).map((m) => m.text)
+    const endA = (await a.messages()).map((m) => m.text)
+    report.check(
+      'у Б написанное раньше сообщение А встало в конец ленты, прочитанное не сдвинулось',
+      endB.join('|') === 'Привет! Это А.|Привет, А. Это Б.|Б пишет позже, пока А не в сети|А пишет, пока Б не в сети',
+      endB.join('  /  ')
+    )
+    report.check(
+      'у А своё сообщение осталось на месте, сообщение Б встало в конец',
+      endA.join('|') === 'Привет! Это А.|Привет, А. Это Б.|А пишет, пока Б не в сети|Б пишет позже, пока А не в сети',
+      endA.join('  /  ')
+    )
+    report.check('у Б опоздавшему подписано время написания', lateAtB !== null && lateAtB.late && /написано \d\d:\d\d/.test(lateAtB.note || ''), (lateAtB && lateAtB.note) || '')
+    const lateAtA = (await a.messages()).filter((m) => m.late)
+    report.check('у А опоздавших нет: сообщение Б написано позже', lateAtA.length === 0)
+    const shotLate = await b.shot('2-b-late')
+    await a.shot('2-a-late')
+    report.check('снимок окна Б с опоздавшим сообщением не пустой', shotLate.colors > 8, 'цветов ' + shotLate.colors)
+
+    // ---------------------------------------------------------------
+    report.step('8а. Смайлики: панель у поля ввода, вставка в место курсора, крупный вид')
+    const composed = (app) => app.eval(`${q('composer-input')}.value`)
+    const emojiItem = (emoji) => `[data-testid="emoji-item"][data-emoji="${emoji}"]`
+    const emojiTab = (group) => `[data-testid="emoji-tab"][data-group="${group}"]`
+    const panelOpen = (app) => app.has('emoji-panel')
+    const panelClosed = (app) => app.waitFor(`!${q('emoji-panel')}`, 'панель смайликов закрыта', 5000).catch(() => false)
+    const codes = (text) => [...text].map((c) => c.codePointAt(0).toString(16)).join(' ')
+
+    report.check('панель смайликов закрыта, пока её не открыли', (await panelOpen(a)) === false)
+    await a.click('emoji-button')
+    await a.waitFor(`!!${q('emoji-panel')}`, 'панель смайликов')
+    const emojiTabs = await a.eval(`document.querySelectorAll('[data-testid="emoji-tab"]').length`)
+    const emojiShown = await a.eval(`document.querySelectorAll('[data-testid="emoji-item"]').length`)
+    report.check('в панели шесть разделов, открыт первый', emojiTabs === 6 && emojiShown > 40, 'разделов ' + emojiTabs + ', смайликов в первом ' + emojiShown)
+
+    // Живую мышь проверка не двигает. Смотрим то, от чего зависит фокус: кнопка панели отменяет нажатие мышью,
+    // поэтому поле ввода остаётся в работе и курсор в нём не сбивается
+    const keepsFocus = await a.eval(`(() => {
+      const evt = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      ${sel(emojiItem('😀'))}.dispatchEvent(evt)
+      return evt.defaultPrevented && !!${q('emoji-panel')}
+    })()`)
+    report.check('кнопка панели отменяет нажатие мышью: фокус остаётся в поле ввода', keepsFocus === true)
+
+    await a.type('composer-input', 'Договорились')
+    await a.clickSel(emojiItem('😀'))
+    report.check('смайлик встал в конец набранного, панель осталась открытой', (await composed(a)) === 'Договорились😀' && (await panelOpen(a)), await composed(a))
+    await a.eval(`${q('composer-input')}.setSelectionRange(0, 0)`)
+    await a.clickSel(emojiTab('people'))
+    await a.clickSel(emojiItem('👍'))
+    const caretAt = await a.eval(`${q('composer-input')}.selectionStart`)
+    report.check(
+      'смайлик из другого раздела встал туда, где стоял курсор, курсор теперь сразу за ним',
+      (await composed(a)) === '👍Договорились😀' && caretAt === '👍'.length,
+      (await composed(a)) + ', курсор на ' + caretAt
+    )
+    const shotEmoji = await a.shot('2-a-emoji')
+    report.check('снимок окна А с открытой панелью не пустой', shotEmoji.colors > 8, 'цветов ' + shotEmoji.colors)
+
+    await a.click('composer-send')
+    const mixedAtB = await b.waitMessage('👍Договорились😀')
+    report.check('текст со смайликами дошёл до Б теми же знаками и нарисован обычным размером', mixedAtB !== null && !mixedAtB.emojiOnly, mixedAtB ? mixedAtB.size : '')
+    report.check('после отправки панель закрылась, поле пустое', (await panelClosed(a)) === true && (await composed(a)) === '')
+
+    await a.click('emoji-button')
+    await a.clickSel(emojiTab('symbols'))
+    await a.clickSel(emojiItem('🔥'))
+    await a.clickSel(emojiItem('🔥'))
+    await a.click('composer-send')
+    const bigAtB = await b.waitMessage('🔥🔥')
+    report.check(
+      'сообщение из одних смайликов нарисовано у Б крупно',
+      bigAtB !== null && bigAtB.emojiOnly && mixedAtB !== null && parseFloat(bigAtB.size) > parseFloat(mixedAtB.size),
+      bigAtB ? bigAtB.size + ' против ' + (mixedAtB ? mixedAtB.size : '?') : ''
+    )
+    const previewB = await b.waitFor(`(${sel(ACTIVE_PREVIEW)} || {}).textContent === '🔥🔥'`, 'смайлики в списке чатов', 10000).catch(() => false)
+    report.check('в списке чатов у Б последним сообщением стоят те же смайлики', previewB === true)
+
+    // Сердце состоит из двух знаков: самого сердца и признака цветного вида. Берём его таким, каким оно лежит в панели
+    await b.click('emoji-button')
+    await b.clickSel(emojiTab('symbols'))
+    const heart = await b.eval(`document.querySelector('[data-testid="emoji-item"]').dataset.emoji`)
+    await b.clickSel('[data-testid="emoji-item"]')
+    await b.click('composer-send')
+    const heartAtA = await a.waitMessage(heart)
+    report.check(
+      'составной смайлик дошёл до А целым и считается одним',
+      heartAtA !== null && heartAtA.emojiOnly && [...heart].length === 2,
+      'знаки ' + codes(heart)
+    )
+    await b.send('😀😀😀😀')
+    const fourAtA = await a.waitMessage('😀😀😀😀')
+    report.check('четыре смайлика подряд — уже обычный размер', fourAtA !== null && !fourAtA.emojiOnly, fourAtA ? fourAtA.size : '')
+    await a.shot('2-a-emoji-feed')
+
+    await a.click('emoji-button')
+    await a.waitFor(`!!${q('emoji-panel')}`, 'панель смайликов')
+    await a.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    const closedByKey = await panelClosed(a)
+    await a.click('emoji-button')
+    await a.waitFor(`!!${q('emoji-panel')}`, 'панель смайликов')
+    await a.eval(`${q('feed')}.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
+    const closedByClick = await panelClosed(a)
+    report.check('панель закрывается клавишей Esc и нажатием мимо неё', closedByKey === true && closedByClick === true, 'Esc: ' + closedByKey + ', мимо: ' + closedByClick)
+
+    await stop(a)
+    await stop(b)
+    a = launch('a')
+    await a.ready
+    await a.click('chat-item')
+    const keptBig = await a.waitMessage('🔥🔥')
+    const keptHeart = await a.waitMessage(heart)
+    report.check(
+      'после перезапуска смайлики читаются с диска теми же знаками',
+      keptBig !== null && keptBig.emojiOnly && keptHeart !== null && (await a.waitMessage('👍Договорились😀')) !== null
+    )
+    await stop(a)
+
+    // ---------------------------------------------------------------
+    report.step('8б. Картинки: выбор файла, отправка, показ у собеседника')
+    const MARK = 'PLACE-AND-CAMERA-MARK'
+    // Значок картинки в списке чатов: рамка и признак цветного вида
+    const FRAME = '\u{1F5BC}\u{FE0F}'
+    // Файл рисуется в самой странице и кладётся в поле выбора: окно выбора файла проверка открыть не может.
+    // Дальше всё идёт тем же путём, что и у человека. Возвращает сведения об исходном файле
+    //   flat    PNG 800×600 из двух цветов: по ним видно, что до собеседника дошли те же точки
+    //   camera  JPEG 3000×2000, внутри, как у снимка с камеры, лежат сведения о съёмке (метка MARK)
+    //   noise   PNG 1600×1200 из шума: несколько мегабайт
+    //   gif     GIF в одну точку
+    //   text    текстовый файл
+    //   broken  файл с расширением картинки и мусором внутри
+    const FILES = `
+      const two = (width, height) => {
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')
+        ctx.fillStyle = '#1e88e5'
+        ctx.fillRect(0, 0, width, height)
+        ctx.fillStyle = '#ffb300'
+        ctx.fillRect(width / 4, height / 4, width / 2, height / 2)
+        return canvas
+      }
+      const blobOf = (canvas, type) => new Promise((done) => canvas.toBlob(done, type, 0.9))
+      const make = {
+        flat: async () => new File([await blobOf(two(800, 600), 'image/png')], 'flat.png', { type: 'image/png' }),
+        camera: async () => {
+          const jpeg = new Uint8Array(await (await blobOf(two(3000, 2000), 'image/jpeg')).arrayBuffer())
+          // Блок сведений о съёмке (Exif) сразу за началом файла, как его пишет камера
+          const body = [0x45, 0x78, 0x69, 0x66, 0, 0, 0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...new TextEncoder().encode('${MARK}')]
+          const exif = new Uint8Array([0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 255, ...body])
+          return new File([jpeg.slice(0, 2), exif, jpeg.slice(2)], 'camera.jpg', { type: 'image/jpeg' })
+        },
+        noise: async () => {
+          const canvas = document.createElement('canvas')
+          canvas.width = 1600
+          canvas.height = 1200
+          const ctx = canvas.getContext('2d')
+          const image = ctx.createImageData(1600, 1200)
+          for (let i = 0; i < image.data.length; i++) image.data[i] = i % 4 === 3 ? 255 : Math.floor(Math.random() * 256)
+          ctx.putImageData(image, 0, 0)
+          return new File([await blobOf(canvas, 'image/png')], 'noise.png', { type: 'image/png' })
+        },
+        gif: async () =>
+          new File(
+            [new Uint8Array([71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 128, 0, 0, 255, 255, 255, 0, 0, 0, 33, 249, 4, 0, 0, 0, 0, 0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0, 59])],
+            'dot.gif',
+            { type: 'image/gif' }
+          ),
+        text: async () => new File(['просто текст'], 'note.txt', { type: 'text/plain' }),
+        broken: async () => new File([new Uint8Array(500).fill(7)], 'broken.png', { type: 'image/png' })
+      }
+      const sha = async (bytes) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('')
+      const about = async (file) => {
+        const bytes = new Uint8Array(await file.arrayBuffer())
+        return { size: bytes.length, hash: await sha(bytes), marked: new TextDecoder('latin1').decode(bytes).includes('${MARK}') }
+      }
+    `
+    const attach = (app, kind) =>
+      app.eval(`(async () => {
+        ${FILES}
+        const file = await make.${kind}()
+        const transfer = new DataTransfer()
+        transfer.items.add(file)
+        const input = ${q('picture-input')}
+        input.files = transfer.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+        return about(file)
+      })()`)
+    const draftOf = (app) =>
+      app.eval(`(() => {
+        const el = ${q('picture-draft')}
+        if (!el) return null
+        const img = el.querySelector('img')
+        return {
+          mime: el.dataset.mime,
+          width: Number(el.dataset.width),
+          height: Number(el.dataset.height),
+          size: Number(el.dataset.size),
+          reduced: el.dataset.reduced === 'true',
+          preview: img.complete ? img.naturalWidth + 'x' + img.naturalHeight : null
+        }
+      })()`)
+    const waitDraft = async (app) => {
+      await app.waitFor(`(() => { const el = ${q('picture-draft')}; return !!el && el.querySelector('img').complete })()`, 'картинка над полем ввода', 20000).catch(() => false)
+      return draftOf(app)
+    }
+    const noDraft = (app) => app.waitFor(`!${q('picture-draft')}`, 'картинка убрана', 10000).catch(() => false)
+    // Картинка в сообщении с таким текстом: как она нарисована и какие в ней точки
+    const pictureOf = (app, text) =>
+      app.eval(`(() => {
+        const el = [...document.querySelectorAll('[data-testid="message"][data-picture="true"]')]
+          .reverse()
+          .find((m) => m.querySelector('[data-testid="message-text"]').textContent === ${JSON.stringify(text)})
+        if (!el) return null
+        const box = el.querySelector('[data-testid="message-picture"]')
+        const img = box.querySelector('img')
+        const out = {
+          mine: el.dataset.mine === 'true',
+          state: box.dataset.state,
+          mime: box.dataset.mime,
+          declared: box.dataset.width + 'x' + box.dataset.height,
+          shown: box.clientWidth + 'x' + box.clientHeight,
+          note: (box.querySelector('[data-testid="picture-note"]') || {}).textContent || null,
+          natural: null,
+          center: null,
+          corner: null
+        }
+        if (img && img.complete && img.naturalWidth > 0) {
+          out.natural = img.naturalWidth + 'x' + img.naturalHeight
+          const canvas = document.createElement('canvas')
+          canvas.width = img.naturalWidth
+          canvas.height = img.naturalHeight
+          const ctx = canvas.getContext('2d')
+          ctx.drawImage(img, 0, 0)
+          const at = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3).join(',')
+          out.center = at(canvas.width >> 1, canvas.height >> 1)
+          out.corner = at(2, 2)
+        }
+        return out
+      })()`)
+    const waitPicture = async (app, text, test, timeout = 40000) => {
+      const started = Date.now()
+      let last = null
+      while (Date.now() - started < timeout) {
+        last = await pictureOf(app, text)
+        if (last !== null && test(last)) return last
+        await sleep(200)
+      }
+      return last
+    }
+    const shownWhole = (p) => p.state === 'ready' && p.natural !== null
+    // Байты картинки так, как их отдаёт окну ядро этого экземпляра
+    const storedOf = (app, text) =>
+      app.eval(`(async () => {
+        ${FILES}
+        const id = ${q('chat')}.dataset.chatId
+        const page = (await window.bridge.request('feed.read', { id, limit: 100, before: null })).result
+        const entry = page.entries.filter((m) => m.image !== null && m.text === ${JSON.stringify(text)}).pop()
+        if (!entry) return null
+        const reply = await window.bridge.request('picture.read', { id, pos: entry.pos })
+        if (!reply.ok || reply.result === null) return null
+        const bytes = Uint8Array.from(atob(reply.result.data), (c) => c.charCodeAt(0))
+        return { mime: reply.result.mime, declared: entry.image.size, ...(await about(new Blob([bytes]))) }
+      })()`)
+    const previewIs = (app, text) =>
+      app.waitFor(`(${sel(ACTIVE_PREVIEW)} || {}).textContent === ${JSON.stringify(text)}`, 'строка в списке чатов', 10000).catch(() => false)
+    const sendOff = (app) => app.eval(`${q('composer-send')}.disabled === true`)
+    const chatError = (app) => app.waitFor(`(${q('chat-error')} || {}).textContent`, 'сообщение об ошибке', 10000).catch(() => '')
+
+    a = launch('a')
+    b = launch('b')
+    await a.ready
+    await b.ready
+    await a.click('chat-item')
+    await b.click('chat-item')
+    await a.waitMessage('🔥🔥')
+    await b.waitMessage('🔥🔥')
+    report.check('кнопка картинки есть, выбранной картинки нет', (await a.has('picture-button')) && !(await a.has('picture-draft')))
+
+    const flatFile = await attach(a, 'flat')
+    const flatDraft = await waitDraft(a)
+    report.check(
+      'выбранная картинка встала над полем ввода: PNG 800×600, не уменьшена, видна',
+      flatDraft !== null && flatDraft.mime === 'image/png' && flatDraft.width === 800 && flatDraft.height === 600 && !flatDraft.reduced && flatDraft.preview === '800x600',
+      JSON.stringify(flatDraft) + ', исходный файл ' + flatFile.size + ' байт'
+    )
+    report.check('с картинкой «Отправить» работает и без текста', (await sendOff(a)) === false)
+    await a.type('composer-input', 'Вид из окна')
+    const shotDraft = await a.shot('2-a-picture-draft')
+    report.check('снимок окна А с выбранной картинкой не пустой', shotDraft.colors > 8, 'цветов ' + shotDraft.colors)
+    await a.click('composer-send')
+    const ownPicture = await waitPicture(a, 'Вид из окна', shownWhole)
+    report.check(
+      'у А картинка с подписью стоит в ленте как своя и открывается с диска',
+      ownPicture !== null && shownWhole(ownPicture) && ownPicture.mine && ownPicture.natural === '800x600',
+      JSON.stringify(ownPicture)
+    )
+    report.check('после отправки полоска с картинкой убрана, поле пустое', (await noDraft(a)) === true && (await composed(a)) === '')
+
+    const atPeer = await waitPicture(b, 'Вид из окна', shownWhole)
+    report.check(
+      'у Б она нарисована чужой, с подписью, под неё отведено 320×240',
+      atPeer !== null && shownWhole(atPeer) && !atPeer.mine && atPeer.natural === '800x600' && atPeer.shown === '320x240' && atPeer.mime === 'image/png',
+      JSON.stringify(atPeer)
+    )
+    report.check(
+      'точки у Б те же, что нарисовал А: жёлтая середина, синий угол',
+      atPeer !== null && atPeer.center === '255,179,0' && atPeer.corner === '30,136,229',
+      atPeer ? 'середина ' + atPeer.center + ', угол ' + atPeer.corner : ''
+    )
+    report.check('в списке чатов у Б картинка с подписью', (await previewIs(b, FRAME + ' Вид из окна')) === true)
+
+    // Снимок с камеры: большой и со сведениями о съёмке внутри файла
+    const cameraFile = await attach(a, 'camera')
+    const cameraDraft = await waitDraft(a)
+    report.check(
+      'снимок 3000×2000 уменьшен до 2048×1365 и уходит как JPEG',
+      cameraDraft !== null && cameraDraft.reduced && cameraDraft.width === 2048 && cameraDraft.height === 1365 && cameraDraft.mime === 'image/jpeg',
+      JSON.stringify(cameraDraft) + ', исходный файл ' + cameraFile.size + ' байт'
+    )
+    await a.click('composer-send')
+    const cameraAtPeer = await waitPicture(b, '', shownWhole)
+    report.check(
+      'картинка без подписи дошла до Б в уменьшенном виде',
+      cameraAtPeer !== null && shownWhole(cameraAtPeer) && cameraAtPeer.natural === '2048x1365' && cameraAtPeer.mime === 'image/jpeg',
+      JSON.stringify(cameraAtPeer)
+    )
+    const cameraStored = await storedOf(b, '')
+    report.check(
+      'сведений о съёмке в дошедшем файле нет, хотя в исходном они были',
+      cameraFile.marked === true && cameraStored !== null && cameraStored.marked === false && cameraStored.size === cameraStored.declared,
+      cameraStored ? 'у Б ' + cameraStored.size + ' байт' : ''
+    )
+    report.check('в списке чатов без подписи стоит слово «Картинка»', (await previewIs(b, FRAME + ' Картинка')) === true && (await previewIs(a, 'Вы: ' + FRAME + ' Картинка')) === true)
+
+    // Большой PNG: уходит как JPEG. Заодно кнопка «Убрать»
+    const noiseFile = await attach(a, 'noise')
+    const noiseDraft = await waitDraft(a)
+    report.check(
+      'PNG в несколько мегабайт превращён в JPEG того же размера в точках',
+      noiseDraft !== null && noiseFile.size > 2 * 1024 * 1024 && noiseDraft.mime === 'image/jpeg' && noiseDraft.width === 1600 && !noiseDraft.reduced && noiseDraft.size < noiseFile.size,
+      noiseDraft ? 'было ' + noiseFile.size + ' байт, стало ' + noiseDraft.size : ''
+    )
+    await a.click('picture-remove')
+    report.check('«Убрать» снимает картинку, отправлять становится нечего', (await noDraft(a)) === true && (await sendOff(a)) === true)
+
+    // GIF не перерисовывается
+    const gifFile = await attach(b, 'gif')
+    const gifDraft = await waitDraft(b)
+    await b.type('composer-input', 'гифка')
+    await b.click('composer-send')
+    const gifAtPeer = await waitPicture(a, 'гифка', shownWhole)
+    const gifStored = await storedOf(a, 'гифка')
+    report.check(
+      'GIF от Б дошёл до А как есть, байт в байт',
+      gifDraft !== null && gifDraft.mime === 'image/gif' && gifAtPeer !== null && shownWhole(gifAtPeer) && gifStored !== null && gifStored.hash === gifFile.hash && gifStored.mime === 'image/gif',
+      gifStored ? gifStored.size + ' байт' : ''
+    )
+
+    // Не картинки
+    await attach(a, 'text')
+    const notPicture = await chatError(a)
+    report.check('текстовый файл не принимается, окно объясняет почему', /не картинка/.test(notPicture) && !(await a.has('picture-draft')), notPicture)
+    await attach(a, 'broken')
+    const notOpened = await a.waitFor(`/не открывается/.test((${q('chat-error')} || {}).textContent || '') && ${q('chat-error')}.textContent`, 'сообщение об ошибке', 10000).catch(() => '')
+    report.check('файл с мусором под видом картинки тоже', /не открывается/.test(notOpened) && !(await a.has('picture-draft')), notOpened)
+
+    // Вставка из буфера обмена
+    const pasted = await a.eval(`(async () => {
+      ${FILES}
+      const transfer = new DataTransfer()
+      transfer.items.add(await make.flat())
+      const evt = new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })
+      ${q('composer-input')}.dispatchEvent(evt)
+      return evt.defaultPrevented
+    })()`)
+    const pastedDraft = await waitDraft(a)
+    report.check('картинка из буфера обмена встаёт над полем так же, как выбранная', pasted === true && pastedDraft !== null && pastedDraft.width === 800, JSON.stringify(pastedDraft))
+    await a.click('picture-remove')
+    await noDraft(a)
+
+    // Крупный вид
+    const openZoom = `[...document.querySelectorAll('[data-testid="message-picture"] img')][0].click()`
+    await b.eval(openZoom)
+    const zoomed = await b
+      .waitFor(`(() => { const el = ${q('lightbox')}; return !!el && el.querySelector('img').naturalWidth })()`, 'картинка во всё окно', 10000)
+      .catch(() => 0)
+    const shotZoom = await b.shot('2-b-picture-zoom')
+    await b.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    const zoomClosedByKey = await b.waitFor(`!${q('lightbox')}`, 'крупный вид закрыт', 5000).catch(() => false)
+    await b.eval(openZoom)
+    await b.waitFor(`!!${q('lightbox')}`, 'картинка во всё окно', 5000).catch(() => false)
+    await b.click('lightbox')
+    const zoomClosedByClick = await b.waitFor(`!${q('lightbox')}`, 'крупный вид закрыт', 5000).catch(() => false)
+    report.check(
+      'нажатие на картинку открывает её во всё окно; закрывается клавишей Esc и нажатием',
+      zoomed === 800 && zoomClosedByKey === true && zoomClosedByClick === true && shotZoom.colors > 2,
+      'ширина ' + zoomed + ', Esc: ' + zoomClosedByKey + ', нажатие: ' + zoomClosedByClick
+    )
+
+    // Файл, который начинается как PNG, а дальше мусор: ядро его принимает (картинок оно не разбирает),
+    // а окно показать не может. Отправляем мимо окна, как это сделало бы изменённое приложение
+    const junk = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(900)]).toString('base64')
+    await a.eval(`window.bridge.request('picture.send', { id: ${q('chat')}.dataset.chatId, data: '${junk}', mime: 'image/png', width: 200, height: 100, text: 'битая' })`)
+    const unreadable = (p) => p.state === 'bad' && /не удалось прочитать/.test(p.note || '')
+    const junkAtA = await waitPicture(a, 'битая', unreadable, 20000)
+    const junkAtB = await waitPicture(b, 'битая', unreadable, 20000)
+    report.check(
+      'картинку, которая не открывается, оба окна так и подписывают; лента не ломается',
+      junkAtA !== null && unreadable(junkAtA) && junkAtB !== null && unreadable(junkAtB) && (await b.waitMessage('гифка')) !== null,
+      JSON.stringify(junkAtB)
+    )
+    const shotPictures = await b.shot('2-b-picture-feed')
+    report.check('снимок окна Б с картинками не пустой', shotPictures.colors > 8, 'цветов ' + shotPictures.colors)
+
+    await stop(a)
+    await stop(b)
+    b = launch('b')
+    await b.ready
+    await b.click('chat-item')
+    const keptPicture = await waitPicture(b, 'Вид из окна', shownWhole)
+    const alone = await b.menuText('peers')
+    report.check(
+      'после перезапуска Б один, без сети: полученные картинки открываются с диска',
+      keptPicture !== null && shownWhole(keptPicture) && keptPicture.center === '255,179,0' && alone === 'никого на связи',
+      alone
+    )
+    await stop(b)
+
+    // ---------------------------------------------------------------
+    report.step('8в. Имена: своё имя, подпись собеседника, поиск по чатам')
+    const short = (address) => address.slice(0, 6) + '…' + address.slice(-4)
+    const chatOf = async (app, address) => (await app.chats()).find((c) => c.peer === address) || null
+    const waitChat = async (app, address, test, timeout = 30000) => {
+      const started = Date.now()
+      let last = null
+      while (Date.now() - started < timeout) {
+        last = await chatOf(app, address)
+        if (last !== null && test(last)) return last
+        await sleep(150)
+      }
+      return last
+    }
+    const headTitle = (app) => app.eval(`(${q('chat-title')} || {}).textContent || ''`)
+    const dialogClosed = (app) => app.waitFor(`!${q('dialog')}`, 'окно закрыто', 10000).catch(() => false)
+
+    a = launch('a')
+    b = launch('b')
+    await a.ready
+    await b.ready
+    await a.click('chat-item')
+    await b.click('chat-item')
+    await a.waitMessage('гифка')
+    await b.waitMessage('гифка')
+
+    const plain = await chatOf(b, profileA.address)
+    report.check(
+      'пока имён нет, чат назван коротким адресом, в кружке два его первых знака',
+      plain !== null && plain.title === short(profileA.address) && plain.letters === profileA.address.slice(0, 2).toUpperCase(),
+      plain ? plain.title + ', в кружке «' + plain.letters + '»' : ''
+    )
+    report.check('в меню А написано, что имя не задано', (await a.menuText('my-name')) === 'Имя не задано')
+
+    await a.menu('my-name-button')
+    await a.type('my-name-input', 'x'.repeat(65))
+    await a.click('my-name-submit')
+    const tooLong = await a.text('dialog-error').catch(() => '')
+    report.check('имя длиннее 64 знаков окно не берёт и объясняет почему', /длиннее 64/.test(tooLong), tooLong)
+    await a.shot('2-a-name-dialog')
+    await a.type('my-name-input', '  Алиса   Кузнецова ')
+    await a.click('my-name-submit')
+    await dialogClosed(a)
+    const ownName = await a.menuText('my-name')
+    report.check('А назвал себя: имя стоит в меню, лишние пробелы убраны', ownName === 'Алиса Кузнецова', ownName)
+
+    const namedAtB = await waitChat(b, profileA.address, (c) => c.title === 'Алиса Кузнецова')
+    report.check(
+      'у Б чат назван именем А, в кружке первые буквы имени',
+      namedAtB !== null && namedAtB.title === 'Алиса Кузнецова' && namedAtB.letters === 'АК',
+      namedAtB ? namedAtB.title + ', в кружке «' + namedAtB.letters + '»' : ''
+    )
+    report.check('в шапке открытого чата у Б то же имя', (await headTitle(b)) === 'Алиса Кузнецова', await headTitle(b))
+
+    // Подпись: её даёт Б, и видит её только Б
+    await b.click('chat-info')
+    const ownShown = await b.text('contact-own-name')
+    const contactAddress = await b.text('contact-address')
+    report.check(
+      'сведения о собеседнике: как он называет себя и его полный адрес',
+      /Алиса Кузнецова/.test(ownShown) && contactAddress === profileA.address,
+      ownShown
+    )
+    await b.type('contact-name-input', 'Саша')
+    const shotContact = await b.shot('2-b-contact')
+    report.check('снимок сведений о собеседнике не пустой', shotContact.colors > 8, 'цветов ' + shotContact.colors)
+    await b.click('contact-name-submit')
+    await dialogClosed(b)
+    const labeled = await waitChat(b, profileA.address, (c) => c.title === 'Саша')
+    report.check(
+      'Б подписал собеседника по-своему: в списке и в шапке стоит подпись',
+      labeled !== null && labeled.title === 'Саша' && labeled.letters === 'С' && (await headTitle(b)) === 'Саша',
+      labeled ? labeled.title : ''
+    )
+    await b.menu('my-name-button')
+    await b.type('my-name-input', 'Борис')
+    await b.click('my-name-submit')
+    await dialogClosed(b)
+    const namedAtA = await waitChat(a, profileB.address, (c) => c.title === 'Борис')
+    report.check(
+      'Б назвал себя, А это видит; о подписи «Саша» А не знает, своё имя у него прежнее',
+      namedAtA !== null && namedAtA.title === 'Борис' && (await a.menuText('my-name')) === 'Алиса Кузнецова',
+      namedAtA ? namedAtA.title : ''
+    )
+
+    // Второй чат, сразу с подписью: без него искать не в чем
+    const unknown = encodeAddress(crypto.randomBytes(32))
+    await b.menu('new-chat-button')
+    await b.type('new-chat-address', unknown)
+    await b.type('new-chat-name', 'Вера')
+    await b.click('new-chat-submit')
+    await b.text('invite-text')
+    await b.click('dialog-close')
+    const vera = await waitChat(b, unknown, (c) => c.title === 'Вера')
+    report.check('новый чат создан сразу с подписью', vera !== null && vera.title === 'Вера' && (await b.chats()).length === 2)
+    const shotNames = await b.shot('2-b-names')
+    report.check('снимок окна Б с именами не пустой', shotNames.colors > 8, 'цветов ' + shotNames.colors)
+
+    const found = async (text) => {
+      await b.type('chat-search', text)
+      await sleep(250)
+      return (await b.chats()).map((c) => c.title)
+    }
+    const byLabel = await found('вер')
+    const byCase = await found('САША')
+    const byOwnName = await found('кузнец')
+    const byAddress = await found(profileA.address.slice(8, 20))
+    report.check(
+      'поиск отбирает чаты по подписи, по имени, которым назвался собеседник, и по адресу; регистр не важен',
+      byLabel.join() === 'Вера' && byCase.join() === 'Саша' && byOwnName.join() === 'Саша' && byAddress.join() === 'Саша',
+      [byLabel, byCase, byOwnName, byAddress].map((list) => list.join('+') || 'пусто').join(' / ')
+    )
+    const nothing = await found('такого нет')
+    report.check('если ничего не нашлось, окно так и пишет', nothing.length === 0 && (await b.has('chat-search-empty')))
+    await b.click('chat-search-clear')
+    await sleep(250)
+    report.check('крестик очищает поиск: оба чата на месте', (await b.chats()).length === 2 && (await b.eval(`${q('chat-search')}.value`)) === '')
+
+    // Двое названы одинаково: окно дописывает к имени адрес
+    await b.clickSel(chatItem(unknown))
+    await b.waitFor(`(${q('chat')} || { dataset: {} }).dataset.chatId === (${sel(chatItem(unknown))} || { dataset: {} }).dataset.chatId`, 'открыт второй чат')
+    await b.click('chat-info')
+    await b.type('contact-name-input', 'Саша')
+    await b.click('contact-name-submit')
+    await dialogClosed(b)
+    const twinB = await waitChat(b, unknown, (c) => c.twin)
+    const twinA = await chatOf(b, profileA.address)
+    report.check(
+      'два чата с одним именем различаются адресом, дописанным к имени',
+      twinB !== null && twinB.twin && twinA !== null && twinA.twin && twinB.shownTitle.includes(short(unknown)) && twinA.shownTitle.includes(short(profileA.address)),
+      twinB ? twinB.shownTitle + ' / ' + (twinA ? twinA.shownTitle : '') : ''
+    )
+    await b.click('chat-info')
+    await b.type('contact-name-input', 'Вера')
+    await b.click('contact-name-submit')
+    await dialogClosed(b)
+    await waitChat(b, unknown, (c) => c.title === 'Вера')
+
+    // Пустая подпись возвращает имя, которым человек назвался сам
+    await b.clickSel(chatItem(profileA.address))
+    await b.waitFor(`(${q('chat')} || { dataset: {} }).dataset.chatId === (${sel(chatItem(profileA.address))} || { dataset: {} }).dataset.chatId`, 'открыт первый чат')
+    await b.click('chat-info')
+    await b.type('contact-name-input', '')
+    await b.click('contact-name-submit')
+    await dialogClosed(b)
+    const unlabeled = await waitChat(b, profileA.address, (c) => c.title === 'Алиса Кузнецова')
+    report.check('пустая подпись снимает прежнюю: чат снова назван именем, которым назвался А', unlabeled !== null && unlabeled.title === 'Алиса Кузнецова')
+
+    await stop(a)
+    await stop(b)
+    b = launch('b')
+    await b.ready
+    await b.waitFor(`(${q('chat-list')} || { dataset: {} }).dataset.count === '2'`, 'список чатов после перезапуска')
+    const keptNames = (await b.chats()).map((c) => c.title).sort().join()
+    const keptOwn = await b.menuText('my-name')
+    report.check(
+      'после перезапуска Б один, без сети: имя собеседника, подпись и своё имя на месте',
+      keptNames === 'Алиса Кузнецова,Вера' && keptOwn === 'Борис',
+      keptNames + ' / ' + keptOwn
+    )
+
+    // ---------------------------------------------------------------
+    report.step('8г. Непрочитанные: кружок с числом у чата')
+    a = launch('a')
+    await a.ready
+    await a.click('chat-item')
+    await a.waitMessage('гифка')
+    // У Б открыт другой чат
+    await b.clickSel(chatItem(unknown))
+    // Второе сообщение набирают, пока первое ещё уходит: набранное не должно пропасть.
+    // Нажатие и набор идут одной командой, чтобы набор точно пришёлся на время отправки
+    await a.type('composer-input', 'непрочитанное раз')
+    await a.waitFor(`(() => { const el = ${q('composer-send')}; return !!el && !el.disabled })()`, 'кнопка отправки')
+    await a.eval(`(() => {
+      ${q('composer-send')}.click()
+      setTimeout(() => {
+        const el = ${q('composer-input')}
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, 'непрочитанное два')
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+      }, 0)
+      return true
+    })()`)
+    await a.waitMessage('непрочитанное раз')
+    await sleep(400)
+    const keptTyped = await a.eval(`${q('composer-input')}.value`)
+    report.check('текст, набранный, пока уходит предыдущее сообщение, остался в поле', keptTyped === 'непрочитанное два', '«' + keptTyped + '»')
+    await a.click('composer-send')
+    // Отправка не удалась: поле очищено заранее, поэтому набранное должно в него вернуться
+    await a.waitMessage('непрочитанное два')
+    await a.type('composer-input', 'д'.repeat(16385))
+    await a.click('composer-send')
+    const refusedLong = await a
+      .waitFor(`/длиннее/.test((${q('chat-error')} || {}).textContent || '') && ${q('chat-error')}.textContent`, 'отказ длинному сообщению', 10000)
+      .catch(() => '')
+    const keptLong = await a.eval(`${q('composer-input')}.value.length`)
+    report.check(
+      'слишком длинное сообщение не уходит, окно объясняет почему, набранное остаётся в поле',
+      /длиннее 16384/.test(refusedLong) && keptLong === 16385,
+      refusedLong + '; в поле ' + keptLong + ' знаков'
+    )
+    await a.type('composer-input', '')
+    const two = await waitChat(b, profileA.address, (c) => c.unread === 2, 40000)
+    report.check(
+      'чат не открыт: у него кружок с числом новых сообщений',
+      two !== null && two.unread === 2 && two.badge === '2',
+      two ? 'число ' + two.unread + ', в кружке ' + two.badge : ''
+    )
+    const quietB = await chatOf(b, unknown)
+    const quietA = await chatOf(a, profileB.address)
+    report.check('у чата без новых сообщений и у автора кружка нет', quietB !== null && quietB.badge === null && quietA !== null && quietA.badge === null)
+    const shotUnread = await b.shot('2-b-unread')
+    report.check('снимок окна Б с непрочитанными не пустой', shotUnread.colors > 8, 'цветов ' + shotUnread.colors)
+
+    await b.clickSel(chatItem(profileA.address))
+    await b.waitMessage('непрочитанное два')
+    const opened = await waitChat(b, profileA.address, (c) => c.unread === 0, 10000)
+    report.check('Б открыл чат: кружок пропал', opened !== null && opened.unread === 0 && opened.badge === null)
+
+    // В окно не смотрят: чат открыт, но сообщения человек не видел
+    await b.focus(false)
+    await a.send('пока Б отвернулся')
+    await b.waitMessage('пока Б отвернулся')
+    const away = await waitChat(b, profileA.address, (c) => c.unread === 1, 10000)
+    report.check('окно не выбрано: новое сообщение в открытом чате остаётся непрочитанным', away !== null && away.unread === 1 && away.badge === '1')
+    // Окно выбрано, но его не видно: свёрнуто или целиком закрыто другим окном
+    await b.focus(true, false)
+    await sleep(600)
+    const covered = await chatOf(b, profileA.address)
+    report.check('окно выбрано, но его не видно: сообщение по-прежнему непрочитанное', covered !== null && covered.unread === 1)
+    await b.focus(true)
+    const returned = await waitChat(b, profileA.address, (c) => c.unread === 0, 10000)
+    report.check('Б вернулся в окно: сообщение прочитано', returned !== null && returned.unread === 0)
+
+    await b.focus(false)
+    await a.send('перед перезапуском')
+    await b.waitMessage('перед перезапуском')
+    await waitChat(b, profileA.address, (c) => c.unread === 1, 10000)
+    await stop(b)
+    b = launch('b')
+    await b.ready
+    const keptUnread = await waitChat(b, profileA.address, (c) => c.unread === 1, 15000)
+    report.check('после перезапуска счётчик тот же: чат ещё не открывали', keptUnread !== null && keptUnread.unread === 1 && keptUnread.badge === '1')
+    await b.clickSel(chatItem(profileA.address))
+    const cleared8 = await waitChat(b, profileA.address, (c) => c.unread === 0, 10000)
+    report.check('открыли чат в рабочем окне: прочитано', cleared8 !== null && cleared8.unread === 0)
+
+    // ---------------------------------------------------------------
+    report.step('8д. Ночной режим и меню')
+    const themeOf = (app) => app.eval(`document.documentElement.dataset.theme`)
+    const bodyColor = (app) => app.eval(`getComputedStyle(document.body).backgroundColor`)
+    const themeBefore = await themeOf(a)
+    const colorBefore = await bodyColor(a)
+    await a.menu('theme-toggle')
+    const themeAfter = await themeOf(a)
+    const colorAfter = await bodyColor(a)
+    report.check(
+      'переключатель «Ночной режим» меняет тему и цвета окна',
+      ['light', 'dark'].includes(themeBefore) && ['light', 'dark'].includes(themeAfter) && themeAfter !== themeBefore && colorAfter !== colorBefore,
+      themeBefore + ' ' + colorBefore + ' -> ' + themeAfter + ' ' + colorAfter
+    )
+    report.check('меню после переключения остаётся открытым: в нём адрес и остальные пункты', (await a.has('menu')) && (await a.has('my-address')) && (await a.has('devices-button')))
+    const shotMenu = await a.shot('2-a-menu-' + themeAfter)
+    report.check('снимок окна А с открытым меню не пустой', shotMenu.colors > 8, 'цветов ' + shotMenu.colors)
+
+    await a.eval(`${q('menu')}.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
+    const menuClosedByClick = await a.waitFor(`!${q('menu')}`, 'меню закрыто', 5000).catch(() => false)
+    await a.openMenu()
+    await a.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    const menuClosedByKey = await a.waitFor(`!${q('menu')}`, 'меню закрыто', 5000).catch(() => false)
+    report.check('меню закрывается нажатием мимо него и клавишей Esc', menuClosedByClick === true && menuClosedByKey === true)
+    await a.shot('2-a-chat-' + themeAfter)
+
+    await stop(a)
+    a = launch('a')
+    await a.ready
+    await a.waitFor(`!!${q('chat-list')}`, 'окно после перезапуска')
+    report.check('после перезапуска тема та же: выбор запомнен на устройстве', (await themeOf(a)) === themeAfter, String(await themeOf(a)))
+    await a.menu('devices-button')
+    await a.waitFor(`!!${q('dialog')}`, 'окно «Мои устройства»')
+    await a.shot('2-a-devices-' + themeAfter)
+    await a.click('dialog-close')
+    await a.menu('theme-toggle')
+    await a.shot('2-a-menu-' + themeBefore)
+    await a.closeMenu()
+    report.check('обратное переключение возвращает прежнюю тему', (await themeOf(a)) === themeBefore)
+    await stop(a)
+    await stop(b)
+
+    report.step('9. Окна')
+    report.check('ошибок в окнах не было', errors.length === 0, errors.slice(0, 3).join(' | '))
+
+    // ===============================================================
+    // Проход 2: первое и второе устройство одного человека и собеседник
+    const firstPassErrors = errors.length
+    const silent = ['--silent-ms', String(SILENT_MS)]
+    const dataOf = (name, file) => path.join(DATA, 'app-selftest-' + name, file)
+    const stateIs = (state) => `(${q('chat-state')} || { dataset: {} }).dataset.state === '${state}'`
+    const addressShown = `(() => { const t = (${q('my-address')} || {}).textContent || ''; return t.length === 52 && t })()`
+
+    report.step('10. Первое устройство и собеседник переписываются до подключения второго')
+    let a1 = launch('a1', silent)
+    let p = launch('p', silent)
+    const profileA1 = await create(a1)
+    const profileP = await create(p)
+    await a1.menu('new-chat-button')
+    await a1.type('new-chat-address', profileP.address)
+    await a1.click('new-chat-submit')
+    const invite2 = await a1.text('invite-text')
+    await a1.click('dialog-close')
+    await p.menu('join-button')
+    await p.type('join-invite', invite2)
+    await p.click('join-submit')
+    await p.waitFor(stateIs('ready'), 'вход собеседника в чат', 60000)
+    await a1.send('Первое: пишу до второго устройства')
+    await p.waitMessage('Первое: пишу до второго устройства')
+    await p.send('Собеседник: отвечаю до второго устройства')
+    const before1 = await a1.waitMessage('Первое: пишу до второго устройства', { fixed: true })
+    const before2 = await p.waitMessage('Собеседник: отвечаю до второго устройства', { fixed: true })
+    report.check('переписка первого устройства с собеседником закреплена', before1 !== null && before2 !== null)
+    const nameA1 = await a1.menuText('my-device')
+    report.check('меню показывает имя этого устройства', nameA1.includes('selftest-a1'), nameA1)
+
+    // Имена: первое устройство называет себя и подписывает собеседника
+    await a1.menu('my-name-button')
+    await a1.type('my-name-input', 'Анна')
+    await a1.click('my-name-submit')
+    await a1.waitFor(`!${q('dialog')}`, 'окно имени закрыто', 10000).catch(() => false)
+    await a1.click('chat-info')
+    await a1.type('contact-name-input', 'Пётр')
+    await a1.click('contact-name-submit')
+    await a1.waitFor(`!${q('dialog')}`, 'окно сведений закрыто', 10000).catch(() => false)
+    const annaAtP = await p
+      .waitFor(`(${sel(chatItem(profileA1.address))} || { dataset: {} }).dataset.title === 'Анна'`, 'имя первого устройства у собеседника', 30000)
+      .catch(() => false)
+    report.check('первое устройство назвало себя и подписало собеседника; собеседник видит имя', annaAtP === true)
+
+    // ---------------------------------------------------------------
+    report.step('11. Второе устройство: «Это моё второе устройство», обмен строками')
+    let a2 = launch('a2', silent)
+    const emptyProfile = await a2.ready
+    const firstStage = await a2.waitFor(`(${q('setup')} || { dataset: {} }).dataset.stage`, 'экран первого запуска')
+    report.check('на новом устройстве личности нет, окно предлагает выбор', emptyProfile === null && firstStage === 'choose', firstStage)
+    await a2.click('setup-pair')
+    const firstRequest = await a2.text('pair-request')
+    report.check('новое устройство показало запрос из 53 знаков', firstRequest.length === 53, firstRequest)
+    report.check(
+      'до ответа на диске только заготовка устройства, личности нет',
+      fs.existsSync(dataOf('a2', 'identity.pending')) && !fs.existsSync(dataOf('a2', 'identity.secret'))
+    )
+
+    // Приложение закрыли, не дождавшись ответа: после запуска оно ждёт дальше с тем же запросом
+    await stop(a2)
+    a2 = launch('a2', silent)
+    await a2.ready
+    const sameRequest = await a2.text('pair-request').catch(() => '')
+    report.check('после перезапуска устройство ждёт ответа с тем же запросом', a2.stage === 'pairing' && sameRequest === firstRequest, a2.stage)
+
+    // «Назад» возвращает к выбору; новая попытка — новый ключ устройства
+    await a2.click('pair-cancel')
+    const backToChoice = await a2.waitFor(`(${q('setup')} || { dataset: {} }).dataset.stage === 'choose'`, 'возврат к выбору').catch(() => false)
+    report.check('«Назад» возвращает к выбору и убирает заготовку', backToChoice === true && !fs.existsSync(dataOf('a2', 'identity.pending')))
+    await a2.click('setup-pair')
+    const request = await a2.text('pair-request')
+    report.check('новая попытка показывает другой запрос', request.length === 53 && request !== firstRequest)
+
+    await a1.menu('devices-button')
+    await a1.click('device-add')
+    const warning = await a1.text('attest-warning').catch(() => '')
+    report.check(
+      'окно предупреждает: вставлять только запрос со своего экрана, показавшее его устройство получит все чаты',
+      /сами видите/.test(warning) && /все ваши чаты/.test(warning),
+      warning.slice(0, 60)
+    )
+    const shotAttest = await a1.shot('3-a1-attest')
+    report.check('снимок окна с предупреждением не пустой', shotAttest.colors > 8, 'цветов ' + shotAttest.colors)
+    await a1.type('attest-request', profileP.address)
+    await a1.click('attest-submit')
+    const notRequest = await a1.text('attest-error').catch(() => '')
+    report.check('адрес вместо запроса первое устройство не принимает', notRequest.length > 0, notRequest)
+    await a1.type('attest-request', request)
+    await a1.click('attest-submit')
+    const response = await a1.text('attest-response')
+    report.check('первое устройство выдало ответ', response.length > 500, response.length + ' знаков')
+
+    // Не тот текст в поле ответа: устройство остаётся ждать, окно объясняет
+    await a2.type('pair-response', request)
+    await a2.click('pair-submit')
+    const wrong = await a2.text('setup-error').catch(() => '')
+    report.check('на неверный ответ окно отвечает ошибкой и ждёт дальше', wrong.length > 0 && !fs.existsSync(dataOf('a2', 'identity.secret')), wrong)
+
+    await a2.type('pair-response', response)
+    const shotPairing = await a2.shot('3-a2-pairing')
+    report.check('снимок экрана подключения не пустой', shotPairing.colors > 8, 'цветов ' + shotPairing.colors)
+    // Первое устройство закрывают сразу после выдачи ответа: при проверке руками так чаще всего и бывает
+    await stop(a1)
+    await a2.click('pair-submit')
+    const profileA2 = await a2.booted
+    report.check('у второго устройства тот же адрес', profileA2.address === profileA1.address)
+    report.check('ключ устройства у него свой', profileA2.device !== profileA1.device && profileA2.device === (await a2.eval(`window.bridge.request('profile').then((r) => r.result.device)`)))
+    await a2.openMenu()
+    const addressA2 = await a2.waitFor(addressShown, 'адрес в окне второго устройства').catch(() => '')
+    await a2.closeMenu()
+    report.check('его меню показывает этот адрес', addressA2 === profileA1.address)
+    report.check(
+      'заготовка убрана, секрет устройства записан',
+      !fs.existsSync(dataOf('a2', 'identity.pending')) && fs.existsSync(dataOf('a2', 'identity.secret'))
+    )
+
+    // ---------------------------------------------------------------
+    report.step('11а. Первое устройство закрыли сразу после ответа: второе объясняет, чего ждёт')
+    const waitingNote = await a2.text('waiting-account').catch(() => '')
+    const listedChats = await a2.eval(`(${q('chat-list')} || { dataset: {} }).dataset.count`)
+    report.check(
+      'чатов на втором устройстве нет, и окно объясняет почему: список придёт с другого своего устройства',
+      /другого вашего устройства/.test(waitingNote) && listedChats === '0',
+      waitingNote.slice(0, 70)
+    )
+    const shotWaitingAccount = await a2.shot('3-a2-waiting')
+    report.check('снимок окна, ждущего первое устройство, не пустой', shotWaitingAccount.colors > 8, 'цветов ' + shotWaitingAccount.colors)
+    await a2.menu('devices-button')
+    const devicesNote = await a2.text('devices-waiting').catch(() => '')
+    report.check(
+      '«Мои устройства» тоже объясняют, а не показывают пустой список; подключать отсюда пока нельзя',
+      devicesNote.length > 0 && (await a2.devices()).length === 0 && !(await a2.has('device-add')),
+      devicesNote.slice(0, 70)
+    )
+    await a2.click('dialog-close')
+    await sleep(3000)
+    report.check('собеседник в сети, но помочь не может: объяснение на месте', await a2.has('waiting-account'))
+
+    // Собеседник уходит из сети, первое устройство возвращается
+    await stop(p)
+    a1 = launch('a1', silent)
+    await a1.ready
+    const gotAccount = await a2.waitFor(`!${q('waiting-account')}`, 'объяснение снято', 60000).catch(() => false)
+    report.check('первое устройство вернулось: объяснение пропало', gotAccount === true)
+
+    // ---------------------------------------------------------------
+    report.step('12. На втором устройстве тот же чат и прежняя переписка')
+    const adoptedTitle = await a2
+      .waitFor(`(${sel(chatItem(profileP.address))} || { dataset: {} }).dataset.title === 'Пётр'`, 'чат с подписью на втором устройстве', 60000)
+      .catch(() => false)
+    report.check('чат пришёл на второе устройство вместе с подписью собеседника', adoptedTitle === true)
+    await a2.openMenu()
+    const nameA2 = await a2.waitFor(`(${q('my-name')} || { dataset: {} }).dataset.name === 'Анна'`, 'своё имя на втором устройстве', 30000).catch(() => false)
+    await a2.closeMenu()
+    report.check('своё имя второе устройство узнало от первого', nameA2 === true)
+    // В это окно пока «не смотрят»: иначе открытый чат стал бы прочитанным сам собой и проверять было бы нечего
+    await a2.focus(false)
+    await a2.clickSel(chatItem(profileP.address), 60000)
+    const old1 = await a2.waitMessage('Первое: пишу до второго устройства', {}, 60000)
+    const old2 = await a2.waitMessage('Собеседник: отвечаю до второго устройства', {}, 60000)
+    const feedA2 = await a2.messages()
+    report.check(
+      'прежняя переписка видна в общем порядке базы',
+      feedA2.map((m) => m.text).join('|') === 'Первое: пишу до второго устройства|Собеседник: отвечаю до второго устройства',
+      feedA2.map((m) => m.text).join('  /  ')
+    )
+    report.check('сообщение первого устройства показано как своё, собеседника — как чужое', old1 !== null && old2 !== null && old1.mine && !old2.mine)
+    report.check('это история: опоздавшей она не помечена', feedA2.length === 2 && feedA2.every((m) => m.history && !m.late))
+    const unreadA2 = await a2
+      .waitFor(
+        `(() => { const el = ${sel(chatItem(profileP.address))}; return !!el && /отвечаю до второго/.test(el.querySelector('[data-testid="chat-preview"]').textContent) && el.dataset.unread })()`,
+        'прежняя переписка в списке чатов',
+        30000
+      )
+      .catch(() => null)
+    report.check('и непрочитанной не считается, хотя в окно не смотрели: человек читал её на первом устройстве', unreadA2 === '0', String(unreadA2))
+    await a2.focus(true)
+    const readyA2 = await a2.waitFor(stateIs('ready'), 'вход второго устройства в чат', 60000).catch(() => false)
+    report.check('второе устройство вошло в чат по справке', readyA2 === true)
+
+    // ---------------------------------------------------------------
+    report.step('12а. Собеседника нет в сети, первое устройство закрыли: вход второго не закреплён, работа не встаёт')
+    await a1.menu('devices-button')
+    const pendingJoin = await a1
+      .waitFor(
+        `(() => {
+          const el = ${sel(OTHER)}
+          const note = el && el.querySelector('[data-testid="device-joining"]')
+          return !!note && el.dataset.account === 'active' && /в 0 из 1/.test(note.textContent) && note.textContent
+        })()`,
+        'вход второго устройства ждёт собеседника',
+        60000
+      )
+      .catch(() => '')
+    report.check(
+      'пока собеседника нет в сети, вход второго устройства в чат не закреплён: окно пишет «Подключается»',
+      /Подключается/.test(pendingJoin),
+      pendingJoin.slice(0, 90)
+    )
+    // Голос за вход первое устройство отдаёт в течение секунды-двух после того, как его увидело
+    await sleep(5000)
+    await stop(a1)
+    p = launch('p', silent)
+    await p.ready
+    await p.click('chat-item')
+    await a2.send('Второе: первое закрыли раньше времени')
+    const early = await p.waitMessage('Второе: первое закрыли раньше времени', {}, 60000)
+    report.check('второе устройство пишет, собеседник получает: справку он проверил сам, без первого', early !== null && !early.mine)
+    const earlyFixed = await a2.waitMessage('Второе: первое закрыли раньше времени', { fixed: true }, 60000)
+    report.check('✓✓ появилось без первого устройства: голос за вход оно отдало до выключения, собеседник — после', earlyFixed !== null)
+    await a2.menu('devices-button')
+    const selfAccepted = await a2
+      .waitFor(`(${sel('[data-testid="device-item"][data-current="true"]')} || { dataset: {} }).dataset.accepted === 'true'`, 'вход закреплён', 30000)
+      .catch(() => false)
+    report.check('и «Подключается» у второго устройства пропало, хотя первого в сети нет', selfAccepted === true)
+    await a2.click('dialog-close')
+
+    // ---------------------------------------------------------------
+    report.step('12б. Первое устройство вернулось: «Мои устройства»')
+    a1 = launch('a1', silent)
+    await a1.ready
+    await a1.menu('devices-button')
+    const accepted = await a1.waitDevice((d) => d.accepted, 'второе устройство принято везде').catch(() => null)
+    report.check('первое устройство видит второе принятым: в списке устройств и в чате', accepted !== null)
+    const listA1 = await a1.devices()
+    report.check(
+      'в окне «Мои устройства» два устройства, своё помечено',
+      listA1.length === 2 && listA1.filter((d) => d.current).length === 1 && listA1.find((d) => d.current).device === profileA1.device,
+      listA1.map((d) => d.name + (d.current ? ' (это)' : '')).join('  /  ')
+    )
+
+    await a2.menu('devices-button')
+    await a2.click('device-rename')
+    await a2.type('device-rename-input', 'Ноутбук')
+    await a2.click('device-rename-submit')
+    const renamed = await a1.waitDevice((d) => d.name === 'Ноутбук', 'новое имя второго устройства').catch(() => null)
+    report.check('второе устройство назвало себя, первое видит новое имя', renamed !== null && renamed.device === profileA2.device)
+    await a2.click('dialog-close')
+    const shotDevices = await a1.shot('3-a1-devices')
+    report.check('снимок окна «Мои устройства» не пустой', shotDevices.colors > 8, 'цветов ' + shotDevices.colors)
+    await a1.click('dialog-close')
+
+    // ---------------------------------------------------------------
+    report.step('13. Первое устройство выключено: второе работает само')
+    await stop(a1)
+    await a2.send('Второе: первое устройство выключено')
+    const fromA2 = await p.waitMessage('Второе: первое устройство выключено')
+    report.check('сообщение второго устройства дошло до собеседника', fromA2 !== null && !fromA2.mine)
+    const fixedA2 = await a2.waitMessage('Второе: первое устройство выключено', { fixed: true })
+    report.check('у него ✓✓: порядок закреплён без первого устройства', fixedA2 !== null)
+    await p.send('Собеседник: вижу второе устройство')
+    const replyA2 = await a2.waitMessage('Собеседник: вижу второе устройство')
+    report.check('ответ собеседника пришёл на второе устройство', replyA2 !== null && !replyA2.mine && !replyA2.late)
+
+    // ---------------------------------------------------------------
+    report.step('14. Напоминание: первое устройство молчит дольше порога (' + SILENT_MS / 1000 + ' с вместо 14 дней)')
+    const reminder = await a2
+      .waitFor(`(${q('reminder')} || {}).textContent`, 'напоминание о молчащем устройстве', SILENT_MS + 30000)
+      .catch(() => '')
+    report.check('второе устройство напомнило о первом по имени', reminder.includes(nameA1), reminder)
+    report.check('у собеседника с одним устройством напоминаний нет', !(await p.has('reminder')))
+    await a2.click('reminder-open')
+    const silentA1 = await a2.waitDevice((d) => d.silent, 'молчащее устройство в списке', 15000).catch(() => null)
+    report.check(
+      'напоминание ведёт в «Мои устройства»: устройство помечено молчащим, рядом «Отозвать»',
+      silentA1 !== null && silentA1.device === profileA1.device && silentA1.canRevoke && silentA1.revoke === 'none'
+    )
+    const shotReminder = await a2.shot('4-a2-reminder')
+    report.check('снимок с напоминанием не пустой', shotReminder.colors > 8, 'цветов ' + shotReminder.colors)
+    await a2.click('dialog-close')
+
+    // ---------------------------------------------------------------
+    report.step('15. Первое устройство вернулось: напоминание снято, новый чат появляется на втором сам')
+    a1 = launch('a1', silent)
+    await a1.ready
+    const cleared = await a2.waitFor(`!${q('reminder')}`, 'напоминание снято', 60000).catch(() => false)
+    report.check('первое устройство вышло на связь, напоминание пропало', cleared === true)
+    await a1.clickSel(chatItem(profileP.address))
+    const caughtUp = await a1.waitMessage('Второе: первое устройство выключено', {}, 60000)
+    report.check('первое устройство получило написанное без него, сообщение второго показано как своё', caughtUp !== null && caughtUp.mine)
+
+    const stranger = encodeAddress(crypto.randomBytes(32))
+    await a1.menu('new-chat-button')
+    await a1.type('new-chat-address', stranger)
+    await a1.click('new-chat-submit')
+    await a1.text('invite-text')
+    await a1.click('dialog-close')
+    const adopted = await a2
+      .waitFor(`(${sel(chatItem(stranger))} || { dataset: {} }).dataset.state === 'ready'`, 'новый чат на втором устройстве', 60000)
+      .catch(() => false)
+    report.check('чат, созданный на первом устройстве, сам появился на втором и готов к работе', adopted === true)
+    const chatsA2 = await a2.eval(`document.querySelectorAll('[data-testid="chat-item"]').length`)
+    report.check('на втором устройстве теперь два чата', chatsA2 === 2, String(chatsA2))
+
+    // ---------------------------------------------------------------
+    report.step('16. Отзыв при выключенном втором устройстве: записан и ждёт подтверждения')
+    await stop(a2)
+    await a1.menu('devices-button')
+    await a1.clickSel(OTHER + ' [data-testid="device-revoke"]')
+    await a1.click('device-revoke-confirm')
+    const waiting = await a1
+      .waitDevice((d) => d.revoke === 'pending' && d.chats.includes('revoked'), 'отзыв записан и подтверждён в чате с собеседником')
+      .catch(() => null)
+    report.check('отзыв показан как процесс: «ждёт подтверждения»', waiting !== null && /ждёт подтверждения/.test(waiting.status), waiting === null ? '' : waiting.revoke)
+    report.check(
+      'состояние у каждой базы своё: в чате с собеседником отозвано, в чате без него и в списке устройств ждёт',
+      waiting !== null && waiting.chats.join(',') === 'revoked,revoking' && waiting.account === 'revoking',
+      waiting === null ? '' : 'список: ' + waiting.account + '; чаты: ' + waiting.chats.join(', ')
+    )
+    report.check('окно говорит прямо: там, где отзыв не подтверждён, устройство ещё может писать', waiting !== null && /может писать/.test(waiting.status))
+    await sleep(4000)
+    const still = (await a1.devices()).find((d) => !d.current)
+    report.check('без отзываемого устройства большинства нет: отзыв так и ждёт', still !== undefined && still.revoke === 'pending' && still.account === 'revoking')
+    const shotWaiting = await a1.shot('5-a1-revoke-waiting')
+    report.check('снимок окна с ожидающим отзывом не пустой', shotWaiting.colors > 8, 'цветов ' + shotWaiting.colors)
+    await a1.click('dialog-close')
+
+    // ---------------------------------------------------------------
+    report.step('17. Отозванное устройство об отзыве ещё не знает и пишет')
+    await stop(a1)
+    await stop(p)
+    a2 = launch('a2', silent)
+    await a2.ready
+    await a2.clickSel(chatItem(profileP.address))
+    await a2.waitMessage('Собеседник: вижу второе устройство')
+    report.check('пока оно ни с кем не встретилось, окно об отзыве не говорит', !(await a2.has('revoked-banner')))
+    await a2.send('Второе: пишу, не зная об отзыве')
+    const unaware = await a2.waitMessage('Второе: пишу, не зная об отзыве')
+    report.check('у него самого сообщение в ленте есть, без ✓✓', unaware !== null && !unaware.fixed)
+
+    p = launch('p', silent)
+    await p.ready
+    await p.click('chat-item')
+    await p.waitMessage('Собеседник: вижу второе устройство')
+    const banner = await a2.waitFor(`(${q('revoked-banner')} || {}).textContent`, 'окно говорит об отзыве', 60000).catch(() => '')
+    report.check('встретив собеседника, устройство узнало об отзыве: окно говорит, что оно отозвано', /отозвано/.test(banner), banner.slice(0, 60))
+    const dropped = await a2
+      .waitFor(`![...document.querySelectorAll('[data-testid="message-text"]')].some((el) => el.textContent === 'Второе: пишу, не зная об отзыве')`, 'сообщение убрано из ленты', 40000)
+      .catch(() => false)
+    report.check('его сообщение база отвергла: из его же ленты оно пропало', dropped === true)
+    await sleep(3000)
+    const feedP = (await p.messages()).map((m) => m.text)
+    report.check('у собеседника сообщение отозванного устройства не появилось', feedP.length > 0 && !feedP.includes('Второе: пишу, не зная об отзыве'), feedP.join('  /  '))
+    const composerOff = await a2.waitFor(`(${q('composer-input')} || {}).disabled === true`, 'поле ввода выключено', 20000).catch(() => false)
+    report.check('писать с него больше нельзя: поле ввода выключено', composerOff === true)
+    const emojiOff = await a2.eval(`(${q('emoji-button')} || {}).disabled === true && !${q('emoji-panel')}`)
+    report.check('и кнопка смайликов выключена вместе с ним', emojiOff === true)
+    const pictureOff = await a2.eval(`(${q('picture-button')} || {}).disabled === true`)
+    const refusedPicture = await a2.eval(
+      `window.bridge.request('picture.send', { id: ${q('chat')}.dataset.chatId, data: 'iVBORw0KGgo=', mime: 'image/png', width: 1, height: 1, text: '' })`
+    )
+    report.check(
+      'кнопка картинки выключена тоже, и ядро картинку с него не принимает',
+      pictureOff === true && refusedPicture.ok === false && /отозвано/.test(refusedPicture.error),
+      refusedPicture.error || ''
+    )
+    const refused = await a2.eval(`window.bridge.request('msg.send', { id: ${q('chat')}.dataset.chatId, text: 'С отозванного устройства' })`)
+    report.check('и ядро отказывает в отправке', refused.ok === false && /отозвано/.test(refused.error), refused.error || '')
+    const refusedName = await a2.eval(`window.bridge.request('profile.rename', { name: 'Самозванец' })`)
+    report.check('своё имя с него тоже не сменить', refusedName.ok === false && /отозвано/.test(refusedName.error), refusedName.error || '')
+    const shotRevoked = await a2.shot('5-a2-revoked')
+    report.check('снимок окна отозванного устройства не пустой', shotRevoked.colors > 8, 'цветов ' + shotRevoked.colors)
+
+    // ---------------------------------------------------------------
+    report.step('18. Первое устройство вернулось: отзыв подтверждён везде')
+    a1 = launch('a1', silent)
+    await a1.ready
+    await a1.menu('devices-button')
+    const done = await a1.waitDevice((d) => d.revoke === 'done', 'отзыв подтверждён везде', 90000).catch(() => null)
+    report.check(
+      'в окне «Мои устройства» отзыв дошёл до «отозвано»: в списке устройств и в обоих чатах',
+      done !== null && done.account === 'revoked' && done.chats.join(',') === 'revoked,revoked',
+      done === null ? JSON.stringify((await a1.devices()).find((d) => !d.current) || null) : ''
+    )
+    report.check('отозвать его второй раз окно не предлагает', done !== null && !done.canRevoke)
+    const shotDone = await a1.shot('5-a1-revoked')
+    report.check('снимок окна с подтверждённым отзывом не пустой', shotDone.colors > 8, 'цветов ' + shotDone.colors)
+    await a1.click('dialog-close')
+    await a1.clickSel(chatItem(profileP.address))
+    await a1.send('Первое: второе устройство отозвано')
+    const afterRevoke = await p.waitMessage('Первое: второе устройство отозвано', {}, 40000)
+    const fixedAfter = await a1.waitMessage('Первое: второе устройство отозвано', { fixed: true }, 40000)
+    report.check('чат после отзыва работает: сообщение первого устройства дошло и закреплено', afterRevoke !== null && fixedAfter !== null)
+    const endP = (await p.messages()).map((m) => m.text)
+    report.check('в ленте собеседника по-прежнему нет сообщений отозванного устройства', !endP.some((t) => t.includes('не зная об отзыве') || t.includes('С отозванного')))
+
+    await stop(a1)
+    await stop(a2)
+    await stop(p)
+
+    report.step('19. Окна второго прохода')
+    const secondPassErrors = errors.slice(firstPassErrors)
+    report.check('ошибок в окнах не было', secondPassErrors.length === 0, secondPassErrors.slice(0, 3).join(' | '))
+    report.note('снимки окон: ' + SHOTS)
+  } catch (err) {
+    report.check('сценарий дошёл до конца', false, err.message)
+    for (const instance of running) {
+      const tail = instance.lines.join('').trim().split('\n').slice(-6)
+      for (const line of tail) report.note(instance.name + ': ' + line)
+      instance.child.kill()
+    }
+  }
+
+  clearTimeout(killer)
+  if (testnet !== null) await testnet.destroy()
+  process.exit(report.finish() === 0 ? 0 : 1)
+}
+
+main().catch((err) => {
+  console.error('\nСамопроверка упала:', err)
+  process.exit(2)
+})

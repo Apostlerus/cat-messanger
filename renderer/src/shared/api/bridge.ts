@@ -1,0 +1,48 @@
+// Связь окна с ядром. Весь остальной код окна ходит к ядру только через функции этого файла:
+// запросы у каждой сущности свои (entities/*/api), а пересылка одна.
+//
+// window.bridge создаёт electron/preload.js. Переменную с именем bridge здесь заводить нельзя:
+// в обычном скрипте страницы она столкнулась бы с window.bridge, и скрипт молча не запустился бы.
+
+// Что ядро сообщает окну само: изменились чаты, лента, число устройств на связи, свои устройства
+export interface CoreEvent {
+  event: 'chats' | 'feed' | 'peers' | 'devices' | 'warning' | 'fatal' | 'started'
+  data: any
+}
+
+// Имя экземпляра (--name) и версия приложения
+export interface AppInfo {
+  name: string
+  version: string
+}
+
+type Reply = { ok: true; result: any } | { ok: false; error: string }
+
+interface Bridge {
+  info(): Promise<AppInfo>
+  setup(action: string, payload?: unknown): Promise<Reply>
+  request(method: string, params?: unknown): Promise<Reply>
+  onEvent(listener: (message: CoreEvent) => void): () => void
+  copy(text: string): Promise<void>
+}
+
+const native = (window as unknown as { bridge: Bridge }).bridge
+
+function unwrap<T>(reply: Reply): T {
+  if (!reply.ok) throw new Error(reply.error)
+  return reply.result as T
+}
+
+// Запрос к ядру. Отказ ядра становится исключением с его текстом
+export const request = async <T>(method: string, params: unknown = {}) => unwrap<T>(await native.request(method, params))
+
+// Запрос первого запуска: его обслуживает главный процесс, ядро в это время ещё не работает
+export const setupRequest = async <T>(action: string, payload: unknown = {}) => unwrap<T>(await native.setup(action, payload))
+
+// Подписка на сообщения ядра. Возвращает отписку
+export const onCoreEvent = (listener: (message: CoreEvent) => void) => native.onEvent(listener)
+
+export const appInfo = () => native.info()
+
+// Буфер обмена: текст кладёт главный процесс
+export const copyToClipboard = (text: string) => native.copy(text)

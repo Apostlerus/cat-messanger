@@ -1,0 +1,12 @@
+.root {
+  padding: 22px 20px var(--space-m);
+}
+
+.name {
+  margin-top: var(--space-m);
+  overflow-wrap: anywhere;
+}
+
+.device {
+  overflow-wrap: anywhere;
+}

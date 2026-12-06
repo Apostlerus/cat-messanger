@@ -1,0 +1,94 @@
+/* Образцы стоят сеткой; широкие занимают всю строку */
+.root {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: var(--space-l);
+  align-items: start;
+}
+
+.sample,
+.wide {
+  min-width: 0;
+  padding: var(--space-m) var(--space-l) var(--space-l);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-l);
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.name {
+  margin-bottom: var(--space-m);
+}
+
+.gap {
+  margin-top: var(--space-m);
+}
+
+.narrow {
+  width: 220px;
+}
+
+/* Колонка шириной с левую колонку окна: в ней стоят строки списка и пункты меню */
+.list {
+  max-width: var(--size-sidebar);
+  border: 1px solid var(--color-border);
+}
+
+.feed {
+  padding: var(--space-m) 18px;
+  border-radius: var(--radius-s);
+}
+
+.feed > * + * {
+  margin-top: var(--space-xs);
+}
+
+.day {
+  text-align: center;
+}
+
+.wall {
+  margin-top: var(--space-m);
+  padding: var(--space-l);
+  border-radius: var(--radius-s);
+}
+
+.bar {
+  gap: var(--space-s);
+  padding: var(--space-s) var(--space-m);
+}
+
+.popover {
+  width: 332px;
+  font-family: var(--font-emoji);
+}
+
+.tile {
+  flex: 1;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: var(--space-2xs);
+  margin-top: var(--space-s);
+}
+
+.icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: var(--space-m);
+}
+
+.icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.drawerHead {
+  padding: 22px 20px var(--space-m);
+}

@@ -1,0 +1,15 @@
+import { request } from '@/shared/api'
+import { type ChatInfo } from '../model/types'
+
+export const fetchChats = () => request<ChatInfo[]>('chats.list')
+
+// Чат с владельцем адреса. existing: такой чат уже был, вернулся он же
+export const createChat = (address: string) => request<{ id: string; invite: string; existing: boolean }>('chats.create', { address })
+
+export const joinChat = (invite: string) => request<{ id: string; existing: boolean }>('chats.join', { invite })
+
+// Приглашение в чат: строка, которую создатель передаёт собеседнику
+export const fetchInvite = (id: string) => request<string>('chats.invite', { id })
+
+// Подпись собеседника по его адресу: её видят только свои устройства. Пустая снимает прежнюю
+export const renameContact = (address: string, name: string) => request<null>('contacts.rename', { address, name })

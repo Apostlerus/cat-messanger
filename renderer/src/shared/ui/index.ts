@@ -1,0 +1,45 @@
+// UI kit: всё, из чего собран вид окна. Срезы выше берут компоненты только отсюда
+// и не пишут у себя ни цветов, ни шрифтов, ни своих кнопок и полей.
+//
+// Как устроен набор и как его подменить, написано в README.md рядом.
+import './theme/tokens.css'
+import './theme/base.css'
+
+export { applyTheme, currentTheme, saveTheme, watchSystem, type Theme } from './theme/theme'
+export { cx } from './lib/cx'
+
+export { Avatar } from './Avatar/Avatar'
+export { Badge, Counter } from './Badge/Badge'
+export { Bubble, BubbleMeta, BubbleText } from './Bubble/Bubble'
+export { Button, Choice, type ButtonProps } from './Button/Button'
+export { Clickable, TileButton } from './Clickable/Clickable'
+export { Dialog, DialogActions } from './Dialog/Dialog'
+export { Drawer, MenuItem, MenuMark } from './Drawer/Drawer'
+export { Field } from './Field/Field'
+export { IconButton, type IconButtonProps } from './IconButton/IconButton'
+export { Input, TextArea, type InputProps, type TextAreaProps } from './Input/Input'
+export { Lightbox } from './Lightbox/Lightbox'
+export { ImageFrame, ImageFrameNote, Thumbnail } from './Media/Media'
+export { ListItem, ListItemAccent, ListItemNote } from './ListItem/ListItem'
+export { SearchField } from './SearchField/SearchField'
+export { Banner, Bar, Card, Code, Notice, Pill, Popover, Row, Wallpaper } from './Surface/Surface'
+export { Switch } from './Switch/Switch'
+export { ErrorText, Label, Text, type TextProps } from './Text/Text'
+
+export {
+  AttachIcon,
+  CheckIcon,
+  CloseIcon,
+  DevicesIcon,
+  DoubleCheckIcon,
+  InfoIcon,
+  InviteIcon,
+  MenuIcon,
+  MoonIcon,
+  NewChatIcon,
+  PencilIcon,
+  PersonIcon,
+  SearchIcon,
+  SendIcon,
+  SmileIcon
+} from './icons'

@@ -1,0 +1,49 @@
+.group {
+  margin-bottom: var(--space-xl);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-s) var(--space-l);
+}
+
+.token {
+  display: flex;
+  align-items: center;
+  gap: var(--space-m);
+  min-width: 0;
+}
+
+/* Место под образец одной ширины, чтобы имена стояли в столбик */
+.sample {
+  flex: none;
+  display: grid;
+  place-items: center start;
+  width: 64px;
+  height: 40px;
+}
+
+.swatch {
+  width: 64px;
+  height: 40px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-s);
+}
+
+.bar {
+  height: var(--space-m);
+  background: var(--color-accent);
+}
+
+/* Образец шрифта: в одну строку, чтобы помещался в место под образец */
+.family {
+  font-size: var(--font-size-s);
+  white-space: nowrap;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}

@@ -1,0 +1,180 @@
+// Общие помощники проверок: временные хранилища, связь двух устройств без сети,
+// ожидание синхронизации, учёт результатов. Перенесены из пробы (messenger-spike/lib/util.js).
+//
+// Проверки идут и в Node 22, и в Bare, поэтому здесь нет ничего, что есть только в Node.
+const Corestore = require('corestore')
+const crypto = require('hypercore-crypto')
+const path = require('path')
+const fs = require('fs')
+const b4a = require('b4a')
+const { createSecret, openSecret, createPairing, pairingRequest, finishPairing } = require('../core/identity')
+
+const isBare = typeof Bare !== 'undefined'
+const DATA = path.join(__dirname, '..', '.data', 'check')
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function exit(code) {
+  if (isBare) Bare.exit(code)
+  else process.exit(code)
+}
+
+function tmpRoot(name) {
+  const root = path.join(DATA, name + '-' + (isBare ? 'bare' : 'node') + '-' + Date.now())
+  fs.mkdirSync(root, { recursive: true })
+  return root
+}
+
+async function makeStore(root, name) {
+  const store = new Corestore(path.join(root, name))
+  await store.ready()
+  return store
+}
+
+// Человек с одним устройством: личность и справка о первом устройстве
+async function newPerson() {
+  const me = openSecret(await createSecret())
+  return { identityPublicKey: me.identityPublicKey, device: me.device }
+}
+
+// Ещё одно устройство того же человека: справку ему подписывает уже принятое устройство
+function secondDevice(first) {
+  const IdentityKey = require('keet-identity-key')
+  const keyPair = crypto.keyPair()
+  const proof = IdentityKey.attestDevice(keyPair.publicKey, first.keyPair, first.proof)
+  return { keyPair, proof }
+}
+
+// Подключает к личности приложения app (core/messenger.js) ещё одно устройство тем же путём,
+// что и человек: запрос нового устройства, ответ принятого. Возвращает секрет нового устройства
+function pairWith(app) {
+  const pending = createPairing()
+  return finishPairing(pending, app.attestDevice(pairingRequest(pending)))
+}
+
+// Соединяет два устройства напрямую, как будто они встретились в сети.
+// Возвращает функцию, которая рвёт связь (устройство «ушло из сети»).
+function link(a, b) {
+  const s1 = a.replicate(true)
+  const s2 = b.replicate(false)
+  s1.on('error', () => {})
+  s2.on('error', () => {})
+  s1.pipe(s2).pipe(s1)
+  return function unlink() {
+    s1.destroy()
+    s2.destroy()
+  }
+}
+
+async function fingerprint(base) {
+  await base.update()
+  return base.length + ':' + b4a.toString(await base.hash(), 'hex')
+}
+
+// Ждёт, пока все устройства придут к одному и тому же состоянию и оно перестанет меняться
+async function settle(bases, { timeout = 20000, quiet = 4, pause = 120 } = {}) {
+  const started = Date.now()
+  let last = null
+  let same = 0
+  while (Date.now() - started < timeout) {
+    const prints = []
+    for (const base of bases) prints.push(await fingerprint(base))
+    const agree = prints.every((p) => p === prints[0])
+    if (agree && prints[0] === last) same++
+    else same = 0
+    last = agree ? prints[0] : null
+    if (same >= quiet) return
+    await sleep(pause)
+  }
+  throw new Error('Устройства не сошлись за ' + timeout + ' мс')
+}
+
+// Ждёт, пока чат у названных ядер приложения (core/messenger.js) сойдётся и затихнет: последние
+// записи каждого устройства дошли до остальных. Нужно перед выключением устройства, после которого
+// порядок закрепляют двое из трёх. Если последняя запись уходящего дошла не до всех, голосование
+// изредка останавливается (test/multi.js, шаг 15). pairs: [[ядро, id чата у него], ...]
+async function calmChat(pairs, opts = {}) {
+  try {
+    await settle(pairs.map(([app, id]) => app.chats.get(id).base), { timeout: 30000, ...opts })
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Ждёт, пока одно устройство перестанет меняться (когда сравнивать не с кем)
+async function calm(base, { timeout = 10000, quiet = 4 } = {}) {
+  const started = Date.now()
+  let last = null
+  let same = 0
+  while (Date.now() - started < timeout) {
+    const print = await fingerprint(base)
+    same = print === last ? same + 1 : 0
+    last = print
+    if (same >= quiet) return
+    await sleep(120)
+  }
+}
+
+// Ждёт, пока условие станет истинным. Возвращает false, если не дождались
+async function until(condition, timeout = 15000) {
+  const started = Date.now()
+  while (Date.now() - started < timeout) {
+    if (await condition()) return true
+    await sleep(100)
+  }
+  return false
+}
+
+async function cleanup(root, closables) {
+  for (const item of closables) {
+    try {
+      await item.close()
+    } catch {}
+  }
+  try {
+    fs.rmSync(root, { recursive: true, force: true })
+  } catch {}
+}
+
+// Учёт проверок: печатает строку и запоминает результат
+function createReport(title) {
+  let failed = 0
+  let passed = 0
+  console.log('\n=== ' + title + ' ===')
+  return {
+    step(text) {
+      console.log('\n' + text)
+    },
+    check(text, ok, detail = '') {
+      if (ok) passed++
+      else failed++
+      console.log((ok ? '  ДА   ' : '  НЕТ  ') + text + (detail ? '  (' + detail + ')' : ''))
+      return ok
+    },
+    note(text) {
+      console.log('       ' + text)
+    },
+    finish() {
+      console.log('\nИтог: ' + (failed === 0 ? 'все проверки прошли, ' + passed : 'не прошло проверок: ' + failed))
+      return failed
+    }
+  }
+}
+
+module.exports = {
+  isBare,
+  exit,
+  tmpRoot,
+  makeStore,
+  newPerson,
+  secondDevice,
+  pairWith,
+  link,
+  settle,
+  calmChat,
+  calm,
+  until,
+  cleanup,
+  createReport,
+  sleep
+}

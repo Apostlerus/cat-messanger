@@ -1,0 +1,132 @@
+// Значки: простые линии в квадрате 24×24, цвет берут у текста вокруг.
+// Нарисованы здесь же, из сети и из чужих наборов ничего не берётся.
+// Чтобы сменить набор, достаточно заменить рисунки в этом файле: имена значков остаются
+import { type ReactNode } from 'react'
+import s from './icons.module.css'
+
+function Icon({ children, size = 24, filled = false }: { children: ReactNode; size?: number; filled?: boolean }) {
+  return (
+    <svg
+      className={s.icon}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill={filled ? 'currentColor' : 'none'}
+      stroke={filled ? 'none' : 'currentColor'}
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  )
+}
+
+type Props = { size?: number }
+
+export const MenuIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4 7h16M4 12h16M4 17h16" />
+  </Icon>
+)
+
+export const SearchIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="M16 16l4.5 4.5" />
+  </Icon>
+)
+
+export const CloseIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </Icon>
+)
+
+// Скрепка: приложить картинку
+export const AttachIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M20.5 11.5l-8.6 8.6a5.4 5.4 0 0 1-7.6-7.6l9-9a3.6 3.6 0 0 1 5.1 5.1l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6l8.2-8.2" />
+  </Icon>
+)
+
+export const SmileIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8.3 14.2c1 1.4 2.3 2.1 3.7 2.1s2.7-.7 3.7-2.1" />
+    <path d="M9 9.6v.6M15 9.6v.6" />
+  </Icon>
+)
+
+// Бумажный самолётик: отправить
+export const SendIcon = ({ size }: Props) => (
+  <Icon size={size} filled>
+    <path d="M3.6 20.3l17.2-7.4a1 1 0 0 0 0-1.8L3.6 3.7a.8.8 0 0 0-1.1.9L4.3 11l9.7 1-9.7 1-1.8 6.4a.8.8 0 0 0 1.1.9z" />
+  </Icon>
+)
+
+// Одна галочка: сообщение записано. Две: порядок закреплён большинством устройств чата
+export const CheckIcon = ({ size = 16 }: Props) => (
+  <svg className={s.icon} width={size} height={size} viewBox="0 0 20 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M5 8.5l3.5 3.5L15.5 4" />
+  </svg>
+)
+
+export const DoubleCheckIcon = ({ size = 16 }: Props) => (
+  <svg className={s.icon} width={size} height={size} viewBox="0 0 20 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M1.5 8.5L5 12l7-8" />
+    <path d="M9.5 10.5L11 12l7.5-8" />
+  </svg>
+)
+
+// Лист с карандашом: новый чат
+export const NewChatIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M12 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V12" />
+    <path d="M17.6 3.9a1.8 1.8 0 0 1 2.5 2.5L12.5 14l-3.3.8.8-3.3z" />
+  </Icon>
+)
+
+// Ключ: войти по приглашению
+export const InviteIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="8" cy="15" r="4" />
+    <path d="M11 12l8.5-8.5M16.5 6.5l2.5 2.5M14 9l2 2" />
+  </Icon>
+)
+
+export const PersonIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="12" cy="8" r="3.8" />
+    <path d="M4.5 20c.8-3.6 3.7-5.6 7.5-5.6s6.7 2 7.5 5.6" />
+  </Icon>
+)
+
+// Экран и телефон: мои устройства
+export const DevicesIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M13 16H5a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V8" />
+    <path d="M7 19.5h5" />
+    <rect x="15" y="10.5" width="6" height="10" rx="1.5" />
+  </Icon>
+)
+
+export const MoonIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z" />
+  </Icon>
+)
+
+export const InfoIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5.5M12 7.6v.3" />
+  </Icon>
+)
+
+export const PencilIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M16.5 4.3a2 2 0 0 1 3.2 3.2L8.5 18.7 4.5 19.5l.8-4z" />
+  </Icon>
+)

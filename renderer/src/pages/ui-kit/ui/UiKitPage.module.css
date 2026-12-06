@@ -1,0 +1,17 @@
+/* Основа страницы запрещает прокрутку окна (у мессенджера прокручиваются колонки), поэтому витрина прокручивается сама */
+.root {
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--space-xl);
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-l);
+}
+
+.title {
+  margin: var(--space-xl) 0 var(--space-l);
+}

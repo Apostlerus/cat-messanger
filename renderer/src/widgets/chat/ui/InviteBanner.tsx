@@ -1,0 +1,29 @@
+import { useEffect, useState } from 'react'
+import { fetchInvite, type ChatInfo } from '@/entities/chat'
+import { CopyButton } from '@/shared/clipboard'
+import { Code, Notice, Row, Text } from '@/shared/ui'
+import s from './InviteBanner.module.css'
+
+// Пока собеседник не вошёл, создателю показываем приглашение
+export function InviteBanner({ chat }: { chat: ChatInfo }) {
+  const [invite, setInvite] = useState<string | null>(null)
+  useEffect(() => {
+    fetchInvite(chat.id).then(setInvite, () => {})
+  }, [chat.id])
+  if (invite === null) return null
+  return (
+    <Notice className={s.root} data-testid="invite-banner">
+      <p>
+        Передайте собеседнику это приглашение: он вставит его у себя в «Войти по приглашению». Сообщения, написанные до
+        его входа, дойдут, когда вы оба окажетесь в сети.
+      </p>
+      <Code data-testid="chat-invite">{invite}</Code>
+      <Row>
+        <CopyButton text={invite} label="Скопировать приглашение" />
+        <Text as="span" tone="muted">
+          Кто видел приглашение, может читать этот чат.
+        </Text>
+      </Row>
+    </Notice>
+  )
+}

@@ -1,0 +1,465 @@
+import { useCallback, useState, type ReactNode } from 'react'
+import {
+  AttachIcon,
+  Avatar,
+  Badge,
+  Banner,
+  Bar,
+  Bubble,
+  BubbleMeta,
+  BubbleText,
+  Button,
+  Card,
+  CheckIcon,
+  Choice,
+  Clickable,
+  CloseIcon,
+  Code,
+  Counter,
+  DevicesIcon,
+  Dialog,
+  DialogActions,
+  DoubleCheckIcon,
+  Drawer,
+  ErrorText,
+  Field,
+  IconButton,
+  ImageFrame,
+  ImageFrameNote,
+  InfoIcon,
+  Input,
+  InviteIcon,
+  Label,
+  Lightbox,
+  ListItem,
+  ListItemAccent,
+  ListItemNote,
+  MenuIcon,
+  MenuItem,
+  MenuMark,
+  MoonIcon,
+  NewChatIcon,
+  Notice,
+  PencilIcon,
+  PersonIcon,
+  Pill,
+  Popover,
+  Row,
+  SearchField,
+  SearchIcon,
+  SendIcon,
+  SmileIcon,
+  Switch,
+  Text,
+  TextArea,
+  Thumbnail,
+  TileButton,
+  Wallpaper
+} from '@/shared/ui'
+import s from './Samples.module.css'
+
+// Картинка для образцов: нарисована здесь же, из сети ничего не берётся
+const PICTURE =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    "<svg xmlns='http://www.w3.org/2000/svg' width='320' height='200'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>" +
+      "<stop offset='0' stop-color='#64b5ef'/><stop offset='1' stop-color='#5aa957'/></linearGradient></defs>" +
+      "<rect width='320' height='200' fill='url(#g)'/><circle cx='240' cy='60' r='28' fill='#fff' fill-opacity='.7'/></svg>"
+  )
+
+const ICONS: [string, ReactNode][] = [
+  ['MenuIcon', <MenuIcon />],
+  ['SearchIcon', <SearchIcon />],
+  ['CloseIcon', <CloseIcon />],
+  ['AttachIcon', <AttachIcon />],
+  ['SmileIcon', <SmileIcon />],
+  ['SendIcon', <SendIcon />],
+  ['CheckIcon', <CheckIcon />],
+  ['DoubleCheckIcon', <DoubleCheckIcon />],
+  ['NewChatIcon', <NewChatIcon />],
+  ['InviteIcon', <InviteIcon />],
+  ['PersonIcon', <PersonIcon />],
+  ['DevicesIcon', <DevicesIcon />],
+  ['MoonIcon', <MoonIcon />],
+  ['InfoIcon', <InfoIcon />],
+  ['PencilIcon', <PencilIcon />]
+]
+
+// Один образец: имя компонента и он сам во всех своих видах
+function Sample({ name, children, wide = false }: { name: string; children: ReactNode; wide?: boolean }) {
+  return (
+    <section className={wide ? s.wide : s.sample} data-testid="sample" data-name={name}>
+      <Text as="div" tone="muted" size="xs" className={s.name}>
+        {name}
+      </Text>
+      {children}
+    </section>
+  )
+}
+
+// Все компоненты UI kit во всех видах. Данные выдуманные: здесь смотрят на вид, а не на смысл
+export function Samples() {
+  const [query, setQuery] = useState('Алиса')
+  const [checked, setChecked] = useState(true)
+  const [selected, setSelected] = useState('one')
+  const [tab, setTab] = useState('🙂')
+  const [dialog, setDialog] = useState(false)
+  const [drawer, setDrawer] = useState(false)
+  const [lightbox, setLightbox] = useState(false)
+  const closeDialog = useCallback(() => setDialog(false), [])
+  const closeDrawer = useCallback(() => setDrawer(false), [])
+  const closeLightbox = useCallback(() => setLightbox(false), [])
+
+  return (
+    <div className={s.root}>
+      <Sample name="Button">
+        <Row>
+          <Button>primary</Button>
+          <Button variant="soft">soft</Button>
+          <Button variant="danger">danger</Button>
+          <Button variant="dangerOutline">dangerOutline</Button>
+          <Button disabled>disabled</Button>
+        </Row>
+        <Row className={s.gap}>
+          <Button size="s">size s</Button>
+          <Button size="m">size m</Button>
+          <Button size="l">size l</Button>
+        </Row>
+      </Sample>
+
+      <Sample name="Choice">
+        <Choice hint="Пояснение под кнопкой: когда выбирать этот вариант.">Главный вариант</Choice>
+        <Choice variant="soft" hint="Второй вариант, спокойнее.">
+          Другой вариант
+        </Choice>
+      </Sample>
+
+      <Sample name="IconButton">
+        <Row>
+          <IconButton label="neutral">
+            <SmileIcon />
+          </IconButton>
+          <IconButton label="accent" tone="accent">
+            <SendIcon />
+          </IconButton>
+          <IconButton label="disabled" disabled>
+            <AttachIcon />
+          </IconButton>
+          <IconButton label="size s" size="s">
+            <CloseIcon size={16} />
+          </IconButton>
+        </Row>
+      </Sample>
+
+      <Sample name="Input, TextArea, Field">
+        <Field label="Подпись поля" htmlFor="kit-input" hint="Пояснение под полем.">
+          <Input block id="kit-input" defaultValue="Текст в поле" />
+        </Field>
+        <Field label="Несколько строк" htmlFor="kit-area">
+          <TextArea id="kit-area" rows={2} placeholder="Подсказка в пустом поле" />
+        </Field>
+        <Field label="Выключенное" htmlFor="kit-off">
+          <Input block id="kit-off" disabled defaultValue="Нельзя менять" />
+        </Field>
+      </Sample>
+
+      <Sample name="SearchField">
+        <Row>
+          <SearchField value={query} onChange={setQuery} placeholder="Поиск" />
+        </Row>
+      </Sample>
+
+      <Sample name="Text, Label, ErrorText">
+        <Text>Обычный текст абзаца.</Text>
+        <Text tone="muted">Второстепенный текст (muted).</Text>
+        <Text tone="accent">Главный цвет (accent).</Text>
+        <Text tone="warning">Предупреждение (warning).</Text>
+        <Text tone="danger">Отказ (danger).</Text>
+        <Row>
+          <Text as="span" size="xs">
+            xs
+          </Text>
+          <Text as="span" size="s">
+            s
+          </Text>
+          <Text as="span" size="m">
+            m
+          </Text>
+          <Text as="span" size="l">
+            l
+          </Text>
+          <Text as="span" size="xl">
+            xl
+          </Text>
+          <Text as="span" weight="medium">
+            medium
+          </Text>
+          <Text as="span" weight="bold">
+            bold
+          </Text>
+        </Row>
+        <div className={s.narrow}>
+          <Text as="span" truncate>
+            Длинная строка, которая не помещается и обрезается многоточием
+          </Text>
+        </div>
+        <Label>Подпись к значению</Label>
+        <ErrorText>Сообщение об отказе под формой</ErrorText>
+      </Sample>
+
+      <Sample name="Code">
+        <Code>yr8f4k3m9x7c1v5b2n6q8w0e4r7t9y1u3i5o7p9a1s3d5f7g9h1j3k</Code>
+      </Sample>
+
+      <Sample name="Badge, Counter, Switch, Avatar">
+        <Row>
+          <Badge>accent</Badge>
+          <Badge tone="neutral">neutral</Badge>
+          <Badge tone="warning">warning</Badge>
+          <Counter>3</Counter>
+          <Counter>999+</Counter>
+          <Clickable onClick={() => setChecked(!checked)} aria-label="Переключить">
+            <Switch checked={checked} />
+          </Clickable>
+          <Switch checked={!checked} />
+        </Row>
+        <Row className={s.gap}>
+          <Avatar seed="alice" name="Алиса Кузнецова" />
+          <Avatar seed="bob" name="Борис" />
+          <Avatar seed="yr8f4k3m" name="" />
+          <Avatar seed={null} name="" />
+          <Avatar seed="carol" name="Вера Н" size={64} />
+          <Avatar seed="dave" name="Глеб" size={32} />
+        </Row>
+      </Sample>
+
+      <Sample name="ListItem">
+        <div className={s.list}>
+          <ListItem
+            selected={selected === 'one'}
+            onClick={() => setSelected('one')}
+            leading={<Avatar seed="alice" name="Алиса Кузнецова" />}
+            title="Алиса Кузнецова"
+            aside="14:05"
+            subtitle={
+              <>
+                <ListItemAccent>Вы: </ListItemAccent>до встречи
+              </>
+            }
+          />
+          <ListItem
+            selected={selected === 'two'}
+            onClick={() => setSelected('two')}
+            leading={<Avatar seed="bob" name="Борис" />}
+            title={
+              <>
+                Борис<ListItemNote> · yr8f4k…3j5k</ListItemNote>
+              </>
+            }
+            aside="вчера"
+            subtitle="Длинное последнее сообщение, которое не помещается в строку списка"
+            trailing={<Counter>12</Counter>}
+          />
+          <ListItem
+            selected={selected === 'three'}
+            onClick={() => setSelected('three')}
+            leading={<Avatar seed="yr8f4k3m" name="" />}
+            title="yr8f4k…3j5k"
+            aside=""
+            subtitle="Собеседник ещё не вошёл"
+          />
+        </div>
+      </Sample>
+
+      <Sample name="Bubble, BubbleText, BubbleMeta, ImageFrame" wide>
+        <Wallpaper className={s.feed}>
+          <div className={s.day}>
+            <Pill>сегодня</Pill>
+          </div>
+          <Bubble side="in">
+            <BubbleText>Чужое сообщение в середине пачки</BubbleText>
+            <BubbleMeta>14:01</BubbleMeta>
+          </Bubble>
+          <Bubble side="in" tail>
+            <BubbleText>Последнее в пачке: с «хвостиком». Длинный текст переносится на следующую строку внутри пузыря.</BubbleText>
+            <BubbleMeta>14:02</BubbleMeta>
+          </Bubble>
+          <Bubble side="out">
+            <BubbleText>Своё сообщение</BubbleText>
+            <BubbleMeta>
+              14:03
+              <CheckIcon />
+            </BubbleMeta>
+          </Bubble>
+          <Bubble side="out" tail marked>
+            <Text as="div" tone="warning" size="xs">
+              написано 13:40, пришло позже
+            </Text>
+            <BubbleText>Своё, с пометкой слева (marked)</BubbleText>
+            <BubbleMeta>
+              14:04
+              <DoubleCheckIcon />
+            </BubbleMeta>
+          </Bubble>
+          <Bubble side="in" tail>
+            <BubbleText jumbo>🔥👍</BubbleText>
+            <BubbleMeta>14:05</BubbleMeta>
+          </Bubble>
+          <Bubble side="out" tail>
+            <ImageFrame width={240} ratio="320 / 200">
+              <img src={PICTURE} alt="Образец" onClick={() => setLightbox(true)} />
+            </ImageFrame>
+            <BubbleText>Картинка с подписью</BubbleText>
+            <BubbleMeta>
+              14:06
+              <DoubleCheckIcon />
+            </BubbleMeta>
+          </Bubble>
+          <Bubble side="in" tail>
+            <ImageFrame width={240} ratio="320 / 200" flush>
+              <img src={PICTURE} alt="Образец" onClick={() => setLightbox(true)} />
+            </ImageFrame>
+            <BubbleText />
+            <BubbleMeta overlay>14:07</BubbleMeta>
+          </Bubble>
+          <Bubble side="in" tail>
+            <ImageFrame width={240} ratio="320 / 200">
+              <ImageFrameNote>Картинка загружается, 240 КБ</ImageFrameNote>
+            </ImageFrame>
+            <BubbleText>Картинки ещё нет</BubbleText>
+            <BubbleMeta>14:08</BubbleMeta>
+          </Bubble>
+        </Wallpaper>
+      </Sample>
+
+      <Sample name="Pill, Wallpaper">
+        <Wallpaper className={s.wall}>
+          <Pill as="p">Надпись поверх обоев</Pill>
+          <Pill as="p" weight="normal">
+            Та же надпись обычным начертанием
+          </Pill>
+          <Pill as="p" weight="normal" size="m">
+            Надпись размером с обычный текст (size m)
+          </Pill>
+        </Wallpaper>
+      </Sample>
+
+      <Sample name="Notice, Banner">
+        <Notice>plain: сообщение во всю ширину колонки</Notice>
+        <Notice tone="accent">accent: пояснение</Notice>
+        <Notice tone="warning">warning: напоминание</Notice>
+        <Notice tone="danger">danger: запрет</Notice>
+        <Banner>Banner: приложение не может работать дальше</Banner>
+      </Sample>
+
+      <Sample name="Bar, Thumbnail">
+        <Bar as="header" edge="bottom" height="bar" className={s.bar}>
+          <Text as="span" weight="bold">
+            Шапка (height bar, edge bottom)
+          </Text>
+        </Bar>
+        <Bar edge="top" className={s.bar}>
+          <Thumbnail src={PICTURE} />
+          <Text as="span">Полоска с картинкой (edge top)</Text>
+        </Bar>
+        <Bar as="footer" edge="top" align="end" className={s.bar}>
+          <IconButton label="Картинка">
+            <AttachIcon />
+          </IconButton>
+          <TextArea variant="plain" rows={2} placeholder="align end: кнопки стоят по нижнему краю" />
+          <IconButton label="Отправить" tone="accent">
+            <SendIcon />
+          </IconButton>
+        </Bar>
+      </Sample>
+
+      <Sample name="Card">
+        <Card>outlined</Card>
+        <Card tone="warning" className={s.gap}>
+          outlined, tone warning
+        </Card>
+        <Wallpaper className={s.wall}>
+          <Card variant="elevated">elevated: карточка посреди экрана</Card>
+        </Wallpaper>
+      </Sample>
+
+      <Sample name="Popover, TileButton">
+        <Popover className={s.popover}>
+          <Row>
+            {['🙂', '👍', '❤️'].map((icon) => (
+              <TileButton key={icon} size="s" selected={tab === icon} className={s.tile} onClick={() => setTab(icon)}>
+                {icon}
+              </TileButton>
+            ))}
+          </Row>
+          <div className={s.tiles}>
+            {['😀', '😂', '🥰', '😎', '🤔', '😴', '🔥', '🎉'].map((emoji) => (
+              <TileButton key={emoji}>{emoji}</TileButton>
+            ))}
+          </div>
+        </Popover>
+      </Sample>
+
+      <Sample name="MenuItem, MenuMark">
+        <div className={s.list}>
+          <MenuItem icon={<NewChatIcon />} label="Пункт меню" />
+          <MenuItem icon={<DevicesIcon />} label="С отметкой" trailing={<MenuMark title="Требует внимания" />} />
+          <MenuItem icon={<MoonIcon />} label="С переключателем" trailing={<Switch checked />} />
+          <MenuItem icon={<InviteIcon />} label="Выключенный" disabled />
+        </div>
+      </Sample>
+
+      <Sample name="Dialog, Drawer, Lightbox">
+        <Row>
+          <Button variant="soft" data-testid="kit-open-dialog" onClick={() => setDialog(true)}>
+            Открыть Dialog
+          </Button>
+          <Button variant="soft" data-testid="kit-open-drawer" onClick={() => setDrawer(true)}>
+            Открыть Drawer
+          </Button>
+          <Button variant="soft" data-testid="kit-open-lightbox" onClick={() => setLightbox(true)}>
+            Открыть Lightbox
+          </Button>
+        </Row>
+      </Sample>
+
+      <Sample name="Значки" wide>
+        <div className={s.icons}>
+          {ICONS.map(([name, icon]) => (
+            <div key={name} className={s.icon}>
+              {icon}
+              <Text as="span" tone="muted" size="xs">
+                {name}
+              </Text>
+            </div>
+          ))}
+        </div>
+      </Sample>
+
+      {dialog && (
+        <Dialog title="Dialog" onClose={closeDialog}>
+          <Field label="Поле в диалоге" htmlFor="kit-dialog-input" hint="Закрывается крестиком, нажатием мимо и клавишей Esc.">
+            <Input block id="kit-dialog-input" autoFocus placeholder="Текст" />
+          </Field>
+          <DialogActions>
+            <Button variant="soft" onClick={closeDialog}>
+              Отмена
+            </Button>
+            <Button onClick={closeDialog}>Готово</Button>
+          </DialogActions>
+        </Dialog>
+      )}
+      {drawer && (
+        <Drawer label="Drawer" onClose={closeDrawer} data-testid="kit-drawer">
+          <div className={s.drawerHead}>
+            <Avatar seed="alice" name="Алиса Кузнецова" size={56} />
+          </div>
+          <MenuItem icon={<PersonIcon />} label="Пункт меню" onClick={closeDrawer} />
+          <MenuItem icon={<PencilIcon />} label="Ещё один" onClick={closeDrawer} />
+          <MenuItem icon={<InfoIcon />} label="И ещё" onClick={closeDrawer} />
+        </Drawer>
+      )}
+      {lightbox && <Lightbox src={PICTURE} alt="Образец" onClose={closeLightbox} data-testid="kit-lightbox" />}
+    </div>
+  )
+}

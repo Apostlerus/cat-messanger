@@ -1,0 +1,70 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer);
+  background: var(--color-overlay-drawer);
+}
+
+.panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--size-drawer);
+  overflow-y: auto;
+  background: var(--color-bg);
+  box-shadow: 4px 0 24px var(--color-shadow);
+  animation: drawer-in var(--motion) ease-out;
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(-40px);
+    opacity: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- пункт меню */
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  height: var(--size-menu-item);
+  padding: 0 20px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+  cursor: pointer;
+}
+
+.item:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.itemIcon {
+  display: grid;
+  color: var(--color-text-muted);
+}
+
+.itemLabel {
+  flex: 1;
+}
+
+.mark {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-round);
+  background: var(--color-warning);
+}

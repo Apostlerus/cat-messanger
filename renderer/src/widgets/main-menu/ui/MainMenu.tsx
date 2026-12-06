@@ -1,0 +1,67 @@
+import { ThemeMenuItem } from '@/features/switch-theme'
+import { ViewerCard, type Profile } from '@/entities/viewer'
+import { CopyButton } from '@/shared/clipboard'
+import { Code, DevicesIcon, Drawer, InviteIcon, Label, MenuItem, MenuMark, NewChatIcon, PersonIcon, Text, type Theme } from '@/shared/ui'
+import s from './MainMenu.module.css'
+
+interface Props {
+  // Имя экземпляра (--name) и версия приложения
+  instance: string
+  version: string
+  profile: Profile | null
+  // Сколько устройств сейчас на связи: собеседников и своих
+  peers: number
+  // Есть ли свои устройства, которые давно молчат: у пункта «Мои устройства» стоит отметка
+  attention: boolean
+  // Это устройство отозвано: новых чатов с него не создают
+  revoked: boolean
+  theme: Theme
+  onTheme: (theme: Theme) => void
+  onClose: () => void
+  onNew: () => void
+  onJoin: () => void
+  onName: () => void
+  onDevices: () => void
+}
+
+// Меню слева: кто я, мой адрес и всё, что не относится к одному чату.
+// Закрывается нажатием мимо него и клавишей Esc
+export function MainMenu({ instance, version, profile, peers, attention, revoked, theme, onTheme, onClose, onNew, onJoin, onName, onDevices }: Props) {
+  return (
+    <Drawer label="Меню" onClose={onClose} data-testid="menu">
+      <ViewerCard profile={profile} />
+
+      <div className={s.address}>
+        <Label>Мой адрес</Label>
+        <Code data-testid="my-address">{profile === null ? '…' : profile.address}</Code>
+        {profile !== null && <CopyButton text={profile.address} label="Скопировать адрес" testId="my-address-copy" />}
+        <Text tone="muted" className={s.hint}>
+          Чтобы вам написали, передайте адрес собеседнику.
+        </Text>
+      </div>
+
+      <nav className={s.items}>
+        <MenuItem icon={<NewChatIcon />} label="Новый чат" data-testid="new-chat-button" disabled={revoked} onClick={onNew} />
+        <MenuItem icon={<InviteIcon />} label="Войти по приглашению" data-testid="join-button" disabled={revoked} onClick={onJoin} />
+        <MenuItem icon={<PersonIcon />} label="Моё имя" data-testid="my-name-button" onClick={onName} />
+        <MenuItem
+          icon={<DevicesIcon />}
+          label="Мои устройства"
+          data-testid="devices-button"
+          trailing={attention && <MenuMark title="Есть давно молчащие устройства" />}
+          onClick={onDevices}
+        />
+        <ThemeMenuItem theme={theme} onChange={onTheme} />
+      </nav>
+
+      <div className={s.foot}>
+        <Text as="span" tone="muted" size="xs" data-testid="peers" title="Сколько устройств сейчас на связи: собеседников и ваших">
+          {peers > 0 ? 'на связи: ' + peers : 'никого на связи'}
+        </Text>
+        <Text as="span" tone="muted" size="xs">
+          экземпляр {instance} · версия {version}
+        </Text>
+      </div>
+    </Drawer>
+  )
+}

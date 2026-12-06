@@ -1,0 +1,111 @@
+import { useCallback, useState } from 'react'
+import { ChatView } from '@/widgets/chat'
+import { DevicesDialog } from '@/widgets/devices'
+import { MainMenu } from '@/widgets/main-menu'
+import { Sidebar } from '@/widgets/sidebar'
+import { CreateChatDialog } from '@/features/create-chat'
+import { JoinChatDialog } from '@/features/join-chat'
+import { RenameSelfDialog } from '@/features/rename-self'
+import { useTheme } from '@/features/switch-theme'
+import { silentDevices } from '@/entities/device'
+import { RevokedNotice } from '@/entities/viewer'
+import { type AppInfo } from '@/shared/api'
+import { Banner, Pill, Wallpaper } from '@/shared/ui'
+import { useMessenger } from '../model/useMessenger'
+import s from './MessengerPage.module.css'
+
+// Окна поверх приложения, которые открываются из меню
+type DialogName = 'new' | 'join' | 'devices' | 'name' | null
+
+// Основное окно: слева список чатов, справа открытый чат. Меню и диалоги открываются поверх
+export function MessengerPage({ info }: { info: AppInfo }) {
+  const { profile, chats, devices, peers, fatal, reloadChats } = useMessenger()
+  const { theme, choose: chooseTheme } = useTheme()
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [menu, setMenu] = useState(false)
+  const [dialog, setDialog] = useState<DialogName>(null)
+
+  // Открыть чат после создания или входа: список мог ещё не обновиться
+  const openChat = useCallback(
+    async (id: string) => {
+      await reloadChats()
+      setActiveId(id)
+    },
+    [reloadChats]
+  )
+
+  const closeMenu = useCallback(() => setMenu(false), [])
+  const closeDialog = useCallback(() => setDialog(null), [])
+  // Пункт меню: меню закрывается, открывается окно
+  const open = (name: DialogName) => {
+    setMenu(false)
+    setDialog(name)
+  }
+
+  const active = chats.find((chat) => chat.id === activeId) ?? null
+  // Свои устройства, которые давно молчат и ещё не отозваны: о них напоминаем
+  const silent = silentDevices(devices)
+  const revoked = profile !== null && profile.revoked !== null
+
+  return (
+    <div className={s.root} data-testid="app" data-revoked={profile === null ? 'none' : (profile.revoked ?? 'none')}>
+      <Sidebar
+        profile={profile}
+        chats={chats}
+        activeId={activeId}
+        silent={revoked ? [] : silent}
+        onSelect={setActiveId}
+        onMenu={() => setMenu(true)}
+        onDevices={() => open('devices')}
+      />
+
+      {/* Правая часть стоит на обоях: они видны и под лентой, и когда чат не выбран */}
+      <Wallpaper as="main" className={s.main}>
+        {fatal !== null && <Banner data-testid="fatal">{fatal}</Banner>}
+        {profile !== null && <RevokedNotice profile={profile} />}
+        {active !== null ? (
+          <ChatView key={active.id} chat={active} revoked={revoked} />
+        ) : (
+          <div className={s.empty} data-testid="empty">
+            <Pill as="p">Выберите чат, чтобы начать переписку</Pill>
+            <Pill as="p" weight="normal" className={s.hint}>
+              Чтобы вам написали, передайте собеседнику свой адрес: он в меню слева вверху. Чтобы написать самому, возьмите
+              адрес у него.
+            </Pill>
+          </div>
+        )}
+      </Wallpaper>
+
+      {menu && (
+        <MainMenu
+          instance={info.name}
+          version={info.version}
+          profile={profile}
+          peers={peers}
+          attention={silent.length > 0 && !revoked}
+          revoked={revoked}
+          theme={theme}
+          onTheme={chooseTheme}
+          onClose={closeMenu}
+          onNew={() => open('new')}
+          onJoin={() => open('join')}
+          onName={() => open('name')}
+          onDevices={() => open('devices')}
+        />
+      )}
+
+      {dialog === 'new' && <CreateChatDialog onClose={closeDialog} onCreated={openChat} />}
+      {dialog === 'join' && (
+        <JoinChatDialog
+          onClose={closeDialog}
+          onJoined={(id) => {
+            setDialog(null)
+            openChat(id)
+          }}
+        />
+      )}
+      {dialog === 'name' && <RenameSelfDialog name={profile === null ? '' : profile.name} onClose={closeDialog} />}
+      {dialog === 'devices' && <DevicesDialog list={devices} onClose={closeDialog} />}
+    </div>
+  )
+}

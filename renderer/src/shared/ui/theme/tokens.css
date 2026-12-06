@@ -1,0 +1,167 @@
+/* Токены оформления: всё, что задаёт вид окна, названо здесь и больше нигде числом или цветом не пишется.
+   Компоненты UI kit и стили срезов берут значения только отсюда, через var(--…).
+
+   Поменять вид приложения целиком — значит поменять значения в этом файле.
+   Тему выбирает признак data-theme у корня страницы (см. theme.ts): светлая и тёмная, она же «ночной режим».
+
+   Сейчас значения подобраны по образцу Telegram. */
+
+:root {
+  /* ---------------------------------------------------------------- цвета, светлая тема */
+
+  /* Поверхности и текст */
+  --color-bg: #ffffff;
+  --color-text: #0f1419;
+  --color-text-muted: #707a85;
+  --color-border: #e4e7ea;
+  /* Заливка полей ввода, плашек с адресом, места под картинку */
+  --color-field: #f1f3f5;
+  --color-hover: #f2f4f6;
+
+  /* Главный цвет: ссылки, значки в работе, кнопки */
+  --color-accent: #3390ec;
+  --color-accent-fill: #3390ec;
+  --color-accent-soft: rgb(51 144 236 / 12%);
+  --color-on-accent: #ffffff;
+
+  /* Выбранная строка списка */
+  --color-selected: #3390ec;
+  --color-on-selected: #ffffff;
+
+  /* Пузыри сообщений: чужие (in) и свои (out); meta — время и галочки в пузыре */
+  --color-bubble-in: #ffffff;
+  --color-bubble-out: #eeffde;
+  --color-bubble-meta-in: #8b98a5;
+  --color-bubble-meta-out: #5aa957;
+
+  /* Смысловые цвета */
+  --color-danger: #d93025;
+  --color-warning: #b06a00;
+
+  /* Надписи поверх обоев и поверх картинок */
+  --color-service: rgb(0 0 0 / 32%);
+  --color-scrim: rgb(0 0 0 / 45%);
+  --color-on-dark: #ffffff;
+
+  /* Затемнение под выезжающим меню, под диалогом и под картинкой во всё окно */
+  --color-overlay-drawer: rgb(0 0 0 / 40%);
+  --color-overlay-dialog: rgb(0 0 0 / 45%);
+  --color-overlay-lightbox: rgb(0 0 0 / 88%);
+
+  --color-scroll: rgb(0 0 0 / 20%);
+  --color-shadow: rgb(16 35 47 / 16%);
+  --color-shadow-strong: rgb(0 0 0 / 35%);
+
+  /* Обои под лентой: спокойный зелёный перелив и мелкая сетка точек */
+  --wallpaper: linear-gradient(135deg, #d3deb4 0%, #bdd6a9 32%, #a8cfb1 66%, #96c7ba 100%);
+  --wallpaper-dot: rgb(255 255 255 / 22%);
+
+  color-scheme: light;
+
+  /* ---------------------------------------------------------------- шрифты */
+
+  --font: 'Segoe UI', system-ui, sans-serif;
+  --font-mono: Consolas, 'Cascadia Mono', monospace;
+  --font-emoji: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', 'Segoe UI', system-ui, sans-serif;
+
+  --font-size-2xs: 11px;
+  --font-size-xs: 12px;
+  --font-size-s: 13px;
+  --font-size-m: 14px;
+  --font-size-l: 15px;
+  --font-size-xl: 16px;
+  --font-size-2xl: 18px;
+  --font-size-3xl: 24px;
+  /* Сообщение из одних смайликов */
+  --font-size-jumbo: 34px;
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-bold: 600;
+
+  /* ---------------------------------------------------------------- скругления */
+
+  --radius-s: 8px;
+  --radius-m: 10px;
+  --radius-l: 12px;
+  --radius-xl: 14px;
+  --radius-bubble: 15px;
+  --radius-pill: 999px;
+  --radius-round: 50%;
+
+  /* ---------------------------------------------------------------- отступы */
+
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-s: 8px;
+  --space-m: 12px;
+  --space-l: 16px;
+  --space-xl: 24px;
+
+  /* ---------------------------------------------------------------- размеры */
+
+  /* Круглая кнопка со значком */
+  --size-control: 40px;
+  /* Верхние полосы: над списком чатов и над лентой */
+  --size-bar: 56px;
+  /* Строка списка чатов и пункт меню */
+  --size-list-item: 66px;
+  --size-menu-item: 46px;
+  /* Ширина левой колонки и выезжающего меню */
+  --size-sidebar: 340px;
+  --size-drawer: 300px;
+
+  /* ---------------------------------------------------------------- тени */
+
+  --shadow-s: 0 1px 2px var(--color-shadow);
+  --shadow-m: 0 4px 24px var(--color-shadow);
+  --shadow-l: 0 6px 30px var(--color-shadow);
+  --shadow-dialog: 0 10px 40px var(--color-shadow-strong);
+
+  /* ---------------------------------------------------------------- движение и слои */
+
+  --motion-fast: 0.12s;
+  --motion: 0.16s;
+
+  --z-popover: 5;
+  --z-drawer: 30;
+  --z-dialog: 40;
+  --z-lightbox: 50;
+}
+
+/* ------------------------------------------------------------------ цвета, тёмная тема */
+
+:root[data-theme='dark'] {
+  --color-bg: #17212b;
+  --color-text: #f5f5f5;
+  --color-text-muted: #7f91a4;
+  --color-border: #0f1820;
+  --color-field: #242f3d;
+  --color-hover: #202b36;
+
+  --color-accent: #64b5ef;
+  --color-accent-fill: #2f8bd8;
+  --color-accent-soft: rgb(100 181 239 / 14%);
+  --color-on-accent: #ffffff;
+
+  --color-selected: #2b5278;
+  --color-on-selected: #ffffff;
+
+  --color-bubble-in: #182533;
+  --color-bubble-out: #2b5278;
+  --color-bubble-meta-in: #6d7f8f;
+  --color-bubble-meta-out: #8fb9de;
+
+  --color-danger: #ec6a5e;
+  --color-warning: #e2b45c;
+
+  --color-service: rgb(22 33 44 / 88%);
+
+  --color-scroll: rgb(255 255 255 / 18%);
+  --color-shadow: rgb(0 0 0 / 35%);
+
+  --wallpaper: linear-gradient(135deg, #0e1621 0%, #0f1a26 100%);
+  --wallpaper-dot: rgb(255 255 255 / 4%);
+
+  color-scheme: dark;
+}

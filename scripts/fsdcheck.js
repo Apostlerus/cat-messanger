@@ -1,0 +1,232 @@
+// Проверка правил, по которым разложен код окна (renderer/src): слои Feature-Sliced Design и UI kit.
+//
+//   npm run fsd                          проверить renderer/src
+//   node scripts/fsdcheck.js --root <папка>   проверить другую папку с той же раскладкой
+//
+// Что проверяется:
+//   1. слои      — в renderer/src лежат только известные слои; срез импортирует только слои ниже своего;
+//   2. срезы     — срезы одного слоя друг друга не импортируют;
+//   3. вход      — чужой срез берут только через его index.ts («@/features/send-message», не глубже);
+//                  у каждого среза index.ts есть; внутри среза пути относительные и за срез не выходят;
+//   4. части     — внутри среза лежат только ui, model, api, lib, config и index.ts;
+//   5. UI kit    — shared/ui ничего не берёт снаружи себя (кроме react): его можно заменить целиком;
+//   6. оформление — вне shared/ui в стилях нет своих цветов и шрифтов, только токены var(--…);
+//   7. порядок   — файл стилей среза подключается последним: в собранной странице он встаёт после UI kit.
+//
+// Код выхода: 0 — нарушений нет, 1 — есть.
+const fs = require('fs')
+const path = require('path')
+const ts = require('typescript')
+
+const rootFlag = process.argv.indexOf('--root')
+const ROOT = path.resolve(rootFlag === -1 ? path.join(__dirname, '..', 'renderer', 'src') : process.argv[rootFlag + 1])
+
+// Слои сверху вниз. Импортировать можно только из слоёв, стоящих в этом списке дальше
+const LAYERS = ['app', 'pages', 'widgets', 'features', 'entities', 'shared']
+// Слои, которые делятся на срезы (папки по смыслу). app и shared на срезы не делятся
+const SLICED = ['pages', 'widgets', 'features', 'entities']
+// Части среза
+const SEGMENTS = ['ui', 'model', 'api', 'lib', 'config']
+// Файлы, которые могут лежать прямо в renderer/src
+const ROOT_FILES = ['vite-env.d.ts']
+// Что UI kit берёт извне
+const KIT_EXTERNAL = ['react', 'react/jsx-runtime']
+
+const problems = []
+const rel = (file) => path.relative(ROOT, file).split(path.sep).join('/')
+const report = (file, line, rule, text) => problems.push({ file: rel(file), line, rule, text })
+
+function walk(dir) {
+  const out = []
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...walk(full))
+    else out.push(full)
+  }
+  return out
+}
+
+// Где лежит файл: слой, срез (у слоёв со срезами) или часть (у shared)
+function place(file) {
+  const parts = rel(file).split('/')
+  const layer = parts[0]
+  if (SLICED.includes(layer)) return { layer, slice: parts[1], inside: parts.slice(2) }
+  if (layer === 'shared') return { layer, slice: parts[1], inside: parts.slice(2) }
+  return { layer, slice: null, inside: parts.slice(1) }
+}
+
+const lineOf = (text, pos) => text.slice(0, pos).split('\n').length
+
+// ------------------------------------------------------------------ 1. слои и что лежит в корне
+
+if (!fs.existsSync(ROOT)) {
+  console.error('Нет папки ' + ROOT)
+  process.exit(1)
+}
+
+for (const entry of fs.readdirSync(ROOT, { withFileTypes: true })) {
+  if (entry.isDirectory()) {
+    if (!LAYERS.includes(entry.name)) report(path.join(ROOT, entry.name), 0, 'слои', 'неизвестный слой: бывают ' + LAYERS.join(', '))
+  } else if (!ROOT_FILES.includes(entry.name)) {
+    report(path.join(ROOT, entry.name), 0, 'слои', 'файл лежит вне слоёв: его место в одном из ' + LAYERS.join(', '))
+  }
+}
+
+// ------------------------------------------------------------------ 3–4. у среза есть вход и только известные части
+
+const slices = {}
+for (const layer of SLICED) {
+  const dir = path.join(ROOT, layer)
+  slices[layer] = []
+  if (!fs.existsSync(dir)) continue
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (!entry.isDirectory()) {
+      report(full, 0, 'срезы', 'в слое ' + layer + ' лежат только папки срезов')
+      continue
+    }
+    slices[layer].push(entry.name)
+    if (!fs.existsSync(path.join(full, 'index.ts'))) report(full, 0, 'вход', 'у среза нет index.ts: снаружи его нечем взять')
+    for (const inner of fs.readdirSync(full, { withFileTypes: true })) {
+      const ok = inner.isDirectory() ? SEGMENTS.includes(inner.name) : inner.name === 'index.ts'
+      if (!ok) report(path.join(full, inner.name), 0, 'части', 'в срезе лежат только ' + SEGMENTS.join(', ') + ' и index.ts')
+    }
+  }
+}
+
+// Части shared: у каждой свой index, через который её берут
+const sharedDir = path.join(ROOT, 'shared')
+const sharedSegments = fs.existsSync(sharedDir)
+  ? fs
+      .readdirSync(sharedDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+  : []
+for (const segment of sharedSegments) {
+  const dir = path.join(sharedDir, segment)
+  if (!fs.existsSync(path.join(dir, 'index.ts')) && !fs.existsSync(path.join(dir, 'index.tsx'))) {
+    report(dir, 0, 'вход', 'у части shared нет index.ts: снаружи её нечем взять')
+  }
+}
+
+// ------------------------------------------------------------------ 1–3, 5, 7. импорты
+
+const files = walk(ROOT)
+const code = files.filter((file) => /\.(ts|tsx)$/.test(file) && !file.endsWith('.d.ts'))
+let imports = 0
+
+for (const file of code) {
+  const text = fs.readFileSync(file, 'utf8')
+  const here = place(file)
+  const inKit = here.layer === 'shared' && here.slice === 'ui'
+  const found = ts.preProcessFile(text, true, true).importedFiles
+  const hereRank = LAYERS.indexOf(here.layer)
+
+  found.forEach((item) => {
+    const spec = item.fileName
+    const line = lineOf(text, item.pos)
+    imports++
+
+    if (spec.startsWith('@/')) {
+      const parts = spec.slice(2).split('/')
+      const layer = parts[0]
+      const rank = LAYERS.indexOf(layer)
+      if (rank === -1) {
+        report(file, line, 'слои', 'импорт из неизвестного слоя: ' + spec)
+        return
+      }
+      if (inKit) {
+        report(file, line, 'UI kit', 'shared/ui не берёт ничего снаружи себя: ' + spec)
+        return
+      }
+      if (layer === 'app') {
+        report(file, line, 'слои', 'из app не импортируют: это верхний слой')
+        return
+      }
+      // Свой срез берут относительным путём
+      if (layer === here.layer && parts[1] === here.slice && here.slice !== null) {
+        report(file, line, 'вход', 'внутри среза пути относительные: ' + spec)
+        return
+      }
+      if (rank < hereRank) {
+        report(file, line, 'слои', here.layer + ' не импортирует ' + layer + ': слой выше берёт только слои ниже (' + spec + ')')
+        return
+      }
+      if (rank === hereRank && SLICED.includes(layer)) {
+        report(file, line, 'срезы', 'срез не импортирует соседний срез своего слоя: ' + spec)
+        return
+      }
+      // Чужое берут через вход: «@/слой/срез» и не глубже
+      if (parts.length !== 2) {
+        report(file, line, 'вход', 'чужой срез берут через его index.ts: «@/' + parts.slice(0, 2).join('/') + '», а не ' + spec)
+        return
+      }
+      const target = path.join(ROOT, parts[0], parts[1])
+      if (!fs.existsSync(target)) report(file, line, 'вход', 'такого среза нет: ' + spec)
+      return
+    }
+
+    if (spec.startsWith('.')) {
+      // Относительный путь не выходит за свой срез (у app — за свой слой)
+      const target = path.resolve(path.dirname(file), spec)
+      const home = here.slice === null ? path.join(ROOT, here.layer) : path.join(ROOT, here.layer, here.slice)
+      if (target !== home && !target.startsWith(home + path.sep)) {
+        report(file, line, 'вход', 'относительный путь выходит за свой срез: ' + spec + ' (чужое берут через «@/…»)')
+      }
+      return
+    }
+
+    // Пакет из node_modules
+    if (inKit && !KIT_EXTERNAL.includes(spec)) {
+      report(file, line, 'UI kit', 'shared/ui берёт извне только react: ' + spec)
+    }
+  })
+
+  // Файл стилей подключён не последним: смотрим по порядку импортов (у UI kit тоже)
+  const cssAt = found.findIndex((item) => item.fileName.endsWith('.module.css'))
+  if (cssAt !== -1 && cssAt !== found.length - 1) {
+    report(file, lineOf(text, found[cssAt].pos), 'порядок', 'файл стилей подключается последним, после всех остальных импортов')
+  }
+}
+
+// ------------------------------------------------------------------ 6. оформление: вне UI kit только токены
+
+// Свой цвет: #рррггг, rgb(…), hsl(…) и слова-цвета. Свой шрифт: font-family и font без var(…)
+const COLOR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(/
+const NAMED = /:\s*(?:white|black|red|green|blue|gray|grey|orange|yellow|purple|pink|silver)\s*(?:;|$)/
+const FONT = /^\s*font(?:-family)?\s*:(?!\s*(?:inherit|var\())/
+
+const styles = files.filter((file) => file.endsWith('.css'))
+for (const file of styles) {
+  const here = place(file)
+  if (here.layer === 'shared' && here.slice === 'ui') continue
+  if (!file.endsWith('.module.css')) report(file, 0, 'оформление', 'стили среза лежат в файле *.module.css: общих стилей вне UI kit нет')
+  // Замечания в стилях не проверяем: в них можно писать что угодно
+  const text = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, (found) => found.replace(/[^\n]/g, ' '))
+  text.split('\n').forEach((row, index) => {
+    if (COLOR.test(row) || NAMED.test(row)) report(file, index + 1, 'оформление', 'свой цвет вне UI kit: берите токен var(--color-…) — ' + row.trim())
+    if (FONT.test(row)) report(file, index + 1, 'оформление', 'свой шрифт вне UI kit: берите токен var(--font…) — ' + row.trim())
+  })
+}
+
+// ------------------------------------------------------------------ итог
+
+const count = (layer) => (slices[layer] || []).length
+console.log('Раскладка ' + path.relative(process.cwd(), ROOT).split(path.sep).join('/') + ':')
+console.log('  срезов: pages ' + count('pages') + ', widgets ' + count('widgets') + ', features ' + count('features') + ', entities ' + count('entities'))
+console.log('  частей shared: ' + sharedSegments.join(', '))
+console.log('  файлов кода ' + code.length + ', файлов стилей ' + styles.length + ', импортов проверено ' + imports)
+
+if (problems.length === 0) {
+  console.log('Итог: правила слоёв и UI kit соблюдены, нарушений нет.')
+  process.exit(0)
+}
+
+problems.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)
+console.log('')
+for (const item of problems) {
+  console.log('  ' + item.file + (item.line > 0 ? ':' + item.line : '') + '  [' + item.rule + '] ' + item.text)
+}
+console.log('')
+console.log('Итог: нарушений ' + problems.length + '.')
+process.exit(1)

@@ -1,0 +1,56 @@
+/* Основа страницы: сброс и вид обычных элементов текста. Всё берётся из токенов (tokens.css).
+   Поля ввода и кнопки здесь не оформляются: у них свои компоненты */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: var(--font-size-m) / 1.4 var(--font);
+  overflow: hidden;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--color-scroll);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+p {
+  margin: 0 0 var(--space-s);
+}
+
+h1 {
+  margin: 0 0 var(--space-m);
+  font-size: var(--font-size-3xl);
+  font-weight: var(--font-weight-bold);
+}
+
+h2 {
+  margin: 0;
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+}
+
+h3 {
+  margin: 0 0 var(--space-s);
+  font-size: var(--font-size-l);
+  font-weight: var(--font-weight-bold);
+}

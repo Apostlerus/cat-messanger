@@ -1,0 +1,159 @@
+// Фоновый процесс на Bare. Здесь живёт ядро: диск, сеть, чаты.
+// Его запускает главный процесс Electron (electron/main.js) через bare-sidecar.
+//
+// Связь с главным процессом — канал Bare.IPC. По нему в обе стороны идут строки JSON:
+//   запрос   { id, method, params }
+//   ответ    { id, result }  или  { id, error }
+//   событие  { event, data }
+//
+// Аргументы запуска: папка данных; необязательно — свои узлы DHT («хост:порт,хост:порт»)
+// и порог опоздания сообщения в миллисекундах.
+const FramedStream = require('framed-stream')
+const b4a = require('b4a')
+const Messenger = require('../core/messenger')
+const { createSecret, createPairing, pairingRequest, finishPairing } = require('../core/identity')
+
+const storage = Bare.argv[2]
+const bootstrap = parseBootstrap(Bare.argv[3])
+const lateTolerance = Bare.argv[4] ? Number(Bare.argv[4]) : undefined
+
+// Bare.IPC — поток байтов; FramedStream делит его на отдельные сообщения
+const pipe = new FramedStream(Bare.IPC)
+const send = (message) => pipe.write(JSON.stringify(message))
+const emit = (event, data = null) => send({ event, data })
+
+let app = null
+let closing = null
+
+function parseBootstrap(text) {
+  if (!text) return null
+  return text.split(',').map((item) => {
+    const [host, port] = item.split(':')
+    return { host, port: Number(port) }
+  })
+}
+
+function core() {
+  if (app === null) throw new Error('Ядро ещё не запущено')
+  return app
+}
+
+// Список чатов и список устройств меняются пачками (пришло десять сообщений — десять изменений).
+// Окну достаточно одного события на пачку
+const timers = new Map()
+function batched(event) {
+  return () => {
+    if (timers.has(event)) return
+    timers.set(
+      event,
+      setTimeout(() => {
+        timers.delete(event)
+        emit(event)
+      }, 50)
+    )
+  }
+}
+
+const api = {
+  // --- служебные: их вызывает только главный процесс ---
+
+  // Новый секрет личности. На диск ядро его не пишет: хранит главный процесс
+  'secret.create': () => createSecret(),
+
+  // Подключение этого устройства к уже существующей личности (core/identity.js).
+  // Заготовку, как и секрет, хранит главный процесс
+  'pair.create': () => {
+    const pending = createPairing()
+    return { pending, request: pairingRequest(pending) }
+  },
+  'pair.request': ({ pending }) => pairingRequest(pending),
+  'pair.finish': ({ pending, response }) => finishPairing(pending, response),
+
+  // deviceName — имя устройства по умолчанию; silentAfter — порог молчания в миллисекундах
+  async boot({ secret, deviceName, silentAfter }) {
+    if (app !== null) throw new Error('Ядро уже запущено')
+    const messenger = new Messenger({
+      storage,
+      secret,
+      bootstrap,
+      lateTolerance,
+      deviceName: deviceName || undefined,
+      silentAfter: silentAfter || undefined
+    })
+    messenger.on('chats', batched('chats'))
+    messenger.on('devices', batched('devices'))
+    messenger.on('feed', (data) => emit('feed', data))
+    messenger.on('peers', (data) => emit('peers', data))
+    messenger.on('warning', (text) => emit('warning', { text }))
+    await messenger.ready()
+    app = messenger
+    return app.profile()
+  },
+
+  async shutdown() {
+    await close()
+    // Ответ должен успеть уйти, поэтому выходим не сразу
+    setTimeout(() => Bare.exit(0), 50)
+  },
+
+  // --- для окна ---
+
+  profile: () => core().profile(),
+  // Как человек называет себя перед собеседниками
+  'profile.rename': ({ name }) => core().setName(name),
+  // Подпись собеседника: её видят только свои устройства
+  'contacts.rename': ({ address, name }) => core().renameContact(address, name),
+  peers: () => core().peers(),
+  'chats.list': () => core().listChats(),
+  'chats.create': ({ address }) => core().createChat(address),
+  'chats.join': ({ invite }) => core().acceptInvite(invite),
+  'chats.invite': ({ id }) => core().getInvite(id),
+  'feed.read': ({ id, limit, before }) => core().readFeed(id, { limit, before }),
+  // Человек видел ленту до места pos: для счётчика непрочитанных
+  'feed.seen': ({ id, pos }) => core().markRead(id, pos),
+  'msg.send': ({ id, text }) => core().send(id, text),
+  // Картинка идёт по каналу строкой base64: в JSON байты иначе не положить. Хранится она байтами
+  'picture.send': ({ id, data, mime, width, height, text }) =>
+    core().sendPicture(id, { bytes: b4a.from(String(data || ''), 'base64'), mime, width, height, text }),
+  async 'picture.read'({ id, pos }) {
+    const picture = await core().readPicture(id, pos)
+    return picture === null ? null : { mime: picture.mime, data: b4a.toString(picture.bytes, 'base64') }
+  },
+  'devices.list': () => core().listDevices(),
+  'devices.attest': ({ request }) => core().attestDevice(request),
+  'devices.revoke': ({ device }) => core().revokeDevice(device),
+  'devices.rename': ({ name }) => core().renameDevice(name)
+}
+
+function close() {
+  if (closing === null) closing = app === null ? Promise.resolve() : app.close()
+  return closing
+}
+
+pipe.on('data', async (data) => {
+  let id = null
+  try {
+    const request = JSON.parse(data.toString())
+    id = request.id
+    if (!Object.hasOwn(api, request.method)) throw new Error('Неизвестная команда: ' + request.method)
+    const result = await api[request.method](request.params || {})
+    send({ id, result: result === undefined ? null : result })
+  } catch (err) {
+    // Любая ошибка уходит текстом с тем же номером: запрос всегда получает ответ
+    send({ id, error: err.message })
+  }
+})
+
+// Главный процесс закрылся или закрыл канал: сохраняем всё и выходим
+pipe.on('close', async () => {
+  await close().catch(() => {})
+  Bare.exit(0)
+})
+pipe.on('error', () => {})
+
+Bare.on('unhandledRejection', (err) => {
+  console.error('[worker] необработанная ошибка:', err)
+  emit('warning', { text: String((err && err.message) || err) })
+})
+
+emit('started', { bare: Bare.version })

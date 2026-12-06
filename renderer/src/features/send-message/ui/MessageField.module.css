@@ -1,0 +1,7 @@
+/* Поле занимает всё место между кнопками и растёт вверх, пока не упрётся в предел */
+.root {
+  flex: 1;
+  min-height: var(--size-control);
+  max-height: 140px;
+  padding: 10px 6px;
+}

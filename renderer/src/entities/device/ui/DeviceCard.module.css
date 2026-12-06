@@ -1,0 +1,34 @@
+.root {
+  margin: var(--space-m) 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+  flex-wrap: wrap;
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+/* Строка под именем и пояснение о подключении */
+.line {
+  margin: var(--space-2xs) 0 var(--space-s);
+}
+
+.note {
+  margin: var(--space-s) 0;
+}
+
+/* Как идёт отзыв: пояснение и список баз */
+.status p {
+  margin: var(--space-s) 0;
+  font-size: var(--font-size-s);
+}
+
+.status ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}

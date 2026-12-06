@@ -1,0 +1,5 @@
+/* От этой рамки отсчитывается место панели */
+.root {
+  position: relative;
+  flex: none;
+}

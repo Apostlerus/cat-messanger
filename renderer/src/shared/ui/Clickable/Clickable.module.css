@@ -1,0 +1,44 @@
+.root {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.root:disabled {
+  cursor: default;
+}
+
+/* ---------------------------------------------------------------- TileButton */
+
+.tile {
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-s);
+  padding: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tile:hover {
+  background: var(--color-hover);
+}
+
+.tile-m {
+  font-size: 22px;
+}
+
+.tile-s {
+  font-size: 18px;
+}
+
+.tileSelected,
+.tileSelected:hover {
+  background: var(--color-accent-soft);
+}
