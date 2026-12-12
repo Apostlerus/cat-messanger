@@ -96,6 +96,14 @@ export const InviteIcon = ({ size }: Props) => (
   </Icon>
 )
 
+// Замок: код-пароль и блокировка
+export const LockIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="5" y="10.5" width="14" height="10" rx="2.5" />
+    <path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9M12 14.4v2.2" />
+  </Icon>
+)
+
 export const PersonIcon = ({ size }: Props) => (
   <Icon size={size}>
     <circle cx="12" cy="8" r="3.8" />

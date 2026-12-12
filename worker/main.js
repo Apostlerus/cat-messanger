@@ -12,6 +12,7 @@ const FramedStream = require('framed-stream')
 const b4a = require('b4a')
 const Messenger = require('../core/messenger')
 const { createSecret, createPairing, pairingRequest, finishPairing } = require('../core/identity')
+const { sealSecret, unsealSecret } = require('../core/passcode')
 
 const storage = Bare.argv[2]
 const bootstrap = parseBootstrap(Bare.argv[3])
@@ -59,6 +60,9 @@ const api = {
 
   // Новый секрет личности. На диск ядро его не пишет: хранит главный процесс
   'secret.create': () => createSecret(),
+  // Код-пароль: запечатать секрет и открыть его. Код не тот — вместо секрета null
+  'secret.seal': ({ secret, passcode }) => sealSecret(secret, passcode),
+  'secret.unseal': ({ sealed, passcode }) => unsealSecret(sealed, passcode),
 
   // Подключение этого устройства к уже существующей личности (core/identity.js).
   // Заготовку, как и секрет, хранит главный процесс
@@ -88,7 +92,13 @@ const api = {
     messenger.on('call', (data) => emit('call', data))
     messenger.on('signal', (data) => emit('signal', data))
     messenger.on('warning', (text) => emit('warning', { text }))
-    await messenger.ready()
+    try {
+      await messenger.ready()
+    } catch (err) {
+      // Хранилища надо отпустить: иначе вторая попытка застанет папку занятой
+      await messenger.close().catch(() => {})
+      throw err
+    }
     app = messenger
     return app.profile()
   },

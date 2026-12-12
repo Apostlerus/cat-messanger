@@ -4,7 +4,7 @@
 // Сцена — это имя, по желанию правка данных (state), размер окна (size), тема (theme) и шаги (steps),
 // которыми окно доводится до нужного состояния. Шаг — код для страницы (строка) или действие стенда:
 // { hover: [метка, номер] } — мышь над элементом, { mouse: [x, y] } — нажатие мышью в точке окна,
-// { key: 'Tab', times, shift } — клавиша, { event: … } — событие от ядра. Элементы ищутся по меткам data-testid.
+// { key: 'Tab', times, shift, char } — клавиша (char: и «введён знак», нужно для Enter в форме), { event: … } — событие от ядра. Элементы ищутся по меткам data-testid.
 // Новую сцену дописывают в конец списка SCENES.
 const DAY = 24 * 60 * 60 * 1000
 const HOUR = 60 * 60 * 1000
@@ -130,6 +130,8 @@ function base() {
     attestResponse: PAIR_RESPONSE,
     // Звонок, который уже идёт, когда окно открылось
     call: null,
+    // Код-пароль: задан ли и через сколько блокироваться самому
+    lock: { enabled: false, autoLock: HOUR, choices: [0, MIN, 5 * MIN, HOUR, 5 * HOUR] },
     // Какие запросы ядро отклоняет и с каким текстом
     fail: {},
     slow: {}
@@ -170,6 +172,9 @@ const paste = (width, height) => `
   t.q('composer-input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
   await t.wait('picture-draft')
 `
+// Приложение заблокировано; код задан, но приложение открыто
+const locked = (s) => (s.setup = { stage: 'locked', ring: null })
+const lockable = (s) => (s.lock.enabled = true)
 // Звонок: весть ядра о его ходе
 const call = (stage, more = {}) => ({ id: 'call1', chatId: 'c1', outgoing: true, stage, reason: null, at: NOON, ...more })
 const callEvent = (stage, more) => ({ event: { event: 'call', data: call(stage, more) } })
@@ -431,7 +436,34 @@ const SCENES = [
   { name: 'call-missed', steps: [openChat(0), callEvent('incoming', incoming), callEvent('ended', { ...incoming, reason: 'missed' })] },
   { name: 'call-failed', steps: [openChat(0), callEvent('calling'), callEvent('ended', { reason: 'failed' })] },
   { name: 'call-start-request', steps: [silentMic, openChat(0), click('call-button')] },
-  { name: 'call-end-request', steps: [openChat(0), callEvent('calling'), click('call-end')] }
+  { name: 'call-end-request', steps: [openChat(0), callEvent('calling'), click('call-end')] },
+  // Экран блокировки
+  { name: 'lock', state: locked },
+  { name: 'lock-dark', state: locked, theme: 'dark' },
+  { name: 'lock-min-size', size: [720, 480], state: locked },
+  { name: 'lock-ring', state: locked, steps: [{ event: { event: 'ring', data: { ring: 'ringing' } } }] },
+  { name: 'lock-missed', state: (s) => (locked(s), (s.setup.ring = 'missed')) },
+  { name: 'lock-wrong', state: (s) => (locked(s), (s.fail['lock.unlock'] = 'Неверный код-пароль')), steps: [type('unlock-input', '1234'), click('unlock-submit')] },
+  { name: 'lock-busy', state: (s) => (locked(s), (s.slow['lock.unlock'] = true)), steps: [type('unlock-input', '1234'), click('unlock-submit')] },
+  { name: 'lock-opened', state: locked, steps: [type('unlock-input', '1234'), { key: 'Enter', char: true }, `await t.wait('app')`] },
+  { name: 'lock-forgot', state: locked, steps: [click('forgot')] },
+  { name: 'lock-forgot-sure', state: locked, steps: [click('forgot'), click('erase')] },
+  { name: 'lock-forgot-dark', state: locked, theme: 'dark', steps: [click('forgot'), click('erase')] },
+  { name: 'lock-forgot-min-size', size: [720, 480], state: locked, steps: [click('forgot')] },
+  { name: 'lock-erased', state: locked, steps: [click('forgot'), click('erase'), click('erase-confirm'), `await t.wait('setup')`] },
+  { name: 'lock-fatal', state: locked, steps: [{ event: { event: 'fatal', data: { text: 'Фоновый процесс завершился (код 1). Перезапустите приложение.' } } }] },
+  // Код-пароль в меню
+  { name: 'passcode-off', steps: [menu, click('passcode-button')] },
+  { name: 'passcode-off-dark', steps: [...dark, menu, click('passcode-button')] },
+  { name: 'passcode-off-min-size', size: [720, 480], steps: [menu, click('passcode-button')] },
+  { name: 'passcode-mismatch', steps: [menu, click('passcode-button'), type('passcode-new', '12345'), type('passcode-repeat', '1234'), click('passcode-submit')] },
+  { name: 'passcode-set', steps: [menu, click('passcode-button'), type('passcode-new', '12345'), type('passcode-repeat', '12345'), click('passcode-submit'), `await t.wait('passcode-on')`] },
+  { name: 'passcode-on-dark', state: lockable, steps: [...dark, menu, click('passcode-button')] },
+  { name: 'passcode-change', state: lockable, steps: [menu, click('passcode-button'), click('passcode-change')] },
+  { name: 'passcode-remove', state: lockable, steps: [menu, click('passcode-button'), click('passcode-remove')] },
+  { name: 'passcode-lock-button', state: lockable, steps: [openChat(0)] },
+  { name: 'passcode-lock-button-min-size', size: [720, 480], state: lockable, steps: [openChat(0)] },
+  { name: 'passcode-lock-refused', state: (s) => (lockable(s), (s.fail['lock.lock'] = 'Сначала завершите звонок')), steps: [openChat(0), click('lock-button')] }
 ]
 
 module.exports = { SCENES, base }

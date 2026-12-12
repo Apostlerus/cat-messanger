@@ -21,6 +21,8 @@ const FIRST_DEVICE = 1
 const PAIRED_DEVICE = 2
 const PENDING_VERSION = 1
 
+const [NS_STORAGE] = crypto.namespace('kot/storage', 1)
+
 const hex = (buf) => b4a.toString(buf, 'hex')
 const unhex = (str) => b4a.from(str, 'hex')
 
@@ -40,6 +42,14 @@ async function createSecret() {
     deviceSeed: hex(seed),
     deviceProof: hex(proof)
   })
+}
+
+// Ключ, которым на этом устройстве зашифрована папка ядра (core/vault.js). Выведен из зерна ключа устройства:
+// отдельно его хранить не нужно, а кто открыл секрет личности, тот может открыть и данные
+function storageKey(deviceSeed) {
+  const key = b4a.alloc(32)
+  sodium.crypto_generichash(key, NS_STORAGE, deviceSeed)
+  return key
 }
 
 function parse(text, what) {
@@ -66,6 +76,7 @@ function openSecret(secret) {
     identityPublicKey: info.identityPublicKey,
     // Этого достаточно, чтобы входить в чаты и писать
     device: { keyPair, proof },
+    storageKey: storageKey(unhex(data.deviceSeed)),
     // Ключи личной базы, полученные при подключении. У первого устройства их в секрете нет:
     // оно создаёт личную базу само
     account: data.account ? { key: unhex(data.account.key), encryptionKey: unhex(data.account.encryptionKey) } : null

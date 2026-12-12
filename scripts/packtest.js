@@ -1,6 +1,6 @@
 // Проверка собранного приложения: того, что получит человек, а не кода из папки проекта.
 //
-// Запускает два экземпляра Kot.exe и проходит в их окнах путь «личность → чат → сообщение → звонок».
+// Запускает два экземпляра Kot.exe и проходит в их окнах путь «личность → чат → сообщение → звонок → код-пароль».
 // Собранное приложение команд самопроверки не принимает (см. electron/main.js), поэтому окном здесь
 // управляют через порт отладки Chromium: его открывает флаг --remote-debugging-port.
 // Кнопки нажимаются и поля заполняются в настоящей странице; результат читается из неё же.
@@ -443,7 +443,47 @@ async function main() {
     report.check('экземпляр закрылся сам, код выхода 0', codeAgain === 0, 'код ' + codeAgain)
 
     // ---------------------------------------------------------------
-    report.step('7. После выхода ничего не осталось')
+    report.step('7. Данные на диске зашифрованы, код-пароль работает')
+    const filesOf = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesOf(path.join(dir, e.name)) : [path.join(dir, e.name)]))
+    const dataFiles = filesOf(path.join(DATA, 'pack-a'))
+    const open = ['Получил. Это Б.', 'encryptionKey', addressB].filter((text) => dataFiles.some((file) => fs.readFileSync(file).includes(text)))
+    report.check('в папке данных нет ни сообщений, ни ключей, ни адреса собеседника', dataFiles.length > 20 && open.length === 0, 'файлов ' + dataFiles.length + (open.length > 0 ? ', нашлось: ' + open.join(', ') : ''))
+
+    // Страница при блокировке загружается заново: запрос, попавший на это время, повторяем
+    const lockShown = async (instance) => {
+      for (let i = 0; i < 100; i++) {
+        const shown = await Promise.race([instance.has('unlock-input').catch(() => false), sleep(1000).then(() => false)])
+        if (shown) return true
+        await sleep(100)
+      }
+      return false
+    }
+    a = await launch('pack-a')
+    await a.menu('passcode-button')
+    await a.type('passcode-new', 'кот 2580')
+    await a.type('passcode-repeat', 'кот 2580')
+    await a.click('passcode-submit')
+    await a.waitFor(`!!${q('passcode-on')}`, 'код включён')
+    await a.click('dialog-close')
+    await a.click('lock-button')
+    report.check('код-пароль задан, «Заблокировать» закрывает окно', (await lockShown(a)) && !(await a.has('app')))
+    if (show) checkShot('снимок экрана блокировки снят', await a.shot('a-locked'))
+    await stop(a)
+    a = await launch('pack-a')
+    report.check('после перезапуска приложение спрашивает код', await lockShown(a))
+    await a.type('unlock-input', 'кот 2581')
+    await a.click('unlock-submit')
+    const wrong = await a.waitFor(`(${q('unlock-error')} || {}).textContent`, 'отказ на неверный код').catch(() => '')
+    report.check('неверный код не подходит', wrong === 'Неверный код-пароль', wrong)
+    await a.type('unlock-input', 'кот 2580')
+    await a.click('unlock-submit')
+    await a.waitFor(`!!${q('app')}`, 'приложение открылось', 60000)
+    await a.click('chat-item')
+    report.check('верный код открывает переписку', (await a.waitMessage('Получил. Это Б.')) !== null)
+    await stop(a)
+
+    // ---------------------------------------------------------------
+    report.step('8. После выхода ничего не осталось')
     await sleep(1500)
     const left = appProcesses().filter((p) => !before.has(p.pid))
     report.check('процессов приложения не осталось', left.length === 0, left.map((p) => p.name + ' ' + p.pid).join(', '))

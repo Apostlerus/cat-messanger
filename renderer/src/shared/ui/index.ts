@@ -17,7 +17,7 @@ export { Dialog, DialogActions } from './Dialog/Dialog'
 export { Drawer, MenuItem, MenuMark } from './Drawer/Drawer'
 export { Field } from './Field/Field'
 export { IconButton, type IconButtonProps } from './IconButton/IconButton'
-export { Input, TextArea, type InputProps, type TextAreaProps } from './Input/Input'
+export { Input, Select, TextArea, type InputProps, type SelectProps, type TextAreaProps } from './Input/Input'
 export { Lightbox } from './Lightbox/Lightbox'
 export { ImageFrame, ImageFrameNote, Thumbnail } from './Media/Media'
 export { ListItem, ListItemAccent, ListItemNote } from './ListItem/ListItem'
@@ -34,6 +34,7 @@ export {
   DoubleCheckIcon,
   InfoIcon,
   InviteIcon,
+  LockIcon,
   MenuIcon,
   MoonIcon,
   NewChatIcon,

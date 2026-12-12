@@ -1,3 +1,5 @@
-// Личность на этом устройстве: есть ли она и как появляется (создаётся заново или подключается с другого устройства)
-export { type SetupState } from './model/types'
+// Личность на этом устройстве: есть ли она, как появляется (создаётся заново или подключается с другого устройства)
+// и чем закрыта (код-пароль)
+export { type LockSettings, type Ring, type SetupState } from './model/types'
 export { cancelPairing, createIdentity, fetchSetupState, finishPairing, startPairing } from './api/identityApi'
+export { changePasscode, eraseDevice, fetchLock, lockNow, removePasscode, setAutoLock, setPasscode, unlock } from './api/lockApi'

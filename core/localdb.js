@@ -8,8 +8,9 @@ const b4a = require('b4a')
 const decode = (buf) => JSON.parse(b4a.toString(buf))
 
 class LocalDB {
-  constructor(dir) {
-    this.db = new RocksDB(dir)
+  // valueEncoding — шифр значений (core/vault.js); null — хранить открыто
+  constructor(dir, valueEncoding = null) {
+    this.db = new RocksDB(dir, { valueEncoding })
   }
 
   ready() {

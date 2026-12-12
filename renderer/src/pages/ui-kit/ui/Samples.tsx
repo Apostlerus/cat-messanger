@@ -35,6 +35,7 @@ import {
   ListItem,
   ListItemAccent,
   ListItemNote,
+  LockIcon,
   MenuIcon,
   MenuItem,
   MenuMark,
@@ -51,6 +52,7 @@ import {
   Row,
   SearchField,
   SearchIcon,
+  Select,
   SendIcon,
   SmileIcon,
   Switch,
@@ -82,6 +84,7 @@ const ICONS: [string, ReactNode][] = [
   ['DoubleCheckIcon', <DoubleCheckIcon />],
   ['NewChatIcon', <NewChatIcon />],
   ['InviteIcon', <InviteIcon />],
+  ['LockIcon', <LockIcon />],
   ['PersonIcon', <PersonIcon />],
   ['DevicesIcon', <DevicesIcon />],
   ['MoonIcon', <MoonIcon />],
@@ -171,12 +174,18 @@ export function Samples() {
         </Row>
       </Sample>
 
-      <Sample name="Input, TextArea, Field">
+      <Sample name="Input, TextArea, Select, Field">
         <Field label="Подпись поля" htmlFor="kit-input" hint="Пояснение под полем.">
           <Input block id="kit-input" defaultValue="Текст в поле" />
         </Field>
         <Field label="Несколько строк" htmlFor="kit-area">
           <TextArea id="kit-area" rows={2} placeholder="Подсказка в пустом поле" />
+        </Field>
+        <Field label="Выбор из списка" htmlFor="kit-select">
+          <Select block id="kit-select" defaultValue="2">
+            <option value="1">Первый вариант</option>
+            <option value="2">Второй вариант</option>
+          </Select>
         </Field>
         <Field label="Выключенное" htmlFor="kit-off">
           <Input block id="kit-off" disabled defaultValue="Нельзя менять" />

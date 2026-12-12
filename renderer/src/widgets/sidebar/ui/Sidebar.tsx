@@ -3,7 +3,7 @@ import { ChatSearchField, filterChats } from '@/features/search-chats'
 import { ChatRow, twinFinder, type ChatInfo } from '@/entities/chat'
 import { SilentDevicesNotice, type DeviceInfo } from '@/entities/device'
 import { WaitingAccountNotice, type Profile } from '@/entities/viewer'
-import { Bar, IconButton, MenuIcon, Text } from '@/shared/ui'
+import { Bar, IconButton, LockIcon, MenuIcon, Text } from '@/shared/ui'
 import s from './Sidebar.module.css'
 
 interface Props {
@@ -15,10 +15,12 @@ interface Props {
   onSelect: (id: string) => void
   onMenu: () => void
   onDevices: () => void
+  // Заблокировать приложение; null — код-пароль не задан, и блокировать нечем
+  onLock: (() => void) | null
 }
 
-// Левая колонка: кнопка меню, поиск и список чатов. Всё остальное (адрес, устройства, новый чат) — в меню
-export function Sidebar({ profile, chats, activeId, silent, onSelect, onMenu, onDevices }: Props) {
+// Левая колонка: кнопка меню, поиск, замок и список чатов. Всё остальное (адрес, устройства, новый чат) — в меню
+export function Sidebar({ profile, chats, activeId, silent, onSelect, onMenu, onDevices, onLock }: Props) {
   const [query, setQuery] = useState('')
   // Подключённое устройство ещё не получило личную базу: пустой список надо объяснить
   const waiting = profile !== null && !profile.accountReady
@@ -32,6 +34,11 @@ export function Sidebar({ profile, chats, activeId, silent, onSelect, onMenu, on
           <MenuIcon />
         </IconButton>
         <ChatSearchField value={query} onChange={setQuery} />
+        {onLock !== null && (
+          <IconButton label="Заблокировать (Ctrl+L)" data-testid="lock-button" onClick={onLock}>
+            <LockIcon />
+          </IconButton>
+        )}
       </Bar>
 
       <SilentDevicesNotice silent={silent} onOpen={onDevices} />

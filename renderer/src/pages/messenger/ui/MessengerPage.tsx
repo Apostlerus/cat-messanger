@@ -6,24 +6,27 @@ import { MainMenu } from '@/widgets/main-menu'
 import { Sidebar } from '@/widgets/sidebar'
 import { CreateChatDialog } from '@/features/create-chat'
 import { JoinChatDialog } from '@/features/join-chat'
+import { PasscodeDialog } from '@/features/manage-passcode'
 import { RenameSelfDialog } from '@/features/rename-self'
 import { useTheme } from '@/features/switch-theme'
 import { useVoiceCall } from '@/features/voice-call'
 import { silentDevices } from '@/entities/device'
 import { RevokedNotice } from '@/entities/viewer'
 import { type AppInfo } from '@/shared/api'
-import { Banner, Pill, Wallpaper } from '@/shared/ui'
+import { Banner, Notice, Pill, Wallpaper } from '@/shared/ui'
+import { useLock } from '../model/useLock'
 import { useMessenger } from '../model/useMessenger'
 import s from './MessengerPage.module.css'
 
 // Окна поверх приложения, которые открываются из меню
-type DialogName = 'new' | 'join' | 'devices' | 'name' | null
+type DialogName = 'new' | 'join' | 'devices' | 'name' | 'passcode' | null
 
 // Основное окно: слева список чатов, справа открытый чат. Меню, диалоги и звонок открываются поверх
 export function MessengerPage({ info }: { info: AppInfo }) {
   const { profile, chats, devices, peers, fatal, reloadChats } = useMessenger()
   const { theme, choose: chooseTheme } = useTheme()
   const { state: call, voice } = useVoiceCall()
+  const lock = useLock()
   const [activeId, setActiveId] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
   const [dialog, setDialog] = useState<DialogName>(null)
@@ -63,12 +66,18 @@ export function MessengerPage({ info }: { info: AppInfo }) {
         onSelect={setActiveId}
         onMenu={() => setMenu(true)}
         onDevices={() => open('devices')}
+        onLock={lock.enabled ? lock.lock : null}
       />
 
       {/* Правая часть стоит на обоях: они видны и под лентой, и когда чат не выбран */}
       <Wallpaper as="main" className={s.main}>
         {fatal !== null && <Banner data-testid="fatal">{fatal}</Banner>}
         {profile !== null && <RevokedNotice profile={profile} />}
+        {lock.notice !== null && (
+          <Notice tone="warning" data-testid="lock-notice">
+            {lock.notice}
+          </Notice>
+        )}
         {active !== null ? (
           <ChatView key={active.id} chat={active} revoked={revoked} calling={calling} onCall={() => voice.start(active.id)} />
         ) : (
@@ -99,6 +108,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           onJoin={() => open('join')}
           onName={() => open('name')}
           onDevices={() => open('devices')}
+          onPasscode={() => open('passcode')}
         />
       )}
 
@@ -114,6 +124,9 @@ export function MessengerPage({ info }: { info: AppInfo }) {
       )}
       {dialog === 'name' && <RenameSelfDialog name={profile === null ? '' : profile.name} onClose={closeDialog} />}
       {dialog === 'devices' && <DevicesDialog list={devices} onClose={closeDialog} />}
+      {dialog === 'passcode' && lock.settings !== null && (
+        <PasscodeDialog settings={lock.settings} onSettings={lock.setSettings} onClose={closeDialog} />
+      )}
     </div>
   )
 }

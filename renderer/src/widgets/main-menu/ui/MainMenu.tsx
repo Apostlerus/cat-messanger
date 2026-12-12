@@ -1,7 +1,7 @@
 import { ThemeMenuItem } from '@/features/switch-theme'
 import { ViewerCard, type Profile } from '@/entities/viewer'
 import { CopyButton } from '@/shared/clipboard'
-import { Code, DevicesIcon, Drawer, InviteIcon, Label, MenuItem, MenuMark, NewChatIcon, PersonIcon, Text, type Theme } from '@/shared/ui'
+import { Code, DevicesIcon, Drawer, InviteIcon, Label, LockIcon, MenuItem, MenuMark, NewChatIcon, PersonIcon, Text, type Theme } from '@/shared/ui'
 import s from './MainMenu.module.css'
 
 interface Props {
@@ -22,11 +22,27 @@ interface Props {
   onJoin: () => void
   onName: () => void
   onDevices: () => void
+  onPasscode: () => void
 }
 
 // Меню слева: кто я, мой адрес и всё, что не относится к одному чату.
 // Закрывается нажатием мимо него и клавишей Esc
-export function MainMenu({ instance, version, profile, peers, attention, revoked, theme, onTheme, onClose, onNew, onJoin, onName, onDevices }: Props) {
+export function MainMenu({
+  instance,
+  version,
+  profile,
+  peers,
+  attention,
+  revoked,
+  theme,
+  onTheme,
+  onClose,
+  onNew,
+  onJoin,
+  onName,
+  onDevices,
+  onPasscode
+}: Props) {
   return (
     <Drawer label="Меню" onClose={onClose} data-testid="menu">
       <ViewerCard profile={profile} />
@@ -51,6 +67,7 @@ export function MainMenu({ instance, version, profile, peers, attention, revoked
           trailing={attention && <MenuMark title="Есть давно молчащие устройства" />}
           onClick={onDevices}
         />
+        <MenuItem icon={<LockIcon />} label="Код-пароль" data-testid="passcode-button" onClick={onPasscode} />
         <ThemeMenuItem theme={theme} onChange={onTheme} />
       </nav>
 

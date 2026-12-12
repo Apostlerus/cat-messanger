@@ -4,15 +4,13 @@
 // (worker/main.js) только переводит его методы и события в сообщения JSON.
 // Поэтому тот же класс запускается в проверках прямо из Node.
 //
-// На диске в папке storage:
+// На диске в папке storage/sealed, всё зашифровано ключом из секрета личности (core/vault.js):
 //   cores/   журналы Hypercore личной базы, всех чатов и их картинок (Corestore)
 //   local/   хранилище этого устройства: ключи личной базы, список чатов и ленты (core/localdb.js)
 //
 // Устройства одного человека связывает личная база (core/account.js). Из неё устройство узнаёт,
 // какие у человека чаты и устройства, и в неё же пишет своё имя и отметки «я в сети».
 const EventEmitter = require('events')
-const path = require('path')
-const fs = require('fs')
 const Corestore = require('corestore')
 const Hyperswarm = require('hyperswarm')
 const Wakeup = require('protomux-wakeup')
@@ -25,7 +23,7 @@ const { isName, cleanName, nameNewer, MAX_NAME } = require('./base')
 const account = require('./account')
 const { Feed } = require('./feed')
 const { Pictures, sniff } = require('./pictures')
-const LocalDB = require('./localdb')
+const { openVault } = require('./vault')
 const { Calls } = require('./calls')
 const { openSecret, attestPairing } = require('./identity')
 const { encodeAddress, decodeAddress, encodeInvite, decodeInvite } = require('./codec')
@@ -322,6 +320,7 @@ class Messenger extends EventEmitter {
     this.identityPublicKey = me.identityPublicKey
     this.identity = hex(me.identityPublicKey)
     this.device = me.device
+    this.storageKey = me.storageKey // чем зашифрована папка данных
     this.deviceKey = hex(me.device.keyPair.publicKey)
     this.paired = me.account // ключи личной базы из ответа на запрос; у первого устройства null
     this.bootstrap = bootstrap
@@ -364,10 +363,12 @@ class Messenger extends EventEmitter {
   }
 
   async ready() {
-    fs.mkdirSync(this.storage, { recursive: true })
-    this.store = new Corestore(path.join(this.storage, 'cores'))
+    const { cores, local } = await openVault(this.storage, this.storageKey, {
+      onwarning: (text) => this.emit('warning', text)
+    })
+    this.store = new Corestore(cores)
+    this.db = local
     await this.store.ready()
-    this.db = new LocalDB(path.join(this.storage, 'local'))
     await this.db.ready()
 
     this.wakeup = new Wakeup()

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LockPage } from '@/pages/lock'
 import { MessengerPage } from '@/pages/messenger'
 import { SetupPage } from '@/pages/setup'
 import { fetchSetupState, type SetupState } from '@/entities/identity'
@@ -6,7 +7,7 @@ import { appInfo, type AppInfo } from '@/shared/api'
 import { Pill, Wallpaper } from '@/shared/ui'
 import s from './App.module.css'
 
-// Сначала выясняем, есть ли на устройстве личность. Если нет, показываем первый запуск
+// Сначала выясняем, есть ли на устройстве личность и не под замком ли она. Личности нет — показываем первый запуск
 export function App() {
   const [info, setInfo] = useState<AppInfo>({ name: '', version: '' })
   const [setup, setSetup] = useState<SetupState | null>(null)
@@ -29,6 +30,7 @@ export function App() {
       </Wallpaper>
     )
   }
+  if (setup.stage === 'locked') return <LockPage state={setup} onState={setSetup} />
   if (setup.stage !== 'ready') return <SetupPage state={setup} onState={setSetup} />
   return <MessengerPage info={info} />
 }

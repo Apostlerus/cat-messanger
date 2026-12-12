@@ -6,7 +6,8 @@
 //
 // Проход 1, два экземпляра: первый запуск, адрес, новый чат, приглашение, вход, сообщения, перезапуск,
 // смайлики (шаг 8а), картинки (шаг 8б), имена и поиск (шаг 8в), непрочитанные (шаг 8г),
-// ночной режим и меню (шаг 8д), голосовой звонок (шаг 8е).
+// ночной режим и меню (шаг 8д), голосовой звонок (шаг 8е), код-пароль и блокировка (шаг 8ж),
+// папка данных без открытого текста (шаг 8з).
 // Проход 2, три экземпляра (первое и второе устройство одного человека и собеседник):
 // подключение второго устройства, прежняя переписка на нём, работа без первого, напоминание
 // о молчащем устройстве, новый чат на обоих устройствах, звонок на оба устройства (шаг 15а),
@@ -337,6 +338,44 @@ class Instance {
       lines: window.callSpy.lines.filter((line) => line.connectionState !== 'closed').length,
       calls: window.callSpy.lines.length
     })`)
+  }
+
+  // Выбирает значение в списке <select> так, чтобы React это заметил
+  async choose(testId, value) {
+    await this.waitFor(`!!${q(testId)}`, 'список ' + testId)
+    await this.eval(`(() => {
+      const el = ${q(testId)}
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, ${JSON.stringify(String(value))})
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+  }
+
+  // Как будто за компьютером никого нет столько секунд. Возвращает, заблокировано ли приложение
+  idle(seconds, slept) {
+    return this.command({ cmd: 'idle', seconds, slept })
+  }
+
+  // Ждёт экрана блокировки. Страница при этом загружается заново, запрос к ней в это время может не получить ответа
+  async waitLocked(timeout = 15000) {
+    const started = Date.now()
+    while (Date.now() - started < timeout) {
+      const shown = await Promise.race([this.has('unlock-input').catch(() => false), sleep(1000).then(() => false)])
+      if (shown) return true
+      await sleep(100)
+    }
+    return false
+  }
+
+  // Набрать код на экране блокировки. Возвращает текст отказа или null, если приложение открылось
+  async unlock(passcode) {
+    await this.type('unlock-input', passcode)
+    await this.eval(`(${q('unlock-error')} || { remove() {} }).textContent = ''`)
+    await this.click('unlock-submit')
+    return this.waitFor(
+      `${q('app')} ? { error: null } : (${q('unlock-error')} || {}).textContent ? { error: ${q('unlock-error')}.textContent } : null`,
+      'ответ на код',
+      60000
+    ).then((state) => state.error)
   }
 
   async send(text) {
@@ -1361,6 +1400,183 @@ async function main() {
     const camera = await a.eval(`window.callSpy.real({ video: true }).then(() => 'дали', (err) => err.name)`)
     const notices = await a.eval(`Notification.requestPermission()`)
     report.check('кроме микрофона странице ничего не разрешено: камеры и уведомлений нет', camera === 'NotAllowedError' && notices === 'denied', camera + ', ' + notices)
+    await stop(a)
+
+    // ---------------------------------------------------------------
+    report.step('8ж. Код-пароль и блокировка')
+    const CODE = 'кот 2580'
+    const dialogError = `(${q('dialog-error')} || {}).textContent`
+    const bodyText = 'document.body.innerText'
+    const ctrlL = `document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyL', key: 'д', ctrlKey: true, bubbles: true, cancelable: true }))`
+    const secretFile = path.join(DATA, 'app-selftest-a', 'identity.secret')
+    a = launch('a')
+    b = launch('b')
+    await Promise.all([a.ready, b.ready])
+    await a.clickSel(chatItem(profileB.address))
+    await b.clickSel(chatItem(profileA.address))
+    await a.openMenu()
+    report.check('без кода кнопки «Заблокировать» нет', (await a.has('passcode-button')) && !(await a.has('lock-button')))
+    await a.click('passcode-button')
+    await a.type('passcode-new', '123')
+    await a.type('passcode-repeat', '123')
+    await a.click('passcode-submit')
+    const tooShort = await a.waitFor(dialogError, 'отказ на короткий код')
+    report.check('короткий код окно не принимает', /не меньше 4/.test(tooShort), tooShort)
+    await a.type('passcode-new', CODE)
+    await a.type('passcode-repeat', CODE + '1')
+    await a.click('passcode-submit')
+    const different = await a.waitFor(`/не совпали/.test(${dialogError}) && ${dialogError}`, 'отказ на разные коды')
+    report.check('коды не совпали: окно говорит об этом', true, different)
+    await a.type('passcode-repeat', CODE)
+    const plainSecret = fs.readFileSync(secretFile)
+    await a.click('passcode-submit')
+    await a.waitFor(`!!${q('passcode-on')}`, 'код включён')
+    report.check('код включён, файл секрета переписан', !fs.readFileSync(secretFile).equals(plainSecret))
+    report.check('сам блокируется через час без человека', (await a.eval(`${q('auto-lock')}.value`)) === String(60 * 60 * 1000))
+    await a.shot('2-a-passcode')
+    await a.click('dialog-close')
+
+    await a.click('lock-button')
+    report.check('«Заблокировать» закрывает окно: остался только ввод кода', (await a.waitLocked()) && !(await a.has('app')))
+    const lockedText = await a.eval(bodyText)
+    report.check('на экране блокировки нет ни имён, ни сообщений', !lockedText.includes('Привет') && !/Борис|Алиса/.test(lockedText), lockedText.replace(/\s+/g, ' '))
+    await a.shot('2-a-locked')
+    const blocked = await a.eval(`Promise.all(['profile', 'chats.list', 'call.state'].map((m) => window.bridge.request(m))).then((all) => all.every((r) => !r.ok) && all[0].error)`)
+    report.check('главный процесс не отвечает на запросы в обход окна', blocked === 'Приложение заблокировано', String(blocked))
+    const sneaky = await a.eval(`window.bridge.lock('remove', { current: '${CODE}' }).then((r) => r.ok ? 'убрал' : r.error)`)
+    report.check('убрать код с экрана блокировки нельзя', sneaky === 'Приложение заблокировано', sneaky)
+
+    await a.eval(`window.seen = []; window.bridge.onEvent((message) => window.seen.push(message.event)); true`)
+    await b.send('Пишу, пока А заблокирован')
+    const whileLocked = await b.waitMessage('Пишу, пока А заблокирован', { fixed: true }, 40000)
+    report.check('ядро под замком работает: сообщение доходит, у Б стоит ✓✓', whileLocked !== null)
+    report.check('событий о нём заблокированное окно не получает', (await a.eval('window.seen.join()')) === '', await a.eval('window.seen.join()'))
+
+    await b.click('call-button')
+    const ringing = await a.waitFor(`${q('lock')}.dataset.ring === 'ringing' && ${q('lock-ring')}.textContent`, 'звонок под замком').catch(() => '')
+    const ringText = await a.eval(bodyText)
+    report.check('звонок виден и под замком, а кто звонит — нет', /Вам звонят/.test(ringing) && !/Борис|Алиса/.test(ringText) && !ringText.includes(profileB.address.slice(0, 6)), ringing)
+    await a.shot('2-a-locked-ring')
+    await b.click('call-end')
+    const missedRing = await a.waitFor(`${q('lock')}.dataset.ring === 'missed' && ${q('lock-ring')}.textContent`, 'пропущенный звонок').catch(() => '')
+    report.check('звонок отменили: на экране блокировки пропущенный', /пропущенный/.test(missedRing), missedRing)
+
+    const wrongs = [await a.unlock('кот 2581'), await a.unlock('Кот 2580'), await a.unlock('    ')]
+    report.check('неверный код не подходит, регистр важен', wrongs.every((text) => text === 'Неверный код-пароль'), wrongs.join(' | '))
+    const paused = await a.unlock(CODE)
+    report.check('после трёх ошибок надо ждать, даже с верным кодом', /Подождите \d+ с/.test(paused || ''), String(paused))
+    await sleep(10500)
+    report.check('верный код открывает приложение', (await a.unlock(CODE)) === null)
+    const missedPanel = await a.waitPanel(over('missed'), 10000)
+    report.check('после разблокировки видно, чей звонок пропущен', over('missed')(missedPanel) && missedPanel.title !== '', brief(missedPanel))
+    await a.click('call-close').catch(() => {})
+    await a.clickSel(chatItem(profileB.address))
+    report.check('сообщение, пришедшее под замком, в ленте', (await a.waitMessage('Пишу, пока А заблокирован')) !== null)
+
+    // Звонок блокировкой не обрывается
+    await a.click('call-button')
+    await a.waitPanel((p) => p !== null && p.stage === 'ringing')
+    await a.eval(ctrlL)
+    const busyNotice = await a.waitFor(`(${q('lock-notice')} || {}).textContent`, 'отказ во время звонка').catch(() => '')
+    const heldOpen = !(await a.idle(5 * 60 * 60)) && (await a.has('call-panel'))
+    report.check('во время звонка приложение не блокируется ни клавишами, ни само', /завершите звонок/.test(busyNotice) && heldOpen, busyNotice)
+    await a.click('call-end')
+    await a.waitPanel(noPanel, 8000)
+    await b.waitPanel((p) => p === null || p.stage === 'ended', 8000)
+
+    report.check('59 минут никого нет: ещё открыто', (await a.idle(59 * 60)) === false)
+    report.check('час никого нет: заблокировалось само', (await a.idle(60 * 60)) === true && (await a.waitLocked()))
+    await a.unlock(CODE)
+    report.check('компьютер спал два часа: заблокировалось, хотя человек уже вернулся', (await a.idle(3, 2 * 60 * 60)) === true && (await a.waitLocked()))
+    await a.unlock(CODE)
+    await a.eval(ctrlL)
+    report.check('Ctrl+L блокирует и в русской раскладке', await a.waitLocked())
+    await a.unlock(CODE)
+
+    await a.menu('passcode-button')
+    await a.choose('auto-lock', 60 * 1000)
+    await a.waitFor(`${q('auto-lock')}.value === '60000' && !${q('auto-lock')}.disabled`, 'срок изменён')
+    await a.click('passcode-change')
+    await a.type('passcode-current', 'не тот код')
+    await a.type('passcode-new', '1234567')
+    await a.type('passcode-repeat', '1234567')
+    await a.click('passcode-submit')
+    const wrongCurrent = await a.waitFor(dialogError, 'отказ на неверный нынешний код')
+    report.check('сменить код без нынешнего нельзя', wrongCurrent === 'Неверный код-пароль', wrongCurrent)
+    await a.type('passcode-current', CODE)
+    await a.click('passcode-submit')
+    await a.waitFor(`!!${q('passcode-on')}`, 'код сменён')
+    await stop(a)
+
+    a = launch('a')
+    const underLock = await a.ready
+    report.check('после перезапуска приложение ждёт кода, ядро не запущено', underLock === null && a.stage === 'locked' && (await a.waitLocked()))
+    await b.send('А ещё не открыли')
+    report.check('прежний код больше не подходит', (await a.unlock(CODE)) === 'Неверный код-пароль')
+    report.check('новый код открывает, адрес тот же', (await a.unlock('1234567')) === null && (await a.menuText('my-address')) === profileA.address)
+    await a.clickSel(chatItem(profileB.address))
+    report.check('и связь есть: сообщение дошло после ввода кода', (await a.waitMessage('А ещё не открыли', {}, 60000)) !== null)
+    report.check('срок автоблокировки запомнен: минута', (await a.idle(61)) === true && (await a.waitLocked()))
+    await a.unlock('1234567')
+
+    await a.menu('passcode-button')
+    await a.click('passcode-remove')
+    await a.type('passcode-current', '1234567')
+    await a.click('passcode-submit')
+    await a.waitFor(`!!${q('passcode-new')}`, 'код выключен')
+    await a.click('dialog-close')
+    await a.openMenu()
+    report.check('код выключен: блокировать больше нечем', !(await a.has('lock-button')) && (await a.idle(6 * 60 * 60)) === false)
+    await stop(a)
+    a = launch('a')
+    const openAgain = await a.ready
+    report.check('после перезапуска кода не спрашивают', openAgain !== null && openAgain.address === profileA.address)
+
+    // ---------------------------------------------------------------
+    report.step('8з. Папка данных на диске и забытый код')
+    // Вся папка экземпляра Б вместе с кэшем окна: он этими сообщениями обменивался и показывал их
+    await stop(b)
+    const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : [path.join(dir, e.name)]))
+    const all = files(path.join(DATA, 'app-selftest-b'))
+    const holding = (bytes) => all.filter((file) => fs.readFileSync(file).includes(bytes)).map((file) => path.basename(file))
+    const leaks = ['Привет! Это А.', 'Пишу, пока А заблокирован', 'Алиса Кузнецова', 'encryptionKey', profileA.address].flatMap((text) =>
+      [...holding(Buffer.from(text)), ...holding(Buffer.from(text, 'utf16le'))].map((file) => text + ' в ' + file)
+    )
+    report.check('в папке данных нет ни сообщений, ни имён, ни ключей', all.length > 20 && leaks.length === 0, 'файлов ' + all.length + (leaks.length > 0 ? ', ' + leaks.slice(0, 5).join('; ') : ''))
+
+    await a.menu('passcode-button')
+    await a.type('passcode-new', 'забуду')
+    await a.type('passcode-repeat', 'забуду')
+    await a.click('passcode-submit')
+    await a.waitFor(`!!${q('passcode-on')}`, 'код включён снова')
+    const tooEarly = await a.eval(`window.bridge.lock('erase').then((r) => (r.ok ? 'стёрто' : r.error))`)
+    report.check('у открытого приложения стереть данные нельзя', tooEarly !== 'стёрто', tooEarly)
+    await a.click('dialog-close')
+    await a.click('lock-button')
+    await a.waitLocked()
+    await a.click('forgot')
+    const warned = await a.text('forgot-text')
+    report.check('«Забыли код?» объясняет, что пропадёт', /навсегда/.test(warned) && /другое устройство/.test(warned))
+    await a.shot('2-a-forgot')
+    await a.click('erase')
+    report.check('первое нажатие только переспрашивает', (await a.has('erase-confirm')) && fs.existsSync(secretFile))
+    await a.click('erase-confirm')
+    const restarted = await a.waitFor(`(${q('setup')} || { dataset: {} }).dataset.stage === 'choose'`, 'первый запуск после стирания', 30000).catch(() => false)
+    const leftFiles = fs.readdirSync(path.join(DATA, 'app-selftest-a')).sort()
+    report.check('данные стёрты, приложение предлагает начать заново', restarted === true && !leftFiles.some((name) => name.startsWith('identity')), leftFiles.join(', '))
+    await a.click('setup-create')
+    await a.waitFor(`!!${q('app')}`, 'окно после стирания')
+    await a.openMenu()
+    const reborn = await a.waitFor(`(() => { const t = (${q('my-address')} || {}).textContent || ''; return t.length === 52 && t })()`, 'новый адрес')
+    report.check('новая личность создана, приложение работает', reborn !== profileA.address && (await a.chats()).length === 0, reborn)
+    await stop(a)
+
+    // Стирание оборвалось: секрет уже убран, данные ещё лежат
+    fs.renameSync(secretFile, path.join(DATA, 'app-selftest-a', 'identity.erased'))
+    a = launch('a')
+    await a.ready
+    const finished = fs.readdirSync(path.join(DATA, 'app-selftest-a')).join(', ')
+    report.check('оборванное стирание доводит до конца следующий запуск', a.stage === 'choose' && finished === 'electron', a.stage + ': ' + finished)
     await stop(a)
 
     report.step('9. Окна')

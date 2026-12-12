@@ -36,6 +36,7 @@
     "hyperbee": "^2.27.3",
     "hyperblobs": "^2.13.0",
     "hypercore-crypto": "^3.7.0",
+    "hypercore-storage": "^3.4.0",
     "hyperswarm": "^4.17.2",
     "keet-identity-key": "^3.2.0",
     "protomux": "^3.13.1",

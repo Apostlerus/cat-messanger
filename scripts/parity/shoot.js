@@ -132,6 +132,22 @@ ipcMain.handle('setup', (evt, action, payload) => {
   })
 })
 
+// Код-пароль и блокировка: в приложении их ведёт главный процесс
+ipcMain.handle('lock', (evt, action, payload) => {
+  note(evt, 'lock.' + action + ' ' + brief(payload))
+  const state = states.get(evt.sender.id)
+  if (state.slow['lock.' + action]) return new Promise((resolve) => hanging.push([evt, resolve]))
+  return reply(() => {
+    if (state.fail['lock.' + action]) throw new Error(state.fail['lock.' + action])
+    if (action === 'unlock') return (state.setup = { stage: 'ready' })
+    if (action === 'erase') return (state.setup = { stage: 'choose' })
+    if (action === 'set') state.lock.enabled = true
+    else if (action === 'remove') state.lock.enabled = false
+    else if (action === 'autolock') state.lock.autoLock = payload.autoLock
+    return { ...state.lock }
+  })
+})
+
 // Помощники для шагов сцены: ставятся на страницу под именем t.
 // Последняя строка — про прокрутку. Событие прокрутки страница получает, только когда окно рисует кадр, а скрытое
 // окно рисует их не всегда: сразу после открытия рисует, потом перестаёт. От этого зависело, что страница сделает
@@ -239,7 +255,7 @@ async function shoot(scene, side, index, target) {
     await win.webContents.insertCSS('*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }')
     let ready = scene.starting === true
     for (let i = 0; i < 100 && !ready; i++) {
-      ready = await run(`document.querySelector('[data-testid="app"], [data-testid="setup"]') !== null`)
+      ready = await run(`document.querySelector('[data-testid="app"], [data-testid="setup"], [data-testid="lock"]') !== null`)
       if (!ready) await sleep(50)
     }
     if (!ready) throw new Error('окно не открылось')
@@ -265,6 +281,8 @@ async function shoot(scene, side, index, target) {
         for (let i = 0; i < (step.times || 1); i++) {
           const modifiers = step.shift ? ['shift'] : []
           win.webContents.sendInputEvent({ type: 'keyDown', keyCode: step.key, modifiers })
+          // char — ещё и событие «введён знак»: без него Enter в поле не отправляет форму. Клавиатура шлёт оба
+          if (step.char) win.webContents.sendInputEvent({ type: 'char', keyCode: step.key, modifiers })
           win.webContents.sendInputEvent({ type: 'keyUp', keyCode: step.key, modifiers })
           await sleep(60)
         }

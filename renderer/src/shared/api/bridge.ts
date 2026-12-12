@@ -5,9 +5,10 @@
 // в обычном скрипте страницы она столкнулась бы с window.bridge, и скрипт молча не запустился бы.
 
 // Что ядро сообщает окну само: изменились чаты, лента, число устройств на связи, свои устройства;
-// call — ход звонка, signal — сообщение окна собеседника во время звонка
+// call — ход звонка, signal — сообщение окна собеседника во время звонка.
+// Заблокированное окно получает только fatal и ring (звонят или звонок пропущен): их шлёт главный процесс
 export interface CoreEvent {
-  event: 'chats' | 'feed' | 'peers' | 'devices' | 'call' | 'signal' | 'warning' | 'fatal' | 'started'
+  event: 'chats' | 'feed' | 'peers' | 'devices' | 'call' | 'signal' | 'warning' | 'fatal' | 'started' | 'ring'
   data: any
 }
 
@@ -22,6 +23,7 @@ type Reply = { ok: true; result: any } | { ok: false; error: string }
 interface Bridge {
   info(): Promise<AppInfo>
   setup(action: string, payload?: unknown): Promise<Reply>
+  lock(action: string, payload?: unknown): Promise<Reply>
   request(method: string, params?: unknown): Promise<Reply>
   onEvent(listener: (message: CoreEvent) => void): () => void
   copy(text: string): Promise<void>
@@ -39,6 +41,9 @@ export const request = async <T>(method: string, params: unknown = {}) => unwrap
 
 // Запрос первого запуска: его обслуживает главный процесс, ядро в это время ещё не работает
 export const setupRequest = async <T>(action: string, payload: unknown = {}) => unwrap<T>(await native.setup(action, payload))
+
+// Запрос о код-пароле и блокировке: их ведёт тоже главный процесс
+export const lockRequest = async <T>(action: string, payload: unknown = {}) => unwrap<T>(await native.lock(action, payload))
 
 // Подписка на сообщения ядра. Возвращает отписку
 export const onCoreEvent = (listener: (message: CoreEvent) => void) => native.onEvent(listener)

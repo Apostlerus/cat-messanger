@@ -1,0 +1,48 @@
+import { useEffect, useState } from 'react'
+import { ForgotPasscode, UnlockForm } from '@/features/unlock'
+import { playRingtone } from '@/features/voice-call'
+import { type Ring, type SetupState } from '@/entities/identity'
+import { onCoreEvent } from '@/shared/api'
+import { Card, ErrorText, LockIcon, Text, Wallpaper } from '@/shared/ui'
+import s from './LockPage.module.css'
+
+interface Props {
+  state: SetupState
+  onState: (state: SetupState) => void
+}
+
+// Приложение заблокировано. Окно не знает ни чатов, ни имён: главный процесс их ему не отдаёт
+export function LockPage({ state, onState }: Props) {
+  const [ring, setRing] = useState<Ring>(state.ring ?? null)
+  const [fatal, setFatal] = useState<string | null>(null)
+
+  useEffect(
+    () =>
+      onCoreEvent((message) => {
+        if (message.event === 'ring') setRing(message.data.ring)
+        else if (message.event === 'fatal') setFatal(message.data.text)
+      }),
+    []
+  )
+
+  // Звонок слышен и под замком. Мелодия умолкает, когда звонок кончился или код введён
+  useEffect(() => (ring === 'ringing' ? playRingtone('incoming') : undefined), [ring])
+
+  return (
+    <Wallpaper centered data-testid="lock" data-ring={ring ?? 'none'}>
+      <Card variant="elevated" className={s.card}>
+        <LockIcon size={44} />
+        <h1>Kot заблокирован</h1>
+        {ring === 'ringing' && (
+          <Text tone="accent" weight="medium" data-testid="lock-ring">
+            Вам звонят. Введите код, чтобы ответить
+          </Text>
+        )}
+        {ring === 'missed' && <Text data-testid="lock-ring">Есть пропущенный звонок</Text>}
+        {fatal !== null && <ErrorText>{fatal}</ErrorText>}
+        <UnlockForm onState={onState} />
+        <ForgotPasscode onState={onState} />
+      </Card>
+    </Wallpaper>
+  )
+}

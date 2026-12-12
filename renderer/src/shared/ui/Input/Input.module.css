@@ -13,6 +13,16 @@
   resize: none;
 }
 
+.select {
+  cursor: pointer;
+}
+
+/* Раскрытый список рисует система: без своего цвета в тёмной теме он был бы белым */
+.select option {
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
 .block {
   width: 100%;
 }

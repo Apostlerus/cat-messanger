@@ -1,16 +1,17 @@
 // Главный процесс Electron. Он посредник: создаёт окно, запускает фоновый процесс на Bare
 // и пересылает между ними запросы и события. Чатов, сети и диска с перепиской здесь нет.
 //
-// Кроме пересылки у него одна своя обязанность: хранить секрет личности.
-// Секрет шифруется защищённым хранилищем системы (safeStorage, в Windows это DPAPI)
-// и лежит файлом в папке данных. Окну секрет не выдаётся никогда.
+// Кроме пересылки у него одна своя обязанность: хранить секрет личности и закрывать приложение код-паролем.
+// Секрет шифруется защищённым хранилищем системы (electron/secretfile.js) и, если человек так решил,
+// код-паролем (electron/lock.js). Он лежит файлом в папке данных. Окну секрет не выдаётся никогда.
+// Пока приложение закрыто кодом, окно не получает от ядра ничего: ни ответов, ни событий.
 //
 // При первом запуске секрета ещё нет: человек выбирает в окне, создать новую личность
 // или подключить это устройство к уже существующей (см. «первый запуск» ниже).
 //
 // Запуск: npm start
 // Второй экземпляр на этом же компьютере: npm start -- --name b
-const { app, BrowserWindow, ipcMain, clipboard, safeStorage, dialog, nativeTheme, session, powerSaveBlocker } = require('electron')
+const { app, BrowserWindow, ipcMain, clipboard, dialog, nativeTheme, session, powerMonitor, powerSaveBlocker } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
@@ -18,6 +19,8 @@ const { spawn, spawnSync } = require('child_process')
 const Sidecar = require('bare-sidecar')
 const FramedStream = require('framed-stream')
 const pkg = require('../package.json')
+const secretfile = require('./secretfile')
+const { Lock } = require('./lock')
 
 // Установщик Windows (Squirrel) при установке, обновлении и удалении запускает приложение с особым
 // флагом и ждёт, что оно быстро завершится. Окно в это время не открывается. Ярлыки в меню «Пуск»
@@ -120,10 +123,13 @@ if (app.isPackaged && process.platform === 'win32') app.setAppUserModelId('com.s
 const secretFile = path.join(dataDir, 'identity.secret')
 // Заготовка подключаемого устройства: его ключ есть, ответа от первого устройства ещё нет
 const pendingFile = path.join(dataDir, 'identity.pending')
+// Секрет, который стирают вместе с данными. Пока файл есть, стирание не закончено
+const erasedFile = path.join(dataDir, 'identity.erased')
+const coreDir = path.join(dataDir, 'core')
 const WORKER = path.join(__dirname, '..', 'worker', 'main.js')
 const SHUTDOWN_TIMEOUT = 8000
 
-// Команды, которые окно может передать ядру. Служебные (boot, secret.create, pair.*, shutdown) сюда не входят
+// Команды, которые окно может передать ядру. Служебные (boot, secret.*, pair.*, shutdown) сюда не входят
 const WINDOW_METHODS = new Set([
   'profile',
   'profile.rename',
@@ -163,19 +169,33 @@ let nextId = 1
 const pending = new Map()
 let started = null
 let quitting = false
+let stopping = false // фоновый процесс останавливаем сами, приложение работает дальше
 // starting — идёт запуск; choose — личности нет, человек выбирает; pairing — устройство ждёт ответа
-// от первого; ready — ядро запущено
+// от первого; locked — личность есть, но ядро не запущено: нужен код-пароль; ready — ядро запущено
 let stage = 'starting'
 let profile = null
 
-const toWindow = (message) => {
+const lock = new Lock({
+  file: secretFile,
+  call,
+  idle: () => (testIdle === null ? powerMonitor.getSystemIdleTime() : testIdle),
+  busy: () => calling(),
+  onidle: () => inTurn(lockNow)
+})
+let testIdle = null // самопроверка подставляет свой счётчик: сколько секунд никого нет
+
+const send = (message) => {
   if (win && !win.isDestroyed()) win.webContents.send('event', message)
+}
+// Закрытому окну из событий ядра достаётся только одно: ядро остановилось
+const toWindow = (message) => {
+  if (!lock.locked || message.event === 'fatal') send(message)
 }
 
 // ------------------------------------------------------------------ фоновый процесс
 
 function startWorker() {
-  worker = new Sidecar(WORKER, [path.join(dataDir, 'core'), args.bootstrap, args.lateMs], {
+  worker = new Sidecar(WORKER, [coreDir, args.bootstrap, args.lateMs], {
     stdio: ['ignore', 'pipe', 'pipe']
   })
   // Вывод фонового процесса идёт в общий журнал
@@ -208,10 +228,23 @@ function startWorker() {
     for (const request of pending.values()) request.reject(new Error('Фоновый процесс завершился'))
     pending.clear()
     worker = null
-    if (quitting) return
+    if (quitting || stopping) return
     log('фоновый процесс завершился сам, код ' + code)
     toWindow({ event: 'fatal', data: { text: 'Фоновый процесс завершился (код ' + code + '). Перезапустите приложение.' } })
   })
+}
+
+// Просит ядро закрыть хранилища и ждёт, пока процесс завершится: иначе последние записи могут не дойти до диска
+async function stopWorker() {
+  if (worker === null) return
+  const old = worker
+  const done = new Promise((resolve) => old.once('exit', resolve))
+  const timeout = new Promise((resolve) => setTimeout(resolve, SHUTDOWN_TIMEOUT))
+  call('shutdown').catch(() => {})
+  await Promise.race([done, timeout])
+  if (worker !== old) return
+  old.kill()
+  await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 1000))])
 }
 
 // Запрос к ядру
@@ -228,7 +261,21 @@ function call(method, params = {}) {
 // Ход звонка знают ядро и окно. Главный процесс делает то, что страница сама не может: мигает кнопкой
 // на панели задач, когда звонят, и не даёт системе усыпить приложение, пока идёт разговор
 let awake = null
+let callStage = null
+// Идёт ли звонок или вызов
+const calling = () => callStage !== null && callStage !== 'ended'
+// Что показать закрытому окну: ringing — звонят сейчас, missed — звонок пропущен, null — ничего. Кто звонит, оно не знает
+let ring = null
+// Звонок, пропущенный при закрытом окне: покажем его, когда откроют
+let missedCall = null
+
 function onCall(call) {
+  callStage = call.stage
+  if (lock.locked) {
+    if (call.stage === 'ended' && call.reason === 'missed') missedCall = call
+    ring = call.stage === 'incoming' ? 'ringing' : missedCall !== null ? 'missed' : null
+    send({ event: 'ring', data: { ring } })
+  }
   if (call.stage === 'active' && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension')
   if (call.stage === 'ended' && awake !== null) {
     powerSaveBlocker.stop(awake)
@@ -247,16 +294,7 @@ function allowMicrophoneOnly() {
   session.defaultSession.setPermissionCheckHandler((contents, permission, origin, details) => permission === 'media' && details.mediaType === 'audio')
 }
 
-// ------------------------------------------------------------------ секрет личности
-
-const readSealed = (file) => safeStorage.decryptString(fs.readFileSync(file))
-
-function writeSealed(file, text) {
-  // Сначала во временный файл: если запись оборвётся, испорченного секрета не останется
-  const tmp = file + '.tmp'
-  fs.writeFileSync(tmp, safeStorage.encryptString(text))
-  fs.renameSync(tmp, file)
-}
+// ------------------------------------------------------------------ запуск ядра
 
 async function bootWith(secret) {
   profile = await call('boot', { secret, deviceName, silentAfter: Number(args.silentMs) || 0 })
@@ -266,22 +304,27 @@ async function bootWith(secret) {
 }
 
 // Запускает фоновый процесс. Если секрет уже есть, сразу запускает и ядро;
-// если нет, ядро ждёт выбора человека в окне
+// если нет или он под код-паролем, ядро ждёт человека в окне
 async function start() {
-  if (!safeStorage.isEncryptionAvailable()) {
+  if (!(await secretfile.available())) {
     throw new Error('Защищённое хранилище системы недоступно: хранить ключ личности негде')
   }
+  if (fs.existsSync(erasedFile)) finishErase()
   startWorker()
-  if (fs.existsSync(secretFile)) await bootWith(readSealed(secretFile))
-  else stage = fs.existsSync(pendingFile) ? 'pairing' : 'choose'
+  if (lock.exists()) {
+    const secret = await lock.load()
+    if (secret === null) stage = 'locked'
+    else await bootWith(secret)
+  } else stage = fs.existsSync(pendingFile) ? 'pairing' : 'choose'
 }
 
 // ------------------------------------------------------------------ первый запуск
 
-// Что показать окну: выбор, ожидание ответа (вместе с запросом) или обычную работу
+// Что показать окну: выбор, ожидание ответа (вместе с запросом), ввод кода или обычную работу
 async function setupState() {
+  if (lock.locked) return { stage: 'locked', ring }
   if (stage !== 'pairing') return { stage }
-  return { stage, request: await call('pair.request', { pending: readSealed(pendingFile) }) }
+  return { stage, request: await call('pair.request', { pending: await secretfile.read(pendingFile) }) }
 }
 
 //   create   новая личность на этом устройстве
@@ -291,20 +334,20 @@ async function setupState() {
 async function setup(action, payload) {
   await started
   if (action === 'state') return setupState()
-  if (stage === 'ready') throw new Error('Личность на этом устройстве уже есть')
+  if (stage === 'ready' || stage === 'locked') throw new Error('Личность на этом устройстве уже есть')
 
   if (action === 'create' && stage === 'choose') {
     const secret = await call('secret.create')
-    writeSealed(secretFile, secret)
+    await lock.save(secret)
     log('создана новая личность')
     await bootWith(secret)
   } else if (action === 'pair' && stage === 'choose') {
     const created = await call('pair.create')
-    writeSealed(pendingFile, created.pending)
+    await secretfile.write(pendingFile, created.pending)
     stage = 'pairing'
   } else if (action === 'finish' && stage === 'pairing') {
-    const secret = await call('pair.finish', { pending: readSealed(pendingFile), response: String(payload.response || '') })
-    writeSealed(secretFile, secret)
+    const secret = await call('pair.finish', { pending: await secretfile.read(pendingFile), response: String(payload.response || '') })
+    await lock.save(secret)
     fs.rmSync(pendingFile, { force: true })
     log('устройство подключено к существующей личности')
     await bootWith(secret)
@@ -317,16 +360,95 @@ async function setup(action, payload) {
   return setupState()
 }
 
-// Действия первого запуска идут по одному: двойное нажатие не создаст две личности
-let setupQueue = Promise.resolve()
-ipcMain.handle('setup', (evt, action, payload) => {
-  const run = setupQueue.then(() => setup(String(action), payload || {}))
-  setupQueue = run.catch(() => {})
+// ------------------------------------------------------------------ код-пароль и блокировка
+
+// Закрыть окно. Страница загружается заново: вместе с прежней пропадает всё, что она показывала и помнила
+async function lockNow() {
+  if (!lock.enabled || lock.locked || stage !== 'ready') return
+  if (calling()) throw new Error('Сначала завершите звонок')
+  lock.locked = true
+  ring = null
+  missedCall = null
+  log('заблокировано')
+  await loadPage()
+}
+
+async function unlock(passcode) {
+  if (!lock.locked) return
+  const secret = await lock.open(passcode)
+  // Первый раз после запуска приложения: ядро ждало этого секрета
+  if (stage === 'locked') await bootWith(secret)
+  lock.locked = false
+  ring = null
+  log('разблокировано')
+}
+
+// Код забыт: стереть с этого устройства личность и переписку. Сначала убирается секрет — без него
+// данные уже не прочесть, — потом сами данные. Оборвётся посередине — закончит следующий запуск
+async function erase() {
+  if (!lock.locked) throw new Error('Стереть данные можно, только когда приложение заблокировано')
+  stopping = true
+  try {
+    await stopWorker()
+    fs.renameSync(secretFile, erasedFile)
+    finishErase()
+  } finally {
+    stopping = false
+  }
+  lock.reset()
+  profile = null
+  ring = null
+  missedCall = null
+  callStage = null
+  startWorker()
+  stage = 'choose'
+  log('личность и переписка стёрты с этого устройства')
+}
+
+function finishErase() {
+  fs.writeFileSync(erasedFile, Buffer.alloc(fs.statSync(erasedFile).size))
+  fs.rmSync(coreDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  fs.rmSync(erasedFile, { force: true })
+}
+
+//   state      задан ли код и через сколько приложение закрывается само
+//   set        задать код; change — сменить; remove — убрать. Два последних требуют нынешний код
+//   autolock   через сколько закрываться без человека
+//   lock       закрыть сейчас
+//   unlock     открыть кодом; erase — код забыт, стереть данные. Отвечают тем же, что setup
+async function lockAction(action, payload) {
+  await started
+  if (action === 'unlock') {
+    await unlock(payload.passcode)
+    return setupState()
+  }
+  if (action === 'erase') {
+    await erase()
+    return setupState()
+  }
+  if (stage !== 'ready' || lock.locked) throw new Error('Приложение заблокировано')
+  if (action === 'set') await lock.set(payload.passcode)
+  else if (action === 'change') await lock.change(payload.current, payload.passcode)
+  else if (action === 'remove') await lock.remove(payload.current)
+  else if (action === 'autolock') await lock.setAutoLock(payload.autoLock)
+  else if (action === 'lock') await lockNow()
+  else if (action !== 'state') throw new Error('Сейчас это действие недоступно')
+  return lock.settings()
+}
+
+// Первый запуск и код-пароль меняют одно и то же, поэтому действия идут по одному: двойное нажатие
+// не создаст две личности
+let queue = Promise.resolve()
+function inTurn(action) {
+  const run = queue.then(action)
+  queue = run.catch(() => {})
   return run.then(
     (result) => ({ ok: true, result }),
     (err) => ({ ok: false, error: err.message })
   )
-})
+}
+ipcMain.handle('setup', (evt, action, payload) => inTurn(() => setup(String(action), payload || {})))
+ipcMain.handle('lock', (evt, action, payload) => inTurn(() => lockAction(String(action), payload || {})))
 
 // ------------------------------------------------------------------ окно
 
@@ -337,8 +459,17 @@ ipcMain.handle('rpc', async (evt, method, params) => {
   try {
     if (!WINDOW_METHODS.has(method)) throw new Error('Неизвестная команда: ' + method)
     await started
+    if (lock.locked) throw new Error('Приложение заблокировано')
     if (stage !== 'ready') throw new Error('На этом устройстве ещё нет личности')
-    return { ok: true, result: await call(method, params || {}) }
+    const result = await call(method, params || {})
+    // Закрыли, пока ядро отвечало
+    if (lock.locked) throw new Error('Приложение заблокировано')
+    if (method === 'call.state' && result === null && missedCall !== null) {
+      const missed = missedCall
+      missedCall = null
+      return { ok: true, result: missed }
+    }
+    return { ok: true, result }
   } catch (err) {
     return { ok: false, error: err.message }
   }
@@ -384,6 +515,11 @@ async function createWindow() {
   })
   win.webContents.on('preload-error', (evt, file, err) => log('ошибка preload: ' + err.message))
 
+  await loadPage()
+}
+
+async function loadPage() {
+  if (!win || win.isDestroyed()) return
   await win.loadFile(path.join(__dirname, '..', 'renderer', 'dist', 'index.html'))
   // Скрытое окно кадров само не рисует, и анимация в нём застывает на первом кадре: меню на снимке
   // было бы прозрачным. Поэтому в скрытом окне анимации выключены, снимок показывает готовый вид
@@ -429,6 +565,14 @@ function listenSelftest() {
         else if (message.action === 'minimize') win.minimize()
         else if (message.action === 'restore') win.restore()
         reply({ ok: true, value: { focused: win.isFocused(), visible: win.isVisible(), minimized: win.isMinimized() } })
+      } else if (message.cmd === 'idle') {
+        // Как будто за компьютером столько секунд никого нет: проверка не ждёт минутами.
+        // slept — столько секунд назад приложение проверяло это в последний раз: компьютер спал
+        testIdle = message.seconds
+        lock.activeAt = Date.now() - (message.slept || message.seconds) * 1000
+        lock.tick()
+        await queue
+        reply({ ok: true, value: lock.locked })
       } else if (message.cmd === 'quit') {
         reply({ ok: true })
         app.quit()
@@ -479,12 +623,6 @@ if (installerRun) {
     if (quitting || worker === null) return
     quitting = true
     evt.preventDefault()
-    const done = new Promise((resolve) => worker.once('exit', resolve))
-    const timeout = new Promise((resolve) => setTimeout(resolve, SHUTDOWN_TIMEOUT))
-    call('shutdown').catch(() => {})
-    Promise.race([done, timeout]).then(() => {
-      if (worker !== null) worker.kill()
-      app.quit()
-    })
+    stopWorker().then(() => app.quit())
   })
 }

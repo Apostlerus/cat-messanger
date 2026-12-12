@@ -76,6 +76,8 @@ export class VoiceCall {
       (call) => {
         if (call === null || this.state.call !== null) return
         if (call.stage === 'incoming') this.onCall(call)
+        // Звонок пропустили, пока окно было заблокировано: главный процесс сберёг его до этой минуты
+        else if (call.stage === 'ended') this.set({ ...IDLE, chatId: call.chatId, call })
         else endCall(call.id).catch(() => {}) // страница перезагрузилась посреди разговора: звука уже нет
       },
       () => {}
