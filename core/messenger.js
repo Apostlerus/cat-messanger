@@ -19,7 +19,7 @@ const b4a = require('b4a')
 
 const { openChat, join, ops, members, devices, deviceState, imageRef, hex, unhex } = require('./chat')
 const { MAX_TEXT, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE } = require('./chat')
-const { isName, cleanName, nameNewer, MAX_NAME } = require('./base')
+const { readOne, isName, cleanName, nameNewer, MAX_NAME } = require('./base')
 const account = require('./account')
 const { Feed } = require('./feed')
 const { Pictures, sniff } = require('./pictures')
@@ -151,7 +151,7 @@ class Chat {
     }
 
     // Как собеседник называет себя
-    const theirs = this.peer === null ? null : await this.base.view.get('profile/' + this.peer)
+    const theirs = this.peer === null ? null : await readOne(this.base, 'profile/' + this.peer)
     this.peerName = theirs === null ? '' : theirs.value.name
 
     // Своё имя человек задаёт в личной базе, а в чат его дописывает любое его устройство, принятое в чат.
@@ -159,7 +159,7 @@ class Chat {
     // со своими, свежее имя старым не затрёт
     const named = m.snapshot === null ? null : m.snapshot.profile
     if (named !== null && record !== null && !record.revoked && this.base.writable && m.revoked === null) {
-      const here = await this.base.view.get('profile/' + me)
+      const here = await readOne(this.base, 'profile/' + me)
       const behind = here === null ? named.name !== '' : nameNewer(named, here.value)
       const mark = named.ts + ':' + named.name
       // Одну и ту же запись второй раз не пишем, даже если база её не приняла
@@ -425,7 +425,7 @@ class Messenger extends EventEmitter {
     this.account.on('warning', (err) => this.emit('warning', 'личная база: ' + err.message))
 
     if (record.key === null) {
-      if ((await this.account.view.get('meta/init')) === null) {
+      if ((await readOne(this.account, 'meta/init')) === null) {
         await this.account.append(account.ops.init(this.account, this.device))
       }
       record.key = hex(this.account.key)
@@ -767,13 +767,13 @@ class Messenger extends EventEmitter {
   // в каждый чат: там его видит собеседник. Пустое имя снимает прежнее
   async setName(name) {
     const clean = this._name(name)
-    const old = await this.account.view.get('profile')
+    const old = await readOne(this.account, 'profile')
     if (old === null ? clean === '' : old.value.name === clean) return
     // Прежнее имя могло прийти и через чат, от своего устройства, с которым это давно не было на связи:
     // новая запись должна быть позже всего, что это устройство видело
     let latest = old === null ? 0 : old.value.ts
     for (const chat of this.chats.values()) {
-      const here = await chat.base.view.get('profile/' + this.identity)
+      const here = await readOne(chat.base, 'profile/' + this.identity)
       if (here !== null && here.value.ts > latest) latest = here.value.ts
     }
     await this.account.append(account.ops.profile(clean, this._nameTime(latest)))
@@ -788,7 +788,7 @@ class Messenger extends EventEmitter {
     const peer = decodeAddress(address)
     if (b4a.equals(peer, this.identityPublicKey)) throw new Error('Это ваш собственный адрес: своё имя задаётся отдельно')
     const clean = this._name(name)
-    const old = await this.account.view.get('contact/' + hex(peer))
+    const old = await readOne(this.account, 'contact/' + hex(peer))
     if (old === null ? clean === '' : old.value.name === clean) return
     await this.account.append(account.ops.contact(peer, clean, this._nameTime(old === null ? 0 : old.value.ts)))
     await this.reconcile()

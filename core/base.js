@@ -58,6 +58,7 @@ async function putName(view, key, op) {
 //   meta/init            кто создал базу
 //   member/<личность>    { role, devices }
 //   device/<журнал>      { identity, device, indexer, revoked, since }
+// Вне apply вид читают только через readView, readOne и readAll (почему — см. readView)
 function openView(store) {
   return new Hyperbee(store.get('view'), {
     extension: false,
@@ -163,6 +164,7 @@ function createApply(handlers = {}) {
 // Открывает базу. key = null создаёт новую.
 //   store    хранилище этой базы. Если баз в одном хранилище несколько, каждой нужно своё
 //            пространство имён (store.namespace): без него вторая база не открывается
+//   ackInterval  промежуток между голосами, мс. 0 — сами голоса не идут: так устроены модели в проверках
 //   wakeup   общий на все базы протокол «пробуждения» (protomux-wakeup): по нему другие устройства
 //            узнают, что в базе появился новый журнал, например журнал входящего устройства
 async function openBase(store, { key = null, encryptionKey, ackInterval = 1000, wakeup, apply } = {}) {
@@ -177,7 +179,94 @@ async function openBase(store, { key = null, encryptionKey, ackInterval = 1000, 
     wakeup
   })
   await base.ready()
+  base.on('update', () => countOwnVote(base))
+  countOwnVote(base)
+  if (ackInterval > 0) keepVoting(base, ackInterval)
   return base
+}
+
+// Возвращает в счёт подписи самого этого устройства.
+//
+// Порядок закреплён, когда его подписало большинство. Подписи каждого голосующего Autobase ведёт
+// отдельно и на время догона истории ставит этот счёт на паузу. Если устройство вошло в базу посреди
+// догона, на паузу попадает и счёт его собственных подписей, а снять её Autobase 7.28.2 забывает
+// (resume в autobase/lib/apply-state.js пропускает своё устройство). До перезапуска такое устройство
+// не замечает, что большинство собрано: у собеседника уже ✓✓, а у него ✓.
+// Открытого способа снять паузу нет, поэтому здесь внутреннее поле Autobase. Если оно исчезнет
+// с обновлением, эта функция ничего не сделает, а случай поймает проверка (test/votes.js)
+function countOwnVote(base) {
+  const own = base._applyState && base._applyState.localCheckpoint
+  if (own && own.paused === true) own.resume()
+}
+
+// Сколько толчков подряд устройство делает, пока в виде ничего не меняется. Нужно обычно два на двоих,
+// по одному от каждого; запас — на встречные толчки. Без предела двое из четырёх, у которых большинства
+// нет и не будет, толкали бы друг друга вечно
+const NUDGES = 4
+
+// Есть ли в виде записи, которых большинство голосующих ещё не закрепило
+const pending = (base) => base.view.core.signedLength < base.view.core.length
+
+// Толчок остановившемуся голосованию: пустая запись от этого устройства. Возвращает, была ли она нужна.
+//
+// Autobase сам решает, полезен ли ещё один голос. Если два устройства дважды подряд проголосовали
+// одновременно, не видя голоса друг друга, оба считают следующий голос бесполезным и молчат, хотя
+// ничего не закреплено: сообщения стоят без ✓✓, пока кто-нибудь не напишет ещё. Пустая запись
+// заменяет такое сообщение, в чате её не видно.
+// Если последняя запись базы — своя и других нет, толкать нечего: нужен голос кого-то ещё
+async function nudge(base) {
+  if (!base.ackable || !base.writable || !pending(base)) return false
+  if (base.heads().every((head) => b4a.equals(head.key, base.local.key))) return false
+  await base.append(null)
+  return true
+}
+
+// Которым по счёту этому устройству толкать. Одновременные толчки — такие же встречные голоса, и от них
+// голосование стоит дальше. Поэтому очередь не случайная: её задаёт место своей последней записи среди
+// последних записей базы, а их список у всех устройств один и тот же. Кто уже толкал, пропускает вперёд
+// тех, кто толкал меньше (keepVoting): иначе двое обменивались бы толчками, а третий так и молчал бы
+function turn(base) {
+  const place = base.heads().findIndex((head) => b4a.equals(head.key, base.local.key))
+  return place === -1 ? 0 : place
+}
+
+// Следит за голосованием, пока база открыта. Толкает, только когда в базе тихо дольше, чем Autobase
+// ждёт между своими голосами (не больше 2 1/3 промежутка, autobase/lib/timer.js)
+function keepVoting(base, interval) {
+  let timer = null
+  let busy = false
+  let state = ''
+  let done = 0 // сколько толчков сделано при нынешнем состоянии вида
+
+  const tick = async () => {
+    timer = null
+    if (busy || base.closing || done === NUDGES) return
+    busy = true
+    try {
+      if (await nudge(base)) done++
+    } catch {
+      // База закрывается или устройство отозвано: толкать больше незачем
+    } finally {
+      busy = false
+    }
+  }
+  const wait = () => {
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+    if (base.closing || !pending(base)) return
+    const now = base.view.core.signedLength + '/' + base.view.core.length
+    if (now !== state) {
+      state = now
+      done = 0
+    }
+    if (done === NUDGES) return
+    timer = setTimeout(tick, interval * (2.5 + 2 * (turn(base) + done) + Math.random()))
+    if (timer.unref) timer.unref()
+  }
+
+  base.on('update', wait)
+  base.once('close', () => clearTimeout(timer))
+  wait()
 }
 
 // Справка для этой базы: устройство подписывает ключ своего журнала в ней
@@ -199,15 +288,39 @@ async function join(base, device) {
   await base.append(ops.join(base, device), { optimistic: true })
 }
 
+// Читает вид базы: fn получает снимок вида и читает из него что нужно.
+//
+// Сам base.view читать нельзя. Он живёт всё время, пока база открыта, и держит прочитанные записи
+// в памяти, а забывает их только по событию truncate. Когда устройство возвращается на связь, а в базу
+// тем временем вошло ещё одно, Autobase догоняет историю разом и переносит вид на другой журнал:
+// записи на прежних местах меняются, а события truncate нет. До перезапуска base.view отдаёт
+// прежние записи вместо новых: устройство пропадает из списка, а другое стоит в нём дважды.
+// У снимка память своя и пустая, поэтому он читает то, что на диске (проверка: test/reread.js)
+async function readView(base, fn) {
+  const view = base.view.snapshot()
+  try {
+    await view.ready()
+    return await fn(view)
+  } finally {
+    await view.close().catch(() => {})
+  }
+}
+
+// Одна запись вида по её полному ключу: { seq, key, value } или null
+const readOne = (base, key) => readView(base, (view) => view.get(key))
+
 // Записи вида с ключами prefix/...; fixed = запись закреплена большинством голосующих
 // и больше не изменится. Признак один: место записи в журнале вида меньше закреплённой длины
 async function readAll(base, prefix) {
+  // Читаем до снимка: значение может только вырасти, а меньшее безопасно
   const signed = base.view.core.signedLength
-  const out = []
-  for await (const entry of base.view.createReadStream({ gte: prefix + '/', lt: prefix + '0' })) {
-    out.push({ key: entry.key.slice(prefix.length + 1), seq: entry.seq, fixed: entry.seq < signed, ...entry.value })
-  }
-  return out
+  return readView(base, async (view) => {
+    const out = []
+    for await (const entry of view.createReadStream({ gte: prefix + '/', lt: prefix + '0' })) {
+      out.push({ key: entry.key.slice(prefix.length + 1), seq: entry.seq, fixed: entry.seq < signed, ...entry.value })
+    }
+    return out
+  })
 }
 
 const devices = (base) => readAll(base, 'device')
@@ -231,8 +344,10 @@ function deviceState(list, device) {
 module.exports = {
   createApply,
   openBase,
+  nudge,
   ops,
   join,
+  readOne,
   readAll,
   devices,
   members,

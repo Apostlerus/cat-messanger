@@ -18,8 +18,10 @@ function exit(code) {
   else process.exit(code)
 }
 
+// Случайный хвост — для одновременных прогонов: одного времени мало, два процесса попадали в одну папку
 function tmpRoot(name) {
-  const root = path.join(DATA, name + '-' + (isBare ? 'bare' : 'node') + '-' + Date.now())
+  const tail = b4a.toString(crypto.randomBytes(4), 'hex')
+  const root = path.join(DATA, name + '-' + (isBare ? 'bare' : 'node') + '-' + Date.now() + '-' + tail)
   fs.mkdirSync(root, { recursive: true })
   return root
 }
@@ -53,16 +55,47 @@ function pairWith(app) {
 
 // Соединяет два устройства напрямую, как будто они встретились в сети.
 // Возвращает функцию, которая рвёт связь (устройство «ушло из сети»).
-function link(a, b) {
+// delay — задержка сети в одну сторону, мс. Без неё ответ приходит мгновенно, и часть ошибок не видна
+function link(a, b, { delay = 0 } = {}) {
   const s1 = a.replicate(true)
   const s2 = b.replicate(false)
   s1.on('error', () => {})
   s2.on('error', () => {})
-  s1.pipe(s2).pipe(s1)
+  if (delay === 0) {
+    s1.pipe(s2).pipe(s1)
+  } else {
+    carry(s1, s2, delay)
+    carry(s2, s1, delay)
+  }
   return function unlink() {
     s1.destroy()
     s2.destroy()
   }
+}
+
+// Переносит данные с задержкой, строго в том порядке, в каком они вышли
+function carry(from, to, delay) {
+  const queue = []
+  let timer = null
+  const wait = () => {
+    timer = setTimeout(() => {
+      timer = null
+      while (queue.length > 0 && queue[0].at <= Date.now()) {
+        const { data } = queue.shift()
+        if (!to.destroying) to.write(data)
+      }
+      if (queue.length > 0) wait()
+    }, Math.max(1, queue[0].at - Date.now()))
+  }
+  from.on('data', (data) => {
+    queue.push({ at: Date.now() + delay, data })
+    if (timer === null) wait()
+  })
+  from.on('close', () => {
+    clearTimeout(timer)
+    queue.length = 0
+    to.destroy()
+  })
 }
 
 async function fingerprint(base) {

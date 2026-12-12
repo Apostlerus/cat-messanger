@@ -72,7 +72,7 @@ async function read(account) {
   for (const entry of await base.readAll(account, 'name')) names.set(entry.key, entry.name)
   const seen = new Map()
   for (const entry of await base.readAll(account, 'seen')) seen.set(entry.key, entry.ts)
-  const profile = await account.view.get('profile')
+  const profile = await base.readOne(account, 'profile')
   // Подписи собеседников: личность -> { name, ts }. Снятая подпись остаётся записью с пустым именем
   const contacts = new Map()
   for (const entry of await base.readAll(account, 'contact')) contacts.set(entry.key, { name: entry.name, ts: entry.ts })

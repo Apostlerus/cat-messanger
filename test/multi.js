@@ -12,6 +12,7 @@ const path = require('path')
 const b4a = require('b4a')
 const Messenger = require('../core/messenger')
 const chat = require('../core/chat')
+const { nudge } = require('../core/base')
 const { createSecret } = require('../core/identity')
 const { encodeAddress } = require('../core/codec')
 const h = require('./helpers')
@@ -397,7 +398,8 @@ async function unseen(report) {
 //   tail        последняя запись первого устройства дошла до Боба, но не до второго устройства
 //   together    второе устройство и Боб голосуют одновременно, не видя голоса друг друга
 //   exit        чем выходить, если голосование остановилось: 'reply' — Боб пишет ответ,
-//               'return' — возвращается первое устройство
+//               'return' — возвращается первое устройство,
+//               'nudge' — толчки из core/base.js, которыми приложение снимает такую остановку само
 async function stalled({ tail, together, exit }) {
   const root = h.tmpRoot('multi-stall')
   const closables = []
@@ -497,6 +499,15 @@ async function stalled({ tail, together, exit }) {
     out.after = await allFixed([x1, xb, x2], 2)
   }
 
+  if (!out.fixed && exit === 'nudge') {
+    for (let i = 0; i < 4 && !(await allFixed([x2, xb], 2)); i++) {
+      await nudge([x2, xb][i % 2])
+      await h.settle([xb, x2], fast)
+      await vote([x2, xb])
+    }
+    out.after = await allFixed([x2, xb], 2)
+  }
+
   await h.cleanup(root, closables)
   return out
 }
@@ -514,11 +525,13 @@ async function stall(report) {
   const stuck = await stalled({ tail: true, together: true, exit: 'reply' })
   report.check('оба условия вместе: последняя запись первого не дошла до второго, и двое проголосовали одновременно', stuck.prepared && stuck.both === true)
   report.check(
-    'ОТКРЫТЫЙ ВОПРОС: сообщение не закреплено, хотя в сети двое из трёх, и Autobase больше не голосует',
+    'сообщение не закреплено, хотя в сети двое из трёх, и Autobase сам больше не голосует',
     stuck.fixed === false,
     stuck.ticks
   )
   report.check('следующее сообщение в чате (ответ Боба) закрепляет и себя, и застрявшее', stuck.after === true)
+  const pushed = await stalled({ tail: true, together: true, exit: 'nudge' })
+  report.check('толчки от оставшихся двоих закрепляют без нового сообщения и без первого устройства', pushed.fixed === false && pushed.after === true)
   const back = await stalled({ tail: true, together: true, exit: 'return' })
   report.check('то же без нового сообщения: вернулось первое устройство — всё закреплено у всех троих', back.fixed === false && back.after === true)
 }
