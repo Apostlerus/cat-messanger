@@ -1,0 +1,31 @@
+/* Плашка стоит справа под шапкой чата, поверх всего остального */
+.root {
+  position: fixed;
+  top: calc(var(--size-bar) + var(--space-m));
+  right: var(--space-l);
+  z-index: var(--z-call);
+  width: 320px;
+  padding: var(--space-m);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-m);
+}
+
+.about {
+  flex: 1;
+  min-width: 0;
+}
+
+.error {
+  margin-top: var(--space-m);
+}
+
+.buttons {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-xl);
+  margin-top: var(--space-m);
+}

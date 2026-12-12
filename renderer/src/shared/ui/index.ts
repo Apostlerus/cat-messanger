@@ -41,5 +41,9 @@ export {
   PersonIcon,
   SearchIcon,
   SendIcon,
-  SmileIcon
+  SmileIcon,
+  PhoneIcon,
+  HangUpIcon,
+  MicIcon,
+  MicOffIcon
 } from './icons'

@@ -1,6 +1,6 @@
 // Проверка собранного приложения: того, что получит человек, а не кода из папки проекта.
 //
-// Запускает два экземпляра Kot.exe и проходит в их окнах путь «личность → чат → сообщение».
+// Запускает два экземпляра Kot.exe и проходит в их окнах путь «личность → чат → сообщение → звонок».
 // Собранное приложение команд самопроверки не принимает (см. electron/main.js), поэтому окном здесь
 // управляют через порт отладки Chromium: его открывает флаг --remote-debugging-port.
 // Кнопки нажимаются и поля заполняются в настоящей странице; результат читается из неё же.
@@ -97,7 +97,9 @@ class Packed {
 
     const env = { ...process.env }
     delete env.ELECTRON_RUN_AS_NODE
-    const args = ['--name', name, ...(show ? [] : ['--hidden']), ...extra, '--remote-debugging-port=' + port]
+    // В звонке вместо микрофона тестовый сигнал Chromium, в колонки не выводится ничего
+    const sound = ['--use-fake-device-for-media-stream', '--mute-audio']
+    const args = ['--name', name, ...(show ? [] : ['--hidden']), ...extra, ...sound, '--remote-debugging-port=' + port]
     this.child = spawn(EXE, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
     this.child.stdout.on('data', (data) => this.lines.push(data.toString('utf8')))
     this.child.stderr.on('data', () => {})
@@ -385,6 +387,36 @@ async function main() {
       .waitFor(`(() => { const el = document.querySelector('[data-testid="chat-item"]'); return !!el && el.dataset.title === 'Алиса' })()`, 'имя А в списке чатов Б', 40000)
       .catch(() => false)
     report.check('А назвал себя, имя дошло до списка чатов Б', named === true)
+
+    // Звонок: в собранном приложении свои пути к файлам и свой набор модулей
+    for (const app of [a, b]) {
+      await app.eval(`(() => {
+        const Real = window.RTCPeerConnection
+        window.RTCPeerConnection = class extends Real {
+          constructor(...args) {
+            super(...args)
+            window.callLine = this
+          }
+        }
+      })()`)
+    }
+    const panel = (name, value) => `(${q('call-panel')} || { dataset: {} }).dataset.${name} === '${value}'`
+    await a.click('call-button')
+    const rang = await b.waitFor(panel('stage', 'incoming'), 'у Б звонит').catch(() => false)
+    report.check('А звонит, у Б плашка звонка', rang === true)
+    await b.click('call-accept')
+    const talk = []
+    for (const app of [a, b]) talk.push(await app.waitFor(panel('line', 'talking'), 'разговор').catch(() => false))
+    await sleep(2000)
+    const energy = []
+    for (const app of [a, b]) {
+      energy.push(await app.eval(`window.callLine.getStats().then((stats) => [...stats.values()].filter((x) => x.type === 'inbound-rtp').reduce((sum, x) => sum + x.totalAudioEnergy, 0))`))
+    }
+    report.check('разговор идёт, звук дошёл в обе стороны', talk.every((x) => x === true) && energy.every((x) => x > 0), 'энергия ' + energy.map((x) => x.toFixed(3)).join(' и '))
+    await b.click('call-end')
+    const hung = await a.waitFor(panel('reason', 'hangup'), 'звонок окончен').catch(() => false)
+    report.check('Б положил трубку, у А звонок окончен', hung === true)
+
     const checkShot = (text, shot) => report.check(text, shot !== null && shot.bytes > 20000, shot === null ? 'страница снимок не отдала' : shot.bytes + ' байт')
     if (!show) report.note('снимки не сняты: окна скрыты. С флагом --show окна показываются и снимаются')
 

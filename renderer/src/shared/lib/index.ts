@@ -1,5 +1,5 @@
 // То, что нужно многим срезам и ничего не знает о мессенджере: как показать время и размер, что считать смайликом,
 // как выполнить действие с отказом
-export { dayKey, formatDay, formatSeen, formatSize, formatSpan, formatTime, formatWritten, shortAddress } from './format'
+export { dayKey, formatDay, formatDuration, formatSeen, formatSize, formatSpan, formatTime, formatWritten, shortAddress } from './format'
 export { emojiOnly } from './emoji'
 export { useAction, type RunAction } from './useAction'

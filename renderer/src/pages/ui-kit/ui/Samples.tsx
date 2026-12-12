@@ -23,6 +23,7 @@ import {
   Drawer,
   ErrorText,
   Field,
+  HangUpIcon,
   IconButton,
   ImageFrame,
   ImageFrameNote,
@@ -37,11 +38,14 @@ import {
   MenuIcon,
   MenuItem,
   MenuMark,
+  MicIcon,
+  MicOffIcon,
   MoonIcon,
   NewChatIcon,
   Notice,
   PencilIcon,
   PersonIcon,
+  PhoneIcon,
   Pill,
   Popover,
   Row,
@@ -82,7 +86,11 @@ const ICONS: [string, ReactNode][] = [
   ['DevicesIcon', <DevicesIcon />],
   ['MoonIcon', <MoonIcon />],
   ['InfoIcon', <InfoIcon />],
-  ['PencilIcon', <PencilIcon />]
+  ['PencilIcon', <PencilIcon />],
+  ['PhoneIcon', <PhoneIcon />],
+  ['HangUpIcon', <HangUpIcon />],
+  ['MicIcon', <MicIcon />],
+  ['MicOffIcon', <MicOffIcon />]
 ]
 
 // Один образец: имя компонента и он сам во всех своих видах
@@ -147,6 +155,18 @@ export function Samples() {
           </IconButton>
           <IconButton label="size s" size="s">
             <CloseIcon size={16} />
+          </IconButton>
+          <IconButton label="filled, size l" filled size="l">
+            <MicIcon />
+          </IconButton>
+          <IconButton label="accent filled, size l" tone="accent" filled size="l">
+            <MicOffIcon />
+          </IconButton>
+          <IconButton label="success, size l" tone="success" size="l">
+            <PhoneIcon />
+          </IconButton>
+          <IconButton label="danger, size l" tone="danger" size="l">
+            <HangUpIcon />
           </IconButton>
         </Row>
       </Sample>

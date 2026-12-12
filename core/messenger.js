@@ -26,6 +26,7 @@ const account = require('./account')
 const { Feed } = require('./feed')
 const { Pictures, sniff } = require('./pictures')
 const LocalDB = require('./localdb')
+const { Calls } = require('./calls')
 const { openSecret, attestPairing } = require('./identity')
 const { encodeAddress, decodeAddress, encodeInvite, decodeInvite } = require('./codec')
 
@@ -140,6 +141,7 @@ class Chat {
     const list = await devices(this.base)
     const record = list.find((d) => d.key === hex(this.base.local.key)) || null
     this.revoked = record !== null && record.revoked ? (record.fixed ? 'done' : 'pending') : null
+    m.calls.recheck(this, list)
 
     // Устройство входит само, как только видит свою личность в списке участников.
     // Раньше нельзя: запись входа встала бы в порядке до записи об участнике и была бы отвергнута.
@@ -302,6 +304,7 @@ class Messenger extends EventEmitter {
   // deviceName     как устройство назовёт себя при первом входе в личную базу
   // silentAfter    через сколько миллисекунд молчания своё устройство считается заброшенным
   // now            часы для отметок «я в сети»; проверки подставляют свои
+  // call           пределы ожидания в звонке (core/calls.js): { ringTime, ringGrace }, мс
   constructor({
     storage,
     secret,
@@ -310,7 +313,8 @@ class Messenger extends EventEmitter {
     lateTolerance,
     deviceName = 'Устройство',
     silentAfter = SILENT_AFTER,
-    now = Date.now
+    now = Date.now,
+    call = {}
   }) {
     super()
     const me = openSecret(secret)
@@ -339,6 +343,7 @@ class Messenger extends EventEmitter {
     this.account = null
     this.accountRecord = null // { key, encryptionKey } личной базы
     this.chats = new Map()
+    this.calls = new Calls(this, call) // звонки: состояние и обмен с собеседником
 
     this.revoked = null // отозвано ли это устройство: null, 'pending' или 'done'
     this.snapshot = null // последнее прочитанное содержимое личной базы
@@ -375,6 +380,7 @@ class Messenger extends EventEmitter {
       // устройства до создателя чата не доходит — проверено опытом
       const stream = this.store.replicate(connection)
       this.wakeup.addStream(stream)
+      this.calls.addConnection(connection)
       this.emit('peers', { count: this.swarm.connections.size })
       connection.on('close', () => this.emit('peers', { count: this.swarm.connections.size }))
     })
@@ -385,6 +391,7 @@ class Messenger extends EventEmitter {
       const chat = new Chat(this, value)
       await chat.open()
       this.chats.set(chat.id, chat)
+      this.calls.addChat(chat)
     }
 
     // Сводить устройство с личной базой можно, только когда открыты все чаты с диска:
@@ -848,6 +855,7 @@ class Messenger extends EventEmitter {
   async _save(chat) {
     await this._put('chat/' + chat.id, chat.record)
     this.chats.set(chat.id, chat)
+    this.calls.addChat(chat)
     await chat.refresh()
     this.emit('chats')
     // Остальные устройства человека узнают о чате из личной базы
@@ -966,6 +974,7 @@ class Messenger extends EventEmitter {
   async _close() {
     this.closed = true
     if (this.timer !== null) clearInterval(this.timer)
+    await this.calls.close()
     await this.queue
     if (this.running !== null) await this.running.catch(() => {})
     for (const chat of this.chats.values()) await chat.close()

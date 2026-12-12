@@ -128,6 +128,8 @@ function base() {
     invite: INVITE,
     pairRequest: PAIR_REQUEST,
     attestResponse: PAIR_RESPONSE,
+    // Звонок, который уже идёт, когда окно открылось
+    call: null,
     // Какие запросы ядро отклоняет и с каким текстом
     fail: {},
     slow: {}
@@ -168,6 +170,13 @@ const paste = (width, height) => `
   t.q('composer-input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
   await t.wait('picture-draft')
 `
+// Звонок: весть ядра о его ходе
+const call = (stage, more = {}) => ({ id: 'call1', chatId: 'c1', outgoing: true, stage, reason: null, at: NOON, ...more })
+const callEvent = (stage, more) => ({ event: { event: 'call', data: call(stage, more) } })
+const incoming = { outgoing: false }
+// Вместо микрофона — тишина: настоящий микрофон стенд не включает. Или отказ с таким именем ошибки
+const silentMic = `navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream`
+const noMic = (name) => `navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('нет', '${name}') }`
 const LONG = 'Очень длинное имя, которое не помещается ни в строку списка, ни в шапку чата, ни в карточку собеседника целиком'
 const longNames = (s) => {
   s.profile.name = LONG
@@ -403,7 +412,26 @@ const SCENES = [
   { name: 'seen-not-at-bottom', steps: [openChat(1), feedTop, scrolled, lookAt] },
   { name: 'seen-back-at-bottom', steps: [openChat(1), feedTop, scrolled, lookAt, `t.q('feed').scrollTop = 100000`, scrolled] },
   { name: 'chat-earlier-kept', steps: [openChat(1), feedTop, scrolled, earlier] },
-  { name: 'chat-earlier-kept-dark', steps: [...dark, openChat(1), feedTop, scrolled, earlier] }
+  { name: 'chat-earlier-kept-dark', steps: [...dark, openChat(1), feedTop, scrolled, earlier] },
+  // Звонок. Разговор со звуком здесь не показать: второго окна нет, дальше «Соединяемся…» сцена не идёт
+  { name: 'call-ringing', steps: [openChat(0), callEvent('calling'), callEvent('ringing')] },
+  { name: 'call-ringing-dark', steps: [...dark, openChat(0), callEvent('calling'), callEvent('ringing')] },
+  { name: 'call-incoming', steps: [openChat(1), callEvent('incoming', incoming)] },
+  { name: 'call-incoming-dark', steps: [...dark, openChat(1), callEvent('incoming', incoming)] },
+  { name: 'call-incoming-no-chat', state: (s) => (s.call = call('incoming', incoming)) },
+  { name: 'call-incoming-min-size', size: [720, 480], steps: [openChat(0), callEvent('incoming', incoming)] },
+  { name: 'call-incoming-long-name', state: longNames, steps: [openChat(0), callEvent('incoming', incoming)] },
+  { name: 'call-over-dialog', steps: [menu, click('new-chat-button'), callEvent('incoming', incoming)] },
+  { name: 'call-connecting', steps: [silentMic, openChat(0), callEvent('incoming', incoming), click('call-accept'), callEvent('active', incoming)] },
+  { name: 'call-muted', steps: [silentMic, openChat(0), callEvent('incoming', incoming), click('call-accept'), callEvent('active', incoming), click('call-mute')] },
+  { name: 'call-muted-dark', steps: [...dark, silentMic, openChat(0), callEvent('incoming', incoming), click('call-accept'), callEvent('active', incoming), click('call-mute')] },
+  { name: 'call-no-mic', steps: [noMic('NotFoundError'), openChat(0), click('call-button')] },
+  { name: 'call-no-mic-dark', steps: [...dark, noMic('NotFoundError'), openChat(0), click('call-button')] },
+  { name: 'call-accept-refused', steps: [noMic('NotAllowedError'), openChat(0), callEvent('incoming', incoming), click('call-accept')] },
+  { name: 'call-missed', steps: [openChat(0), callEvent('incoming', incoming), callEvent('ended', { ...incoming, reason: 'missed' })] },
+  { name: 'call-failed', steps: [openChat(0), callEvent('calling'), callEvent('ended', { reason: 'failed' })] },
+  { name: 'call-start-request', steps: [silentMic, openChat(0), click('call-button')] },
+  { name: 'call-end-request', steps: [openChat(0), callEvent('calling'), click('call-end')] }
 ]
 
 module.exports = { SCENES, base }

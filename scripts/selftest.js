@@ -6,12 +6,16 @@
 //
 // Проход 1, два экземпляра: первый запуск, адрес, новый чат, приглашение, вход, сообщения, перезапуск,
 // смайлики (шаг 8а), картинки (шаг 8б), имена и поиск (шаг 8в), непрочитанные (шаг 8г),
-// ночной режим и меню (шаг 8д).
+// ночной режим и меню (шаг 8д), голосовой звонок (шаг 8е).
 // Проход 2, три экземпляра (первое и второе устройство одного человека и собеседник):
 // подключение второго устройства, прежняя переписка на нём, работа без первого, напоминание
-// о молчащем устройстве, новый чат на обоих устройствах, отзыв через «Мои устройства».
+// о молчащем устройстве, новый чат на обоих устройствах, звонок на оба устройства (шаг 15а),
+// отзыв через «Мои устройства».
 // Первое устройство в нём закрывают раньше времени, как чаще всего и делает человек: сразу после
 // выдачи ответа (шаг 11а) и до того, как вход второго устройства в чат закрепился (шаг 12а).
+//
+// В звонке вместо микрофона тестовый сигнал Chromium, в колонки не выводится ничего. Что звук дошёл,
+// видно по замерам WebRTC на другом конце. Качество звука и путь между разными сетями здесь не проверяются.
 //
 // Запуск: npm run selftest
 //   по умолчанию экземпляры ищут друг друга через свои, местные узлы DHT: интернет не нужен;
@@ -43,6 +47,29 @@ const chatItem = (address) => `[data-testid="chat-item"][data-peer="${address}"]
 const ACTIVE_PREVIEW = '[data-testid="chat-item"][data-active="true"] [data-testid="chat-preview"]'
 // Чужое (не это) устройство в окне «Мои устройства»
 const OTHER = '[data-testid="device-item"][data-current="false"]'
+
+// Подсматривает за звонком изнутри страницы, ничего в нём не меняя: запоминает соединения WebRTC и включённые
+// микрофоны. deny — имя ошибки, с которой микрофон «не включится»
+const SPY = `(() => {
+  if (window.callSpy) return true
+  const spy = (window.callSpy = { lines: [], mics: [], deny: null })
+  const Real = window.RTCPeerConnection
+  window.RTCPeerConnection = class extends Real {
+    constructor(...args) {
+      super(...args)
+      spy.lines.push(this)
+    }
+  }
+  const media = navigator.mediaDevices
+  spy.real = media.getUserMedia.bind(media)
+  media.getUserMedia = async (want) => {
+    if (spy.deny !== null) throw new DOMException('проверка', spy.deny)
+    const stream = await spy.real(want)
+    spy.mics.push(stream)
+    return stream
+  }
+  return true
+})()`
 
 // Один запущенный экземпляр приложения и управление его окном
 class Instance {
@@ -248,6 +275,68 @@ class Instance {
       await sleep(150)
     }
     return null
+  }
+
+  // Плашка звонка так, как она нарисована; null — её нет
+  panel() {
+    return this.eval(`(() => {
+      const el = ${q('call-panel')}
+      if (!el) return null
+      const textOf = (id) => (el.querySelector('[data-testid="' + id + '"]') || {}).textContent || ''
+      return {
+        chat: el.dataset.chatId,
+        stage: el.dataset.stage,
+        line: el.dataset.line,
+        reason: el.dataset.reason,
+        title: textOf('call-title'),
+        status: textOf('call-status'),
+        error: textOf('call-error')
+      }
+    })()`)
+  }
+
+  // Ждёт, пока плашка звонка не станет такой, как нужно. Возвращает последнюю увиденную
+  async waitPanel(test, timeout = 20000) {
+    const started = Date.now()
+    let last = null
+    while (Date.now() - started < timeout) {
+      last = await this.panel()
+      if (test(last)) return last
+      await sleep(100)
+    }
+    return last
+  }
+
+  // Звук последнего разговора по замерам WebRTC в этом окне: что принято от собеседника и каким путём
+  sound() {
+    return this.eval(`(async () => {
+      const line = window.callSpy.lines[window.callSpy.lines.length - 1]
+      if (!line) return null
+      const out = { state: line.connectionState, packets: 0, energy: 0, path: '', cipher: '', codec: '' }
+      const stats = await line.getStats()
+      for (const item of stats.values()) {
+        if (item.type === 'inbound-rtp' && item.kind === 'audio') {
+          out.packets = item.packetsReceived
+          out.energy = item.totalAudioEnergy
+          out.codec = (stats.get(item.codecId) || {}).mimeType || ''
+        }
+        if (item.type === 'transport') {
+          out.cipher = item.dtlsState === 'connected' ? item.srtpCipher || '' : ''
+          const pair = stats.get(item.selectedCandidatePairId)
+          if (pair) out.path = stats.get(pair.localCandidateId).candidateType + ' -> ' + stats.get(pair.remoteCandidateId).candidateType
+        }
+      }
+      return out
+    })()`)
+  }
+
+  // Что осталось включённым после звонков: микрофоны и соединения
+  leftovers() {
+    return this.eval(`({
+      mics: window.callSpy.mics.flatMap((stream) => stream.getTracks()).filter((track) => track.readyState === 'live').length,
+      lines: window.callSpy.lines.filter((line) => line.connectionState !== 'closed').length,
+      calls: window.callSpy.lines.length
+    })`)
   }
 
   async send(text) {
@@ -1127,8 +1216,152 @@ async function main() {
     await a.shot('2-a-menu-' + themeBefore)
     await a.closeMenu()
     report.check('обратное переключение возвращает прежнюю тему', (await themeOf(a)) === themeBefore)
-    await stop(a)
+
+    // ---------------------------------------------------------------
+    report.step('8е. Голосовой звонок')
+    const talking = (p) => p !== null && p.stage === 'active' && p.line === 'talking' && /^\d+:\d\d$/.test(p.status)
+    const over = (reason) => (p) => p !== null && p.stage === 'ended' && p.reason === reason
+    const noPanel = (p) => p === null
+    const brief = (p) => (p === null ? 'плашки нет' : [p.title, p.status, p.error].filter(Boolean).join(' / '))
+    await a.eval(SPY)
+    await b.eval(SPY)
+    await a.clickSel(chatItem(profileB.address))
+    // У Б открыт другой чат: звонок приходит, что бы ни было открыто
+    await b.clickSel(chatItem(unknown))
+    await b.waitFor(`(${q('chat')} || { dataset: {} }).dataset.chatId === (${sel(chatItem(unknown))} || { dataset: {} }).dataset.chatId`, 'открыт второй чат')
+    report.check('позвонить тому, кто ещё не вошёл в чат, нельзя: кнопка выключена', (await b.eval(`${q('call-button')}.disabled`)) === true)
+
+    await a.click('call-button')
+    const atCaller = await a.waitPanel((p) => p !== null && p.stage === 'ringing')
+    const atCallee = await b.waitPanel((p) => p !== null && p.stage === 'incoming')
+    report.check('у А плашка звонка: у собеседника звонит, ждём ответа', atCaller !== null && atCaller.stage === 'ringing' && /Ждём ответа/.test(atCaller.status), brief(atCaller))
+    report.check(
+      'у Б звонит, хотя открыт другой чат: видно, кто звонит',
+      atCallee !== null && atCallee.stage === 'incoming' && atCallee.title === 'Алиса Кузнецова' && /Звонит вам/.test(atCallee.status),
+      brief(atCallee)
+    )
+    report.check('пока звонят, микрофон Б не включён', (await b.leftovers()).mics === 0)
+    report.check('второй звонок начать нельзя: кнопка у А выключена', (await a.eval(`${q('call-button')}.disabled`)) === true)
+    const shotCaller = await a.shot('2-a-call-outgoing')
+    const shotCallee = await b.shot('2-b-call-incoming')
+    report.check('снимки окон со звонком не пустые', shotCaller.colors > 8 && shotCallee.colors > 8)
+
+    await b.click('call-accept')
+    const talkA = await a.waitPanel(talking)
+    const talkB = await b.waitPanel(talking)
+    report.check('Б ответил: у обоих идёт разговор и время', talking(talkA) && talking(talkB), 'А: ' + brief(talkA) + '; Б: ' + brief(talkB))
+    await sleep(3000)
+    const soundA = await a.sound()
+    const soundB = await b.sound()
+    const heard = (sound) => sound !== null && sound.state === 'connected' && sound.packets > 50 && sound.energy > 0
+    report.check('А слышит Б: пакеты приняты, в них сигнал, а не тишина', heard(soundA), soundA === null ? '' : 'пакетов ' + soundA.packets + ', энергия ' + soundA.energy.toFixed(4))
+    report.check('Б слышит А', heard(soundB), soundB === null ? '' : 'пакетов ' + soundB.packets + ', энергия ' + soundB.energy.toFixed(4))
+    report.check(
+      'звук идёт напрямую и зашифрован',
+      [soundA, soundB].every((sound) => sound !== null && sound.path !== '' && !sound.path.includes('relay') && sound.cipher !== ''),
+      soundA === null ? '' : soundA.path + ', ' + soundA.cipher + ', ' + soundA.codec
+    )
+    await a.shot('2-a-call-talking')
+
+    // Выключенный микрофон: собеседник получает тишину. Сколько сигнала пришло к Б за три секунды
+    const energyAtB = async () => {
+      const before = (await b.sound()).energy
+      await sleep(3000)
+      return (await b.sound()).energy - before
+    }
+    const loud = await energyAtB()
+    await a.click('call-mute')
+    await sleep(1000)
+    const mute = await energyAtB()
+    const muteShown = await a.eval(`${q('call-mute')}.getAttribute('aria-pressed')`)
+    const shotMuted = await a.shot('2-a-call-muted')
+    await a.click('call-mute')
+    await sleep(1000)
+    const loudAgain = await energyAtB()
+    report.check(
+      'А выключил микрофон: к Б идёт тишина; включил — снова звук',
+      loud > 0 && mute < loud / 100 && loudAgain > loud / 10 && muteShown === 'true' && shotMuted.colors > 8,
+      [loud, mute, loudAgain].map((value) => value.toFixed(6)).join(' -> ')
+    )
+
+    await a.send('пишу во время разговора')
+    await b.clickSel(chatItem(profileA.address))
+    const during = await b.waitMessage('пишу во время разговора')
+    report.check('во время разговора можно писать: сообщение дошло, разговор идёт', during !== null && talking(await b.panel()) && talking(await a.panel()))
+
+    await b.click('call-end')
+    const doneA = await a.waitPanel(over('hangup'), 10000)
+    const doneB = await b.waitPanel(over('hangup'), 10000)
+    report.check('Б положил трубку: у обоих «Звонок окончен» и сколько говорили', /^Звонок окончен, \d+:\d\d$/.test((doneA || {}).status) && /^Звонок окончен, \d+:\d\d$/.test((doneB || {}).status), brief(doneA))
+    const leftA = await a.leftovers()
+    const leftB = await b.leftovers()
+    report.check('микрофоны выключены, соединения закрыты', leftA.mics + leftB.mics + leftA.lines + leftB.lines === 0 && leftA.calls === 1 && leftB.calls === 1, JSON.stringify([leftA, leftB]))
+    report.check('итог сам уходит с экрана', (await a.waitPanel(noPanel, 8000)) === null && (await b.waitPanel(noPanel, 8000)) === null)
+
+    // Позвонили друг другу в один и тот же миг: выходит один разговор, отвечать никому не надо
+    const together = Date.now() + 1000
+    for (const app of [a, b]) await app.eval(`setTimeout(() => ${q('call-button')}.click(), ${together} - Date.now()) > 0`)
+    const metA = await a.waitPanel(talking)
+    const metB = await b.waitPanel(talking)
+    await sleep(2000)
+    report.check('оба позвонили одновременно: сразу разговор, звук в обе стороны', talking(metA) && talking(metB) && heard(await a.sound()) && heard(await b.sound()), brief(metA) + '; ' + brief(metB))
+    await a.click('call-end')
+    await a.waitPanel(noPanel, 10000)
+    await b.waitPanel(noPanel, 10000)
+
+    // Отказ
+    await b.click('call-button')
+    await a.waitPanel((p) => p !== null && p.stage === 'incoming')
+    await a.click('call-end')
+    const declined = await b.waitPanel(over('declined'), 10000)
+    report.check('А отказался: у Б «Собеседник отклонил звонок», у А плашки нет', over('declined')(declined) && (await a.waitPanel(noPanel, 5000)) === null, brief(declined))
+    await b.click('call-close')
+
+    // Пропущенный
+    await a.click('call-button')
+    await b.waitPanel((p) => p !== null && p.stage === 'incoming')
+    await a.click('call-end')
+    report.check('А передумал: у него плашки нет', (await a.waitPanel(noPanel, 5000)) === null)
+    await sleep(5000)
+    const missed = await b.panel()
+    report.check('у Б остался «Пропущенный звонок» со временем, сам он не уходит', over('missed')(missed) && /^Пропущенный звонок, \d\d:\d\d$/.test(missed.status), brief(missed))
+    await b.shot('2-b-call-missed')
+    await b.click('call-close')
+    report.check('крестик его убирает', (await b.waitPanel(noPanel, 5000)) === null)
+
+    // Микрофона нет
+    const deny = (app, name) => app.eval(`(() => { window.callSpy.deny = ${JSON.stringify(name)}; return true })()`)
+    await deny(a, 'NotFoundError')
+    await a.click('call-button')
+    const noMic = await a.waitPanel((p) => p !== null && p.error !== '', 10000)
+    await sleep(1000)
+    report.check('микрофона нет: окно говорит об этом, собеседника не беспокоит', noMic !== null && /Микрофон не найден/.test(noMic.error) && (await b.panel()) === null, brief(noMic))
+    await a.shot('2-a-call-no-mic')
+    await a.click('call-close')
+    await deny(a, null)
+
+    await deny(b, 'NotAllowedError')
+    await a.click('call-button')
+    await b.waitPanel((p) => p !== null && p.stage === 'incoming')
+    await b.click('call-accept')
+    const refusedMic = await b.waitPanel((p) => p !== null && p.error !== '', 10000)
+    report.check('система не дала микрофон на ответе: окно объясняет, звонок ещё идёт, можно повторить', refusedMic !== null && refusedMic.stage === 'incoming' && /Конфиденциальность/.test(refusedMic.error), brief(refusedMic))
+    await deny(b, null)
+    await b.click('call-accept')
+    const retried = await b.waitPanel(talking)
+    report.check('вторая попытка удалась: разговор пошёл', talking(retried) && talking(await a.waitPanel(talking)), brief(retried))
+
+    // Приложение закрыли посреди разговора
     await stop(b)
+    const gone = await a.waitPanel(over('hangup'), 8000)
+    report.check('Б закрыл приложение во время разговора: у А звонок окончен сразу', over('hangup')(gone), brief(gone))
+    await a.waitPanel(noPanel, 8000)
+
+    // Камеру и уведомления главный процесс странице не даёт: спрашиваем мимо окна звонка
+    const camera = await a.eval(`window.callSpy.real({ video: true }).then(() => 'дали', (err) => err.name)`)
+    const notices = await a.eval(`Notification.requestPermission()`)
+    report.check('кроме микрофона странице ничего не разрешено: камеры и уведомлений нет', camera === 'NotAllowedError' && notices === 'denied', camera + ', ' + notices)
+    await stop(a)
 
     report.step('9. Окна')
     report.check('ошибок в окнах не было', errors.length === 0, errors.slice(0, 3).join(' | '))
@@ -1429,6 +1662,28 @@ async function main() {
     report.check('на втором устройстве теперь два чата', chatsA2 === 2, String(chatsA2))
 
     // ---------------------------------------------------------------
+    report.step('15а. Звонок человеку с двумя устройствами')
+    for (const app of [a1, a2, p]) await app.eval(SPY)
+    const rings = (panel) => panel !== null && panel.stage === 'incoming'
+    const talks = (panel) => panel !== null && panel.line === 'talking'
+    await p.click('call-button')
+    const ring1 = await a1.waitPanel(rings)
+    const ring2 = await a2.waitPanel(rings)
+    report.check('звонят оба устройства, на обоих видно, кто звонит', rings(ring1) && rings(ring2) && ring1.title === 'Пётр' && ring2.title === 'Пётр')
+    await a2.click('call-accept')
+    const talkP = await p.waitPanel(talks)
+    const talk2 = await a2.waitPanel(talks)
+    report.check('ответили на втором: разговор идёт, первое замолчало без «пропущенного»', talks(talkP) && talks(talk2) && (await a1.waitPanel((panel) => panel === null, 5000)) === null)
+    await sleep(2000)
+    const soundP = await p.sound()
+    const sound2 = await a2.sound()
+    report.check('звук идёт в обе стороны', [soundP, sound2].every((sound) => sound !== null && sound.packets > 50 && sound.energy > 0), [soundP, sound2].map((sound) => (sound === null ? '—' : sound.packets)).join(' и ') + ' пакетов')
+    report.check('первое устройство микрофон не включало', (await a1.leftovers()).calls === 0 && (await a1.leftovers()).mics === 0)
+    await a2.click('call-end')
+    await p.waitPanel((panel) => panel === null, 10000)
+    await a2.waitPanel((panel) => panel === null, 10000)
+
+    // ---------------------------------------------------------------
     report.step('16. Отзыв при выключенном втором устройстве: записан и ждёт подтверждения')
     await stop(a2)
     await a1.menu('devices-button')
@@ -1490,6 +1745,9 @@ async function main() {
       pictureOff === true && refusedPicture.ok === false && /отозвано/.test(refusedPicture.error),
       refusedPicture.error || ''
     )
+    const callOff = await a2.eval(`(${q('call-button')} || {}).disabled === true`)
+    const refusedCall = await a2.eval(`window.bridge.request('call.start', { id: ${q('chat')}.dataset.chatId })`)
+    report.check('позвонить с него нельзя: кнопка выключена, ядро отказывает', callOff === true && refusedCall.ok === false && /отозвано/.test(refusedCall.error), refusedCall.error || '')
     const refused = await a2.eval(`window.bridge.request('msg.send', { id: ${q('chat')}.dataset.chatId, text: 'С отозванного устройства' })`)
     report.check('и ядро отказывает в отправке', refused.ok === false && /отозвано/.test(refused.error), refused.error || '')
     const refusedName = await a2.eval(`window.bridge.request('profile.rename', { name: 'Самозванец' })`)

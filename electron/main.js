@@ -10,7 +10,7 @@
 //
 // Запуск: npm start
 // Второй экземпляр на этом же компьютере: npm start -- --name b
-const { app, BrowserWindow, ipcMain, clipboard, safeStorage, dialog, nativeTheme } = require('electron')
+const { app, BrowserWindow, ipcMain, clipboard, safeStorage, dialog, nativeTheme, session, powerSaveBlocker } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
@@ -94,6 +94,13 @@ function readArgs(argv) {
 
 const args = readArgs(process.argv.slice(app.isPackaged ? 1 : 2))
 
+// В самопроверке вместо микрофона — тестовый сигнал Chromium (короткий писк раз в секунду), а в колонки
+// не выводится ничего. В собранном приложении этого нет
+if (args.selftest && !app.isPackaged) {
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream')
+  app.commandLine.appendSwitch('mute-audio')
+}
+
 // В разработке данные лежат в папке проекта, а не в AppData: так их видно и легко удалить.
 // У установленного приложения — в профиле пользователя, в той его части, которая не переезжает
 // на другие компьютеры (в Windows это %LOCALAPPDATA%): ключ устройства привязан к этому компьютеру,
@@ -131,6 +138,11 @@ const WINDOW_METHODS = new Set([
   'msg.send',
   'picture.send',
   'picture.read',
+  'call.state',
+  'call.start',
+  'call.accept',
+  'call.end',
+  'call.signal',
   'devices.list',
   'devices.attest',
   'devices.revoke',
@@ -180,6 +192,7 @@ function startWorker() {
     }
     if (message.event) {
       if (message.event === 'warning') log('предупреждение ядра: ' + message.data.text)
+      if (message.event === 'call') onCall(message.data)
       toWindow(message)
       return
     }
@@ -208,6 +221,30 @@ function call(method, params = {}) {
   const reply = new Promise((resolve, reject) => pending.set(id, { resolve, reject }))
   pipe.write(JSON.stringify({ id, method, params }))
   return reply
+}
+
+// ------------------------------------------------------------------ звонок
+
+// Ход звонка знают ядро и окно. Главный процесс делает то, что страница сама не может: мигает кнопкой
+// на панели задач, когда звонят, и не даёт системе усыпить приложение, пока идёт разговор
+let awake = null
+function onCall(call) {
+  if (call.stage === 'active' && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension')
+  if (call.stage === 'ended' && awake !== null) {
+    powerSaveBlocker.stop(awake)
+    awake = null
+  }
+  if (win && !win.isDestroyed() && !args.hidden) win.flashFrame(call.stage === 'incoming' && !win.isFocused())
+}
+
+// Странице разрешён только микрофон. Камера, уведомления, место и остальное — нет: без этих обработчиков
+// Electron разрешает всё
+function allowMicrophoneOnly() {
+  session.defaultSession.setPermissionRequestHandler((contents, permission, done, details) => {
+    const types = (details && details.mediaTypes) || []
+    done(permission === 'media' && types.length > 0 && types.every((type) => type === 'audio'))
+  })
+  session.defaultSession.setPermissionCheckHandler((contents, permission, origin, details) => permission === 'media' && details.mediaType === 'audio')
 }
 
 // ------------------------------------------------------------------ секрет личности
@@ -310,6 +347,7 @@ ipcMain.handle('rpc', async (evt, method, params) => {
 ipcMain.handle('copy', (evt, text) => clipboard.writeText(String(text)))
 
 async function createWindow() {
+  allowMicrophoneOnly()
   win = new BrowserWindow({
     width: 1040,
     height: 720,
@@ -325,6 +363,8 @@ async function createWindow() {
       sandbox: true,
       nodeIntegration: false,
       contextIsolation: true,
+      // Входящий звонок должен быть слышен, даже если в окне ещё ни разу не нажимали
+      autoplayPolicy: 'no-user-gesture-required',
       // Скрытое окно самопроверки должно рисоваться, иначе снимок будет пустым
       backgroundThrottling: !args.hidden
     }

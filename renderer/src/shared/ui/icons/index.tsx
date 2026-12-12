@@ -130,3 +130,36 @@ export const PencilIcon = ({ size }: Props) => (
     <path d="M16.5 4.3a2 2 0 0 1 3.2 3.2L8.5 18.7 4.5 19.5l.8-4z" />
   </Icon>
 )
+
+// Трубка: позвонить, ответить
+const HANDSET =
+  'M6.2 3.8h2.6l1.6 4.4-2 1.6a12.5 12.5 0 0 0 5.8 5.8l1.6-2 4.4 1.6v2.6a2 2 0 0 1-2.2 2A16.4 16.4 0 0 1 4.2 6a2 2 0 0 1 2-2.2z'
+
+export const PhoneIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d={HANDSET} />
+  </Icon>
+)
+
+// Та же трубка, положенная: завершить, отклонить
+export const HangUpIcon = ({ size }: Props) => (
+  <Icon size={size} filled>
+    <path d={HANDSET} transform="rotate(135 12 12)" />
+  </Icon>
+)
+
+export const MicIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="9" y="3.2" width="6" height="11" rx="3" />
+    <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.8" />
+  </Icon>
+)
+
+// Микрофон перечёркнут: собеседник вас не слышит
+export const MicOffIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M15 10.5V6.2a3 3 0 0 0-5.8-1M9 9.5v1.7a3 3 0 0 0 4.6 2.5" />
+    <path d="M5.5 11.5a6.5 6.5 0 0 0 10.3 5.3M18.5 11.5a6.5 6.5 0 0 1-.6 2.7M12 18v2.8" />
+    <path d="M4 4l16 16" />
+  </Icon>
+)

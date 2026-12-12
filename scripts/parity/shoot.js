@@ -2,7 +2,7 @@
 // Сборка окна открывается в скрытом окне Electron с настоящим electron/preload.js, а вместо ядра отвечает
 // этот файл: данные сцен выдуманы (scenes.js) и одинаковы для обоих окон. Страница доводится до нужного
 // состояния шагами сцены; затем берутся снимок, сведения о странице и запись её запросов к ядру.
-const { BrowserWindow, ipcMain, nativeImage, nativeTheme } = require('electron')
+const { app, BrowserWindow, ipcMain, nativeImage, nativeTheme } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { ROOT } = require('./args')
@@ -10,6 +10,9 @@ const { base } = require('./scenes')
 const { NOISE } = require('./compare')
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// В сценах со звонком окно играет мелодию: в колонки она не идёт
+app.commandLine.appendSwitch('mute-audio')
 
 // Картинка-образец нужного размера: плавный переход цвета, чтобы было видно, как она обрезана
 const pictures = new Map()
@@ -76,6 +79,8 @@ function rpc(state, method, params) {
     if (!entry || !entry.image || entry.image.state !== 'ready') return null
     return { mime: 'image/png', data: pictureData(entry.image.width, entry.image.height) }
   }
+  if (method === 'call.state') return state.call
+  if (method.startsWith('call.')) return null // дальше звонок ведут события сцены
   if (method === 'devices.list') return state.devices
   if (method === 'devices.attest') return state.attestResponse
   if (['feed.seen', 'msg.send', 'picture.send', 'devices.revoke', 'devices.rename', 'profile.rename', 'contacts.rename'].includes(method)) return null

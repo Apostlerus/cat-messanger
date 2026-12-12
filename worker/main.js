@@ -84,6 +84,9 @@ const api = {
     messenger.on('devices', batched('devices'))
     messenger.on('feed', (data) => emit('feed', data))
     messenger.on('peers', (data) => emit('peers', data))
+    // Звонок: его ход и сообщения окна собеседника. Порядок важен, поэтому без пачек
+    messenger.on('call', (data) => emit('call', data))
+    messenger.on('signal', (data) => emit('signal', data))
     messenger.on('warning', (text) => emit('warning', { text }))
     await messenger.ready()
     app = messenger
@@ -119,6 +122,12 @@ const api = {
     const picture = await core().readPicture(id, pos)
     return picture === null ? null : { mime: picture.mime, data: b4a.toString(picture.bytes, 'base64') }
   },
+  // Звонок (core/calls.js)
+  'call.state': () => core().calls.state(),
+  'call.start': ({ id }) => core().calls.start(id),
+  'call.accept': ({ call }) => core().calls.accept(call),
+  'call.end': ({ call, reason }) => core().calls.end(call, reason),
+  'call.signal': ({ call, data }) => core().calls.signal(call, data),
   'devices.list': () => core().listDevices(),
   'devices.attest': ({ request }) => core().attestDevice(request),
   'devices.revoke': ({ device }) => core().revokeDevice(device),

@@ -46,6 +46,15 @@ export function formatSeen(ms: number | null): string {
   return ms === null ? 'в сети ещё не отмечалось' : 'отмечалось в сети: ' + formatDay(ms)
 }
 
+// Сколько идёт разговор: «0:05», «12:34», «1:02:03»
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const two = (value: number) => String(value).padStart(2, '0')
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor(total / 60) % 60
+  return (hours > 0 ? hours + ':' + two(minutes) : String(minutes)) + ':' + two(total % 60)
+}
+
 // Размер файла: «840 байт», «240 КБ», «1,2 МБ»
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return bytes + ' байт'

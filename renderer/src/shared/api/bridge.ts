@@ -4,9 +4,10 @@
 // window.bridge создаёт electron/preload.js. Переменную с именем bridge здесь заводить нельзя:
 // в обычном скрипте страницы она столкнулась бы с window.bridge, и скрипт молча не запустился бы.
 
-// Что ядро сообщает окну само: изменились чаты, лента, число устройств на связи, свои устройства
+// Что ядро сообщает окну само: изменились чаты, лента, число устройств на связи, свои устройства;
+// call — ход звонка, signal — сообщение окна собеседника во время звонка
 export interface CoreEvent {
-  event: 'chats' | 'feed' | 'peers' | 'devices' | 'warning' | 'fatal' | 'started'
+  event: 'chats' | 'feed' | 'peers' | 'devices' | 'call' | 'signal' | 'warning' | 'fatal' | 'started'
   data: any
 }
 

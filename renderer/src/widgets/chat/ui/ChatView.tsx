@@ -17,11 +17,14 @@ interface Props {
   chat: ChatInfo
   // Это устройство отозвано (в этом чате или в другом месте): писать с него нельзя
   revoked: boolean
+  // Уже звонят, в этом чате или в другом: второй звонок не начать
+  calling: boolean
+  onCall: () => void
 }
 
 // Открытый чат: шапка, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
 // текст, смайлики, картинка, отправка и отметка «прочитано»
-export function ChatView({ chat, revoked }: Props) {
+export function ChatView({ chat, revoked, calling, onCall }: Props) {
   // Отказ ядра или подготовки картинки: одна строка над полем ввода на всё, что в чате может не получиться
   const [error, setError] = useState<string | null>(null)
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов
@@ -85,7 +88,7 @@ export function ChatView({ chat, revoked }: Props) {
 
   return (
     <section className={s.root} data-testid="chat" data-chat-id={chat.id}>
-      <ChatHeader chat={chat} onContact={() => setContact(true)} />
+      <ChatHeader chat={chat} canCall={canWrite && chat.peerJoined && !calling} onCall={onCall} onContact={() => setContact(true)} />
 
       {canWrite && !chat.peerJoined && <InviteBanner chat={chat} />}
 

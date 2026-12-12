@@ -66,13 +66,14 @@ function openView(store) {
   })
 }
 
-// Справка должна доказывать, что журнал writerKey принадлежит устройству личности.
+// Справка должна доказывать, что данные data подписало устройство личности. В базе data — ключ журнала
+// (журнал принадлежит этому устройству), в звонке — отпечаток соединения (core/calls.js).
 // Возвращает { identity, device } или null.
-function verifyProof(proofHex, writerKey) {
+function verifyProof(proofHex, data) {
   if (typeof proofHex !== 'string') return null
   let info = null
   try {
-    info = IdentityKey.verify(unhex(proofHex), writerKey)
+    info = IdentityKey.verify(unhex(proofHex), data)
   } catch {
     return null
   }
@@ -236,6 +237,7 @@ module.exports = {
   devices,
   members,
   deviceState,
+  verifyProof,
   hex,
   unhex,
   isKey,

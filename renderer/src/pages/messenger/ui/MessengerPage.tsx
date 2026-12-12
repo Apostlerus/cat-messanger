@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { CallPanel } from '@/widgets/call'
 import { ChatView } from '@/widgets/chat'
 import { DevicesDialog } from '@/widgets/devices'
 import { MainMenu } from '@/widgets/main-menu'
@@ -7,6 +8,7 @@ import { CreateChatDialog } from '@/features/create-chat'
 import { JoinChatDialog } from '@/features/join-chat'
 import { RenameSelfDialog } from '@/features/rename-self'
 import { useTheme } from '@/features/switch-theme'
+import { useVoiceCall } from '@/features/voice-call'
 import { silentDevices } from '@/entities/device'
 import { RevokedNotice } from '@/entities/viewer'
 import { type AppInfo } from '@/shared/api'
@@ -17,10 +19,11 @@ import s from './MessengerPage.module.css'
 // Окна поверх приложения, которые открываются из меню
 type DialogName = 'new' | 'join' | 'devices' | 'name' | null
 
-// Основное окно: слева список чатов, справа открытый чат. Меню и диалоги открываются поверх
+// Основное окно: слева список чатов, справа открытый чат. Меню, диалоги и звонок открываются поверх
 export function MessengerPage({ info }: { info: AppInfo }) {
   const { profile, chats, devices, peers, fatal, reloadChats } = useMessenger()
   const { theme, choose: chooseTheme } = useTheme()
+  const { state: call, voice } = useVoiceCall()
   const [activeId, setActiveId] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
   const [dialog, setDialog] = useState<DialogName>(null)
@@ -46,6 +49,9 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   // Свои устройства, которые давно молчат и ещё не отозваны: о них напоминаем
   const silent = silentDevices(devices)
   const revoked = profile !== null && profile.revoked !== null
+  // Чат, в котором звонят. Он может быть и не открыт
+  const callChat = chats.find((chat) => chat.id === call.chatId) ?? null
+  const calling = call.opening || (call.call !== null && call.call.stage !== 'ended')
 
   return (
     <div className={s.root} data-testid="app" data-revoked={profile === null ? 'none' : (profile.revoked ?? 'none')}>
@@ -64,7 +70,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
         {fatal !== null && <Banner data-testid="fatal">{fatal}</Banner>}
         {profile !== null && <RevokedNotice profile={profile} />}
         {active !== null ? (
-          <ChatView key={active.id} chat={active} revoked={revoked} />
+          <ChatView key={active.id} chat={active} revoked={revoked} calling={calling} onCall={() => voice.start(active.id)} />
         ) : (
           <div className={s.empty} data-testid="empty">
             <Pill as="p">Выберите чат, чтобы начать переписку</Pill>
@@ -75,6 +81,8 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           </div>
         )}
       </Wallpaper>
+
+      {callChat !== null && <CallPanel chat={callChat} state={call} voice={voice} />}
 
       {menu && (
         <MainMenu
