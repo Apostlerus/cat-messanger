@@ -1572,6 +1572,8 @@ async function main() {
     await a.shot('2-a-locked')
     const blocked = await a.eval(`Promise.all(['profile', 'chats.list', 'call.state'].map((m) => window.bridge.request(m))).then((all) => all.every((r) => !r.ok) && all[0].error)`)
     report.check('главный процесс не отвечает на запросы в обход окна', blocked === 'Приложение заблокировано', String(blocked))
+    const noUpdate = await a.eval(`Promise.all([window.bridge.update('state'), window.bridge.update('restart')]).then(([state, restart]) => state.result.state + ' / ' + (restart.ok ? 'перезапуск' : restart.error))`)
+    report.check('приложение, запущенное из проекта, обновлений не ищет и перезапустить себя не даёт', noUpdate === 'none / Сейчас это действие недоступно', noUpdate)
     const sneaky = await a.eval(`window.bridge.lock('remove', { current: '${CODE}' }).then((r) => r.ok ? 'убрал' : r.error)`)
     report.check('убрать код с экрана блокировки нельзя', sneaky === 'Приложение заблокировано', sneaky)
 

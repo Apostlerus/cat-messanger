@@ -21,6 +21,7 @@ const FramedStream = require('framed-stream')
 const pkg = require('../package.json')
 const secretfile = require('./secretfile')
 const { Lock } = require('./lock')
+const update = require('./update')
 
 // Установщик Windows (Squirrel) при установке, обновлении и удалении запускает приложение с особым
 // флагом и ждёт, что оно быстро завершится. Окно в это время не открывается. Ярлыки в меню «Пуск»
@@ -175,6 +176,9 @@ let stopping = false // фоновый процесс останавливаем
 // от первого; locked — личность есть, но ядро не запущено: нужен код-пароль; ready — ядро запущено
 let stage = 'starting'
 let profile = null
+// Что ядро знает о новой версии приложения (core/updates.js, state)
+const NO_NEWS = { state: 'none', version: null, notes: '' }
+let news = NO_NEWS
 
 const lock = new Lock({
   file: secretFile,
@@ -214,6 +218,10 @@ function startWorker() {
     if (message.event) {
       if (message.event === 'warning') log('предупреждение ядра: ' + message.data.text)
       if (message.event === 'call') onCall(message.data)
+      if (message.event === 'update') {
+        news = message.data
+        if (news.version !== null) log('обновление ' + news.version + ': ' + news.state)
+      }
       toWindow(message)
       return
     }
@@ -298,8 +306,14 @@ function allowMicrophoneOnly() {
 // ------------------------------------------------------------------ запуск ядра
 
 async function bootWith(secret) {
-  profile = await call('boot', { secret, deviceName, silentAfter: Number(args.silentMs) || 0 })
+  try {
+    profile = await call('boot', { secret, deviceName, silentAfter: Number(args.silentMs) || 0, update: update.options() })
+  } catch (err) {
+    giveUp()
+    throw err
+  }
   stage = 'ready'
+  judgeUpdate()
   log('адрес ' + profile.address)
   selftestSend({ event: 'booted', profile })
 }
@@ -318,6 +332,42 @@ async function start() {
     else await bootWith(secret)
   } else stage = fs.existsSync(pendingFile) ? 'pairing' : 'choose'
 }
+
+// ------------------------------------------------------------------ обновление приложения
+
+// Работает ли только что поставленная версия. Для этого должны ожить и страница, и ядро. Личности ещё нет —
+// достаточно страницы; ядро ждёт код-пароля — решим, когда его введут
+let pageAlive = false
+function judgeUpdate() {
+  if (!pageAlive) return
+  if (stage === 'locked') update.pause()
+  else if (stage !== 'starting') update.confirm()
+}
+
+// Поставленная версия не работает: перезапускаемся, и запускатель вернёт прежнюю. Отвечает, есть ли что возвращать
+let leaving = false
+function giveUp() {
+  if (leaving) return true
+  if (!update.fail()) return false
+  leaving = true
+  log('новая версия не запустилась, возвращаю прежнюю')
+  app.relaunch()
+  app.quit()
+  return true
+}
+
+//   state     что известно о новой версии
+//   restart   перезапустить приложение: скачанную версию поставит запускатель
+async function updateAction(action) {
+  if (action === 'state') return lock.locked ? NO_NEWS : news
+  if (action !== 'restart' || news.state !== 'ready') throw new Error('Сейчас это действие недоступно')
+  if (calling()) throw new Error('Сначала завершите звонок')
+  log('перезапуск ради версии ' + news.version)
+  app.relaunch()
+  app.quit()
+  return null
+}
+ipcMain.handle('update', (evt, action) => inTurn(() => updateAction(String(action))))
 
 // ------------------------------------------------------------------ первый запуск
 
@@ -401,6 +451,7 @@ async function erase() {
   ring = null
   missedCall = null
   callStage = null
+  news = NO_NEWS
   startWorker()
   stage = 'choose'
   log('личность и переписка стёрты с этого устройства')
@@ -453,7 +504,12 @@ ipcMain.handle('lock', (evt, action, payload) => inTurn(() => lockAction(String(
 
 // ------------------------------------------------------------------ окно
 
-ipcMain.handle('info', () => ({ name: args.name, version: pkg.version }))
+// Страница спрашивает это первым делом: раз спросила, её код работает
+ipcMain.handle('info', () => {
+  pageAlive = true
+  judgeUpdate()
+  return { name: args.name, version: pkg.version }
+})
 
 // Ответ всегда объект { ok, ... }: так текст ошибки доходит до окна без обёрток Electron
 ipcMain.handle('rpc', async (evt, method, params) => {
@@ -612,6 +668,7 @@ if (installerRun) {
     } catch (err) {
       log('запуск не удался: ' + err.message)
       selftestSend({ event: 'failed', text: err.message })
+      if (giveUp()) return
       if (!args.hidden) dialog.showErrorBox('Kot не запустился', err.message)
       app.quit()
     }

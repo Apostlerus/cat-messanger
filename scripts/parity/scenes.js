@@ -132,6 +132,8 @@ function base() {
     call: null,
     // Код-пароль: задан ли и через сколько блокироваться самому
     lock: { enabled: false, autoLock: HOUR, choices: [0, MIN, 5 * MIN, HOUR, 5 * HOUR] },
+    // Что известно о новой версии приложения
+    update: { state: 'none', version: null, notes: '' },
     // Какие запросы ядро отклоняет и с каким текстом
     fail: {},
     slow: {}
@@ -224,6 +226,10 @@ const longNames = (s) => {
   s.devices.devices[1].name = LONG
 }
 const pairing = (s) => (s.setup = { stage: 'pairing', request: PAIR_REQUEST })
+
+// Новая версия приложения: скачана, с текстом «что нового»
+const NEWS = { state: 'ready', version: '0.2.0', notes: 'Стикеры с манулом и выбор колонок в звонке.' }
+const updated = (change) => (s) => (s.update = { ...NEWS, ...change })
 
 const SCENES = [
   { name: 'setup-choose', state: (s) => (s.setup = { stage: 'choose' }) },
@@ -498,7 +504,18 @@ const SCENES = [
   { name: 'passcode-remove', state: lockable, steps: [menu, click('passcode-button'), click('passcode-remove')] },
   { name: 'passcode-lock-button', state: lockable, steps: [openChat(0)] },
   { name: 'passcode-lock-button-min-size', size: [720, 480], state: lockable, steps: [openChat(0)] },
-  { name: 'passcode-lock-refused', state: (s) => (lockable(s), (s.fail['lock.lock'] = 'Сначала завершите звонок')), steps: [openChat(0), click('lock-button')] }
+  { name: 'passcode-lock-refused', state: (s) => (lockable(s), (s.fail['lock.lock'] = 'Сначала завершите звонок')), steps: [openChat(0), click('lock-button')] },
+  { name: 'update-ready', state: updated(), steps: [openChat(0)] },
+  { name: 'update-ready-dark', state: updated(), steps: [...dark, openChat(0)] },
+  { name: 'update-ready-min-size', size: [720, 480], state: updated({ notes: '' }) },
+  { name: 'update-arrives', steps: [openChat(0), { event: { event: 'update', data: NEWS } }, `await t.wait('update-notice')`] },
+  { name: 'update-restart', state: updated(), steps: [click('update-restart')] },
+  { name: 'update-restart-refused', state: (s) => (updated()(s), (s.fail['update.restart'] = 'Сначала завершите звонок')), steps: [click('update-restart'), `await t.wait('update-error')`] },
+  { name: 'update-later', state: updated(), steps: [click('update-later')] },
+  { name: 'update-manual', state: updated({ state: 'manual' }) },
+  { name: 'update-blocked', state: updated({ state: 'blocked' }) },
+  { name: 'update-loading-menu', state: updated({ state: 'loading' }), steps: [menu] },
+  { name: 'update-ready-menu', state: updated(), steps: [menu] }
 ]
 
 module.exports = { SCENES, base }

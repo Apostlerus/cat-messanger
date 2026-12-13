@@ -4,6 +4,7 @@ import { ChatView } from '@/widgets/chat'
 import { DevicesDialog } from '@/widgets/devices'
 import { MainMenu } from '@/widgets/main-menu'
 import { Sidebar } from '@/widgets/sidebar'
+import { useUpdate } from '@/features/apply-update'
 import { CreateChatDialog } from '@/features/create-chat'
 import { JoinChatDialog } from '@/features/join-chat'
 import { PasscodeDialog } from '@/features/manage-passcode'
@@ -27,6 +28,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   const { theme, choose: chooseTheme } = useTheme()
   const { state: call, voice } = useVoiceCall()
   const lock = useLock()
+  const update = useUpdate()
   const [activeId, setActiveId] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
   const [dialog, setDialog] = useState<DialogName>(null)
@@ -63,6 +65,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
         chats={chats}
         activeId={activeId}
         silent={revoked ? [] : silent}
+        update={update}
         onSelect={setActiveId}
         onMenu={() => setMenu(true)}
         onDevices={() => open('devices')}
@@ -97,6 +100,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
         <MainMenu
           instance={info.name}
           version={info.version}
+          update={update.info}
           profile={profile}
           peers={peers}
           attention={silent.length > 0 && !revoked}

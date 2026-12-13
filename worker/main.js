@@ -73,8 +73,9 @@ const api = {
   'pair.request': ({ pending }) => pairingRequest(pending),
   'pair.finish': ({ pending, response }) => finishPairing(pending, response),
 
-  // deviceName — имя устройства по умолчанию; silentAfter — порог молчания в миллисекундах
-  async boot({ secret, deviceName, silentAfter }) {
+  // deviceName — имя устройства по умолчанию; silentAfter — порог молчания в миллисекундах;
+  // update — откуда и куда брать обновления приложения (core/updates.js)
+  async boot({ secret, deviceName, silentAfter, update }) {
     if (app !== null) throw new Error('Ядро уже запущено')
     const messenger = new Messenger({
       storage,
@@ -82,7 +83,8 @@ const api = {
       bootstrap,
       lateTolerance,
       deviceName: deviceName || undefined,
-      silentAfter: silentAfter || undefined
+      silentAfter: silentAfter || undefined,
+      update: update || null
     })
     messenger.on('chats', batched('chats'))
     messenger.on('devices', batched('devices'))
@@ -92,6 +94,7 @@ const api = {
     messenger.on('call', (data) => emit('call', data))
     messenger.on('signal', (data) => emit('signal', data))
     messenger.on('warning', (text) => emit('warning', { text }))
+    messenger.on('update', (data) => emit('update', data))
     try {
       await messenger.ready()
     } catch (err) {

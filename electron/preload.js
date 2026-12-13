@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('bridge', {
   setup: (action, payload) => ipcRenderer.invoke('setup', action, payload),
   // Код-пароль и блокировка. action: state, set, change, remove, autolock, lock, unlock, erase. Ответ такой же
   lock: (action, payload) => ipcRenderer.invoke('lock', action, payload),
+  // Обновление приложения. action: state, restart. Ответ такой же
+  update: (action) => ipcRenderer.invoke('update', action),
   // Запрос к ядру. Возвращает { ok: true, result } или { ok: false, error }
   request: (method, params) => ipcRenderer.invoke('rpc', method, params),
   // Подписка на события ядра. Возвращает функцию, которая отменяет подписку

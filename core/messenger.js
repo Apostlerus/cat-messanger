@@ -25,6 +25,7 @@ const { Feed } = require('./feed')
 const { Pictures, sniff } = require('./pictures')
 const { openVault } = require('./vault')
 const { Calls } = require('./calls')
+const { Updates } = require('./updates')
 const { openSecret, attestPairing } = require('./identity')
 const { encodeAddress, decodeAddress, encodeInvite, decodeInvite } = require('./codec')
 
@@ -303,6 +304,8 @@ class Messenger extends EventEmitter {
   // silentAfter    через сколько миллисекунд молчания своё устройство считается заброшенным
   // now            часы для отметок «я в сети»; проверки подставляют свои
   // call           пределы ожидания в звонке (core/calls.js): { ringTime, ringGrace }, мс
+  // update         что работает сейчас и откуда брать новое (core/updates.js): { key, root, version, electron, bad };
+  //                null — приложение запущено не из сборки, и обновлять нечего
   constructor({
     storage,
     secret,
@@ -312,7 +315,8 @@ class Messenger extends EventEmitter {
     deviceName = 'Устройство',
     silentAfter = SILENT_AFTER,
     now = Date.now,
-    call = {}
+    call = {},
+    update = null
   }) {
     super()
     const me = openSecret(secret)
@@ -343,6 +347,9 @@ class Messenger extends EventEmitter {
     this.accountRecord = null // { key, encryptionKey } личной базы
     this.chats = new Map()
     this.calls = new Calls(this, call) // звонки: состояние и обмен с собеседником
+    this.updateOptions = update
+    this.updates = null
+    this.links = new Map() // открытые соединения и что о каждом знает сеть
 
     this.revoked = null // отозвано ли это устройство: null, 'pending' или 'done'
     this.snapshot = null // последнее прочитанное содержимое личной базы
@@ -373,8 +380,9 @@ class Messenger extends EventEmitter {
 
     this.wakeup = new Wakeup()
     this.swarm = new Hyperswarm(this.bootstrap ? { bootstrap: this.bootstrap } : {})
-    this.swarm.on('connection', (connection) => {
+    this.swarm.on('connection', (connection, info) => {
       connection.on('error', () => {})
+      this.links.set(connection, info)
       // Одно соединение обслуживает личную базу и все общие с этим устройством чаты.
       // Репликации хранилища мало: о новых журналах базы (например, журнале входящего
       // устройства) другая сторона узнаёт по протоколу пробуждения. Без этой строки вход
@@ -382,8 +390,11 @@ class Messenger extends EventEmitter {
       const stream = this.store.replicate(connection)
       this.wakeup.addStream(stream)
       this.calls.addConnection(connection)
-      this.emit('peers', { count: this.swarm.connections.size })
-      connection.on('close', () => this.emit('peers', { count: this.swarm.connections.size }))
+      this.emit('peers', this.peers())
+      connection.on('close', () => {
+        this.links.delete(connection)
+        this.emit('peers', this.peers())
+      })
     })
 
     await this._openAccount()
@@ -400,6 +411,16 @@ class Messenger extends EventEmitter {
     this.loaded = true
     await this.reconcile()
     this.timer = setInterval(() => this.reconcile().catch(() => {}), this.tick)
+
+    if (this.updateOptions !== null) {
+      this.updates = new Updates({
+        ...this.updateOptions,
+        store: this.store,
+        swarm: this.swarm,
+        onchange: (state) => this.emit('update', state)
+      })
+      await this.updates.open()
+    }
   }
 
   // Личная база: у первого устройства создаётся, у подключённого открывается по ключам из секрета
@@ -646,7 +667,8 @@ class Messenger extends EventEmitter {
   }
 
   peers() {
-    return { count: this.swarm.connections.size }
+    const service = (info) => this.updates !== null && this.updates.isService(info)
+    return { count: [...this.links.values()].filter((info) => !service(info)).length }
   }
 
   // Устройства этой личности для экрана «Мои устройства».
@@ -975,6 +997,7 @@ class Messenger extends EventEmitter {
   async _close() {
     this.closed = true
     if (this.timer !== null) clearInterval(this.timer)
+    if (this.updates !== null) await this.updates.close()
     await this.calls.close()
     await this.queue
     if (this.running !== null) await this.running.catch(() => {})

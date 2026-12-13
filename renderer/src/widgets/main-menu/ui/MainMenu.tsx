@@ -1,3 +1,4 @@
+import { type UpdateInfo } from '@/features/apply-update'
 import { ThemeMenuItem } from '@/features/switch-theme'
 import { ViewerCard, type Profile } from '@/entities/viewer'
 import { CopyButton } from '@/shared/clipboard'
@@ -8,6 +9,8 @@ interface Props {
   // Имя экземпляра (--name) и версия приложения
   instance: string
   version: string
+  // Что известно о версии новее этой
+  update: UpdateInfo
   profile: Profile | null
   // Сколько устройств сейчас на связи: собеседников и своих
   peers: number
@@ -30,6 +33,7 @@ interface Props {
 export function MainMenu({
   instance,
   version,
+  update,
   profile,
   peers,
   attention,
@@ -75,8 +79,10 @@ export function MainMenu({
         <Text as="span" tone="muted" size="xs" data-testid="peers" title="Сколько устройств сейчас на связи: собеседников и ваших">
           {peers > 0 ? 'на связи: ' + peers : 'никого на связи'}
         </Text>
-        <Text as="span" tone="muted" size="xs">
+        <Text as="span" tone="muted" size="xs" data-testid="version">
           экземпляр {instance} · версия {version}
+          {update.state === 'loading' && ' · скачивается ' + update.version}
+          {update.state === 'ready' && ' · готова ' + update.version}
         </Text>
       </div>
     </Drawer>

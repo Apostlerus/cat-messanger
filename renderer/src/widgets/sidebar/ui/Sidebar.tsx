@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { UpdateNotice, type Update } from '@/features/apply-update'
 import { ChatSearchField, filterChats } from '@/features/search-chats'
 import { ChatRow, twinFinder, type ChatInfo } from '@/entities/chat'
 import { SilentDevicesNotice, type DeviceInfo } from '@/entities/device'
@@ -12,6 +13,8 @@ interface Props {
   activeId: string | null
   // Свои устройства, которые давно молчат
   silent: DeviceInfo[]
+  // Новая версия приложения
+  update: Update
   onSelect: (id: string) => void
   onMenu: () => void
   onDevices: () => void
@@ -20,7 +23,7 @@ interface Props {
 }
 
 // Левая колонка: кнопка меню, поиск, замок и список чатов. Всё остальное (адрес, устройства, новый чат) — в меню
-export function Sidebar({ profile, chats, activeId, silent, onSelect, onMenu, onDevices, onLock }: Props) {
+export function Sidebar({ profile, chats, activeId, silent, update, onSelect, onMenu, onDevices, onLock }: Props) {
   const [query, setQuery] = useState('')
   // Подключённое устройство ещё не получило личную базу: пустой список надо объяснить
   const waiting = profile !== null && !profile.accountReady
@@ -41,6 +44,7 @@ export function Sidebar({ profile, chats, activeId, silent, onSelect, onMenu, on
         )}
       </Bar>
 
+      <UpdateNotice update={update} />
       <SilentDevicesNotice silent={silent} onOpen={onDevices} />
       {waiting && <WaitingAccountNotice />}
 

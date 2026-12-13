@@ -148,6 +148,16 @@ ipcMain.handle('lock', (evt, action, payload) => {
   })
 })
 
+// Новая версия приложения: о ней окну тоже говорит главный процесс
+ipcMain.handle('update', (evt, action) => {
+  note(evt, 'update.' + action)
+  const state = states.get(evt.sender.id)
+  return reply(() => {
+    if (state.fail['update.' + action]) throw new Error(state.fail['update.' + action])
+    return action === 'state' ? state.update : null
+  })
+})
+
 // Помощники для шагов сцены: ставятся на страницу под именем t.
 // Последняя строка — про прокрутку. Событие прокрутки страница получает, только когда окно рисует кадр, а скрытое
 // окно рисует их не всегда: сразу после открытия рисует, потом перестаёт. От этого зависело, что страница сделает

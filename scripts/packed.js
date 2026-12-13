@@ -1,0 +1,240 @@
+// Собранное приложение, запущенное проверкой, и управление его окном. Общая часть для packtest и updatetest.
+//
+// Собранное приложение команд самопроверки не принимает (см. electron/main.js), поэтому окном управляют
+// через порт отладки Chromium: его открывает флаг --remote-debugging-port.
+const { spawn, spawnSync } = require('child_process')
+const path = require('path')
+const fs = require('fs')
+const net = require('net')
+const { sleep } = require('../test/helpers')
+
+const q = (testId) => `document.querySelector('[data-testid="${testId}"]')`
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => resolve(port))
+    })
+  })
+}
+
+// Процессы, запущенные из папки dir: «имя|номер|путь». Чужие процессы с тем же именем
+// (например, bare.exe другой программы) сюда не попадают: отбор идёт по пути к файлу
+function processesIn(dir) {
+  const script =
+    'Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:PACK_DIR, [StringComparison]::OrdinalIgnoreCase) } | ' +
+    "ForEach-Object { $_.Name + '|' + $_.ProcessId + '|' + $_.ExecutablePath }"
+  const out = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    env: { ...process.env, PACK_DIR: dir + path.sep },
+    encoding: 'utf8'
+  })
+  return String(out.stdout || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [name, pid, file] = line.split('|')
+      return { name, pid: Number(pid), file }
+    })
+}
+
+// Один запущенный экземпляр собранного приложения и управление его окном
+class Packed {
+  // name   имя экземпляра (--name); port — порт отладки, через который управляют окном
+  // exe    путь к Kot.exe; args — ещё параметры запуска; env — ещё переменные окружения
+  // show   показывать окно
+  constructor(name, port, { exe, args = [], env = {}, show = false }) {
+    this.name = name
+    this.port = port
+    this.errors = []
+    this.lines = []
+    this.pending = new Map()
+    this.nextId = 1
+    this.socket = null
+
+    const environment = { ...process.env, ...env }
+    delete environment.ELECTRON_RUN_AS_NODE
+    // В звонке вместо микрофона тестовый сигнал Chromium, в колонки не выводится ничего
+    const sound = ['--use-fake-device-for-media-stream', '--mute-audio']
+    const all = ['--name', name, ...(show ? [] : ['--hidden']), ...args, ...sound, '--remote-debugging-port=' + port]
+    this.child = spawn(exe, all, { env: environment, stdio: ['ignore', 'pipe', 'pipe'] })
+    this.child.stdout.on('data', (data) => this.lines.push(data.toString('utf8')))
+    this.child.stderr.on('data', () => {})
+    this.exited = new Promise((resolve) => this.child.once('exit', resolve))
+    this.child.once('error', (err) => this.errors.push('не запустился: ' + err.message))
+  }
+
+  // Ждёт окно приложения и подключается к его странице.
+  // restarted — приложение перезапускает себя само: запущенный нами процесс уже вышел, и это не сбой
+  async connect({ timeout = 40000, restarted = false } = {}) {
+    const started = Date.now()
+    let target = null
+    while (target === null) {
+      if (!restarted && this.child.exitCode !== null) throw new Error(this.name + ': приложение завершилось, код ' + this.child.exitCode)
+      if (Date.now() - started > timeout) throw new Error(this.name + ': окно не появилось за ' + timeout / 1000 + ' с')
+      try {
+        const list = await (await fetch('http://127.0.0.1:' + this.port + '/json/list')).json()
+        target = list.find((t) => t.type === 'page' && t.url.endsWith('/renderer/dist/index.html')) || null
+      } catch {}
+      if (target === null) await sleep(200)
+    }
+    this.url = target.url
+    await new Promise((resolve, reject) => {
+      this.socket = new WebSocket(target.webSocketDebuggerUrl)
+      this.socket.addEventListener('open', resolve)
+      this.socket.addEventListener('error', () => reject(new Error(this.name + ': порт отладки не принял соединение')))
+      this.socket.addEventListener('message', (evt) => this.onMessage(JSON.parse(evt.data)))
+      this.socket.addEventListener('close', () => {
+        for (const request of this.pending.values()) request.reject(new Error(this.name + ': окно закрылось'))
+        this.pending.clear()
+      })
+    })
+    await this.command('Runtime.enable')
+  }
+
+  onMessage(message) {
+    if (message.method === 'Runtime.exceptionThrown') {
+      const details = message.params.exceptionDetails
+      this.errors.push((details.exception && details.exception.description) || details.text)
+    } else if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') {
+      this.errors.push(message.params.args.map((arg) => arg.value || arg.description || '').join(' '))
+    }
+    const request = this.pending.get(message.id)
+    if (!request) return
+    this.pending.delete(message.id)
+    if (message.error) request.reject(new Error(message.error.message))
+    else request.resolve(message.result)
+  }
+
+  command(method, params = {}) {
+    const id = this.nextId++
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject })
+      this.socket.send(JSON.stringify({ id, method, params }))
+    })
+  }
+
+  // Выполняет код в странице окна
+  async eval(code) {
+    const result = await this.command('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true, userGesture: true })
+    if (result.exceptionDetails) {
+      const details = result.exceptionDetails
+      throw new Error(this.name + ': ' + ((details.exception && details.exception.description) || details.text))
+    }
+    return result.result.value
+  }
+
+  // Ждёт, пока выражение в странице станет истинным, и возвращает его значение
+  async waitFor(code, what, timeout = 30000) {
+    const started = Date.now()
+    while (Date.now() - started < timeout) {
+      const value = await this.eval(code)
+      if (value) return value
+      await sleep(150)
+    }
+    throw new Error(this.name + ': не дождались — ' + what)
+  }
+
+  async click(testId) {
+    await this.waitFor(`(() => { const el = ${q(testId)}; return !!el && !el.disabled })()`, 'кнопка ' + testId)
+    await this.eval(`${q(testId)}.click()`)
+  }
+
+  // Вводит текст в поле так, чтобы React это заметил: через родной сеттер и событие input
+  async type(testId, text) {
+    await this.waitFor(`!!${q(testId)}`, 'поле ' + testId)
+    await this.eval(`(() => {
+      const el = ${q(testId)}
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(text)})
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+  }
+
+  text(testId) {
+    return this.waitFor(`(${q(testId)} || {}).textContent`, 'текст ' + testId)
+  }
+
+  has(testId) {
+    return this.eval(`!!${q(testId)}`)
+  }
+
+  async openMenu() {
+    if (await this.has('menu')) return
+    await this.click('menu-button')
+    await this.waitFor(`!!${q('menu')}`, 'меню открыто')
+  }
+
+  async closeMenu() {
+    if (!(await this.has('menu'))) return
+    await this.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    await this.waitFor(`!${q('menu')}`, 'меню закрыто')
+  }
+
+  async menu(testId) {
+    await this.openMenu()
+    await this.click(testId)
+  }
+
+  // Адрес лежит в меню. Пока профиль не загружен, на его месте стоит многоточие: ждём сам адрес
+  async address() {
+    await this.openMenu()
+    const address = await this.waitFor(`(() => { const t = (${q('my-address')} || {}).textContent || ''; return t.length === 52 && t })()`, 'адрес в меню', 60000)
+    await this.closeMenu()
+    return address
+  }
+
+  messages() {
+    return this.eval(`[...document.querySelectorAll('[data-testid="message"]')].map((el) => ({
+      text: el.querySelector('[data-testid="message-text"]').textContent,
+      mine: el.dataset.mine === 'true',
+      fixed: el.dataset.fixed === 'true'
+    }))`)
+  }
+
+  // Ждёт, пока в ленте будет нарисовано сообщение с таким текстом
+  async waitMessage(text, { fixed = false } = {}, timeout = 40000) {
+    const started = Date.now()
+    while (Date.now() - started < timeout) {
+      const found = (await this.messages()).find((m) => m.text === text)
+      if (found && (!fixed || found.fixed)) return found
+      await sleep(150)
+    }
+    return null
+  }
+
+  async send(text) {
+    await this.type('composer-input', text)
+    await this.click('composer-send')
+  }
+
+  // Снимок окна в файл. Возвращает размер файла или null, если страница снимок не отдала
+  async shot(file) {
+    // Меню и окна поверх страницы выезжают с анимацией: ждём, пока страница нарисует то, что в ней сейчас есть
+    await Promise.race([this.eval('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))'), sleep(3000)])
+    await sleep(600)
+    const taken = await Promise.race([this.command('Page.captureScreenshot', { format: 'png' }).catch(() => null), sleep(15000).then(() => null)])
+    if (taken === null) return null
+    fs.writeFileSync(file, Buffer.from(taken.data, 'base64'))
+    return { file, bytes: fs.statSync(file).size }
+  }
+
+  // Закрывает окно так же, как человек крестиком: приложение само закрывает хранилища и выходит.
+  // Возвращает код выхода или null, если приложение не вышло и его пришлось остановить
+  async quit(timeout = 25000) {
+    if (this.child.exitCode !== null) return this.child.exitCode
+    if (this.socket !== null && this.socket.readyState === 1) {
+      this.command('Runtime.evaluate', { expression: 'window.close()' }).catch(() => {})
+    }
+    const code = await Promise.race([this.exited, sleep(timeout).then(() => 'timeout')])
+    if (code !== 'timeout') return code
+    this.child.kill()
+    await this.exited
+    return null
+  }
+}
+
+module.exports = { Packed, processesIn, freePort, q }

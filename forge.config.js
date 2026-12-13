@@ -39,6 +39,16 @@ function prunePrebuilds(dir, wanted) {
   return removed
 }
 
+// Код приложения сборщик кладёт в resources/app. Переносим его в resources/kot, а на его место ставим
+// запускатель (launcher/main.js): он меняется только вместе со всей сборкой и умеет подменять папку kot
+function addLauncher(buildPath) {
+  fs.renameSync(buildPath, path.join(buildPath, '..', 'kot'))
+  fs.mkdirSync(buildPath)
+  fs.copyFileSync(path.join(__dirname, 'launcher', 'main.js'), path.join(buildPath, 'main.js'))
+  const { name, productName, version } = pkg
+  fs.writeFileSync(path.join(buildPath, 'package.json'), JSON.stringify({ name, productName, version, main: 'main.js' }, null, 2))
+}
+
 module.exports = {
   packagerConfig: {
     name: pkg.productName,
@@ -64,6 +74,8 @@ module.exports = {
     packageAfterPrune: async (config, buildPath, electronVersion, platform, arch) => {
       const removed = prunePrebuilds(path.join(buildPath, 'node_modules'), platform + '-' + arch)
       console.log('\n  убрано готовых сборок под другие системы: ' + removed)
+      addLauncher(buildPath)
+      if (!pkg.releaseKey) console.log('  ВНИМАНИЕ: ключа выпуска нет (npm run release:key), обновляться по сети эта сборка не будет')
     }
   },
 

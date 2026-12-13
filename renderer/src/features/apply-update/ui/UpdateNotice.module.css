@@ -1,0 +1,7 @@
+.root {
+  padding-inline: 14px;
+}
+
+.actions {
+  margin-top: var(--space-s);
+}
