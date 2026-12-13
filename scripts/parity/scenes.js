@@ -179,9 +179,40 @@ const lockable = (s) => (s.lock.enabled = true)
 const call = (stage, more = {}) => ({ id: 'call1', chatId: 'c1', outgoing: true, stage, reason: null, at: NOON, ...more })
 const callEvent = (stage, more) => ({ event: { event: 'call', data: call(stage, more) } })
 const incoming = { outgoing: false }
-// Вместо микрофона — тишина: настоящий микрофон стенд не включает. Или отказ с таким именем ошибки
-const silentMic = `navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream`
-const noMic = (name) => `navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('нет', '${name}') }`
+// Список микрофонов подставной: настоящий у каждого компьютера свой. У default подпись такая, какую даёт Chromium
+const MICS = [
+  { kind: 'audioinput', deviceId: 'default', groupId: 'g1', label: 'Default - Микрофон (Realtek USB Audio) (0db0:a74b)' },
+  { kind: 'audioinput', deviceId: 'communications', groupId: 'g1', label: 'Communications - Микрофон (Realtek USB Audio) (0db0:a74b)' },
+  { kind: 'audioinput', deviceId: 'm1', groupId: 'g1', label: 'Микрофон (Realtek USB Audio) (0db0:a74b)' },
+  { kind: 'audioinput', deviceId: 'm2', groupId: 'g2', label: 'Головной телефон (Очень длинное название гарнитуры Bluetooth)' }
+]
+const micList = (list) => `navigator.mediaDevices.enumerateDevices = async () => (${JSON.stringify(list)})`
+// Вместо микрофона — почти тишина: настоящий микрофон стенд не включает. Ровно ноль был бы отключённым микрофоном,
+// о нём окно предупреждает. Или отказ с таким именем ошибки
+const quietMic = (level) => `
+  ${micList(MICS)}
+  navigator.mediaDevices.getUserMedia = async () => {
+    const context = new AudioContext()
+    const out = context.createMediaStreamDestination()
+    const source = context.createConstantSource()
+    source.offset.value = ${level}
+    source.connect(out)
+    source.start()
+    return out.stream
+  }
+`
+const silentMic = quietMic(0.0001)
+// Выбрать микрофон на плашке звонка и дождаться, пока он включится
+const pickMic = (id) => `
+  await t.wait('call-mic')
+  const select = t.q('call-mic')
+  select.value = ${JSON.stringify(id)}
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+`
+const noMic = (name) => `
+  ${micList(name === 'NotFoundError' ? [] : MICS)}
+  navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('нет', '${name}') }
+`
 const LONG = 'Очень длинное имя, которое не помещается ни в строку списка, ни в шапку чата, ни в карточку собеседника целиком'
 const longNames = (s) => {
   s.profile.name = LONG
@@ -221,7 +252,8 @@ const SCENES = [
   { name: 'chat-typed', steps: [openChat(0), type('composer-input', 'Набранный текст\nв две строки')] },
   { name: 'chat-send-error', state: (s) => (s.fail['msg.send'] = 'Сообщение не отправлено: устройство отозвано'), steps: [openChat(0), type('composer-input', 'не уйдёт'), click('composer-send')] },
   { name: 'chat-emoji', steps: [openChat(0), click('emoji-button')] },
-  { name: 'chat-emoji-tab', steps: [openChat(0), click('emoji-button'), click('emoji-tab', 2)] },
+  { name: 'chat-emoji-tab', steps: [openChat(0), click('emoji-button'), click('emoji-tab', 3)] },
+  { name: 'chat-emoji-cats', steps: [openChat(0), click('emoji-button'), click('emoji-tab', 1)] },
   { name: 'chat-emoji-dark', steps: [...dark, openChat(0), click('emoji-button')] },
   { name: 'chat-lightbox', steps: [openChat(0), `t.q('message-picture').querySelector('img').click()`] },
   { name: 'chat-contact', steps: [openChat(1), click('chat-info')] },
@@ -336,8 +368,8 @@ const SCENES = [
   { name: 'dialog-name-empty', state: (s) => (s.profile.name = ''), steps: [menu, click('my-name-button')] },
   { name: 'contact-filled', steps: [openChat(0), click('chat-info'), type('contact-name-input', 'Алиса из отдела')] },
   { name: 'contact-revoked', steps: [openChat(6), click('chat-info')] },
-  { name: 'emoji-all-tabs-3', steps: [openChat(0), click('emoji-button'), click('emoji-tab', 3)] },
-  { name: 'emoji-all-tabs-5', steps: [openChat(0), click('emoji-button'), click('emoji-tab', 5)] },
+  { name: 'emoji-all-tabs-4', steps: [openChat(0), click('emoji-button'), click('emoji-tab', 4)] },
+  { name: 'emoji-all-tabs-6', steps: [openChat(0), click('emoji-button'), click('emoji-tab', 6)] },
   { name: 'emoji-picked', steps: [openChat(0), click('emoji-button'), click('emoji-item', 0), click('emoji-item', 9)] },
   { name: 'large-empty', size: [1500, 900] },
   { name: 'large-dark-chat', size: [1500, 900], steps: [...dark, openChat(0)] },
@@ -433,6 +465,9 @@ const SCENES = [
   { name: 'call-no-mic', steps: [noMic('NotFoundError'), openChat(0), click('call-button')] },
   { name: 'call-no-mic-dark', steps: [...dark, noMic('NotFoundError'), openChat(0), click('call-button')] },
   { name: 'call-accept-refused', steps: [noMic('NotAllowedError'), openChat(0), callEvent('incoming', incoming), click('call-accept')] },
+  { name: 'call-mic-chosen', steps: [silentMic, openChat(0), callEvent('incoming', incoming), click('call-accept'), callEvent('active', incoming), pickMic('m2')] },
+  { name: 'call-mic-chosen-dark', steps: [...dark, silentMic, openChat(0), callEvent('incoming', incoming), click('call-accept'), callEvent('active', incoming), pickMic('m2')] },
+  { name: 'call-mic-silent', steps: [quietMic(0), openChat(0), callEvent('incoming', incoming), click('call-accept'), callEvent('active', incoming), `await t.wait('call-mic-silent')`] },
   { name: 'call-missed', steps: [openChat(0), callEvent('incoming', incoming), callEvent('ended', { ...incoming, reason: 'missed' })] },
   { name: 'call-failed', steps: [openChat(0), callEvent('calling'), callEvent('ended', { reason: 'failed' })] },
   { name: 'call-start-request', steps: [silentMic, openChat(0), click('call-button')] },

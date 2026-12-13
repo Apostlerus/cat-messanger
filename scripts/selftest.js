@@ -50,10 +50,11 @@ const ACTIVE_PREVIEW = '[data-testid="chat-item"][data-active="true"] [data-test
 const OTHER = '[data-testid="device-item"][data-current="false"]'
 
 // Подсматривает за звонком изнутри страницы, ничего в нём не меняя: запоминает соединения WebRTC и включённые
-// микрофоны. deny — имя ошибки, с которой микрофон «не включится»
+// микрофоны. deny — имя ошибки, с которой микрофон «не включится»; dead — вместо микрофона ровная тишина, как от
+// выключенного кнопкой; plug — что «подключено» к компьютеру: меняет список микрофонов и сообщает об этом странице
 const SPY = `(() => {
   if (window.callSpy) return true
-  const spy = (window.callSpy = { lines: [], mics: [], deny: null })
+  const spy = (window.callSpy = { lines: [], mics: [], deny: null, dead: false })
   const Real = window.RTCPeerConnection
   window.RTCPeerConnection = class extends Real {
     constructor(...args) {
@@ -65,9 +66,14 @@ const SPY = `(() => {
   spy.real = media.getUserMedia.bind(media)
   media.getUserMedia = async (want) => {
     if (spy.deny !== null) throw new DOMException('проверка', spy.deny)
-    const stream = await spy.real(want)
+    const stream = spy.dead ? new AudioContext().createMediaStreamDestination().stream : await spy.real(want)
     spy.mics.push(stream)
     return stream
+  }
+  const list = media.enumerateDevices.bind(media)
+  spy.plug = (change) => {
+    media.enumerateDevices = async () => change((await list()).map((device) => device.toJSON()))
+    media.dispatchEvent(new Event('devicechange'))
   }
   return true
 })()`
@@ -331,6 +337,47 @@ class Instance {
     })()`)
   }
 
+  // Микрофон на плашке звонка и тот, с которого на самом деле идёт звук
+  mic() {
+    return this.eval(`(() => {
+      const el = ${q('call-mic')}
+      const { mics, lines } = window.callSpy
+      const sender = lines.length === 0 ? null : lines[lines.length - 1].getSenders()[0]
+      const live = mics.flatMap((stream) => stream.getTracks()).filter((track) => track.readyState === 'live')
+      return {
+        shown: el === null ? null : el.selectedOptions[0].textContent,
+        options: el === null ? [] : [...el.options].map((option) => ({ id: option.value, name: option.textContent })),
+        sent: sender && sender.track ? sender.track.label : null,
+        live: live.map((track) => track.label),
+        opened: mics.length,
+        silent: !!${q('call-mic-silent')}
+      }
+    })()`)
+  }
+
+  // Ждёт, пока с микрофоном не станет так, как нужно. Возвращает последнее увиденное
+  async waitMic(test, timeout = 8000) {
+    const started = Date.now()
+    let last = null
+    while (Date.now() - started < timeout) {
+      last = await this.mic()
+      if (test(last)) return last
+      await sleep(100)
+    }
+    return last
+  }
+
+  // «Подключить» к компьютеру другой набор микрофонов. change — тело функции от списка all. С ended нынешний
+  // микрофон при этом «вынули»
+  plug(change, ended = false) {
+    return this.eval(`(() => {
+      const { mics, plug } = window.callSpy
+      plug((all) => { ${change} })
+      if (${ended}) for (const track of mics.flatMap((stream) => stream.getTracks())) if (track.readyState === 'live') track.dispatchEvent(new Event('ended'))
+      return true
+    })()`)
+  }
+
   // Что осталось включённым после звонков: микрофоны и соединения
   leftovers() {
     return this.eval(`({
@@ -573,7 +620,7 @@ async function main() {
     await a.waitFor(`!!${q('emoji-panel')}`, 'панель смайликов')
     const emojiTabs = await a.eval(`document.querySelectorAll('[data-testid="emoji-tab"]').length`)
     const emojiShown = await a.eval(`document.querySelectorAll('[data-testid="emoji-item"]').length`)
-    report.check('в панели шесть разделов, открыт первый', emojiTabs === 6 && emojiShown > 40, 'разделов ' + emojiTabs + ', смайликов в первом ' + emojiShown)
+    report.check('в панели семь разделов, открыт первый', emojiTabs === 7 && emojiShown > 40, 'разделов ' + emojiTabs + ', смайликов в первом ' + emojiShown)
 
     // Живую мышь проверка не двигает. Смотрим то, от чего зависит фокус: кнопка панели отменяет нажатие мышью,
     // поэтому поле ввода остаётся в работе и курсор в нём не сбивается
@@ -633,6 +680,16 @@ async function main() {
     await b.send('😀😀😀😀')
     const fourAtA = await a.waitMessage('😀😀😀😀')
     report.check('четыре смайлика подряд — уже обычный размер', fourAtA !== null && !fourAtA.emojiOnly, fourAtA ? fourAtA.size : '')
+    // Чёрный кот составлен из кота и чёрного квадрата: до собеседника он должен дойти одним знаком
+    await b.click('emoji-button')
+    await b.clickSel(emojiTab('cats'))
+    const cats = await b.eval(`[...document.querySelectorAll('[data-testid="emoji-item"]')].map((el) => el.dataset.emoji)`)
+    const black = cats.find((emoji) => [...emoji].length === 3) || ''
+    await b.shot('2-b-emoji-cats')
+    await b.clickSel(emojiItem(black))
+    await b.click('composer-send')
+    const blackAtA = await a.waitMessage(black)
+    report.check('есть раздел с котами, чёрный кот дошёл до А целым', cats.length > 20 && blackAtA !== null && blackAtA.emojiOnly, cats.slice(0, 13).join(''))
     await a.shot('2-a-emoji-feed')
 
     await a.click('emoji-button')
@@ -1336,6 +1393,59 @@ async function main() {
     const during = await b.waitMessage('пишу во время разговора')
     report.check('во время разговора можно писать: сообщение дошло, разговор идёт', during !== null && talking(await b.panel()) && talking(await a.panel()))
 
+    // Микрофон. Настоящих здесь нет: у браузера три подставных, а «подключает» и «вынимает» их сама проверка
+    const SECOND = 'Fake Audio Input 2'
+    const onlyMic = (label) => (mic) => mic.sent === label && mic.live.length === 1 && mic.live[0] === label
+    // Слышно ли А у Б сейчас: за полторы секунды дошёл и звук, и не меньше ста кусков из ста пятидесяти
+    const heardNow = async () => {
+      const before = await b.sound()
+      await sleep(1500)
+      const after = await b.sound()
+      return after.packets - before.packets > 100 && after.energy > before.energy
+    }
+    const micText = (mic) => 'на плашке «' + mic.shown + '», звук с «' + mic.sent + '», включено ' + mic.live.length
+    const atFirst = await a.mic()
+    const loudness = await a.waitFor(`Number(${q('call-mic-level')}.getAttribute('aria-valuenow'))`, 'громкость микрофона', 5000).catch(() => 0)
+    report.check(
+      'на плашке видно, какой микрофон включён, есть выбор из трёх и полоска громкости',
+      atFirst.shown === 'Как в Windows' && atFirst.options.length === 3 && loudness > 0 && !atFirst.silent,
+      atFirst.options.map((option) => option.name).join(', ') + '; громкость ' + loudness
+    )
+    await a.plug(`return all.map((d) => (d.kind === 'audioinput' && d.deviceId === 'default' ? { ...d, groupId: 'другой', label: 'Default - Fake Audio Input 1' } : d))`)
+    const followed = await a.waitMic((mic) => mic.opened === atFirst.opened + 1 && mic.live.length === 1)
+    report.check(
+      'в Windows выбрали другой микрофон: разговор сам перешёл на него, звук идёт',
+      followed.opened === atFirst.opened + 1 && followed.live.length === 1 && followed.shown === 'Fake Audio Input 1 · как в Windows' && (await heardNow()),
+      micText(followed)
+    )
+    const second = atFirst.options.find((option) => option.name === SECOND) || { id: '' }
+    await a.choose('call-mic', second.id)
+    const picked = await a.waitMic(onlyMic(SECOND))
+    report.check('А выбрал другой микрофон посреди разговора: звук с него, прежний выключен', onlyMic(SECOND)(picked) && picked.shown === SECOND && (await heardNow()), micText(picked))
+    await a.shot('2-a-call-mic')
+    await a.plug(`return all.filter((d) => d.label !== '${SECOND}')`, true)
+    const fallen = await a.waitMic((mic) => mic.live.length === 1 && mic.sent !== SECOND)
+    report.check('выбранный микрофон вынули: звук идёт с того, что в Windows', fallen.shown === 'Как в Windows' && fallen.live.length === 1 && fallen.sent !== SECOND && (await heardNow()), micText(fallen))
+    await a.plug(`return all`)
+    const pluggedBack = await a.waitMic(onlyMic(SECOND))
+    report.check('вставили обратно: разговор вернулся на выбранный', onlyMic(SECOND)(pluggedBack) && pluggedBack.shown === SECOND && (await heardNow()), micText(pluggedBack))
+    await a.plug(`return all.filter((d) => d.kind !== 'audioinput')`, true)
+    const without = await a.waitPanel((p) => p !== null && p.error !== '', 8000)
+    await a.plug(`return all`)
+    const again = await a.waitPanel((p) => p !== null && p.error === '', 8000)
+    const revived = await a.waitMic(onlyMic(SECOND))
+    report.check(
+      'микрофонов не осталось: плашка говорит, что не слышно; подключили — разговор продолжился',
+      without !== null && /Микрофон отключился/.test(without.error) && talking(again) && onlyMic(SECOND)(revived) && (await heardNow()),
+      brief(without)
+    )
+    await a.eval(`(() => { window.callSpy.deny = 'NotReadableError'; return true })()`)
+    await a.choose('call-mic', 'default')
+    const kept = await a.waitPanel((p) => p !== null && p.error !== '', 8000)
+    await a.eval(`(() => { window.callSpy.deny = null; return true })()`)
+    const stayed = await a.mic()
+    report.check('новый микрофон занят: остался прежний, плашка объясняет', /Остался прежний микрофон/.test(kept.error) && onlyMic(SECOND)(stayed) && stayed.shown === SECOND && (await heardNow()), brief(kept))
+
     await b.click('call-end')
     const doneA = await a.waitPanel(over('hangup'), 10000)
     const doneB = await b.waitPanel(over('hangup'), 10000)
@@ -1394,9 +1504,20 @@ async function main() {
     const refusedMic = await b.waitPanel((p) => p !== null && p.error !== '', 10000)
     report.check('система не дала микрофон на ответе: окно объясняет, звонок ещё идёт, можно повторить', refusedMic !== null && refusedMic.stage === 'incoming' && /Конфиденциальность/.test(refusedMic.error), brief(refusedMic))
     await deny(b, null)
+    await b.eval(`(() => { window.callSpy.dead = true; return true })()`)
     await b.click('call-accept')
     const retried = await b.waitPanel(talking)
     report.check('вторая попытка удалась: разговор пошёл', talking(retried) && talking(await a.waitPanel(talking)), brief(retried))
+    const remembered = await a.mic()
+    report.check('в новом звонке у А сразу выбранный раньше микрофон', onlyMic(SECOND)(remembered) && remembered.shown === SECOND, micText(remembered))
+    const dead = await b.waitMic((mic) => mic.silent)
+    const shotDead = await b.shot('2-b-call-mic-silent')
+    report.check('микрофон Б не передаёт ничего, даже шума: плашка предупреждает', dead.silent && shotDead.colors > 8)
+    await b.eval(`(() => { window.callSpy.dead = false; return true })()`)
+    await b.choose('call-mic', second.id === '' ? '' : (await b.mic()).options.find((option) => option.name === SECOND).id)
+    const cured = await b.waitMic((mic) => !mic.silent && mic.sent === SECOND)
+    await sleep(4000)
+    report.check('Б выбрал живой микрофон: предупреждение ушло и не вернулось, А его слышит', !cured.silent && cured.sent === SECOND && !(await b.mic()).silent && heard(await a.sound()), micText(cured))
 
     // Приложение закрыли посреди разговора
     await stop(b)
@@ -1484,6 +1605,8 @@ async function main() {
     // Звонок блокировкой не обрывается
     await a.click('call-button')
     await a.waitPanel((p) => p !== null && p.stage === 'ringing')
+    const afterRestart = await a.eval(`(${q('call-mic')} || { selectedOptions: [{}] }).selectedOptions[0].textContent`)
+    report.check('выбор микрофона пережил перезапуск', afterRestart === SECOND, String(afterRestart))
     await a.eval(ctrlL)
     const busyNotice = await a.waitFor(`(${q('lock-notice')} || {}).textContent`, 'отказ во время звонка').catch(() => '')
     const heldOpen = !(await a.idle(5 * 60 * 60)) && (await a.has('call-panel'))

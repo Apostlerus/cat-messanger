@@ -21,6 +21,7 @@ export { Input, Select, TextArea, type InputProps, type SelectProps, type TextAr
 export { Lightbox } from './Lightbox/Lightbox'
 export { ImageFrame, ImageFrameNote, Thumbnail } from './Media/Media'
 export { ListItem, ListItemAccent, ListItemNote } from './ListItem/ListItem'
+export { Meter } from './Meter/Meter'
 export { SearchField } from './SearchField/SearchField'
 export { Banner, Bar, Card, Code, Notice, Pill, Popover, Row, Wallpaper } from './Surface/Surface'
 export { Switch } from './Switch/Switch'

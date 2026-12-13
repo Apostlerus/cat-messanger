@@ -39,6 +39,7 @@ import {
   MenuIcon,
   MenuItem,
   MenuMark,
+  Meter,
   MicIcon,
   MicOffIcon,
   MoonIcon,
@@ -240,7 +241,7 @@ export function Samples() {
         <Code>yr8f4k3m9x7c1v5b2n6q8w0e4r7t9y1u3i5o7p9a1s3d5f7g9h1j3k</Code>
       </Sample>
 
-      <Sample name="Badge, Counter, Switch, Avatar">
+      <Sample name="Badge, Counter, Switch, Meter, Avatar">
         <Row>
           <Badge>accent</Badge>
           <Badge tone="neutral">neutral</Badge>
@@ -252,6 +253,7 @@ export function Samples() {
           </Clickable>
           <Switch checked={!checked} />
         </Row>
+        <Meter label="Шкала" value={0.4} className={s.gap} />
         <Row className={s.gap}>
           <Avatar seed="alice" name="Алиса Кузнецова" />
           <Avatar seed="bob" name="Борис" />

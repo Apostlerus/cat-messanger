@@ -1,7 +1,7 @@
 import { acceptCall, endCall, fetchCall, sendSignal, startCall, type CallInfo, type CallReason, type CallSignal } from '@/entities/call'
 import { onCoreEvent } from '@/shared/api'
 import { AudioLine } from '../lib/audioLine'
-import { closeMicrophone, openMicrophone } from '../lib/microphone'
+import { CallMicrophone, type MicrophoneView } from '../lib/callMicrophone'
 import { playRingtone, type Ringtone } from '../lib/ringtone'
 
 // Что окно знает о звонке
@@ -20,9 +20,12 @@ export interface VoiceCallState {
   lasted: number | null
   muted: boolean
   error: string | null
+  // Какой микрофон включён и из каких выбирать
+  mic: MicrophoneView
 }
 
-const IDLE: VoiceCallState = {
+// Всё, кроме микрофона: список устройств от звонка к звонку остаётся
+const IDLE: Omit<VoiceCallState, 'mic'> = {
   chatId: null,
   call: null,
   opening: false,
@@ -35,6 +38,7 @@ const IDLE: VoiceCallState = {
 
 // Сколько ждать звука после ответа. Прямой путь либо находится за секунды, либо не находится вовсе
 const CONNECT_TIME = 30000
+const LOST_MIC = 'Микрофон отключился: собеседник вас не слышит'
 // Сколько показывать итог звонка
 const RESULT_TIME = 4000
 // Человек сам так решил, здесь или на другом своём устройстве: показывать нечего
@@ -47,9 +51,18 @@ const KEPT: CallReason[] = ['missed', 'failed', 'lost']
 // Микрофон включается до звонка и до ответа: если его нет, человек узнаёт об этом раньше собеседника.
 // Когда звонок окончен, микрофон выключается
 export class VoiceCall {
-  private state = IDLE
+  private state: VoiceCallState = { ...IDLE, mic: { devices: [], current: '', on: false, silent: false } }
   private readonly listeners = new Set<() => void>()
-  private mic: MediaStream | null = null
+  private readonly mic = new CallMicrophone({
+    onView: (mic) => this.set({ mic }),
+    onReplace: async (track) => {
+      if (this.line !== null) await this.line.replace(track)
+    },
+    onLost: (lost) => {
+      if (lost) this.set({ error: LOST_MIC })
+      else if (this.state.error === LOST_MIC) this.set({ error: null })
+    }
+  })
   private line: AudioLine | null = null
   private tune: { kind: Ringtone; stop: () => void } | null = null
   private timer: number | undefined
@@ -67,7 +80,8 @@ export class VoiceCall {
 
   // Слушать ядро. Возвращает отписку
   readonly attach = () => {
-    const off = onCoreEvent((message) => {
+    const offDevices = this.mic.attach()
+    const offCore = onCoreEvent((message) => {
       if (message.event === 'call') this.onCall(message.data as CallInfo)
       else if (message.event === 'signal') this.onSignal(message.data as { call: string; data: CallSignal })
     })
@@ -82,7 +96,10 @@ export class VoiceCall {
       },
       () => {}
     )
-    return off
+    return () => {
+      offDevices()
+      offCore()
+    }
   }
 
   // Позвонить
@@ -92,9 +109,8 @@ export class VoiceCall {
     const attempt = this.attempt
     this.set({ ...IDLE, chatId, opening: true })
     try {
-      const mic = await openMicrophone()
-      if (attempt !== this.attempt) return closeMicrophone(mic)
-      this.mic = mic
+      await this.mic.open()
+      if (attempt !== this.attempt) return
       const call = await startCall(chatId)
       // Передумали, пока ядро отвечало
       if (attempt !== this.attempt) endCall(call.id).catch(() => {})
@@ -110,9 +126,8 @@ export class VoiceCall {
     const attempt = this.attempt
     this.set({ opening: true, error: null })
     try {
-      const mic = await openMicrophone()
-      if (attempt !== this.attempt) return closeMicrophone(mic)
-      this.mic = mic
+      await this.mic.open()
+      if (attempt !== this.attempt) return
       await acceptCall(call.id)
     } catch (err) {
       if (attempt === this.attempt) this.fail(err as Error)
@@ -136,11 +151,25 @@ export class VoiceCall {
 
   // Выключить микрофон или включить обратно
   readonly toggleMute = () => {
-    if (this.mic === null) return
+    if (!this.state.mic.on) return
     const muted = !this.state.muted
-    for (const track of this.mic.getAudioTracks()) track.enabled = !muted
+    this.mic.mute(muted)
     this.set({ muted })
   }
+
+  // Выбрать микрофон. Во время разговора звук сразу идёт с нового
+  readonly chooseMic = async (id: string) => {
+    const { attempt } = this
+    this.set({ error: null })
+    try {
+      await this.mic.choose(id)
+    } catch (err) {
+      if (attempt === this.attempt) this.set({ error: (err as Error).message })
+    }
+  }
+
+  // Громкость микрофона сейчас, от 0 до 1
+  readonly micLevel = () => this.mic.level()
 
   // ---------------------------------------------------------------- ядро
 
@@ -173,11 +202,11 @@ export class VoiceCall {
   // ---------------------------------------------------------------- звук
 
   private connect(call: CallInfo) {
-    if (this.mic === null) {
+    if (this.mic.stream === null) {
       endCall(call.id, 'failed').catch(this.dismiss)
       return
     }
-    const line = new AudioLine(this.mic, {
+    const line = new AudioLine(this.mic.stream, {
       onSignal: (data) => sendSignal(call.id, data).catch(() => {}),
       onState: (state) => {
         if (line === this.line) this.onLine(call, state)
@@ -186,9 +215,6 @@ export class VoiceCall {
     this.line = line
     this.set({ line: 'connecting' })
     this.timer = window.setTimeout(() => this.onLine(call, 'failed'), CONNECT_TIME)
-    for (const track of this.mic.getAudioTracks()) {
-      track.onended = () => this.set({ error: 'Микрофон отключился: собеседник вас не слышит' })
-    }
     if (call.outgoing) line.offer()
   }
 
@@ -211,15 +237,8 @@ export class VoiceCall {
   // ---------------------------------------------------------------- состояние
 
   private fail(err: Error) {
-    this.closeMic()
+    this.mic.close()
     this.set({ opening: false, error: err.message })
-  }
-
-  private closeMic() {
-    if (this.mic === null) return
-    for (const track of this.mic.getAudioTracks()) track.onended = null
-    closeMicrophone(this.mic)
-    this.mic = null
   }
 
   // Выключить всё, что работало на звонок
@@ -229,7 +248,7 @@ export class VoiceCall {
     this.ring(null)
     if (this.line !== null) this.line.close()
     this.line = null
-    this.closeMic()
+    this.mic.close()
   }
 
   private set(change: Partial<VoiceCallState>) {

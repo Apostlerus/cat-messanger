@@ -72,6 +72,12 @@ export class AudioLine {
     })
   }
 
+  // Другой микрофон в том же разговоре. Договариваться с собеседником заново не нужно, он слышит без перерыва
+  async replace(track: MediaStreamTrack) {
+    if (this.closed) return
+    for (const sender of this.connection.getSenders()) await sender.replaceTrack(track).catch(() => {})
+  }
+
   close() {
     this.closed = true
     this.connection.close()

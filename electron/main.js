@@ -100,7 +100,8 @@ const args = readArgs(process.argv.slice(app.isPackaged ? 1 : 2))
 // В самопроверке вместо микрофона — тестовый сигнал Chromium (короткий писк раз в секунду), а в колонки
 // не выводится ничего. В собранном приложении этого нет
 if (args.selftest && !app.isPackaged) {
-  app.commandLine.appendSwitch('use-fake-device-for-media-stream')
+  // Подставных микрофонов три: тот, что «в Windows», и два на выбор
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream', 'device-count=3')
   app.commandLine.appendSwitch('mute-audio')
 }
 

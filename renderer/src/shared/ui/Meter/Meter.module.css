@@ -1,0 +1,13 @@
+.root {
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-scroll);
+}
+
+.fill {
+  height: 100%;
+  background: var(--color-success-fill);
+  transform-origin: left;
+  transition: transform var(--motion-fast) linear;
+}

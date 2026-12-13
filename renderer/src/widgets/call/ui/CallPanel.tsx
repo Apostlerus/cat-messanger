@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { type VoiceCall, type VoiceCallState } from '@/features/voice-call'
+import { MicrophonePicker, type VoiceCall, type VoiceCallState } from '@/features/voice-call'
 import { ChatAvatar, chatTitle, type ChatInfo } from '@/entities/chat'
 import { CloseIcon, ErrorText, HangUpIcon, IconButton, MicIcon, MicOffIcon, PhoneIcon, Popover, Text } from '@/shared/ui'
 import { callStatus } from '../lib/status'
@@ -15,9 +15,11 @@ interface Props {
 // Плашка звонка поверх окна: кто, что происходит и кнопки. Окно под ней работает: во время разговора
 // можно читать и писать
 export function CallPanel({ chat, state, voice }: Props) {
-  const { call, opening, line, since, muted, error } = state
+  const { call, opening, line, since, muted, error, mic } = state
   const stage = call === null ? (opening ? 'opening' : 'refused') : call.stage
   const over = stage === 'ended' || stage === 'refused'
+  // Пока микрофон не нужен, о нём не спрашиваем. Нужен, когда включён или когда включить не получилось
+  const picker = mic.devices.length > 0 && stage !== 'ended' && (mic.on || error !== null || stage === 'refused')
 
   // Время разговора идёт раз в секунду
   const [now, setNow] = useState(Date.now)
@@ -61,6 +63,8 @@ export function CallPanel({ chat, state, voice }: Props) {
           {error}
         </ErrorText>
       )}
+
+      {picker && <MicrophonePicker className={s.mic} mic={mic} level={voice.micLevel} onChoose={voice.chooseMic} />}
 
       {!over && (
         <div className={s.buttons}>
