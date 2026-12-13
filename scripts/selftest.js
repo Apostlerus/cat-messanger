@@ -1300,6 +1300,14 @@ async function main() {
       [soundA, soundB].every((sound) => sound !== null && sound.path !== '' && !sound.path.includes('relay') && sound.cipher !== ''),
       soundA === null ? '' : soundA.path + ', ' + soundA.cipher + ', ' + soundA.codec
     )
+    // Звук идёт кусками по 10 мс, это 100 пакетов в секунду. По 20 мс, как Chromium делает сам, было бы 50
+    const rate = async (app) => {
+      const [before, from] = [(await app.sound()).packets, Date.now()]
+      await sleep(3000)
+      return Math.round((((await app.sound()).packets - before) * 1000) / (Date.now() - from))
+    }
+    const rates = [await rate(a), await rate(b)]
+    report.check('звук идёт короткими кусками в обе стороны: задержка меньше', rates.every((value) => value > 85 && value < 115), rates.join(' и ') + ' пакетов в секунду')
     await a.shot('2-a-call-talking')
 
     // Выключенный микрофон: собеседник получает тишину. Сколько сигнала пришло к Б за три секунды

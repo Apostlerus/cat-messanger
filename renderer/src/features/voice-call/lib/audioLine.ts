@@ -5,6 +5,11 @@ import { type CallSignal } from '@/entities/call'
 // Сервера, который пересылал бы звук (TURN), нет: если прямого пути нет, звонок не состоится
 const ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }]
 
+// Просьба к собеседнику: слать звук кусками по 10 мс, а не по 20, как Chromium делает сам. Кусок нельзя отправить,
+// пока он не набрался, и запас на приёме тоже считается кусками, поэтому короткие доходят раньше примерно на 15 мс.
+// Плата — вдвое больше пакетов, а в каждом свой заголовок. Короче 10 мс Opus в WebRTC не умеет
+const SHORT_FRAMES = 'a=ptime:10\r\n'
+
 interface Options {
   // Сообщение, которое надо передать окну собеседника
   onSignal: (data: CallSignal) => void
@@ -75,7 +80,8 @@ export class AudioLine {
 
   private describe() {
     const { type, sdp } = this.connection.localDescription!
-    this.options.onSignal({ type: type as 'offer' | 'answer', sdp })
+    // Раздел в описании один, звуковой, поэтому строка в конце относится к нему
+    this.options.onSignal({ type: type as 'offer' | 'answer', sdp: sdp + SHORT_FRAMES })
   }
 
   private run(step: () => Promise<void>) {
