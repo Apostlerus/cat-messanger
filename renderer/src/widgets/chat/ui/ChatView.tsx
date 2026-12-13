@@ -23,11 +23,11 @@ interface Props {
 }
 
 // Открытый чат: шапка, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
-// текст, смайлики, картинка, отправка и отметка «прочитано»
+// текст, смайлики, стикеры, картинка, отправка и отметка «прочитано»
 export function ChatView({ chat, revoked, calling, onCall }: Props) {
   // Отказ ядра или подготовки картинки: одна строка над полем ввода на всё, что в чате может не получиться
   const [error, setError] = useState<string | null>(null)
-  const [picker, setPicker] = useState(false) // открыта ли панель смайликов
+  const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
   const [zoom, setZoom] = useState<string | null>(null) // картинка, открытая во всё окно
   const [contact, setContact] = useState(false) // открыто ли окно сведений о собеседнике
   const input = useRef<HTMLTextAreaElement>(null)
@@ -124,7 +124,7 @@ export function ChatView({ chat, revoked, calling, onCall }: Props) {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
-        <EmojiButton open={picker} onOpenChange={setPicker} onPick={insertEmoji} disabled={!canWrite} />
+        <EmojiButton open={picker} onOpenChange={setPicker} onPick={insertEmoji} onSticker={message.sendSticker} disabled={!canWrite} />
         <SendButton disabled={!canWrite || message.busy || picture.preparing || message.empty} onClick={message.send} />
       </Bar>
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { type Sticker } from '@/entities/message'
 import { IconButton, SmileIcon } from '@/shared/ui'
 import { EmojiPanel } from './EmojiPanel'
 import s from './EmojiButton.module.css'
@@ -8,11 +9,12 @@ interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   onPick: (emoji: string) => void
+  onSticker: (sticker: Sticker) => void
   disabled?: boolean
 }
 
-// Кнопка смайликов и панель над ней
-export function EmojiButton({ open, onOpenChange, onPick, disabled = false }: Props) {
+// Кнопка смайликов и стикеров и панель над ней
+export function EmojiButton({ open, onOpenChange, onPick, onSticker, disabled = false }: Props) {
   const box = useRef<HTMLDivElement>(null)
 
   // Панель закрывается нажатием мимо неё
@@ -28,9 +30,9 @@ export function EmojiButton({ open, onOpenChange, onPick, disabled = false }: Pr
 
   return (
     <div className={s.root} ref={box}>
-      {open && !disabled && <EmojiPanel onPick={onPick} />}
+      {open && !disabled && <EmojiPanel onPick={onPick} onSticker={onSticker} />}
       <IconButton
-        label="Смайлики"
+        label="Смайлики и стикеры"
         tone={open ? 'accent' : 'neutral'}
         data-testid="emoji-button"
         aria-expanded={open}

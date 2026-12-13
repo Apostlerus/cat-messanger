@@ -1,12 +1,12 @@
 import { useState, type Dispatch, type SetStateAction } from 'react'
-import { sendPicture, sendText, type PictureDraft } from '@/entities/message'
+import { sendPicture, sendText, stickerText, type PictureDraft, type Sticker } from '@/entities/message'
 
 interface Options<P extends PictureDraft> {
   chatId: string
   // Картинка, выбранная к отправке, и как её убрать или вернуть. Текст поля тогда уходит подписью к ней
   picture: P | null
   setPicture: Dispatch<SetStateAction<P | null>>
-  // Отправка началась: поле уже очищено
+  // Отправка началась
   onStart: () => void
   // Ядро приняло сообщение
   onSent: () => Promise<void>
@@ -14,7 +14,7 @@ interface Options<P extends PictureDraft> {
   onError: (message: string | null) => void
 }
 
-// Набранный текст и его отправка. Картинку к сообщению выбирают в другом месте, сюда она приходит готовой
+// Набранный текст и его отправка, отправка стикера. Картинку к сообщению выбирают в другом месте, сюда она приходит готовой
 export function useSendMessage<P extends PictureDraft>({ chatId, picture, setPicture, onStart, onSent, onError }: Options<P>) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -45,6 +45,22 @@ export function useSendMessage<P extends PictureDraft>({ chatId, picture, setPic
     }
   }
 
+  // Стикер уходит сразу и мимо поля: набранный текст и выбранная картинка остаются ждать своей отправки
+  const sendSticker = async (sticker: Sticker) => {
+    if (busy) return
+    setBusy(true)
+    onError(null)
+    onStart()
+    try {
+      await sendText(chatId, stickerText(sticker))
+      await onSent()
+    } catch (err) {
+      onError((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return {
     text,
     setText,
@@ -52,6 +68,7 @@ export function useSendMessage<P extends PictureDraft>({ chatId, picture, setPic
     busy,
     // Отправлять нечего: ни текста, ни картинки
     empty: text.trim().length === 0 && picture === null,
-    send
+    send,
+    sendSticker
   }
 }

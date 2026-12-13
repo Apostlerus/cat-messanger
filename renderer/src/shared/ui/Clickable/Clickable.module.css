@@ -38,6 +38,12 @@
   font-size: 18px;
 }
 
+/* Высота — по рисунку внутри */
+.tile-l {
+  height: auto;
+  padding: 3px;
+}
+
 .tileSelected,
 .tileSelected:hover {
   background: var(--color-accent-soft);

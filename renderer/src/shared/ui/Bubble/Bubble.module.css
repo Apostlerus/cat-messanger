@@ -88,3 +88,19 @@
   background: var(--color-scrim);
   color: var(--color-on-dark);
 }
+
+/* Без пузыря: ни подложки, ни «хвостика»; время — в самом углу содержимого */
+.plain .bubble {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.plain .bubble::after {
+  content: none;
+}
+
+.plain .metaOverlay {
+  right: 0;
+  bottom: 0;
+}

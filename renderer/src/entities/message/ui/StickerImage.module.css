@@ -1,0 +1,12 @@
+.root {
+  display: block;
+  aspect-ratio: 1;
+}
+
+.chat {
+  width: 176px;
+}
+
+.tile {
+  width: 100%;
+}

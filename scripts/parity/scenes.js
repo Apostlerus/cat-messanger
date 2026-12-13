@@ -231,6 +231,24 @@ const pairing = (s) => (s.setup = { stage: 'pairing', request: PAIR_REQUEST })
 const NEWS = { state: 'ready', version: '0.2.0', notes: 'Стикеры с манулом и выбор колонок в звонке.' }
 const updated = (change) => (s) => (s.update = { ...NEWS, ...change })
 
+// Стикеры в ленте: свой, чужой, подряд, опоздавший (у него пузырь остаётся), незнакомый (показан словами)
+const sticker = (title) => '\u{1F431} Стикер: ' + title
+const withStickers = (s) => {
+  s.feeds.c1 = feed([
+    { text: 'Ты где?', ts: NOON - 60 * MIN },
+    { mine: true, text: sticker('В коробке'), ts: NOON - 50 * MIN },
+    { text: sticker('Смешно'), ts: NOON - 40 * MIN },
+    { text: sticker('Ем рыбку'), ts: NOON - 39 * MIN },
+    { text: sticker('Пока'), ts: NOON - DAY, at: NOON - 30 * MIN, late: true },
+    { mine: true, text: sticker('Космос'), ts: NOON - 20 * MIN },
+    { mine: true, text: sticker('Лайк'), ts: NOON - 10 * MIN, fixed: false }
+  ])
+  s.chats[0].last = last(sticker('Лайк'), NOON - 10 * MIN, true)
+}
+const stickers = [openChat(0), click('emoji-button'), click('sticker-tab')]
+// Рисунки страница грузит сама; снимок делаем, когда открылись все
+const drawn = `await Promise.all([...document.querySelectorAll('img')].map((img) => img.decode().catch(() => {})))`
+
 const SCENES = [
   { name: 'setup-choose', state: (s) => (s.setup = { stage: 'choose' }) },
   { name: 'setup-pairing', state: (s) => (s.setup = { stage: 'pairing', request: PAIR_REQUEST }) },
@@ -515,7 +533,16 @@ const SCENES = [
   { name: 'update-manual', state: updated({ state: 'manual' }) },
   { name: 'update-blocked', state: updated({ state: 'blocked' }) },
   { name: 'update-loading-menu', state: updated({ state: 'loading' }), steps: [menu] },
-  { name: 'update-ready-menu', state: updated(), steps: [menu] }
+  { name: 'update-ready-menu', state: updated(), steps: [menu] },
+  { name: 'sticker-panel', steps: [...stickers, drawn] },
+  { name: 'sticker-panel-dark', steps: [...dark, ...stickers, drawn] },
+  { name: 'sticker-panel-min-size', size: [720, 480], steps: [...stickers, drawn] },
+  { name: 'sticker-hover', steps: [...stickers, drawn, { hover: ['sticker-item', 5] }] },
+  { name: 'sticker-feed', state: withStickers, steps: [openChat(0), drawn] },
+  { name: 'sticker-feed-dark', state: withStickers, steps: [...dark, openChat(0), drawn] },
+  { name: 'sticker-feed-top', state: withStickers, steps: [openChat(0), drawn, feedTop] },
+  { name: 'sticker-sent', steps: [...stickers, type('composer-input', 'недописанное'), click('sticker-item', 8)] },
+  { name: 'sticker-send-error', state: (s) => (s.fail['msg.send'] = 'Сообщение не отправлено: устройство отозвано'), steps: [...stickers, click('sticker-item', 8)] }
 ]
 
 module.exports = { SCENES, base }

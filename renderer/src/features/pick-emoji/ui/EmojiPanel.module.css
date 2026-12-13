@@ -30,3 +30,19 @@
   max-height: 196px;
   overflow-y: auto;
 }
+
+.tabImage {
+  display: block;
+  width: 26px;
+  height: 26px;
+  margin: 0 auto;
+}
+
+/* Четыре в ряд: на плитке должно быть видно, что манул делает */
+.stickers {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-2xs);
+  max-height: 252px;
+  overflow-y: auto;
+}

@@ -183,7 +183,8 @@ class Instance {
   // Прочесть надпись из меню
   async menuText(testId) {
     await this.openMenu()
-    const text = await this.text(testId)
+    // «…» стоит, пока окно ещё не получило сведений о личности: сразу после ввода кода это обычное дело
+    const text = await this.waitFor(`((text) => (text === '…' ? null : text))((${q(testId)} || {}).textContent)`, 'текст ' + testId)
     await this.closeMenu()
     return text
   }
@@ -261,14 +262,16 @@ class Instance {
   // Сообщения так, как они нарисованы в ленте
   messages() {
     return this.eval(`[...document.querySelectorAll('[data-testid="message"]')].map((el) => ({
-      text: el.querySelector('[data-testid="message-text"]').textContent,
+      // У стикера текста на экране нет
+      text: (el.querySelector('[data-testid="message-text"]') || {}).textContent || '',
+      sticker: el.dataset.sticker || null,
       mine: el.dataset.mine === 'true',
       late: el.dataset.late === 'true',
       history: el.dataset.history === 'true',
       fixed: el.dataset.fixed === 'true',
       emojiOnly: el.dataset.emojiOnly === 'true',
       picture: el.dataset.picture === 'true',
-      size: getComputedStyle(el.querySelector('[data-testid="message-text"]')).fontSize,
+      size: getComputedStyle(el.querySelector('[data-testid="message-text"]') || el).fontSize,
       note: (el.querySelector('[data-testid="message-late"]') || {}).textContent || null
     }))`)
   }
@@ -282,6 +285,20 @@ class Instance {
       await sleep(150)
     }
     return null
+  }
+
+  // Ждёт стикер в ленте. Возвращает, как он нарисован: ширина, загрузился ли рисунок, есть ли под ним пузырь
+  async waitSticker(id) {
+    const found = `document.querySelector('[data-testid="message"][data-sticker="${id}"]')`
+    return this.waitFor(
+      `(() => {
+        const el = ${found}
+        const img = el && el.querySelector('img')
+        if (!img || !img.complete) return null
+        return { loaded: img.naturalWidth > 0, width: Math.round(img.getBoundingClientRect().width), alt: img.alt, background: getComputedStyle(el.firstElementChild).backgroundColor }
+      })()`,
+      'стикер ' + id
+    ).catch(() => null)
   }
 
   // Плашка звонка так, как она нарисована; null — её нет
@@ -692,6 +709,53 @@ async function main() {
     report.check('есть раздел с котами, чёрный кот дошёл до А целым', cats.length > 20 && blackAtA !== null && blackAtA.emojiOnly, cats.slice(0, 13).join(''))
     await a.shot('2-a-emoji-feed')
 
+    // Стикеры: вкладка той же панели. Нажатие отправляет сразу, набранное в поле остаётся
+    const STICKER = '\u{1F431} Стикер: '
+    await a.type('composer-input', 'недописанное')
+    await a.click('emoji-button')
+    await a.click('sticker-tab')
+    const tiles = await a.waitFor(
+      `(() => {
+        const all = [...document.querySelectorAll('[data-testid="sticker-item"]')]
+        const images = all.map((el) => el.querySelector('img'))
+        if (all.length === 0 || !images.every((img) => img.complete)) return null
+        return { count: all.length, loaded: images.every((img) => img.naturalWidth > 0), titles: new Set(all.map((el) => el.title)).size, sources: new Set(images.map((img) => img.src)).size }
+      })()`,
+      'стикеры в панели'
+    )
+    report.check(
+      'во вкладке шестнадцать разных стикеров, все рисунки открылись',
+      tiles.count === 16 && tiles.loaded && tiles.titles === 16 && tiles.sources === 16,
+      JSON.stringify(tiles)
+    )
+    await a.shot('2-a-stickers')
+    await a.clickSel('[data-testid="sticker-item"][data-sticker="hello"]')
+    const helloAtB = await b.waitSticker('hello')
+    report.check(
+      'стикер ушёл одним нажатием и дошёл до Б рисунком, без пузыря',
+      helloAtB !== null && helloAtB.loaded && helloAtB.width > 150 && helloAtB.background === 'rgba(0, 0, 0, 0)' && helloAtB.alt === 'Стикер «Привет»',
+      JSON.stringify(helloAtB)
+    )
+    report.check(
+      'панель закрылась, а набранный текст остался в поле',
+      (await panelClosed(a)) === true && (await a.eval(`${q('composer-input')}.value`)) === 'недописанное' && (await a.waitSticker('hello')) !== null
+    )
+    const wire = await b.eval(`window.bridge.request('feed.read', { id: ${q('chat')}.dataset.chatId, limit: 1, before: null }).then((r) => r.result.entries[0])`)
+    const previewSticker = await b.waitFor(`(${sel(ACTIVE_PREVIEW)} || {}).textContent === ${JSON.stringify(STICKER + 'Привет')}`, 'стикер в списке чатов', 10000).catch(() => false)
+    report.check('по сети идёт обычный текст, он же стоит в списке чатов: прежняя версия покажет слова', wire.text === STICKER + 'Привет' && wire.image === null && previewSticker === true, wire.text)
+    await a.type('composer-input', '')
+    await b.send(STICKER + 'Привет всем')
+    await b.send(STICKER + 'Космос')
+    const around = await a.waitMessage(STICKER + 'Привет всем')
+    const strange = await a.waitMessage(STICKER + 'Космос')
+    report.check('слова вокруг и незнакомый стикер показаны текстом', around !== null && around.sticker === null && strange !== null && strange.sticker === null)
+    await b.click('emoji-button')
+    await b.click('sticker-tab')
+    await b.clickSel('[data-testid="sticker-item"][data-sticker="box"]')
+    const boxAtA = await a.waitSticker('box')
+    report.check('стикер от Б дошёл до А', boxAtA !== null && boxAtA.loaded)
+    await a.shot('2-a-sticker-feed')
+
     await a.click('emoji-button')
     await a.waitFor(`!!${q('emoji-panel')}`, 'панель смайликов')
     await a.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
@@ -713,6 +777,8 @@ async function main() {
       'после перезапуска смайлики читаются с диска теми же знаками',
       keptBig !== null && keptBig.emojiOnly && keptHeart !== null && (await a.waitMessage('👍Договорились😀')) !== null
     )
+    const keptSticker = await a.waitSticker('hello')
+    report.check('и стикеры тоже', keptSticker !== null && keptSticker.loaded && (await a.waitSticker('box')) !== null)
     await stop(a)
 
     // ---------------------------------------------------------------
@@ -1646,7 +1712,9 @@ async function main() {
     report.check('после перезапуска приложение ждёт кода, ядро не запущено', underLock === null && a.stage === 'locked' && (await a.waitLocked()))
     await b.send('А ещё не открыли')
     report.check('прежний код больше не подходит', (await a.unlock(CODE)) === 'Неверный код-пароль')
-    report.check('новый код открывает, адрес тот же', (await a.unlock('1234567')) === null && (await a.menuText('my-address')) === profileA.address)
+    const refusal = await a.unlock('1234567')
+    const sameAddress = await a.menuText('my-address')
+    report.check('новый код открывает, адрес тот же', refusal === null && sameAddress === profileA.address, refusal || sameAddress)
     await a.clickSel(chatItem(profileB.address))
     report.check('и связь есть: сообщение дошло после ввода кода', (await a.waitMessage('А ещё не открыли', {}, 60000)) !== null)
     report.check('срок автоблокировки запомнен: минута', (await a.idle(61)) === true && (await a.waitLocked()))

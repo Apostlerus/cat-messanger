@@ -332,6 +332,10 @@ export function Samples() {
               <DoubleCheckIcon />
             </BubbleMeta>
           </Bubble>
+          <Bubble side="in" plain>
+            <img src={PICTURE} alt="Без пузыря (plain)" width={120} />
+            <BubbleMeta overlay>14:05</BubbleMeta>
+          </Bubble>
           <Bubble side="in" tail>
             <BubbleText jumbo>🔥👍</BubbleText>
             <BubbleMeta>14:05</BubbleMeta>

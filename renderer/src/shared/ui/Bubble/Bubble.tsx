@@ -9,13 +9,15 @@ interface BubbleProps extends HTMLAttributes<HTMLDivElement> {
   tail?: boolean
   // Полоса предупреждения слева: сообщение стоит не там, где его ждут
   marked?: boolean
+  // Без самого пузыря: содержимое стоит прямо на фоне чата
+  plain?: boolean
   children: ReactNode
 }
 
 // Пузырь сообщения. Остальные свойства (data-testid и другие признаки) уходят на строку, в которой он стоит
-export function Bubble({ side, tail = false, marked = false, className, children, ...rest }: BubbleProps) {
+export function Bubble({ side, tail = false, marked = false, plain = false, className, children, ...rest }: BubbleProps) {
   return (
-    <div className={cx(s.row, s[side], tail && s.tail, marked && s.marked, className)} {...rest}>
+    <div className={cx(s.row, s[side], tail && s.tail, marked && s.marked, plain && s.plain, className)} {...rest}>
       <div className={s.bubble}>{children}</div>
     </div>
   )
