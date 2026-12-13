@@ -327,8 +327,10 @@ async function main() {
     // ---------------------------------------------------------------
     report.step('1. Собранное приложение запускается и открывает свою страницу')
     let a = await launch('pack-a')
-    const inside = a.url.toLowerCase().replace(/\\/g, '/').includes(APP_DIR.toLowerCase().replace(/\\/g, '/') + '/resources/app/renderer/dist/index.html')
-    report.check('окно открыло страницу из папки приложения', inside, decodeURI(a.url))
+    // Русские буквы и пробелы в адресе страницы закодированы (%D0…), поэтому сначала возвращаем их в обычный вид
+    const opened = decodeURIComponent(a.url)
+    const inside = opened.toLowerCase().replace(/\\/g, '/').includes(APP_DIR.toLowerCase().replace(/\\/g, '/') + '/resources/app/renderer/dist/index.html')
+    report.check('окно открыло страницу из папки приложения', inside, opened)
     const agent = await a.eval('navigator.userAgent')
     report.check('это Electron', / Electron\/\d+/.test(agent), (agent.match(/Electron\/[\d.]+/) || [''])[0])
     report.check('личности на устройстве нет: окно предлагает создать её', (await a.waitFor(`!!${q('setup-create')}`, 'первый запуск').catch(() => false)) === true)
