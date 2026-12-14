@@ -12,11 +12,12 @@ interface Props {
   chat: ChatInfo
   state: CallSessionState
   session: CallSession
+  onAdd: () => void
 }
 
 // Видео звонка крупно, на месте переписки: собеседник во всё место, своя картинка в углу. Список чатов слева
 // работает; чтобы читать и писать, видео сворачивают в плашку (CallPanel)
-export function CallStage({ chat, state, session }: Props) {
+export function CallStage({ chat, state, session, onAdd }: Props) {
   const { call, line, since, error, mic, camera, picture } = state
   const [settings, setSettings] = useState(false)
   const now = useNow(since)
@@ -62,7 +63,7 @@ export function CallStage({ chat, state, session }: Props) {
               {error}
             </Pill>
           )}
-          {mic.on && mic.silent && !settings && <Pill weight="normal">Микрофон молчит: собеседник вас не слышит</Pill>}
+          {mic.on && mic.silent && !settings && <Pill weight="normal">Микрофон молчит: вас не слышно</Pill>}
         </div>
         <IconButton label="Свернуть в плашку" tone="scrim" data-testid="call-collapse" onClick={session.collapse}>
           <CollapseIcon />
@@ -78,7 +79,7 @@ export function CallStage({ chat, state, session }: Props) {
             {mic.devices.length > 0 && <MicrophonePicker mic={mic} level={session.micLevel} onChoose={session.chooseMic} />}
           </Popover>
         )}
-        <CallControls state={state} session={session} onVideo>
+        <CallControls state={state} session={session} onVideo onAdd={onAdd}>
           <IconButton
             label="Микрофон и камера"
             tone={settings ? 'accent' : 'scrim'}

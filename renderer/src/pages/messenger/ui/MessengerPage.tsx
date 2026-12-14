@@ -1,11 +1,11 @@
-import { useCallback, useState } from 'react'
-import { CallPanel, CallStage } from '@/widgets/call'
+import { useCallback, useEffect, useState } from 'react'
+import { CallOffer, CallPanel, CallStage } from '@/widgets/call'
 import { ChatView } from '@/widgets/chat'
 import { DevicesDialog } from '@/widgets/devices'
 import { MainMenu } from '@/widgets/main-menu'
 import { Sidebar } from '@/widgets/sidebar'
 import { useUpdate } from '@/features/apply-update'
-import { hasVideo, useCallSession } from '@/features/call'
+import { GatherDialog, hasVideo, useCallSession } from '@/features/call'
 import { CreateChatDialog } from '@/features/create-chat'
 import { JoinChatDialog } from '@/features/join-chat'
 import { PasscodeDialog } from '@/features/manage-passcode'
@@ -20,7 +20,7 @@ import { useMessenger } from '../model/useMessenger'
 import s from './MessengerPage.module.css'
 
 // Окна поверх приложения, которые открываются из меню
-type DialogName = 'new' | 'join' | 'devices' | 'name' | 'passcode' | null
+type DialogName = 'new' | 'join' | 'gather' | 'add' | 'devices' | 'name' | 'passcode' | null
 
 // Основное окно: слева список чатов, справа открытый чат. Меню, диалоги и звонок открываются поверх
 export function MessengerPage({ info }: { info: AppInfo }) {
@@ -60,6 +60,23 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   const calling = call.opening || (call.call !== null && call.call.stage !== 'ended')
   // Видео звонка стоит на месте переписки. Сама она остаётся под ним: набранное и место в ленте не теряются
   const covered = callChat !== null && call.wide && hasVideo(call)
+  // Групповой звонок, который собираем мы: своего чата у него нет
+  const hosting = call.hosting || (call.call !== null && call.call.group !== null && call.call.group.host)
+  // Добавлять людей можно в свой групповой и в разговор вдвоём, который уже начался
+  const running = call.call !== null && call.call.stage !== 'ended'
+  const canAdd = running && (hosting || (call.call!.group === null && call.call!.stage === 'active'))
+  const present = !running
+    ? []
+    : call.call!.group === null
+      ? [call.chatId!]
+      : call.call!.group.members.flatMap(({ chatId, stage }) => (chatId !== null && stage !== 'ended' ? [chatId] : []))
+  const offerChat = call.offer === null ? null : (chats.find(({ id }) => id === call.offer!.chatId) ?? null)
+  const going = active === null || calling ? undefined : call.going.find(({ chatId }) => chatId === active.id)
+
+  // Пока выбирали, кого позвать, звонок кончился или начался другой: выбирать больше не для чего
+  useEffect(() => {
+    setDialog((name) => ((name === 'add' && !canAdd) || (name === 'gather' && calling) ? null : name))
+  }, [canAdd, calling])
 
   return (
     <div className={s.root} data-testid="app" data-revoked={profile === null ? 'none' : (profile.revoked ?? 'none')}>
@@ -97,6 +114,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
               calling={calling}
               covered={covered}
               onCall={(video) => session.start(active.id, video)}
+              onJoin={going === undefined ? null : () => session.join(going)}
             />
           ) : (
             <div className={s.empty} data-testid="empty">
@@ -108,10 +126,13 @@ export function MessengerPage({ info }: { info: AppInfo }) {
             </div>
           )}
         </div>
-        {covered && <CallStage chat={callChat} state={call} session={session} />}
+        {covered && <CallStage chat={callChat} state={call} session={session} onAdd={() => open('add')} />}
       </Wallpaper>
 
-      {callChat !== null && !covered && <CallPanel chat={callChat} state={call} session={session} />}
+      {(callChat !== null || hosting) && !covered && (
+        <CallPanel chat={callChat} chats={chats} state={call} session={session} behind={dialog === 'add'} onAdd={() => open('add')} />
+      )}
+      {call.offer !== null && offerChat !== null && <CallOffer chat={offerChat} offer={call.offer} session={session} />}
 
       {menu && (
         <MainMenu
@@ -127,6 +148,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           onClose={closeMenu}
           onNew={() => open('new')}
           onJoin={() => open('join')}
+          onGather={revoked || calling ? null : () => open('gather')}
           onName={() => open('name')}
           onDevices={() => open('devices')}
           onPasscode={() => open('passcode')}
@@ -141,6 +163,16 @@ export function MessengerPage({ info }: { info: AppInfo }) {
             setDialog(null)
             openChat(id)
           }}
+        />
+      )}
+      {(dialog === 'gather' || dialog === 'add') && (
+        <GatherDialog
+          chats={chats}
+          present={present}
+          adding={dialog === 'add'}
+          losesVideo={hasVideo(call)}
+          onGather={session.gather}
+          onClose={closeDialog}
         />
       )}
       {dialog === 'name' && <RenameSelfDialog name={profile === null ? '' : profile.name} onClose={closeDialog} />}

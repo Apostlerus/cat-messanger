@@ -1,0 +1,7 @@
+.root {
+  padding-block: var(--space-s);
+}
+
+.text {
+  flex: 1;
+}

@@ -210,3 +210,21 @@ export const SettingsIcon = ({ size }: Props) => (
     <circle cx="9" cy="16" r="2.5" />
   </Icon>
 )
+
+// Несколько человек: групповой звонок
+export const GroupIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="9" cy="8.5" r="3.3" />
+    <path d="M3 19c.3-3.4 2.7-5.3 6-5.3s5.7 1.9 6 5.3" />
+    <path d="M15.4 5.6a3.1 3.1 0 0 1 0 5.8M17.6 14.3c2 .7 3.2 2.3 3.4 4.7" />
+  </Icon>
+)
+
+// Человек с плюсом: позвать ещё кого-то
+export const AddPersonIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="10" cy="8.5" r="3.5" />
+    <path d="M3.5 19.5c.3-3.7 2.9-5.7 6.5-5.7 1.2 0 2.3.2 3.2.7" />
+    <path d="M18 13.5v6M15 16.5h6" />
+  </Icon>
+)

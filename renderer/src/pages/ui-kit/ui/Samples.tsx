@@ -13,6 +13,7 @@ import {
   CameraOffIcon,
   Card,
   CheckIcon,
+  CheckItem,
   Choice,
   Clickable,
   CloseIcon,
@@ -61,6 +62,8 @@ import {
   Select,
   SendIcon,
   SettingsIcon,
+  GroupIcon,
+  AddPersonIcon,
   SmileIcon,
   Stage,
   Switch,
@@ -100,6 +103,8 @@ const ICONS: [string, ReactNode][] = [
   ['InfoIcon', <InfoIcon />],
   ['PencilIcon', <PencilIcon />],
   ['PhoneIcon', <PhoneIcon />],
+  ['GroupIcon', <GroupIcon />],
+  ['AddPersonIcon', <AddPersonIcon />],
   ['HangUpIcon', <HangUpIcon />],
   ['MicIcon', <MicIcon />],
   ['MicOffIcon', <MicOffIcon />],
@@ -303,7 +308,19 @@ export function Samples() {
           <Avatar seed={null} name="" />
           <Avatar seed="carol" name="Вера Н" size={64} />
           <Avatar seed="dave" name="Глеб" size={32} />
+          <Avatar seed="alice" name="Алиса Кузнецова" size={32} active />
         </Row>
+      </Sample>
+
+      <Sample name="CheckItem">
+        <CheckItem
+          leading={<Avatar seed="alice" name="Алиса Кузнецова" size={36} />}
+          label="Алиса Кузнецова"
+          hint="на связи"
+          checked={checked}
+          onChange={setChecked}
+        />
+        <CheckItem leading={<Avatar seed="bob" name="Борис" size={36} />} label="Борис" hint="выбрать нельзя" checked={false} disabled onChange={() => {}} />
       </Sample>
 
       <Sample name="ListItem">

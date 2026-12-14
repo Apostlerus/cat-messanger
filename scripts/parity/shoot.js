@@ -80,6 +80,8 @@ function rpc(state, method, params) {
     return { mime: 'image/png', data: pictureData(entry.image.width, entry.image.height) }
   }
   if (method === 'call.state') return state.call
+  if (method === 'call.going') return state.going
+  if (method === 'call.reach') return state.reach
   if (method.startsWith('call.')) return null // дальше звонок ведут события сцены
   if (method === 'devices.list') return state.devices
   if (method === 'devices.attest') return state.attestResponse

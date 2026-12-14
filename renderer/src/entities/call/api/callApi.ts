@@ -1,5 +1,5 @@
 import { request } from '@/shared/api'
-import { type CallInfo, type CallSignal } from '../model/types'
+import { type CallInfo, type CallSignal, type GoingCall, type Reach } from '../model/types'
 
 // Нынешний звонок. null — никто не звонит
 export const fetchCall = () => request<CallInfo | null>('call.state')
@@ -13,5 +13,23 @@ export const acceptCall = (call: string) => request<CallInfo>('call.accept', { c
 // reason: failed — звук не пошёл, lost — связь оборвалась
 export const endCall = (call: string, reason: 'hangup' | 'failed' | 'lost' = 'hangup') => request<null>('call.end', { call, reason })
 
-// Сообщение окну собеседника
-export const sendSignal = (call: string, data: CallSignal) => request<null>('call.signal', { call, data })
+// Собрать групповой звонок или позвать людей этих чатов в тот, что уже идёт. Разговор вдвоём станет групповым
+export const gatherCall = (chats: string[]) => request<CallInfo>('call.gather', { chats })
+
+// Убрать одного из группового звонка, который собрали мы. removed — так решил организатор, вернуться нельзя;
+// failed и lost — звук не пошёл или пропал, человек может войти снова
+export const releaseMember = (call: string, member: number, reason: 'removed' | 'failed' | 'lost') =>
+  request<null>('call.end', { call, reason, member })
+
+// Войти в групповой звонок, который идёт без нас
+export const joinCall = (call: string) => request<CallInfo>('call.join', { call })
+
+export const fetchGoing = () => request<GoingCall[]>('call.going')
+
+// Кого из собеседников можно позвать. Тех, с кем чат ещё не готов, в ответе нет
+export const fetchReach = () => request<Reach[]>('call.reach')
+
+// Сообщение окну собеседника. В групповом звонке member — кому из участников, если собрали его мы.
+// latest — важно только последнее такое сообщение: без связи прежние копиться не будут
+export const sendSignal = (call: string, data: CallSignal, { member = 0, latest = false } = {}) =>
+  request<null>('call.signal', { call, data, member, latest })

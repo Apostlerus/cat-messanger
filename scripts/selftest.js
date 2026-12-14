@@ -19,7 +19,10 @@
 // не выводится ничего. Что звук и видео дошли, видно по замерам WebRTC на другом конце. Качество и путь
 // между разными сетями здесь не проверяются.
 //
+// Проход 3, четыре экземпляра: групповой звонок, см. scripts/selftest-group.js.
+//
 // Запуск: npm run selftest
+//   npm run selftest -- group   только групповой звонок;
 //   по умолчанию экземпляры ищут друг друга через свои, местные узлы DHT: интернет не нужен;
 //   npm run selftest -- --public   через общую сеть Holepunch, как в обычной работе.
 require('../core/guard')
@@ -31,16 +34,19 @@ const crypto = require('crypto')
 const createTestnet = require('hyperdht/testnet')
 const { encodeAddress } = require('../core/codec')
 const { createReport, sleep } = require('../test/helpers')
+const groupPass = require('./selftest-group')
 
 const ROOT = path.join(__dirname, '..')
 const DATA = path.join(ROOT, '.data')
 const SHOTS = path.join(DATA, 'selftest')
-const TIMEOUT = 600000
+const TIMEOUT = 900000
 // Порог опоздания для самопроверки: две секунды вместо минуты, чтобы не ждать
 const LATE_MS = 2000
 // Порог молчания своего устройства во втором проходе: секунды вместо 14 дней
 const SILENT_MS = 12000
 const usePublic = process.argv.includes('--public')
+// Только групповой звонок, без первых двух проходов
+const onlyGroup = process.argv.includes('group')
 
 const q = (testId) => `document.querySelector('[data-testid="${testId}"]')`
 const sel = (selector) => `document.querySelector(${JSON.stringify(selector)})`
@@ -526,7 +532,7 @@ async function main() {
   const report = createReport('Самопроверка приложения: чат на двоих, имена, второе устройство, отзыв')
 
   // Каждый прогон начинается с чистых данных: личности создаются заново
-  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'selftest']) {
+  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', ...groupPass.NAMES.map((name) => 'app-selftest-' + name), 'selftest']) {
     fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
   }
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -560,6 +566,33 @@ async function main() {
     await instance.ready
     await instance.click('setup-create')
     return instance.booted
+  }
+
+  // Проход 3: четыре человека (scripts/selftest-group.js)
+  const runGroup = async () => {
+    const earlier = errors.length
+    await groupPass({ report, launch, create, stop, spy: SPY, q, chatItem })
+    const own = errors.slice(earlier)
+    report.check('ошибок в окнах не было', own.length === 0, own.slice(0, 3).join(' | '))
+  }
+
+  const fail = (err) => {
+    report.check('сценарий дошёл до конца', false, err.message)
+    for (const instance of running) {
+      const tail = instance.lines.join('').trim().split('\n').slice(-6)
+      for (const line of tail) report.note(instance.name + ': ' + line)
+      instance.child.kill()
+    }
+  }
+  const finish = async () => {
+    clearTimeout(killer)
+    if (testnet !== null) await testnet.destroy()
+    process.exit(report.finish() === 0 ? 0 : 1)
+  }
+
+  if (onlyGroup) {
+    await runGroup().catch(fail)
+    return finish()
   }
 
   try {
@@ -2542,19 +2575,13 @@ async function main() {
     report.step('19. Окна второго прохода')
     const secondPassErrors = errors.slice(firstPassErrors)
     report.check('ошибок в окнах не было', secondPassErrors.length === 0, secondPassErrors.slice(0, 3).join(' | '))
+
+    await runGroup()
     report.note('снимки окон: ' + SHOTS)
   } catch (err) {
-    report.check('сценарий дошёл до конца', false, err.message)
-    for (const instance of running) {
-      const tail = instance.lines.join('').trim().split('\n').slice(-6)
-      for (const line of tail) report.note(instance.name + ': ' + line)
-      instance.child.kill()
-    }
+    fail(err)
   }
-
-  clearTimeout(killer)
-  if (testnet !== null) await testnet.destroy()
-  process.exit(report.finish() === 0 ? 0 : 1)
+  await finish()
 }
 
 main().catch((err) => {

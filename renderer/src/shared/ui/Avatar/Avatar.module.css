@@ -8,3 +8,10 @@
   line-height: 1;
   user-select: none;
 }
+
+/* Кольцо снаружи кружка: размер строки от него не меняется */
+.active {
+  box-shadow:
+    0 0 0 2px var(--color-bg),
+    0 0 0 4px var(--color-accent);
+}

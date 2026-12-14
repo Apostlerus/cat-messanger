@@ -11,6 +11,7 @@ import { useFeed } from '../model/useFeed'
 import { useStickToBottom } from '../model/useStickToBottom'
 import { ChatHeader } from './ChatHeader'
 import { Feed } from './Feed'
+import { GoingNotice } from './GoingNotice'
 import { InviteBanner } from './InviteBanner'
 import { KeyNotice } from './KeyNotice'
 import s from './ChatView.module.css'
@@ -24,11 +25,13 @@ interface Props {
   // На месте переписки сейчас видео звонка: её не видно, и прочитанной она не становится
   covered: boolean
   onCall: (video: boolean) => void
+  // Собеседник собрал групповой звонок, и он идёт без нас: войти в него. null — такого нет
+  onJoin: (() => void) | null
 }
 
 // Открытый чат: шапка, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
 // текст, смайлики, стикеры, картинка, отправка и отметка «прочитано»
-export function ChatView({ chat, revoked, calling, covered, onCall }: Props) {
+export function ChatView({ chat, revoked, calling, covered, onCall, onJoin }: Props) {
   // Отказ ядра или подготовки картинки: одна строка над полем ввода на всё, что в чате может не получиться
   const [error, setError] = useState<string | null>(null)
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
@@ -96,6 +99,8 @@ export function ChatView({ chat, revoked, calling, covered, onCall }: Props) {
 
       {canWrite && !chat.peerJoined && <InviteBanner chat={chat} />}
       {canWrite && (chat.moving || chat.peerBehind) && <KeyNotice key={String(chat.moving)} moving={chat.moving} />}
+
+      {onJoin !== null && <GoingNotice onJoin={onJoin} />}
 
       <Feed
         chatId={chat.id}

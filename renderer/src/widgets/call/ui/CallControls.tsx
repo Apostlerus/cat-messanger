@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react'
 import { type CallSession, type CallSessionState } from '@/features/call'
-import { CameraIcon, CameraOffIcon, cx, HangUpIcon, IconButton, MicIcon, MicOffIcon, PhoneIcon } from '@/shared/ui'
+import { AddPersonIcon, CameraIcon, CameraOffIcon, cx, HangUpIcon, IconButton, MicIcon, MicOffIcon, PhoneIcon } from '@/shared/ui'
 import s from './CallControls.module.css'
 
 interface Props {
@@ -8,19 +8,24 @@ interface Props {
   session: CallSession
   // Кнопки стоят поверх видео
   onVideo?: boolean
+  // Позвать в разговор ещё людей
+  onAdd: () => void
   // Ещё кнопки, перед «Завершить»
   children?: ReactNode
   className?: string
 }
 
 // Кнопки идущего звонка: микрофон, камера, завершить; у входящего — отклонить и ответить.
-// Отвечают голосом или, если звонят с видео, с видео: сама камера не включается никогда
-export function CallControls({ state, session, onVideo = false, children, className }: Props) {
+// Отвечают голосом или, если звонят с видео, с видео: сама камера не включается никогда.
+// В групповом звонке камеры нет, а людей добавляет только тот, кто его собрал
+export function CallControls({ state, session, onVideo = false, onAdd, children, className }: Props) {
   const { call, opening, muted, camera, canVideo } = state
   const stage = call === null ? null : call.stage
   const incoming = stage === 'incoming'
   const withVideo = call !== null && call.video
   const idle = onVideo ? 'scrim' : 'neutral'
+  const group = call === null ? null : call.group
+  const hosting = group !== null && group.host
   return (
     <div className={cx(s.root, className)}>
       {stage === 'active' && (
@@ -36,7 +41,7 @@ export function CallControls({ state, session, onVideo = false, children, classN
           {muted ? <MicOffIcon /> : <MicIcon />}
         </IconButton>
       )}
-      {stage !== null && !incoming && (
+      {stage !== null && !incoming && group === null && (
         <IconButton
           label={canVideo === false ? 'У собеседника старая версия Kot, видео она не умеет' : camera.on ? 'Выключить камеру' : 'Включить камеру'}
           tone={camera.on ? 'accent' : idle}
@@ -50,8 +55,21 @@ export function CallControls({ state, session, onVideo = false, children, classN
           {camera.on ? <CameraIcon /> : <CameraOffIcon />}
         </IconButton>
       )}
+      {call !== null && (hosting || (stage === 'active' && group === null)) && (
+        <IconButton
+          label={hosting || call.canGroup ? 'Добавить людей' : 'У собеседника старая версия Kot, групповых звонков она не умеет'}
+          tone={idle}
+          filled
+          size="l"
+          data-testid="call-add"
+          disabled={!hosting && !call.canGroup}
+          onClick={onAdd}
+        >
+          <AddPersonIcon />
+        </IconButton>
+      )}
       {children}
-      <IconButton label={incoming ? 'Отклонить' : 'Завершить'} tone="danger" size="l" data-testid="call-end" onClick={session.end}>
+      <IconButton label={incoming ? 'Отклонить' : hosting ? 'Завершить для всех' : group !== null ? 'Выйти из звонка' : 'Завершить'} tone="danger" size="l" data-testid="call-end" onClick={session.end}>
         <HangUpIcon />
       </IconButton>
       {incoming && (

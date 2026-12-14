@@ -35,7 +35,7 @@ function preferH264(video: RTCRtpTransceiver) {
   video.setCodecPreferences([...codecs.filter(isH264), ...codecs.filter((codec) => !isH264(codec))])
 }
 
-interface Options {
+export interface LineOptions {
   // Сообщение, которое надо передать окну собеседника
   onSignal: (data: CallSignal) => void
   // talking — звук идёт; lost — пропал, браузер ищет путь заново; failed — путь не найден
@@ -44,6 +44,8 @@ interface Options {
   onVideo: (possible: boolean) => void
   // Картинка собеседника; null — его камера выключена
   onPicture: (stream: MediaStream | null) => void
+  // Пришёл голос собеседника. В колонки он уже идёт, здесь — для того, кто сводит голоса
+  onVoice: (stream: MediaStream) => void
 }
 
 // Звук и видео одного разговора: свой микрофон и своя камера собеседнику, его голос — в колонки, его картинка —
@@ -57,6 +59,8 @@ export class MediaLine {
   private readonly connection = new RTCPeerConnection({ iceServers: ICE_SERVERS })
   private readonly speaker = new Audio()
   private readonly audio: RTCRtpSender
+  // Голос собеседника, как он пришёл; null — ещё не пришёл
+  voice: MediaStream | null = null
   // Место под видео; null — ещё не договорились или собеседник видео не умеет
   private video: RTCRtpSender | null = null
   private picture: MediaStream | null = null
@@ -67,27 +71,29 @@ export class MediaLine {
   constructor(
     private readonly mic: MediaStream,
     private camera: MediaStreamTrack | null,
-    private readonly options: Options
+    private options: LineOptions
   ) {
     const { connection, speaker } = this
     this.audio = connection.addTrack(mic.getAudioTracks()[0], mic)
     connection.onicecandidate = ({ candidate }) => {
-      if (candidate !== null) options.onSignal({ type: 'ice', candidate: candidate.toJSON() })
+      if (candidate !== null) this.options.onSignal({ type: 'ice', candidate: candidate.toJSON() })
     }
     connection.ontrack = ({ track }) => {
       if (track.kind === 'video') {
         this.picture = new MediaStream([track])
         return
       }
-      speaker.srcObject = new MediaStream([track])
+      this.voice = new MediaStream([track])
+      speaker.srcObject = this.voice
       speaker.play().catch(() => {})
+      this.options.onVoice(this.voice)
     }
     connection.onconnectionstatechange = () => {
       if (this.closed) return
       const state = connection.connectionState
-      if (state === 'connected') options.onState('talking')
-      else if (state === 'disconnected') options.onState('lost')
-      else if (state === 'failed') options.onState('failed')
+      if (state === 'connected') this.options.onState('talking')
+      else if (state === 'disconnected') this.options.onState('lost')
+      else if (state === 'failed') this.options.onState('failed')
     }
   }
 
@@ -101,11 +107,18 @@ export class MediaLine {
     })
   }
 
+  // Теперь об этом разговоре рассказывать другому: разговор вдвоём стал групповым
+  handTo(options: LineOptions) {
+    this.options = options
+  }
+
   // Сообщение окна собеседника
   take(data: CallSignal) {
     this.run(async () => {
-      if (data.type === 'ice') await this.connection.addIceCandidate(data.candidate)
-      else if (data.type === 'camera') this.options.onPicture(data.on === true ? this.picture : null)
+      if (data.type === 'ice') {
+        // Адрес без описания мог остаться только от прошлого входа в групповой звонок
+        if (this.connection.remoteDescription !== null) await this.connection.addIceCandidate(data.candidate)
+      } else if (data.type === 'camera') this.options.onPicture(data.on === true ? this.picture : null)
       else if (data.type === 'offer') await this.answer(data.sdp)
       else if (data.type === 'answer') {
         await this.connection.setRemoteDescription({ type: 'answer', sdp: withShortFrames(data.sdp) })

@@ -93,6 +93,7 @@ const api = {
     // Звонок: его ход и сообщения окна собеседника. Порядок важен, поэтому без пачек
     messenger.on('call', (data) => emit('call', data))
     messenger.on('signal', (data) => emit('signal', data))
+    messenger.on('going', (data) => emit('going', data))
     messenger.on('warning', (text) => emit('warning', { text }))
     messenger.on('update', (data) => emit('update', data))
     try {
@@ -140,8 +141,13 @@ const api = {
   'call.state': () => core().calls.state(),
   'call.start': ({ id, video }) => core().calls.start(id, video === true),
   'call.accept': ({ call }) => core().calls.accept(call),
-  'call.end': ({ call, reason }) => core().calls.end(call, reason),
-  'call.signal': ({ call, data }) => core().calls.signal(call, data),
+  'call.end': ({ call, reason, member = null }) => core().calls.end(call, reason, member),
+  'call.signal': ({ call, data, member, latest }) => core().calls.signal(call, data, member, latest === true),
+  // Групповой звонок (core/group.js)
+  'call.gather': ({ chats }) => core().calls.gather(chats),
+  'call.join': ({ call }) => core().calls.join(call),
+  'call.going': () => core().calls.underway(),
+  'call.reach': () => core().calls.reach(),
   'devices.list': () => core().listDevices(),
   'devices.attest': ({ request }) => core().attestDevice(request),
   // own и others — устройства, подключённые через отзываемое: какие человек подтвердил как свои и какие нет

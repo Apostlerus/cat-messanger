@@ -12,6 +12,7 @@ export { Avatar } from './Avatar/Avatar'
 export { Badge, Counter } from './Badge/Badge'
 export { Bubble, BubbleMeta, BubbleText } from './Bubble/Bubble'
 export { Button, Choice, type ButtonProps } from './Button/Button'
+export { CheckItem } from './CheckItem/CheckItem'
 export { Clickable, TileButton } from './Clickable/Clickable'
 export { Dialog, DialogActions } from './Dialog/Dialog'
 export { Drawer, MenuItem, MenuMark } from './Drawer/Drawer'
@@ -52,5 +53,7 @@ export {
   CameraOffIcon,
   ExpandIcon,
   CollapseIcon,
-  SettingsIcon
+  SettingsIcon,
+  GroupIcon,
+  AddPersonIcon
 } from './icons'

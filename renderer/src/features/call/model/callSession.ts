@@ -1,14 +1,32 @@
-import { acceptCall, endCall, fetchCall, sendSignal, startCall, type CallInfo, type CallReason, type CallSignal } from '@/entities/call'
+import {
+  acceptCall,
+  endCall,
+  fetchCall,
+  fetchGoing,
+  gatherCall,
+  joinCall,
+  releaseMember,
+  sendSignal,
+  startCall,
+  type CallInfo,
+  type CallReason,
+  type CallSignal,
+  type GoingCall,
+  type Voices
+} from '@/entities/call'
 import { onCoreEvent } from '@/shared/api'
 import { CallCamera, type CameraView } from '../lib/callCamera'
 import { CallMicrophone, type MicrophoneView } from '../lib/callMicrophone'
+import { GroupHub, type MemberLine } from '../lib/groupHub'
 import { MediaLine } from '../lib/mediaLine'
 import { playRingtone, type Ringtone } from '../lib/ringtone'
 
 // Что окно знает о звонке
 export interface CallSessionState {
-  // Чат, в котором звонят; null — звонка нет и показывать нечего
+  // Чат, в котором звонят; null — звонка нет и показывать нечего или это групповой, который собрали мы
   chatId: string | null
+  // Групповой звонок собираем мы
+  hosting: boolean
   // Звонок, как его ведёт ядро. null, пока он не начат: включается микрофон или начать не получилось
   call: CallInfo | null
   // Включается микрофон, а за ним, если звонят с видео, камера
@@ -31,14 +49,25 @@ export interface CallSessionState {
   canVideo: boolean | null
   // Показывать видео крупно, на месте переписки. Нет — маленьким, на плашке
   wide: boolean
+  // Групповой звонок: кто сейчас говорит и у кого выключен микрофон
+  voices: Voices
+  // То же у организатора: как идёт звук с каждым участником
+  lines: Record<number, MemberLine>
+  // Разговор с видео стал групповым, и камеры выключились
+  videoDropped: boolean
+  // Групповые звонки, которые идут без нас
+  going: GoingCall[]
+  // Тот из них, в который стоит предложить войти; null — такого нет или уже предлагали
+  offer: GoingCall | null
 }
 
 // Есть ли что показать
 export const hasVideo = ({ camera, picture }: CallSessionState) => camera.on || picture !== null
 
-// Всё, кроме микрофона и камеры: списки устройств от звонка к звонку остаются
-const IDLE: Omit<CallSessionState, 'mic' | 'camera'> = {
+// Всё, что кончается вместе со звонком. Списки микрофонов и камер остаются, а чужие звонки от нашего не зависят
+const IDLE: Omit<CallSessionState, 'mic' | 'camera' | 'going' | 'offer'> = {
   chatId: null,
+  hosting: false,
   call: null,
   opening: false,
   line: 'none',
@@ -48,19 +77,24 @@ const IDLE: Omit<CallSessionState, 'mic' | 'camera'> = {
   error: null,
   picture: null,
   canVideo: null,
-  wide: false
+  wide: false,
+  voices: { speaking: [], muted: [] },
+  lines: {},
+  videoDropped: false
 }
 
 // Сколько ждать звука после ответа. Прямой путь либо находится за секунды, либо не находится вовсе
 const CONNECT_TIME = 30000
-const LOST_MIC = 'Микрофон отключился: собеседник вас не слышит'
+const LOST_MIC = 'Микрофон отключился: вас не слышно'
 const LOST_CAMERA = 'Камера отключилась: собеседник вас не видит'
 // Сколько показывать итог звонка
 const RESULT_TIME = 4000
+// Список номеров из сообщения чужого окна: там может оказаться что угодно
+const numbers = (list: unknown) => (Array.isArray(list) ? list.filter((one) => Number.isInteger(one)) : [])
 // Человек сам так решил, здесь или на другом своём устройстве: показывать нечего
 const SILENT: CallReason[] = ['cancelled', 'elsewhere']
 // Итог, который человек мог не увидеть или должен прочесть: остаётся, пока его не закроют
-const KEPT: CallReason[] = ['missed', 'failed', 'lost']
+const KEPT: CallReason[] = ['missed', 'failed', 'lost', 'nobody', 'removed', 'full']
 
 // Звонок в окне. Кто кому звонит, решает ядро; здесь микрофон, камера, звук и видео, мелодия и то, что показать.
 //
@@ -69,10 +103,15 @@ const KEPT: CallReason[] = ['missed', 'failed', 'lost']
 //
 // Камеру включает только сам человек: позвонил с видео, ответил с видео или нажал на кнопку посреди разговора.
 // Видео крупно тоже открывается от его действия. Камера собеседника посреди голосового звонка появляется на плашке:
-// переписку, которую сейчас читают, она не закрывает
+// переписку, которую сейчас читают, она не закрывает.
+//
+// Групповой звонок для участника устроен так же, как разговор вдвоём: одно соединение, с организатором.
+// У организатора соединений много, и голоса он сводит сам (GroupHub)
 export class CallSession {
   private state: CallSessionState = {
     ...IDLE,
+    going: [],
+    offer: null,
     mic: { devices: [], current: '', on: false, silent: false },
     camera: { devices: [], current: '', on: false, opening: false, failed: false, stream: null }
   }
@@ -80,6 +119,7 @@ export class CallSession {
   private readonly mic = new CallMicrophone({
     onView: (mic) => this.set({ mic }),
     onReplace: async (track) => {
+      if (this.hub !== null) this.hub.setMicrophone(new MediaStream([track]))
       if (this.line !== null) await this.line.setMicrophone(track)
     },
     onLost: (lost) => {
@@ -95,6 +135,9 @@ export class CallSession {
     onLost: () => this.set({ error: LOST_CAMERA })
   })
   private line: MediaLine | null = null
+  private hub: GroupHub | null = null
+  // В какие звонки больше не звать: человек их уже видел на экране и закрыл
+  private readonly hushed = new Set<string>()
   private tune: { kind: Ringtone; stop: () => void } | null = null
   private timer: number | undefined
   // Номер попытки включить микрофон. Если за время ожидания всё отменилось, номер уже другой
@@ -115,8 +158,13 @@ export class CallSession {
     const offCameras = this.camera.attach()
     const offCore = onCoreEvent((message) => {
       if (message.event === 'call') this.onCall(message.data as CallInfo)
-      else if (message.event === 'signal') this.onSignal(message.data as { call: string; data: CallSignal })
+      else if (message.event === 'signal') this.onSignal(message.data as { call: string; member: number; data: CallSignal })
+      else if (message.event === 'going') this.set({ going: message.data as GoingCall[] })
     })
+    fetchGoing().then(
+      (going) => this.set({ going }),
+      () => {}
+    )
     // Звонить могли начать раньше, чем открылось окно
     fetchCall().then(
       (call) => {
@@ -138,18 +186,42 @@ export class CallSession {
   // Позвонить, голосом или с видео. Не включилась камера — не звоним: человек хотел видео, пусть решит сам
   readonly start = async (chatId: string, video: boolean) => {
     if (this.state.opening || (this.state.call !== null && this.state.call.stage !== 'ended')) return
-    this.release()
-    const attempt = this.attempt
-    this.set({ ...IDLE, chatId, opening: true, wide: video })
-    try {
-      await this.open(video)
-      if (attempt !== this.attempt) return
-      const call = await startCall(chatId, video)
-      // Передумали, пока ядро отвечало
-      if (attempt !== this.attempt) endCall(call.id).catch(() => {})
-    } catch (err) {
-      if (attempt === this.attempt) this.fail(err as Error)
+    await this.begin({ chatId, wide: video }, () => startCall(chatId, video), video)
+  }
+
+  // Собрать групповой звонок, а если разговор уже идёт — позвать в него ещё людей. Отказ показывает тот, кто зовёт:
+  // звонок, который идёт, от него не меняется
+  readonly gather = async (chatIds: string[]) => {
+    const { call, opening } = this.state
+    if (call !== null && call.stage !== 'ended') {
+      await gatherCall(chatIds)
+      return
     }
+    if (opening) return
+    await this.begin({ hosting: true }, () => gatherCall(chatIds))
+  }
+
+  // Войти в групповой звонок, который идёт без нас
+  readonly join = async ({ call, chatId }: GoingCall) => {
+    if (this.state.opening || (this.state.call !== null && this.state.call.stage !== 'ended')) return
+    await this.begin({ chatId }, () => joinCall(call))
+  }
+
+  // Убрать человека из группового звонка или перестать его звать
+  readonly remove = (member: number) => {
+    const { call } = this.state
+    if (call !== null) this.attemptTo(() => releaseMember(call.id, member, 'removed').then(() => {}))
+  }
+
+  // Позвать ещё раз того, кто не ответил или вышел
+  readonly callAgain = (chatId: string) => {
+    this.attemptTo(() => this.gather([chatId]))
+  }
+
+  // Больше не предлагать войти в этот звонок. Войти всё равно можно: из чата с организатором
+  readonly declineOffer = () => {
+    if (this.state.offer !== null) this.hushed.add(this.state.offer.call)
+    this.set({})
   }
 
   // Ответить на входящий, голосом или с видео
@@ -178,6 +250,7 @@ export class CallSession {
 
   // Убрать с экрана
   readonly dismiss = () => {
+    if (this.state.call !== null) this.hushed.add(this.state.call.id)
     this.release()
     this.set(IDLE)
   }
@@ -188,6 +261,8 @@ export class CallSession {
     const muted = !this.state.muted
     this.mic.mute(muted)
     this.set({ muted })
+    if (this.hub !== null) this.hub.mute(muted)
+    else this.tellMic()
   }
 
   // Выключить камеру или включить: до ответа на свой звонок и в разговоре
@@ -195,6 +270,7 @@ export class CallSession {
     const { call, camera, canVideo } = this.state
     if (camera.on) return this.camera.close()
     if (call === null || call.stage === 'incoming' || call.stage === 'ended' || camera.opening || canVideo === false) return
+    if (call.group !== null) return
     this.attemptTo(async () => {
       if (await this.camera.open()) this.set({ wide: true })
     })
@@ -228,20 +304,92 @@ export class CallSession {
       return
     }
 
-    const fresh = before === null || before.id !== call.id
+    // В групповой звонок могут позвать снова, и номер у него тот же
+    const fresh = before === null || before.id !== call.id || before.stage === 'ended'
     // Прежний звонок ещё на экране, а начался новый
     if (fresh) window.clearTimeout(this.timer)
-    this.set({ ...(fresh ? { ...IDLE, opening: this.state.opening, wide: this.state.wide } : {}), chatId: call.chatId, call })
+    this.set({ ...(fresh ? { ...IDLE, opening: this.state.opening, wide: this.state.wide } : {}), chatId: call.chatId, hosting: call.group !== null && call.group.host, call })
     if (call.stage !== 'incoming') this.set({ opening: false })
     this.ring(call.stage === 'incoming' ? 'incoming' : call.stage === 'ringing' ? 'outgoing' : null)
-    if (call.stage === 'active' && this.line === null) this.connect(call)
+    const grouped = call.group !== null && call.stage === 'active' && (fresh || before.group === null)
+    if (grouped) this.dropVideo()
+    if (call.group !== null && call.group.host) this.host(call)
+    else if (call.stage === 'active' && this.line === null) this.connect(call)
+    // Организатор про наш выключенный микрофон ещё не знает
+    if (grouped && this.state.muted) this.tellMic()
   }
 
-  private onSignal({ call, data }: { call: string; data: CallSignal }) {
-    if (this.line !== null && this.state.call !== null && this.state.call.id === call) this.line.take(data)
+  private onSignal({ call, member, data }: { call: string; member: number; data: CallSignal }) {
+    if (this.state.call === null || this.state.call.id !== call) return
+    if (this.hub !== null) this.hub.take(member, data)
+    else if (data.type === 'voices') this.set({ voices: { speaking: numbers(data.speaking), muted: numbers(data.muted) } })
+    else if (this.line !== null) this.line.take(data)
   }
 
   // ---------------------------------------------------------------- звук и видео
+
+  // Включить, что нужно для звонка, и начать его. Передумали, пока ядро отвечало, — отменяем
+  private async begin(show: Partial<CallSessionState>, start: () => Promise<CallInfo>, video = false) {
+    this.release()
+    const attempt = this.attempt
+    this.set({ ...IDLE, ...show, opening: true })
+    try {
+      await this.open(video)
+      if (attempt !== this.attempt) return
+      const call = await start()
+      if (attempt !== this.attempt) endCall(call.id).catch(() => {})
+    } catch (err) {
+      if (attempt === this.attempt) this.fail(err as Error)
+    }
+  }
+
+  // Звук группового звонка, который собрали мы. Разговор вдвоём, из которого он вырос, не прерывается
+  private host(call: CallInfo) {
+    const { group } = call
+    if (group === null) return
+    if (this.mic.stream === null) {
+      endCall(call.id, 'failed').catch(this.dismiss)
+      return
+    }
+    if (this.hub === null) {
+      this.hub = new GroupHub(this.mic.stream, CONNECT_TIME, {
+        onSignal: (n, data, latest) => sendSignal(call.id, data, { member: n, latest }).catch(() => {}),
+        onLines: (lines) => this.onLines(lines),
+        onVoices: (voices) => this.set({ voices }),
+        onLost: (n, reason) => releaseMember(call.id, n, reason).catch(() => {})
+      })
+      this.hub.mute(this.state.muted)
+      const peer = group.members.find(({ me }) => !me)
+      if (this.line !== null && peer !== undefined) {
+        window.clearTimeout(this.timer)
+        const { line } = this.state
+        this.hub.adopt(peer.n, peer.session, this.line, line === 'none' ? 'connecting' : line)
+        this.line = null
+      }
+    }
+    this.hub.sync(group.members)
+  }
+
+  // Звонок у организатора держится, пока на связи хоть кто-то
+  private onLines(lines: Record<number, MemberLine>) {
+    const states = Object.values(lines)
+    const line = states.includes('talking') ? 'talking' : states.includes('lost') ? 'lost' : states.length > 0 ? 'connecting' : 'none'
+    this.set({ lines, line, since: this.state.since ?? (line === 'talking' ? Date.now() : null) })
+  }
+
+  // В групповом звонке пока только голос: если разговор шёл с видео, камеры выключаются, и окно это объясняет
+  private dropVideo() {
+    const seen = hasVideo(this.state) || this.state.camera.opening
+    this.camera.close()
+    this.set({ picture: null, wide: false, videoDropped: seen })
+  }
+
+  // Участник говорит организатору, включён ли у него микрофон: по звуку это от тишины не отличить
+  private tellMic() {
+    const { call, muted } = this.state
+    if (call === null || call.group === null || call.group.host || call.stage !== 'active') return
+    sendSignal(call.id, { type: 'mic', on: !muted }, { latest: true }).catch(() => {})
+  }
 
   private async open(video: boolean) {
     const { attempt } = this
@@ -262,18 +410,24 @@ export class CallSession {
         if (line === this.line) this.onLine(call, state)
       },
       onVideo: (canVideo) => {
-        if (line !== this.line) return
+        if (line !== this.line || this.grouped()) return
         this.set({ canVideo })
         if (!canVideo) this.camera.close()
       },
       onPicture: (picture) => {
-        if (line === this.line) this.set({ picture })
-      }
+        if (line === this.line && !this.grouped()) this.set({ picture })
+      },
+      onVoice: () => {}
     })
     this.line = line
     this.set({ line: 'connecting' })
     this.timer = window.setTimeout(() => this.onLine(call, 'failed'), CONNECT_TIME)
     if (call.outgoing) line.offer()
+  }
+
+  private grouped() {
+    const { call } = this.state
+    return call !== null && call.group !== null
   }
 
   private onLine(call: CallInfo, state: 'talking' | 'lost' | 'failed') {
@@ -318,6 +472,8 @@ export class CallSession {
     this.ring(null)
     if (this.line !== null) this.line.close()
     this.line = null
+    if (this.hub !== null) this.hub.close()
+    this.hub = null
     this.mic.close()
     this.camera.close()
   }
@@ -327,6 +483,10 @@ export class CallSession {
     this.state = { ...before, ...change }
     // Обе камеры выключились: когда картинка появится снова, место переписки она сама не займёт
     if (hasVideo(before) && !hasVideo(this.state)) this.state.wide = false
+    // Пока на экране свой звонок, в чужой не зовём
+    const { call, opening, going, error } = this.state
+    const free = call === null && !opening && error === null
+    this.state.offer = free ? (going.find((one) => !one.quiet && !this.hushed.has(one.call)) ?? null) : null
     for (const listener of this.listeners) listener()
   }
 }

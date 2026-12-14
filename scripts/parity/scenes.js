@@ -121,6 +121,13 @@ const devices = () => ({
   ]
 })
 
+// Кого можно позвать в групповой звонок: остальные чаты ещё не готовы
+const REACH = [
+  { chatId: 'c1', state: 'online' },
+  { chatId: 'c2', state: 'outdated' },
+  { chatId: 'c4', state: 'offline' }
+]
+
 // Состояние подставного ядра для одной сцены
 function base() {
   return {
@@ -135,6 +142,9 @@ function base() {
     attestResponse: PAIR_RESPONSE,
     // Звонок, который уже идёт, когда окно открылось
     call: null,
+    // Групповые звонки, которые идут без нас, и кого можно позвать в свой
+    going: [],
+    reach: REACH,
     // Код-пароль: задан ли и через сколько блокироваться самому
     lock: { enabled: false, autoLock: HOUR, choices: [0, MIN, 5 * MIN, HOUR, 5 * HOUR] },
     // Что известно о новой версии приложения
@@ -183,11 +193,28 @@ const paste = (width, height) => `
 const locked = (s) => (s.setup = { stage: 'locked', ring: null })
 const lockable = (s) => (s.lock.enabled = true)
 // Звонок: весть ядра о его ходе
-const call = (stage, more = {}) => ({ id: 'call1', chatId: 'c1', outgoing: true, stage, video: false, reason: null, at: NOON, ...more })
+const call = (stage, more = {}) => ({ id: 'call1', chatId: 'c1', outgoing: true, stage, video: false, reason: null, at: NOON, canGroup: true, group: null, ...more })
 const callEvent = (stage, more) => ({ event: { event: 'call', data: call(stage, more) } })
 const incoming = { outgoing: false }
 const video = { video: true }
 const incomingVideo = { outgoing: false, video: true }
+// Групповой звонок. Человек: номер, имя, стадия и чего у него отличается от обычного
+const person = (n, name, stage = 'active', more = {}) => ({ n, me: false, chatId: null, name, stage, reason: null, session: 1, ...more })
+const me = (n) => person(n, 'Владимир', 'active', { me: true })
+const alice = (stage, more) => person(1, 'Алиса', stage, { chatId: 'c1', ...more })
+const boris = (stage, more) => person(2, 'Борис', stage, { chatId: 'c2', ...more })
+const noname = (stage, more) => person(3, '', stage, { chatId: 'c4', ...more })
+const absent = (reason) => ['ended', { reason }]
+// Собрали мы: своего чата у звонка нет
+const hosting = (...members) => ({ chatId: null, canGroup: false, group: { host: true, members: [me(0), ...members] } })
+// Собрала Алиса, а мы участвуем
+const invited = (...members) => ({ outgoing: false, canGroup: false, group: { host: false, members: [person(0, 'Алиса', 'active', { chatId: 'c1' }), ...members] } })
+const trio = invited({ ...me(1) }, person(2, 'Борис', 'active', { chatId: 'c2' }), person(3, 'Глеб Незнакомов'), person(4, ''), person(5, 'Дарья', 'calling'))
+const ten = Array.from({ length: 9 }, (unused, index) => person(index + 1, 'Участник с длинным именем № ' + (index + 1), 'active', { chatId: 'guest' + index }))
+// Кто говорит и у кого выключен микрофон: так об этом пишет участникам окно организатора
+const voices = (speaking, muted) => ({ event: { event: 'signal', data: { call: 'call1', member: 0, data: { type: 'voices', speaking, muted } } } })
+const muteOf = (member) => ({ event: { event: 'signal', data: { call: 'call1', member, data: { type: 'mic', on: false } } } })
+const goingEvent = (quiet) => ({ event: { event: 'going', data: [{ call: 'call1', chatId: 'c1', quiet }] } })
 // Список микрофонов подставной: настоящий у каждого компьютера свой. У default подпись такая, какую даёт Chromium
 const MICS = [
   { kind: 'audioinput', deviceId: 'default', groupId: 'g1', label: 'Default - Микрофон (Realtek USB Audio) (0db0:a74b)' },
@@ -262,6 +289,20 @@ const noCamera = (name) => `
 `
 // Позвонить с видео, у собеседника звонит
 const videoCall = [withCamera, openChat(0), click('video-call-button'), `await t.wait('call-stage')`, callEvent('calling', video), callEvent('ringing', video)]
+// Собрать групповой звонок. Соединение с участниками подставное: считается, что звук пошёл сразу. Часы стоят,
+// иначе время разговора на снимках каждый раз было бы другим
+const instantLines = `
+  const now = Date.now()
+  Date.now = () => now
+  Object.defineProperty(RTCPeerConnection.prototype, 'connectionState', { get: () => 'connected' })
+  RTCPeerConnection.prototype.setLocalDescription = function () {
+    setTimeout(() => this.dispatchEvent(new Event('connectionstatechange')))
+    return new Promise(() => {})
+  }
+`
+const gather = [menu, click('gather-button'), `await t.wait('gather-person')`]
+const gathered = [silentMic, instantLines, ...gather, click('gather-person'), click('gather-submit'), `await t.wait('call-panel')`]
+const answered = (members) => [silentMic, openChat(0), callEvent('incoming', members), click('call-accept'), callEvent('active', members)]
 // Выбрать микрофон на плашке звонка и дождаться, пока он включится
 const pickMic = (id) => `
   await t.wait('call-mic')
@@ -593,6 +634,38 @@ const SCENES = [
   { name: 'video-no-camera-dark', steps: [...dark, noCamera('NotFoundError'), openChat(0), click('video-call-button')] },
   { name: 'video-camera-busy', steps: [noCamera('NotReadableError'), openChat(0), callEvent('incoming', incomingVideo), click('call-accept-video')] },
   { name: 'video-missed', steps: [openChat(0), callEvent('incoming', incomingVideo), callEvent('ended', { ...incomingVideo, reason: 'missed' })] },
+  { name: 'group-gather', steps: gather },
+  { name: 'group-gather-picked', steps: [...gather, click('gather-person'), click('gather-person', 2)] },
+  { name: 'group-gather-picked-dark', steps: [...dark, ...gather, click('gather-person'), click('gather-person', 2)] },
+  { name: 'group-gather-long-names', size: [720, 480], state: longNames, steps: gather },
+  { name: 'group-gather-empty', state: (s) => (s.reach = []), steps: [menu, click('gather-button')] },
+  { name: 'group-ringing', steps: [...gathered, callEvent('ringing', hosting(alice('ringing'), boris('calling'), noname('calling')))] },
+  { name: 'group-host', steps: [...gathered, callEvent('active', hosting(alice('active'), boris('active'), noname(...absent('no-answer')))), muteOf(2)] },
+  { name: 'group-host-dark', steps: [...dark, ...gathered, callEvent('active', hosting(alice('active'), boris('active'), noname(...absent('no-answer')))), muteOf(2)] },
+  { name: 'group-host-reasons', steps: [...gathered, callEvent('active', hosting(alice('active'), boris(...absent('outdated')), noname(...absent('lost')), person(4, 'Глеб', ...absent('busy'))))] },
+  { name: 'group-host-alone', steps: [...gathered, callEvent('active', hosting(alice('active'))), callEvent('active', hosting(alice(...absent('lost'))))] },
+  { name: 'group-host-ten', steps: [...gathered, callEvent('active', hosting(...ten))] },
+  { name: 'group-host-ten-min-size', size: [720, 480], steps: [...gathered, callEvent('active', hosting(...ten))] },
+  { name: 'group-add', steps: [...gathered, callEvent('active', hosting(alice('active'))), click('call-add'), `await t.wait('gather-person')`] },
+  { name: 'group-add-no-room', steps: [...gathered, callEvent('active', hosting(...ten)), click('call-add'), `await t.wait('gather-person')`] },
+  { name: 'group-nobody', steps: [...gathered, callEvent('calling', hosting(alice('calling'), boris('calling'))), callEvent('ended', { ...hosting(alice(...absent('declined')), boris(...absent('outdated'))), reason: 'nobody' })] },
+  { name: 'group-remove-request', steps: [...gathered, callEvent('active', hosting(alice('active'))), click('call-member-remove')] },
+  { name: 'group-incoming', steps: [openChat(1), callEvent('incoming', trio)] },
+  { name: 'group-incoming-dark', steps: [...dark, openChat(1), callEvent('incoming', trio)] },
+  { name: 'group-member', steps: [...answered(trio), voices([0, 3], [2])] },
+  { name: 'group-member-dark', steps: [...dark, ...answered(trio), voices([0, 3], [2])] },
+  { name: 'group-member-muted', steps: [...answered(trio), click('call-mute'), voices([0], [1])] },
+  { name: 'group-from-video', steps: [...videoCall, callEvent('active', video), callEvent('active', { ...video, ...trio })] },
+  { name: 'group-add-from-video', steps: [...videoCall, callEvent('active', video), click('call-add'), `await t.wait('gather-person')`] },
+  { name: 'group-add-from-call', steps: [...answered(incoming), click('call-add'), `await t.wait('gather-person')`] },
+  { name: 'group-add-old-peer', steps: answered({ ...incoming, canGroup: false }) },
+  { name: 'group-missed', steps: [openChat(1), callEvent('incoming', trio), callEvent('ended', { ...trio, reason: 'missed' }), goingEvent(false)] },
+  { name: 'group-lost', steps: [...answered(trio), callEvent('ended', { ...trio, reason: 'lost' }), goingEvent(false)] },
+  { name: 'group-removed', steps: [...answered(trio), callEvent('ended', { ...trio, reason: 'removed' })] },
+  { name: 'group-offer', state: (s) => (s.going = [{ call: 'call1', chatId: 'c1', quiet: false }]), steps: [openChat(0)] },
+  { name: 'group-offer-dark', state: (s) => (s.going = [{ call: 'call1', chatId: 'c1', quiet: false }]), steps: [...dark, openChat(0)] },
+  { name: 'group-offer-closed', steps: [openChat(0), goingEvent(false), click('call-offer-close')] },
+  { name: 'group-join-request', steps: [silentMic, openChat(0), goingEvent(true), click('going-join')] },
   { name: 'video-hang-up', steps: [...videoCall, callEvent('active', video), callEvent('ended', { ...video, reason: 'hangup' })] },
   // Экран блокировки
   { name: 'lock', state: locked },

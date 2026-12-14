@@ -1,3 +1,4 @@
+import { cx } from '../lib/cx'
 import s from './Avatar.module.css'
 
 interface Props {
@@ -6,6 +7,8 @@ interface Props {
   // Имя, из которого берутся буквы. Пустое — буквами станут два первых знака зерна
   name: string
   size?: number
+  // Обвести цветом: человек сейчас говорит
+  active?: boolean
 }
 
 // Цвет кружка зависит от зерна (в приложении это адрес): человек всегда одного цвета, как бы он ни назвался
@@ -30,11 +33,11 @@ function letters(name: string, seed: string | null): string {
 }
 
 // Кружок вместо фотографии: цвет от зерна, буквы от имени
-export function Avatar({ seed, name, size = 48 }: Props) {
+export function Avatar({ seed, name, size = 48, active = false }: Props) {
   const color = hue(seed)
   return (
     <span
-      className={s.root}
+      className={cx(s.root, active && s.active)}
       style={{
         width: size,
         height: size,

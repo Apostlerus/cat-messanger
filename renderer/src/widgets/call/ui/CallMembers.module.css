@@ -1,0 +1,25 @@
+/* Поля по бокам — место под кольцо вокруг того, кто говорит */
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s);
+  min-height: 0;
+  margin-inline: calc(-1 * var(--space-xs));
+  margin-bottom: 0;
+  padding: var(--space-xs);
+  overflow-y: auto;
+  list-style: none;
+}
+
+.member {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-s);
+  min-height: 34px;
+}
+
+.about {
+  flex: 1;
+  min-width: 0;
+}

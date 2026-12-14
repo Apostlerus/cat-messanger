@@ -1,0 +1,39 @@
+import { type CallSession } from '@/features/call'
+import { type GoingCall } from '@/entities/call'
+import { ChatAvatar, chatTitle, type ChatInfo } from '@/entities/chat'
+import { Button, CloseIcon, IconButton, Popover, Text } from '@/shared/ui'
+import s from './CallPanel.module.css'
+
+interface Props {
+  // Чат с организатором
+  chat: ChatInfo
+  offer: GoingCall
+  session: CallSession
+}
+
+// Групповой звонок идёт без нас: звонили, пока приложение было закрыто, или связь пропала. Войти можно самому
+export function CallOffer({ chat, offer, session }: Props) {
+  return (
+    <Popover className={s.root} role="region" aria-label="Идёт групповой звонок" data-testid="call-offer" data-chat-id={chat.id}>
+      <div className={s.head}>
+        <ChatAvatar chat={chat} size={44} />
+        <div className={s.about}>
+          <Text as="div" size="l" weight="bold" truncate>
+            {chatTitle(chat)}
+          </Text>
+          <Text as="div" tone="muted">
+            Идёт групповой звонок, вас ждут
+          </Text>
+        </div>
+        <IconButton label="Закрыть" size="s" data-testid="call-offer-close" onClick={session.declineOffer}>
+          <CloseIcon size={16} />
+        </IconButton>
+      </div>
+      <div className={s.action}>
+        <Button data-testid="call-offer-join" onClick={() => session.join(offer)}>
+          Войти
+        </Button>
+      </div>
+    </Popover>
+  )
+}

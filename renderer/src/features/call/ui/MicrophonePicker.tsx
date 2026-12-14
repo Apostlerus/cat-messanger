@@ -33,7 +33,7 @@ export function MicrophonePicker({ mic, level, onChoose, className }: Props) {
       {on && <Loudness level={level} />}
       {on && silent && (
         <Text as="div" tone="warning" size="s" data-testid="call-mic-silent">
-          Микрофон молчит: собеседник вас не слышит. Выберите другой или проверьте кнопку на самом микрофоне
+          Микрофон молчит: вас не слышно. Выберите другой или проверьте кнопку на самом микрофоне
         </Text>
       )}
     </div>

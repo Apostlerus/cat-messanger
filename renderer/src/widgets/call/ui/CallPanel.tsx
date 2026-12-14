@@ -1,29 +1,40 @@
 import { CameraPicker, hasVideo, MicrophonePicker, type CallSession, type CallSessionState } from '@/features/call'
 import { ChatAvatar, chatTitle, type ChatInfo } from '@/entities/chat'
-import { Clickable, CloseIcon, ErrorText, ExpandIcon, IconButton, LiveVideo, Popover, Text } from '@/shared/ui'
+import { Button, Clickable, CloseIcon, cx, ErrorText, ExpandIcon, GroupIcon, IconButton, LiveVideo, Popover, Text } from '@/shared/ui'
 import { callStatus } from '../lib/status'
 import { useNow } from '../lib/useNow'
 import { useScreenAwake } from '../lib/useScreenAwake'
 import { CallControls } from './CallControls'
+import { CallMembers } from './CallMembers'
 import s from './CallPanel.module.css'
 
 interface Props {
-  // Чат, в котором звонят
-  chat: ChatInfo
+  // Чат, в котором звонят; null — групповой звонок, который собрали мы
+  chat: ChatInfo | null
+  // Свои чаты: по ним узнаём людей в групповом звонке
+  chats: ChatInfo[]
   state: CallSessionState
   session: CallSession
+  // Открыт выбор, кого добавить: плашка уходит под него, иначе закрыла бы часть списка
+  behind: boolean
+  // Позвать в разговор ещё людей
+  onAdd: () => void
 }
 
 // Плашка звонка поверх окна: кто, что происходит и кнопки. Окно под ней работает: во время разговора
 // можно читать и писать. Если включена чья-то камера, картинка стоит здесь же, маленькой; крупно её
-// показывает CallStage
-export function CallPanel({ chat, state, session }: Props) {
+// показывает CallStage. У группового звонка здесь же список людей
+export function CallPanel({ chat, chats, state, session, behind, onAdd }: Props) {
   const { call, opening, line, since, error, mic, camera, picture, canVideo } = state
   const stage = call === null ? (opening ? 'opening' : 'refused') : call.stage
   const over = stage === 'ended' || stage === 'refused'
   // Собеседник, а пока его камера выключена — своя картинка: видно, что камера работает
   const shown = picture ?? camera.stream
   const now = useNow(since)
+  // Группа собрана нами или нас в неё позвали
+  const grouped = chat === null || (call !== null && call.group !== null)
+  // Из этого звонка вышли или в него не успели, а он ещё идёт
+  const back = stage === 'ended' && call !== null ? state.going.find((one) => one.call === call.id) : undefined
   useScreenAwake(hasVideo(state))
 
   // Пока устройство не нужно, о нём не спрашиваем. Микрофон нужен, когда включён или когда включить не получилось,
@@ -34,11 +45,12 @@ export function CallPanel({ chat, state, session }: Props) {
 
   return (
     <Popover
-      className={s.root}
+      className={cx(s.root, grouped && s.group, behind && s.behind)}
       role="region"
       aria-label="Звонок"
       data-testid="call-panel"
-      data-chat-id={chat.id}
+      data-chat-id={chat === null ? '' : chat.id}
+      data-group={grouped}
       data-stage={stage}
       data-line={line}
       data-reason={call === null || call.reason === null ? 'none' : call.reason}
@@ -50,10 +62,10 @@ export function CallPanel({ chat, state, session }: Props) {
       )}
 
       <div className={s.head}>
-        <ChatAvatar chat={chat} size={44} />
+        {chat !== null && (!grouped || stage === 'incoming') ? <ChatAvatar chat={chat} size={44} /> : <GroupIcon size={36} />}
         <div className={s.about}>
           <Text as="div" size="l" weight="bold" truncate data-testid="call-title">
-            {chatTitle(chat)}
+            {chat !== null && (!grouped || stage === 'incoming') ? chatTitle(chat) : 'Групповой звонок'}
           </Text>
           <Text as="div" tone="muted" data-testid="call-status">
             {callStatus(state, now)}
@@ -78,17 +90,33 @@ export function CallPanel({ chat, state, session }: Props) {
         </Text>
       )}
 
+      {state.videoDropped && stage === 'active' && (
+        <Text as="div" tone="muted" className={s.part} data-testid="call-video-dropped">
+          Камеры выключились: в групповом звонке пока только голос
+        </Text>
+      )}
+
+      {grouped && <CallMembers className={s.part} state={state} session={session} chats={chats} />}
+
       {cameraPicker && <CameraPicker className={s.part} camera={camera} onChoose={session.chooseCamera} />}
       {micPicker && <MicrophonePicker className={s.part} mic={mic} level={session.micLevel} onChoose={session.chooseMic} />}
 
       {!over && (
-        <CallControls className={s.part} state={state} session={session}>
+        <CallControls className={s.part} state={state} session={session} onAdd={onAdd}>
           {shown !== null && (
             <IconButton label="Показать крупно" filled size="l" data-testid="call-expand" onClick={session.expand}>
               <ExpandIcon />
             </IconButton>
           )}
         </CallControls>
+      )}
+
+      {back !== undefined && (
+        <div className={s.action}>
+          <Button data-testid="call-back" onClick={() => session.join(back)}>
+            {call !== null && call.reason === 'missed' ? 'Войти' : 'Вернуться'}
+          </Button>
+        </div>
       )}
     </Popover>
   )

@@ -13,11 +13,17 @@ export function callEnded(call: CallInfo): string {
     case 'offline':
       return 'Собеседника нет в сети'
     case 'missed':
-      return (call.video ? 'Пропущенный видеозвонок, ' : 'Пропущенный звонок, ') + formatTime(call.at)
+      return (call.group !== null ? 'Пропущенный групповой звонок, ' : call.video ? 'Пропущенный видеозвонок, ' : 'Пропущенный звонок, ') + formatTime(call.at)
     case 'failed':
       return 'Не удалось соединиться напрямую'
     case 'lost':
       return 'Связь оборвалась'
+    case 'nobody':
+      return 'Никто не ответил'
+    case 'removed':
+      return 'Вас убрали из звонка'
+    case 'full':
+      return 'В этом звонке уже нет мест'
     default:
       return 'Звонок окончен'
   }

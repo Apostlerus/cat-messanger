@@ -8,7 +8,19 @@
   padding: var(--space-m);
 }
 
+/* Групповой звонок не выше окна: прокручивается список людей, а кнопки остаются на виду */
+.group {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - var(--size-bar) - var(--space-m) - var(--space-l));
+}
+
+.behind {
+  z-index: var(--z-popover);
+}
+
 .video {
+  flex: none;
   display: block;
   width: 100%;
   margin-bottom: var(--space-m);
@@ -33,5 +45,17 @@
 }
 
 .part {
+  margin-top: var(--space-m);
+}
+
+/* В колонке соседние отступы не сливаются: у сообщения об отказе остаётся только верхний */
+.group .part {
+  margin-bottom: 0;
+}
+
+/* Войти в звонок, который идёт без нас */
+.action {
+  display: flex;
+  justify-content: center;
   margin-top: var(--space-m);
 }
