@@ -53,7 +53,14 @@ export function DeviceCard({ device, silentAfter, children }: Props) {
         </Text>
       )}
 
-      {device.revoke === null && !accepted && (
+      {device.account === 'waiting' && (
+        <Text tone="muted" className={s.line} data-testid="device-waiting">
+          Нового ключа ещё не получило: список ваших устройств сменил ключ при отзыве. Получит само, когда окажется в сети
+          вместе с другим вашим устройством.
+        </Text>
+      )}
+
+      {device.revoke === null && device.account !== 'waiting' && !accepted && (
         <Text tone="muted" className={s.line} data-testid="device-joining">
           Подключается: {device.account === 'active' ? 'в списке устройств принято' : 'в список устройств ещё входит'}, в чатах
           принято в {inChats} из {device.chats.length}. Вход подтверждают остальные устройства каждого чата, когда бывают в
@@ -65,8 +72,8 @@ export function DeviceCard({ device, silentAfter, children }: Props) {
         <div className={s.status} data-testid="device-status" data-state={device.revoke}>
           {device.revoke === 'pending' && (
             <p>
-              Отзыв записан, но ещё не подтверждён везде. Там, где он не подтверждён, устройство пока может писать. Отзыв
-              подтверждает большинство устройств базы, в каждой своё: им нужно побывать в сети.
+              Отзыв записан, но ещё не подтверждён во всех чатах. Там, где он не подтверждён, устройство пока может писать.
+              Отзыв подтверждает большинство устройств чата, в каждом своё: им нужно побывать в сети.
             </p>
           )}
           <ul>

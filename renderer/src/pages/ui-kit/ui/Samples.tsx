@@ -57,6 +57,7 @@ import {
   SendIcon,
   SmileIcon,
   Switch,
+  SwitchItem,
   Text,
   TextArea,
   Thumbnail,
@@ -253,6 +254,7 @@ export function Samples() {
           </Clickable>
           <Switch checked={!checked} />
         </Row>
+        <SwitchItem label="SwitchItem" hint="Строка с переключателем нажимается целиком" checked={checked} onChange={setChecked} />
         <Meter label="Шкала" value={0.4} className={s.gap} />
         <Row className={s.gap}>
           <Avatar seed="alice" name="Алиса Кузнецова" />

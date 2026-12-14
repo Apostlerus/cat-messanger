@@ -15,6 +15,7 @@ const SUITES = {
   account: ['Личная база и сопряжение', () => require('./account')],
   multi: ['Второе устройство через Hyperswarm', () => require('./multi')],
   revoke: ['Отзыв устройства', () => require('./revoke')],
+  rekey: ['Смена ключа личной базы', () => require('./rekey')],
   reminder: ['Напоминание о молчащих устройствах', () => require('./reminder')],
   // картинки
   pictures: ['Картинки в отдельном журнале', () => require('./pictures')],

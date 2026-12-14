@@ -1,35 +1,71 @@
 import { useState } from 'react'
 import { revokeDevice, type DeviceInfo } from '@/entities/device'
-import { useAction } from '@/shared/lib'
-import { Button, ErrorText, Row } from '@/shared/ui'
+import { formatDevices, useAction } from '@/shared/lib'
+import { Button, ErrorText, Row, SwitchItem } from '@/shared/ui'
 import s from './RevokeDevice.module.css'
 
-// Отозвать своё устройство: кнопка и вопрос «точно?» перед тем, как отзыв уйдёт
-export function RevokeDevice({ device }: { device: DeviceInfo }) {
+interface Props {
+  device: DeviceInfo
+  // Другие свои устройства, подключённые через это
+  connected: DeviceInfo[]
+}
+
+// Отозвать своё устройство: кнопка и вопрос «точно?» перед тем, как отзыв уйдёт.
+// Если через отзываемое подключены другие, человек отмечает среди них свои: остальные отзываются вместе с ним.
+// Сами по себе они не отмечены: если устройство украли, вор мог подключить через него своё
+export function RevokeDevice({ device, connected }: Props) {
   const [confirm, setConfirm] = useState(false)
+  const [own, setOwn] = useState<string[]>([])
   const { busy, error, run } = useAction()
+
+  const others = connected.map((other) => other.device).filter((key) => !own.includes(key))
+  const mark = (key: string, mine: boolean) => setOwn((keys) => (mine ? [...keys, key] : keys.filter((other) => other !== key)))
+  const open = () => {
+    setOwn([])
+    setConfirm(true)
+  }
+  const submit = () =>
+    revokeDevice(
+      device.device,
+      connected.map((other) => other.device).filter((key) => own.includes(key)),
+      others
+    )
 
   return (
     <>
       {!confirm ? (
-        <Button variant="dangerOutline" size="s" data-testid="device-revoke" onClick={() => setConfirm(true)}>
+        <Button variant="dangerOutline" size="s" data-testid="device-revoke" onClick={open}>
           Отозвать
         </Button>
       ) : (
         <div className={s.confirm}>
           <p>
-            Отозвать «{device.name}»? Писать от вашего имени оно больше не сможет. Вернуть его можно будет только новым
+            Отозвать «{device.name}»? Писать от вашего имени оно больше не сможет и о новых чатах не узнает. Чаты, которые на
+            нём уже есть, оно сможет читать и дальше, вместе с новыми сообщениями. Вернуть его можно будет только новым
             подключением.
           </p>
+          {connected.length > 0 && (
+            <div className={s.connected} data-testid="revoke-connected">
+              <p>
+                Через него подключены и другие устройства. Отметьте свои: неотмеченные будут отозваны вместе с ним. Если
+                устройство украли, через него могли подключить чужое.
+              </p>
+              {connected.map((other) => (
+                <SwitchItem
+                  key={other.device}
+                  label={other.name}
+                  hint={'ключ ' + other.device.slice(0, 8) + (own.includes(other.device) ? ' · моё, останется' : ' · будет отозвано')}
+                  checked={own.includes(other.device)}
+                  disabled={busy}
+                  onChange={(mine) => mark(other.device, mine)}
+                  data-testid="revoke-own"
+                />
+              ))}
+            </div>
+          )}
           <Row>
-            <Button
-              variant="danger"
-              size="s"
-              data-testid="device-revoke-confirm"
-              disabled={busy}
-              onClick={() => run(() => revokeDevice(device.device), () => setConfirm(false))}
-            >
-              Отозвать
+            <Button variant="danger" size="s" data-testid="device-revoke-confirm" disabled={busy} onClick={() => run(submit, () => setConfirm(false))}>
+              {others.length === 0 ? 'Отозвать' : 'Отозвать ' + formatDevices(others.length + 1)}
             </Button>
             <Button variant="soft" size="s" disabled={busy} onClick={() => setConfirm(false)}>
               Отмена

@@ -468,7 +468,7 @@ async function main() {
   const report = createReport('Самопроверка приложения: чат на двоих, имена, второе устройство, отзыв')
 
   // Каждый прогон начинается с чистых данных: личности создаются заново
-  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-p', 'selftest']) {
+  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'selftest']) {
     fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
   }
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -2101,24 +2101,25 @@ async function main() {
     await a2.waitPanel((panel) => panel === null, 10000)
 
     // ---------------------------------------------------------------
-    report.step('16. Отзыв при выключенном втором устройстве: записан и ждёт подтверждения')
+    report.step('16. Отзыв при выключенном втором устройстве: записан, в чатах ждёт подтверждения')
     await stop(a2)
     await a1.menu('devices-button')
     await a1.clickSel(OTHER + ' [data-testid="device-revoke"]')
+    report.check('через второе никого не подключали: вопроса о других устройствах нет', !(await a1.has('revoke-connected')))
     await a1.click('device-revoke-confirm')
     const waiting = await a1
       .waitDevice((d) => d.revoke === 'pending' && d.chats.includes('revoked'), 'отзыв записан и подтверждён в чате с собеседником')
       .catch(() => null)
     report.check('отзыв показан как процесс: «ждёт подтверждения»', waiting !== null && /ждёт подтверждения/.test(waiting.status), waiting === null ? '' : waiting.revoke)
     report.check(
-      'состояние у каждой базы своё: в чате с собеседником отозвано, в чате без него и в списке устройств ждёт',
-      waiting !== null && waiting.chats.join(',') === 'revoked,revoking' && waiting.account === 'revoking',
+      'в списке устройств отозвано сразу; в чатах у каждого своё: с собеседником отозвано, без него ждёт',
+      waiting !== null && waiting.chats.join(',') === 'revoked,revoking' && waiting.account === 'revoked',
       waiting === null ? '' : 'список: ' + waiting.account + '; чаты: ' + waiting.chats.join(', ')
     )
     report.check('окно говорит прямо: там, где отзыв не подтверждён, устройство ещё может писать', waiting !== null && /может писать/.test(waiting.status))
     await sleep(4000)
     const still = (await a1.devices()).find((d) => !d.current)
-    report.check('без отзываемого устройства большинства нет: отзыв так и ждёт', still !== undefined && still.revoke === 'pending' && still.account === 'revoking')
+    report.check('без отзываемого устройства большинства в этом чате нет: отзыв так и ждёт', still !== undefined && still.revoke === 'pending' && still.chats.includes('revoking'))
     const shotWaiting = await a1.shot('5-a1-revoke-waiting')
     report.check('снимок окна с ожидающим отзывом не пустой', shotWaiting.colors > 8, 'цветов ' + shotWaiting.colors)
     await a1.click('dialog-close')
@@ -2195,8 +2196,73 @@ async function main() {
     const endP = (await p.messages()).map((m) => m.text)
     report.check('в ленте собеседника по-прежнему нет сообщений отозванного устройства', !endP.some((t) => t.includes('не зная об отзыве') || t.includes('С отозванного')))
 
-    await stop(a1)
+    // ---------------------------------------------------------------
+    report.step('18а. Отзываем устройство, через которое подключено ещё одно: список устройств меняет ключ')
     await stop(a2)
+    // Подключает новое устройство через via теми же кнопками, что и человек
+    const addDevice = async (name, via) => {
+      const added = launch(name, silent)
+      await added.ready
+      await added.click('setup-pair')
+      const ask = await added.text('pair-request')
+      await via.menu('devices-button')
+      await via.click('device-add')
+      await via.type('attest-request', ask)
+      await via.click('attest-submit')
+      const answer = await via.text('attest-response')
+      await via.click('dialog-close')
+      await added.type('pair-response', answer)
+      await added.click('pair-submit')
+      const profile = await added.booted
+      await added.waitFor(`document.querySelectorAll('[data-testid="chat-item"]').length === 2`, 'чаты на устройстве ' + name, 60000)
+      return { app: added, key: profile.device }
+    }
+    const card = (key) => `[data-testid="device-item"][data-device="${key}"]`
+    const third = await addDevice('a3', a1)
+    const fourth = await addDevice('a4', third.app)
+    await a1.menu('devices-button')
+    const bothIn = await a1
+      .waitFor(`[${[third, fourth].map((d) => JSON.stringify(card(d.key))).join(', ')}].every((one) => (document.querySelector(one) || { dataset: {} }).dataset.accepted === 'true')`, 'третье и четвёртое приняты', 60000)
+      .catch(() => false)
+    report.check('третье подключено через первое, четвёртое через третье; оба приняты', bothIn === true)
+
+    await a1.clickSel(card(third.key) + ' [data-testid="device-revoke"]')
+    const asked = await a1.eval(`[...document.querySelectorAll('[data-testid="revoke-own"]')].map((el) => ({ text: el.textContent, on: el.getAttribute('aria-checked') }))`)
+    const confirmText = () => a1.eval(`${q('device-revoke-confirm')}.textContent`)
+    const unmarked = await confirmText()
+    report.check(
+      'окно спрашивает о четвёртом и само его своим не считает',
+      asked.length === 1 && asked[0].text.includes(fourth.key.slice(0, 8)) && asked[0].on === 'false' && unmarked === 'Отозвать 2 устройства',
+      asked.map((one) => one.text).join(' / ') + '; кнопка: ' + unmarked
+    )
+    await a1.click('revoke-own')
+    const marked = await confirmText()
+    report.check('отмеченное остаётся: отзывается только третье', marked === 'Отозвать', marked)
+    const shotOwn = await a1.shot('5-a1-revoke-own')
+    report.check('снимок окна с вопросом не пустой', shotOwn.colors > 8, 'цветов ' + shotOwn.colors)
+    await a1.click('device-revoke-confirm')
+    const fourthIn = await a1
+      .waitFor(`${sel(card(third.key))}.dataset.account === 'revoked' && ${sel(card(fourth.key))}.dataset.account === 'active'`, 'третье отозвано, четвёртое получило новый ключ', 60000)
+      .catch(() => false)
+    report.check('третье отозвано, четвёртое получило новый ключ и принято', fourthIn === true)
+    await a1.click('dialog-close')
+
+    const told = await third.app.waitFor(`(${q('revoked-banner')} || {}).textContent`, 'третье узнало об отзыве', 60000).catch(() => '')
+    report.check('третье устройство узнало, что отозвано', /отозвано/.test(told), told.slice(0, 60))
+    const later = encodeAddress(crypto.randomBytes(32))
+    await a1.menu('new-chat-button')
+    await a1.type('new-chat-address', later)
+    await a1.click('new-chat-submit')
+    await a1.text('invite-text')
+    await a1.click('dialog-close')
+    const onFourth = await fourth.app.waitFor(`!!${sel(chatItem(later))}`, 'новый чат на четвёртом', 60000).catch(() => false)
+    report.check('чат, созданный после отзыва, появился на четвёртом', onFourth === true)
+    await sleep(3000)
+    report.check('а на отозванном третьем его нет', !(await third.app.eval(`!!${sel(chatItem(later))}`)))
+
+    await stop(a1)
+    await stop(third.app)
+    await stop(fourth.app)
     await stop(p)
 
     report.step('19. Окна второго прохода')

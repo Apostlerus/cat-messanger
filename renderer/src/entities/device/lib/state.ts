@@ -21,3 +21,12 @@ export const silentDevices = (list: DeviceList | null) =>
 
 // Это устройство в списке своих. null — списка ещё нет
 export const currentDevice = (list: DeviceList | null) => (list === null ? null : (list.devices.find((device) => device.current) ?? null))
+
+// Другие свои устройства, подключённые через это: сразу или по цепочке. Если через него подключал вор,
+// среди них есть чужое. Устройство, о котором неизвестно, через кого оно подключено, тоже сюда входит.
+// Тот же отбор делает ядро (dependents в core/keyring.js) и без ответа о каждом отзыв не примет
+export const connectedThrough = (list: DeviceList, device: DeviceInfo) =>
+  list.devices.filter(
+    (other) =>
+      !other.current && other.device !== device.device && other.revoke === null && (other.via === null || other.via.includes(device.device))
+  )

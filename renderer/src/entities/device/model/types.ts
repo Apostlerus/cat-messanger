@@ -6,7 +6,8 @@ import { type Revoke } from '@/shared/api'
 //   active    вошло, вход закреплён
 //   revoking  отозвано, отзыв ещё не закреплён: устройство пока может писать
 //   revoked   отозвано, отзыв закреплён
-export type DeviceState = 'absent' | 'joining' | 'active' | 'revoking' | 'revoked'
+//   waiting   бывает только в личной базе: её ключ сменился, а устройство нового ещё не получило
+export type DeviceState = 'absent' | 'joining' | 'active' | 'revoking' | 'revoked' | 'waiting'
 
 export interface DeviceInfo {
   // Открытый ключ устройства
@@ -20,6 +21,9 @@ export interface DeviceInfo {
   silent: boolean
   // Состояние в личной базе (списке устройств) и в каждом чате
   account: DeviceState
+  // Через какие устройства подключено: от первого до того, что выдало справку. У первого список пуст;
+  // null — неизвестно
+  via: string[] | null
   // name — имя собеседника (подпись или как он называет себя); пустая строка — имени нет
   chats: { id: string; peer: string | null; name: string; state: DeviceState }[]
   // Итог отзыва по всем базам
@@ -33,5 +37,7 @@ export interface DeviceList {
   quiet: boolean
   // Личная база ещё не получена от другого своего устройства: список пуст не потому, что устройств нет
   accountReady: boolean
+  // Ключ личной базы сменился, а новая ещё не получена: этот список прежний, и менять его нельзя
+  moving: boolean
   devices: DeviceInfo[]
 }

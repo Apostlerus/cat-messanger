@@ -106,13 +106,14 @@ const devices = () => ({
   silentAfter: 14 * DAY,
   quiet: false,
   accountReady: true,
+  moving: false,
   devices: [
-    { device: DEVICES[0], name: 'Ноутбук', current: true, seen: NOON - HOUR, silent: false, account: 'active', chats: deviceChats('active'), revoke: null },
-    { device: DEVICES[1], name: 'Телефон', current: false, seen: NOON - DAY, silent: false, account: 'active', chats: deviceChats('active', 'joining'), revoke: null },
-    { device: DEVICES[2], name: '', current: false, seen: NOON - 20 * DAY, silent: true, account: 'active', chats: deviceChats('active'), revoke: null },
-    { device: DEVICES[3], name: 'Новый планшет', current: false, seen: null, silent: false, account: 'joining', chats: deviceChats('absent', 'joining'), revoke: null },
-    { device: DEVICES[4], name: 'Старый телефон', current: false, seen: NOON - 60 * DAY, silent: true, account: 'revoking', chats: deviceChats('revoking', 'revoked'), revoke: 'pending' },
-    { device: DEVICES[5], name: 'Потерянный', current: false, seen: NOON - 400 * DAY, silent: false, account: 'revoked', chats: deviceChats('revoked'), revoke: 'done' }
+    { device: DEVICES[0], via: [], name: 'Ноутбук', current: true, seen: NOON - HOUR, silent: false, account: 'active', chats: deviceChats('active'), revoke: null },
+    { device: DEVICES[1], via: [DEVICES[0]], name: 'Телефон', current: false, seen: NOON - DAY, silent: false, account: 'active', chats: deviceChats('active', 'joining'), revoke: null },
+    { device: DEVICES[2], via: [DEVICES[0]], name: '', current: false, seen: NOON - 20 * DAY, silent: true, account: 'active', chats: deviceChats('active'), revoke: null },
+    { device: DEVICES[3], via: [DEVICES[0]], name: 'Новый планшет', current: false, seen: null, silent: false, account: 'joining', chats: deviceChats('absent', 'joining'), revoke: null },
+    { device: DEVICES[4], via: [DEVICES[0]], name: 'Старый телефон', current: false, seen: NOON - 60 * DAY, silent: true, account: 'revoked', chats: deviceChats('revoking', 'revoked'), revoke: 'pending' },
+    { device: DEVICES[5], via: [DEVICES[0]], name: 'Потерянный', current: false, seen: NOON - 400 * DAY, silent: false, account: 'revoked', chats: deviceChats('revoked'), revoke: 'done' }
   ]
 })
 
@@ -226,6 +227,11 @@ const longNames = (s) => {
   s.devices.devices[1].name = LONG
 }
 const pairing = (s) => (s.setup = { stage: 'pairing', request: PAIR_REQUEST })
+// Через «Телефон» подключены другие: об одном это известно, о втором неизвестно, через кого оно подключено
+const connected = (s) => {
+  s.devices.devices[2].via = [DEVICES[0], DEVICES[1]]
+  s.devices.devices[3].via = null
+}
 
 // Новая версия приложения: скачана, с текстом «что нового»
 const NEWS = { state: 'ready', version: '0.2.0', notes: 'Стикеры с манулом и выбор колонок в звонке.' }
@@ -315,6 +321,12 @@ const SCENES = [
   { name: 'devices-attest-error', state: (s) => (s.fail['devices.attest'] = 'Запрос не разобран'), steps: [menu, click('devices-button'), click('device-add'), type('attest-request', 'abc'), click('attest-submit'), `t.q('attest-error').scrollIntoView()`] },
   { name: 'devices-quiet', state: (s) => (s.devices.quiet = true), steps: [menu, click('devices-button')] },
   { name: 'devices-waiting', state: (s) => ((s.devices.accountReady = false), (s.devices.devices = []), (s.profile.accountReady = false), (s.chats = [])), steps: [menu, click('devices-button')] },
+  { name: 'devices-moving', state: (s) => (s.devices.moving = true), steps: [menu, click('devices-button')] },
+  { name: 'devices-new-key', state: (s) => ((s.devices.devices[1].account = 'waiting'), (s.devices.devices[3].account = 'waiting')), steps: [menu, click('devices-button')] },
+  { name: 'devices-revoke-connected', state: connected, steps: [menu, click('devices-button'), click('device-revoke')] },
+  { name: 'devices-revoke-connected-own', state: connected, steps: [menu, click('devices-button'), click('device-revoke'), click('revoke-own', 1)] },
+  { name: 'devices-revoke-connected-all', state: connected, steps: [menu, click('devices-button'), click('device-revoke'), click('revoke-own', 0), click('revoke-own', 1)] },
+  { name: 'devices-revoke-connected-dark', state: connected, steps: [...dark, menu, click('devices-button'), click('device-revoke'), click('revoke-own', 0)] },
   { name: 'devices-from-reminder', steps: [click('reminder-open')] },
 
   { name: 'account-waiting', state: (s) => ((s.devices.accountReady = false), (s.devices.devices = []), (s.profile.accountReady = false), (s.chats = [])) },

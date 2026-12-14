@@ -122,16 +122,16 @@ module.exports = async function reminderCheck(report) {
   const revoked = await deviceOf(a1, dev2)
   report.check('после отзыва напоминание пропало', revoked.silent === false)
   report.check(
-    'отзыв в личной базе ждёт подтверждения: голосующих в ней два, а в сети одно',
-    revoked.account === 'revoking' && revoked.revoke === 'pending',
+    'отзыв подтверждать некому и незачем: второе устройство осталось без ключа новой личной базы',
+    revoked.account === 'revoked' && revoked.revoke === 'done',
     revoked.account
   )
   await a1.renameDevice('Оставшееся')
-  report.check('личной базой при этом можно пользоваться', (await deviceOf(a1, dev1)).name === 'Оставшееся')
+  report.check('личной базой можно пользоваться', (await deviceOf(a1, dev1)).name === 'Оставшееся')
 
   a2 = await start('a2')
-  const done = await h.until(async () => (await deviceOf(a1, dev2)).revoke === 'done', 30000)
-  report.check('когда отзываемое устройство появилось в сети, отзыв подтвердился', done)
+  const told = await h.until(() => a2.profile().revoked === 'done', 30000)
+  report.check('появившись в сети, отозванное устройство узнало, что отозвано', told)
 
   await a1.close()
   await a2.close()

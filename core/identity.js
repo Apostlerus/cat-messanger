@@ -121,7 +121,7 @@ function pairingRequest(pending) {
 // Ответ принятого устройства: справка новому устройству и ключи личной базы.
 // Ключи запечатаны ключом нового устройства, открыть конверт может только оно.
 //   device   { keyPair, proof } принятого устройства
-//   account  { key, encryptionKey } личной базы
+//   account  { key, encryptionKey, renewed } личной базы; renewed — её ключ уже меняли (core/account.js)
 function attestPairing(device, request, account) {
   const publicKey = codec.decodePairRequest(request)
   if (b4a.equals(publicKey, device.keyPair.publicKey)) throw new Error('Это запрос с этого же устройства')
@@ -137,7 +137,7 @@ function attestPairing(device, request, account) {
   const keys = b4a.concat([account.key, account.encryptionKey])
   const sealed = b4a.alloc(keys.byteLength + sodium.crypto_box_SEALBYTES)
   sodium.crypto_box_seal(sealed, keys, box.publicKey)
-  return codec.encodePairResponse({ sealed, proof })
+  return codec.encodePairResponse({ sealed, proof, renewed: account.renewed === true })
 }
 
 // Новое устройство проверяет ответ и собирает из него свой секрет

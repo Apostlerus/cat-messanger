@@ -30,3 +30,44 @@
 .on::after {
   left: 16px;
 }
+
+/* ---------------------------------------------------------------- SwitchItem */
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-m);
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-s);
+  padding: var(--space-s);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.item:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.item:disabled {
+  cursor: default;
+}
+
+.itemText {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.itemLabel {
+  overflow-wrap: anywhere;
+}
+
+.itemHint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-s);
+}

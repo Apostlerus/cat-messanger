@@ -102,7 +102,7 @@ module.exports = async function vaultCheck(report) {
     'ключ шифрования чата': b4a.from(a.chats.get(accepted.id).record.encryptionKey, 'hex'),
     'он же строкой': b4a.from(a.chats.get(accepted.id).record.encryptionKey),
     'ключ чата': b4a.from(a.chats.get(accepted.id).record.key, 'hex'),
-    'ключ личной базы': b4a.from(a.accountRecord.encryptionKey, 'hex'),
+    'ключ личной базы': b4a.from(a.keyring.record.encryptionKey, 'hex'),
     'главный ключ хранилища': b4a.from(a.store.primaryKey),
     'ключ папки': b4a.from(a.storageKey)
   }

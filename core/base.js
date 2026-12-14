@@ -14,6 +14,8 @@
 const Autobase = require('autobase')
 const Hyperbee = require('hyperbee')
 const IdentityKey = require('keet-identity-key')
+const { ProofEncoding } = require('keet-identity-key/lib/encoding')
+const c = require('compact-encoding')
 const b4a = require('b4a')
 
 const hex = (buf) => b4a.toString(buf, 'hex')
@@ -82,13 +84,27 @@ function verifyProof(proofHex, data) {
   return { identity: hex(info.identityPublicKey), device: hex(info.devicePublicKey) }
 }
 
+// Через кого подключено устройство, предъявившее справку: ключи устройств (hex) от первого, которому
+// справку выдала сама личность, до него самого. Каждое выдало справку следующему.
+// Подписей не сверяет: справку сначала проверяют через verifyProof
+function proofChain(proofHex) {
+  return c.decode(ProofEncoding, unhex(proofHex)).chain.map((link) => hex(link.publicKey))
+}
+
 // Собирает функцию apply. Записи об устройствах (init, join, revoke, set-indexer) обрабатываются
 // здесь и одинаковы у всех баз. handlers — операции самой базы: тип записи -> функция
 // (op, { view, node, writer, identity, device }). Их вызывают только для принятого устройства.
 //
+// rules — чем порядок приёма устройств в этой базе отличается от общего. Есть только у личной базы
+// (core/account.js), и действует там только после смены ключа:
+//   init(view, op, { who, chain })   что ещё записать при создании: { meta, device } — добавки к записям
+//                                    meta/init и device/<журнал>
+//   join(view, { who, chain })       добавка к записи device/<журнал>; null — устройство не впускать
+//   revokes(view)                    бывает ли в этой базе отзыв и передача голоса
+//
 // apply обязана быть детерминированной: Autobase отменяет и применяет записи заново,
 // когда порядок меняется. Поэтому она читает и пишет только view.
-function createApply(handlers = {}) {
+function createApply(handlers = {}, rules = null) {
   return async function apply(nodes, view, host) {
     for (const node of nodes) {
       const op = node.value
@@ -100,9 +116,10 @@ function createApply(handlers = {}) {
         if ((await view.get('meta/init')) !== null) continue
         const who = verifyProof(op.proof, node.from.key)
         if (who === null) continue
-        await view.put('meta/init', { by: who.identity })
+        const extra = rules === null ? {} : await rules.init(view, op, { who, chain: proofChain(op.proof) })
+        await view.put('meta/init', { by: who.identity, ...extra.meta })
         await view.put('member/' + who.identity, { role: 'admin', devices: 1 })
-        await view.put('device/' + writer, { ...who, indexer: true, since: 0 })
+        await view.put('device/' + writer, { ...who, indexer: true, since: 0, ...extra.device })
         continue
       }
 
@@ -114,13 +131,15 @@ function createApply(handlers = {}) {
         const member = await view.get('member/' + who.identity)
         if (member === null) continue
         if ((await view.get('device/' + writer)) !== null) continue
+        const extra = rules === null ? {} : await rules.join(view, { who, chain: proofChain(op.proof) })
+        if (extra === null) continue
 
         // Голосует каждое устройство
         await host.addWriter(node.from.key, { indexer: true })
         // since: сколько сообщений было в базе к моменту входа. Всё, что раньше, для этого
         // устройства — история: оно получило её разом, а не по мере написания
         const count = await view.get('meta/count')
-        await view.put('device/' + writer, { ...who, indexer: true, since: count === null ? 0 : count.value })
+        await view.put('device/' + writer, { ...who, indexer: true, since: count === null ? 0 : count.value, ...extra })
         await view.put('member/' + who.identity, {
           ...member.value,
           devices: member.value.devices + 1
@@ -135,6 +154,7 @@ function createApply(handlers = {}) {
 
       // Отзыв устройства и передача голоса: человек распоряжается только своими устройствами
       if (op.type === 'revoke' || op.type === 'set-indexer') {
+        if (rules !== null && !(await rules.revokes(view))) continue
         const target = isKey(op.writer) ? await view.get('device/' + op.writer) : null
         if (target === null || target.value.revoked || target.value.identity !== identity) continue
         const key = unhex(op.writer)
@@ -326,6 +346,35 @@ async function readAll(base, prefix) {
 const devices = (base) => readAll(base, 'device')
 const members = (base) => readAll(base, 'member')
 
+// Через кого подключены устройства, принятые в базу: Map «журнал -> цепочка» (см. proofChain).
+// В записях вида её нет, поэтому она берётся из первой записи журнала: это справка, с которой
+// устройство вошло. Чего на этом диске ещё нет, того нет и в ответе
+async function readChains(base, list) {
+  const out = new Map()
+  for (const d of list) {
+    const core = base.store.get({
+      key: unhex(d.key),
+      writable: false,
+      compat: false,
+      active: false,
+      encryption: base.getWriterEncryption()
+    })
+    try {
+      await core.ready()
+      const block = await core.get(0, { wait: false })
+      if (block === null) continue
+      const op = JSON.parse(b4a.toString(await Autobase.decodeValue(block)))
+      const chain = proofChain(op.proof)
+      if (chain[chain.length - 1] === d.device) out.set(d.key, chain)
+    } catch {
+      // Записи нет или она не та: через кого подключено устройство, неизвестно
+    } finally {
+      await core.close().catch(() => {})
+    }
+  }
+  return out
+}
+
 // В каком состоянии устройство (ключ устройства, hex) в базе, по списку devices(base).
 // У устройства в базе обычно один журнал; если их несколько, берётся «самое живое» состояние.
 //   absent    записей нет: устройство в эту базу не входило
@@ -352,7 +401,9 @@ module.exports = {
   devices,
   members,
   deviceState,
+  readChains,
   verifyProof,
+  proofChain,
   hex,
   unhex,
   isKey,

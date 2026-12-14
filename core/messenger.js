@@ -10,6 +10,7 @@
 //
 // Устройства одного человека связывает личная база (core/account.js). Из неё устройство узнаёт,
 // какие у человека чаты и устройства, и в неё же пишет своё имя и отметки «я в сети».
+// При отзыве устройства она меняется на новую, с новым ключом: этим занят core/keyring.js.
 const EventEmitter = require('events')
 const Corestore = require('corestore')
 const Hyperswarm = require('hyperswarm')
@@ -21,6 +22,7 @@ const { openChat, join, ops, members, devices, deviceState, imageRef, hex, unhex
 const { MAX_TEXT, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE } = require('./chat')
 const { readOne, isName, cleanName, nameNewer, MAX_NAME } = require('./base')
 const account = require('./account')
+const { Keyring } = require('./keyring')
 const { Feed } = require('./feed')
 const { Pictures, sniff } = require('./pictures')
 const { openVault } = require('./vault')
@@ -39,6 +41,9 @@ const SILENT_AFTER = 14 * DAY
 
 // Когда запись ленты показывать: историю — по времени написания, остальное — по времени прихода
 const moment = (entry) => (entry.history ? entry.ts : entry.at)
+
+// Состояние своего устройства в личной базе
+const stateOf = (snap, device) => (snap.own.has(device) ? snap.own.get(device).state : 'absent')
 
 class Chat {
   constructor(messenger, record) {
@@ -343,8 +348,7 @@ class Messenger extends EventEmitter {
     this.db = null
     this.swarm = null
     this.wakeup = null
-    this.account = null
-    this.accountRecord = null // { key, encryptionKey } личной базы
+    this.keyring = new Keyring(this) // личная база: какая из них нынешняя и смена её ключа
     this.chats = new Map()
     this.calls = new Calls(this, call) // звонки: состояние и обмен с собеседником
     this.updateOptions = update
@@ -390,6 +394,7 @@ class Messenger extends EventEmitter {
       const stream = this.store.replicate(connection)
       this.wakeup.addStream(stream)
       this.calls.addConnection(connection)
+      this.keyring.handover.addConnection(connection)
       this.emit('peers', this.peers())
       connection.on('close', () => {
         this.links.delete(connection)
@@ -397,7 +402,7 @@ class Messenger extends EventEmitter {
       })
     })
 
-    await this._openAccount()
+    await this.keyring.open(this.paired)
 
     for (const { value } of await this.db.range({ gte: 'chat/', lt: 'chat0' })) {
       const chat = new Chat(this, value)
@@ -423,41 +428,9 @@ class Messenger extends EventEmitter {
     }
   }
 
-  // Личная база: у первого устройства создаётся, у подключённого открывается по ключам из секрета
-  async _openAccount() {
-    let record = await this.db.get('account')
-    if (record === null) {
-      record =
-        this.paired !== null
-          ? { key: hex(this.paired.key), encryptionKey: hex(this.paired.encryptionKey) }
-          : { key: null, encryptionKey: hex(crypto.randomBytes(32)) }
-      // Ключ шифрования записываем до создания базы: если запуск оборвётся посередине,
-      // следующий откроет ту же базу тем же ключом
-      await this._put('account', record)
-    }
-
-    this.account = await account.openAccount(this.store.namespace('account'), {
-      key: record.key === null ? null : unhex(record.key),
-      encryptionKey: unhex(record.encryptionKey),
-      ackInterval: this.ackInterval,
-      wakeup: this.wakeup
-    })
-    this.account.on('error', (err) => this.emit('warning', 'личная база: ' + err.message))
-    this.account.on('warning', (err) => this.emit('warning', 'личная база: ' + err.message))
-
-    if (record.key === null) {
-      if ((await readOne(this.account, 'meta/init')) === null) {
-        await this.account.append(account.ops.init(this.account, this.device))
-      }
-      record.key = hex(this.account.key)
-      await this._put('account', record)
-    }
-    this.accountRecord = record
-
-    this.account.on('update', () => this.reconcile().catch(() => {}))
-    this.account.on('writable', () => this.reconcile().catch(() => {}))
-    // Свои устройства находят друг друга по ключу личной базы
-    this.swarm.join(this.account.discoveryKey, { server: true, client: true })
+  // Нынешняя личная база
+  get account() {
+    return this.keyring.base
   }
 
   async _put(key, value) {
@@ -487,7 +460,8 @@ class Messenger extends EventEmitter {
       this.again = false
       if (this.closed) return
       try {
-        await this._reconcile()
+        await this.keyring.locked(() => this._reconcile())
+        this.keyring.review()
       } catch (err) {
         if (!this.closed) this.emit('warning', 'личная база: ' + err.message)
       }
@@ -495,29 +469,40 @@ class Messenger extends EventEmitter {
   }
 
   async _reconcile() {
-    const acc = this.account
+    if (this.closed) return
+    await this.keyring.advance()
+    let acc = this.account
     const mine = this.deviceKey
     const now = this.now()
     let snap = await account.read(acc)
 
     // 1. Вход в личную базу по справке, как в чат. Нужен только подключённому устройству
     const joined = snap.devices.some((d) => d.key === hex(acc.local.key))
-    if (!joined && !acc.writable && snap.ready && Date.now() - this.joinAt >= JOIN_RETRY) {
+    const entering = !joined && !acc.writable && snap.ready && !this.keyring.moving && !this.keyring.told
+    if (entering && Date.now() - this.joinAt >= JOIN_RETRY) {
       this.joinAt = Date.now()
       await account.join(acc, this.device)
       snap = await account.read(acc)
     }
 
     // 2. Отозвано ли это устройство: в личной базе или в любом из чатов
-    const here = deviceState(snap.devices, mine)
+    const here = this.keyring.told ? 'revoked' : stateOf(snap, mine)
     const states = [...this.chats.values()].map((chat) => chat.revoked)
     let revoked = null
     if (here === 'revoked' || states.includes('done')) revoked = 'done'
     else if (here === 'revoking' || states.includes('pending')) revoked = 'pending'
     const changed = revoked !== this.revoked
     this.revoked = revoked
-    this.snapshot = snap
     const active = revoked === null
+
+    // Отзыв записан в самой базе: так его делали сборки до 0.4.0. Ключ отозванное устройство знает,
+    // поэтому базу меняем сейчас. Спросить, кого оно подключило, некого: остальные остаются своими
+    if (active && acc.writable && !this.keyring.moving && this.keyring.exposed(snap)) {
+      await this.keyring.revoke(snap, [])
+      acc = this.account
+      snap = this.snapshot
+    }
+    this.snapshot = snap
 
     // Своё имя в личной базе изменилось или прочитано впервые: каждый чат сверяет его со своим
     const nameMark = snap.profile === null ? '' : snap.profile.ts + ':' + snap.profile.name
@@ -533,7 +518,8 @@ class Messenger extends EventEmitter {
       this.quietUntil = seen !== null && now - seen > this.silentAfter ? now + this.seenInterval : 0
     }
 
-    if (acc.writable && active) {
+    // Пока ключ меняется, в прежнюю базу не пишем: её читает и отозванное устройство
+    if (acc.writable && active && !this.keyring.moving) {
       // 4. Имя и отметка «я в сети»
       if (!snap.names.has(mine)) await acc.append(account.ops.name(this.deviceName))
       if (seen === null || now - seen >= this.seenInterval) await acc.append(account.ops.seen(now))
@@ -555,11 +541,7 @@ class Messenger extends EventEmitter {
       }
 
       // 7. Отзыв устройства дописывается в каждый чат, где оно числится
-      const gone = new Set()
-      for (const d of snap.devices) {
-        const state = deviceState(snap.devices, d.device)
-        if (state === 'revoking' || state === 'revoked') gone.add(d.device)
-      }
+      const gone = account.goneOf(snap)
       if (gone.size > 0) await this._revokeInChats(gone)
     }
 
@@ -568,8 +550,9 @@ class Messenger extends EventEmitter {
     const signature = JSON.stringify([
       revoked,
       snap.ready,
+      this.keyring.moving,
       now < this.quietUntil,
-      snap.devices.map((d) => [d.key, d.revoked === true, d.fixed]),
+      [...snap.own].map(([device, d]) => [device, d.state]),
       [...snap.names],
       [...snap.seen],
       silent,
@@ -590,14 +573,32 @@ class Messenger extends EventEmitter {
   _silent(snap, now) {
     if (this.quietUntil === null || now < this.quietUntil) return []
     const out = []
-    for (const device of new Set(snap.devices.map((d) => d.device))) {
+    for (const device of account.knownOf(snap)) {
       if (device === this.deviceKey) continue
-      const state = deviceState(snap.devices, device)
-      if (state === 'revoking' || state === 'revoked') continue
       const seen = snap.seen.has(device) ? snap.seen.get(device) : null
       if (seen !== null && now - seen > this.silentAfter) out.push(device)
     }
     return out
+  }
+
+  // Личная база сменилась на другую: всё прочитанное из прежней читаем заново
+  moved(snap) {
+    this.snapshot = snap
+    this.signature = ''
+    this.nameMark = null
+    this.reconcile().catch(() => {})
+  }
+
+  // Содержимое личной базы сейчас. Пока его читают, база может смениться, и прежняя закроется
+  async _readAccount() {
+    for (;;) {
+      const acc = this.account
+      try {
+        return await account.read(acc)
+      } catch (err) {
+        if (this.closed || acc === this.account) throw err
+      }
+    }
   }
 
   async _revokeInChats(gone) {
@@ -675,18 +676,22 @@ class Messenger extends EventEmitter {
   // У каждого: имя, когда отмечалось в сети, молчит ли давно, и состояние в личной базе
   // и в каждом чате (см. deviceState в core/base.js). Отзыв подтверждается в каждой базе
   // отдельно, большинством её устройств, поэтому и состояние у каждой своё.
+  //   account  состояние в личной базе. Отзыв в ней подтверждать некому и незачем: у отозванного
+  //            устройства нет её нового ключа. waiting — ключ сменился, а устройство нового ещё не получило
   //   revoke   null — устройство не отзывали; 'pending' — отзыв где-то ещё не подтверждён
   //            и устройство там может писать; 'done' — подтверждён везде
+  //   via      через кого подключено: ключи устройств от первого до того, что выдало справку;
+  //            null — неизвестно. При отзыве окно спрашивает о тех, кого подключило отзываемое
   async listDevices() {
     const now = this.now()
-    const snap = await account.read(this.account)
+    const snap = await this._readAccount()
     const silent = new Set(this._silent(snap, now))
     const lists = []
     for (const chat of this.chats.values()) lists.push({ chat, list: await devices(chat.base) })
 
     const out = []
-    for (const device of new Set(snap.devices.map((d) => d.device))) {
-      const here = deviceState(snap.devices, device)
+    for (const [device, { chain }] of snap.own) {
+      const here = device === this.deviceKey && this.keyring.told ? 'revoked' : stateOf(snap, device)
       const chats = lists.map(({ chat, list }) => ({
         id: chat.id,
         peer: chat.address,
@@ -707,6 +712,7 @@ class Messenger extends EventEmitter {
         seen,
         silent: silent.has(device),
         account: here,
+        via: chain === null ? null : chain.filter((key) => key !== device),
         chats,
         revoke
       })
@@ -718,6 +724,8 @@ class Messenger extends EventEmitter {
       silentAfter: this.silentAfter,
       // Это устройство само долго молчало и ещё не успело узнать новости: напоминания придержаны
       quiet: this.quietUntil !== null && now < this.quietUntil,
+      // Ключ списка сменился, а новый список ещё не получен: этот прежний, и менять его нельзя
+      moving: this.keyring.moving,
       devices: out
     }
   }
@@ -725,29 +733,36 @@ class Messenger extends EventEmitter {
   // Ответ на запрос нового устройства: справка для него и ключи личной базы (core/identity.js)
   attestDevice(request) {
     if (this.revoked !== null) throw new Error('Это устройство отозвано: подключать с него другие нельзя')
-    return attestPairing(this.device, request, {
-      key: unhex(this.accountRecord.key),
-      encryptionKey: unhex(this.accountRecord.encryptionKey)
-    })
+    if (this.keyring.moving) throw new Error('Ключ списка ваших устройств сменился, а новый список ещё не получен: подключить другое устройство пока нельзя')
+    // Меняли ли ключ базы, видно только из неё самой, а сказать об этом новому устройству нужно (core/codec.js)
+    if (this.snapshot === null || !this.snapshot.ready) throw new Error('Списка ваших устройств здесь ещё нет: подключить другое устройство пока нельзя')
+    const { key, encryptionKey } = this.keyring.record
+    const renewed = this.snapshot.version === account.RENEWED
+    return attestPairing(this.device, request, { key: unhex(key), encryptionKey: unhex(encryptionKey), renewed })
   }
 
-  // Отзывает другое своё устройство: запись в личную базу, а оттуда — в каждый чат.
-  // Подтверждения этот вызов не ждёт: за ним следят по listDevices
-  async revokeDevice(device) {
+  // Отзывает другое своё устройство. Личная база меняется на новую, ключа которой у него нет
+  // (core/keyring.js), а в каждый чат дописывается отзыв.
+  // Подтверждения в чатах этот вызов не ждёт: за ним следят по listDevices.
+  //
+  // Устройства, которые подключило отзываемое, тоже под вопросом: вор мог подключить им своё. Кто из них свой,
+  // знает только человек:
+  //   own      подтвердил как свои: остаются
+  //   others   не подтвердил: отзываются вместе с первым
+  async revokeDevice(device, { own = [], others = [] } = {}) {
     if (this.revoked !== null) throw new Error('Это устройство отозвано: отзывать с него другие нельзя')
     if (device === this.deviceKey) throw new Error('Устройство, с которого вы работаете, отозвать пока нельзя')
-    if (!this.account.writable) throw new Error('Это устройство ещё не вошло в список ваших устройств')
-
-    const before = await devices(this.account)
-    if (deviceState(before, device) === 'absent') throw new Error('Такого устройства нет')
-    for (const d of before) {
-      if (d.device === device && !d.revoked) await this.account.append(account.ops.revoke(unhex(d.key)))
-    }
-
-    const state = deviceState(await devices(this.account), device)
-    if (state !== 'revoking' && state !== 'revoked') {
-      throw new Error('Отозвать не получилось: без этого устройства в списке не останется ни одного с подтверждённым голосом')
-    }
+    await this.keyring.write(async (acc) => {
+      const snap = await account.read(acc)
+      const target = snap.own.get(device)
+      if (target === undefined) throw new Error('Такого устройства нет')
+      if (target.keep !== null) return // уже отозвано
+      const asked = this.keyring.dependents(snap, device)
+      if (asked.some((key) => !own.includes(key) && !others.includes(key))) {
+        throw new Error('Через это устройство подключены и другие: отметьте среди них свои')
+      }
+      await this.keyring.revoke(snap, [device, ...asked.filter((key) => !own.includes(key))])
+    })
     await this.reconcile()
   }
 
@@ -755,9 +770,7 @@ class Messenger extends EventEmitter {
     const clean = String(name || '').trim()
     if (clean.length === 0) throw new Error('Пустое имя')
     if (clean.length > account.MAX_NAME) throw new Error('Имя длиннее ' + account.MAX_NAME + ' знаков')
-    if (this.revoked !== null) throw new Error('Это устройство отозвано')
-    if (!this.account.writable) throw new Error('Это устройство ещё не вошло в список ваших устройств')
-    await this.account.append(account.ops.name(clean))
+    await this.keyring.write((acc) => acc.append(account.ops.name(clean)))
     await this.reconcile()
   }
 
@@ -775,8 +788,6 @@ class Messenger extends EventEmitter {
     const clean = cleanName(name)
     if (clean.length > MAX_NAME) throw new Error('Имя длиннее ' + MAX_NAME + ' знаков')
     if (clean !== '' && !isName(clean)) throw new Error('В имени есть знаки, которые в именах не допускаются')
-    if (this.revoked !== null) throw new Error('Это устройство отозвано')
-    if (!this.account.writable) throw new Error('Это устройство ещё не вошло в список ваших устройств')
     return clean
   }
 
@@ -789,16 +800,20 @@ class Messenger extends EventEmitter {
   // в каждый чат: там его видит собеседник. Пустое имя снимает прежнее
   async setName(name) {
     const clean = this._name(name)
-    const old = await readOne(this.account, 'profile')
-    if (old === null ? clean === '' : old.value.name === clean) return
-    // Прежнее имя могло прийти и через чат, от своего устройства, с которым это давно не было на связи:
-    // новая запись должна быть позже всего, что это устройство видело
-    let latest = old === null ? 0 : old.value.ts
-    for (const chat of this.chats.values()) {
-      const here = await readOne(chat.base, 'profile/' + this.identity)
-      if (here !== null && here.value.ts > latest) latest = here.value.ts
-    }
-    await this.account.append(account.ops.profile(clean, this._nameTime(latest)))
+    const written = await this.keyring.write(async (acc) => {
+      const old = await readOne(acc, 'profile')
+      if (old === null ? clean === '' : old.value.name === clean) return false
+      // Прежнее имя могло прийти и через чат, от своего устройства, с которым это давно не было на связи:
+      // новая запись должна быть позже всего, что это устройство видело
+      let latest = old === null ? 0 : old.value.ts
+      for (const chat of this.chats.values()) {
+        const here = await readOne(chat.base, 'profile/' + this.identity)
+        if (here !== null && here.value.ts > latest) latest = here.value.ts
+      }
+      await acc.append(account.ops.profile(clean, this._nameTime(latest)))
+      return true
+    })
+    if (!written) return
     await this.reconcile()
     // К возврату имя уже дописано в чаты, куда это устройство может писать
     await Promise.all([...this.chats.values()].map((chat) => chat.refresh().catch(() => {})))
@@ -810,10 +825,13 @@ class Messenger extends EventEmitter {
     const peer = decodeAddress(address)
     if (b4a.equals(peer, this.identityPublicKey)) throw new Error('Это ваш собственный адрес: своё имя задаётся отдельно')
     const clean = this._name(name)
-    const old = await readOne(this.account, 'contact/' + hex(peer))
-    if (old === null ? clean === '' : old.value.name === clean) return
-    await this.account.append(account.ops.contact(peer, clean, this._nameTime(old === null ? 0 : old.value.ts)))
-    await this.reconcile()
+    const written = await this.keyring.write(async (acc) => {
+      const old = await readOne(acc, 'contact/' + hex(peer))
+      if (old === null ? clean === '' : old.value.name === clean) return false
+      await acc.append(account.ops.contact(peer, clean, this._nameTime(old === null ? 0 : old.value.ts)))
+      return true
+    })
+    if (written) await this.reconcile()
   }
 
   // ------------------------------------------------------------------ чаты
@@ -1002,7 +1020,7 @@ class Messenger extends EventEmitter {
     await this.queue
     if (this.running !== null) await this.running.catch(() => {})
     for (const chat of this.chats.values()) await chat.close()
-    if (this.account !== null) await this.account.close().catch(() => {})
+    await this.keyring.close()
     if (this.swarm !== null) await this.swarm.destroy().catch(() => {})
     if (this.wakeup !== null) this.wakeup.destroy()
     if (this.db !== null) await this.db.close().catch(() => {})

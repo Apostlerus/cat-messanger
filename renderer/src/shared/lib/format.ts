@@ -41,6 +41,14 @@ export function formatSpan(ms: number): string {
   return 'секунды'
 }
 
+// «1 устройство», «3 устройства», «12 устройств»
+export function formatDevices(count: number): string {
+  const tens = count % 100
+  const ones = count % 10
+  const few = ones >= 2 && ones <= 4 && (tens < 12 || tens > 14)
+  return count + ' ' + (ones === 1 && tens !== 11 ? 'устройство' : few ? 'устройства' : 'устройств')
+}
+
 // Когда устройство отмечалось в сети. Отметка ставится не чаще раза в сутки, поэтому только день
 export function formatSeen(ms: number | null): string {
   return ms === null ? 'в сети ещё не отмечалось' : 'отмечалось в сети: ' + formatDay(ms)

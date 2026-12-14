@@ -143,7 +143,8 @@ const api = {
   'call.signal': ({ call, data }) => core().calls.signal(call, data),
   'devices.list': () => core().listDevices(),
   'devices.attest': ({ request }) => core().attestDevice(request),
-  'devices.revoke': ({ device }) => core().revokeDevice(device),
+  // own и others — устройства, подключённые через отзываемое: какие человек подтвердил как свои и какие нет
+  'devices.revoke': ({ device, own, others }) => core().revokeDevice(device, { own, others }),
   'devices.rename': ({ name }) => core().renameDevice(name)
 }
 

@@ -3,7 +3,7 @@
 //   адрес        ключ личности, 32 байта                              -> 52 знака
 //   приглашение  версия 1, ключ чата, ключ шифрования чата, 65 байт    -> 104 знака
 //   запрос       метка 2, ключ нового устройства, 33 байта             -> 53 знака
-//   ответ        метка 3, конверт с ключами личной базы, справка       -> около 560 знаков
+//   ответ        метка 3 или 4, конверт с ключами личной базы, справка -> около 560 знаков
 //
 // Приглашение — секрет чата: кто его видел, тот может читать переписку.
 // Писать в чат он не сможет: для этого нужна личность из списка участников.
@@ -16,6 +16,9 @@ const b4a = require('b4a')
 const INVITE_VERSION = 1
 const PAIR_REQUEST = 2
 const PAIR_RESPONSE = 3
+// То же, но ключ личной базы уже меняли. Сборки до 0.4.0 такую базу прочли бы неверно и испортили бы
+// порядок в ней, поэтому метка другая: они ответят, что строка им не подходит
+const PAIR_RESPONSE_RENEWED = 4
 // Конверт: два ключа по 32 байта и 48 байт запечатывания (crypto_box_seal)
 const SEALED_BYTES = 64 + 48
 
@@ -71,13 +74,13 @@ function decodePairRequest(text) {
 
 // Ответ на запрос: его выдаёт уже принятое устройство.
 // sealed — запечатанные ключи личной базы, proof — справка личности о новом устройстве
-function encodePairResponse({ sealed, proof }) {
-  return z32.encode(b4a.concat([b4a.from([PAIR_RESPONSE]), sealed, proof]))
+function encodePairResponse({ sealed, proof, renewed = false }) {
+  return z32.encode(b4a.concat([b4a.from([renewed ? PAIR_RESPONSE_RENEWED : PAIR_RESPONSE]), sealed, proof]))
 }
 
 function decodePairResponse(text) {
   const raw = decode(text)
-  if (raw === null || raw.byteLength <= 1 + SEALED_BYTES || raw[0] !== PAIR_RESPONSE) {
+  if (raw === null || raw.byteLength <= 1 + SEALED_BYTES || ![PAIR_RESPONSE, PAIR_RESPONSE_RENEWED].includes(raw[0])) {
     throw new Error('Это не ответ на запрос. Ответ — длинная строка, её выдаёт ваше первое устройство в «Моих устройствах»')
   }
   return { sealed: raw.subarray(1, 1 + SEALED_BYTES), proof: raw.subarray(1 + SEALED_BYTES) }

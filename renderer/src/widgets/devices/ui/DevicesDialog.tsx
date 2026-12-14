@@ -1,7 +1,7 @@
 import { AttestDevice } from '@/features/attest-device'
 import { RenameDevice } from '@/features/rename-device'
 import { RevokeDevice } from '@/features/revoke-device'
-import { currentDevice, DeviceCard, type DeviceList } from '@/entities/device'
+import { connectedThrough, currentDevice, DeviceCard, type DeviceList } from '@/entities/device'
 import { Dialog, Text } from '@/shared/ui'
 import s from './DevicesDialog.module.css'
 
@@ -14,8 +14,8 @@ interface Props {
 // «Мои устройства»: все устройства с этой личностью и то, что с ними можно сделать
 export function DevicesDialog({ list, onClose }: Props) {
   const mine = currentDevice(list)
-  // С отозванного устройства другие не подключают и не отзывают
-  const active = mine !== null && mine.revoke === null
+  // С отозванного устройства другие не подключают и не отзывают. С отставшего тоже: его список прежний
+  const active = list !== null && mine !== null && mine.revoke === null && !list.moving
 
   return (
     <Dialog title="Мои устройства" onClose={onClose} size="l">
@@ -39,11 +39,19 @@ export function DevicesDialog({ list, onClose }: Props) {
               когда оба окажутся в сети. До этого подключать и отзывать устройства отсюда нельзя.
             </Text>
           )}
+          {list.moving && (
+            <Text tone="warning" size="s" className={s.note} data-testid="devices-moving">
+              С другого вашего устройства сделали отзыв, и ключ этого списка сменился. Новый список придёт, когда то
+              устройство окажется в сети. До этого здесь показан прежний, и менять в нём ничего нельзя.
+            </Text>
+          )}
           {list.devices.map((device) => (
             <DeviceCard key={device.device} device={device} silentAfter={list.silentAfter}>
               {/* Своё имя меняет только само устройство; отзывают — другие, и только с неотозванного */}
-              {device.current && device.revoke === null && <RenameDevice device={device} />}
-              {active && !device.current && device.revoke === null && <RevokeDevice device={device} />}
+              {active && device.current && <RenameDevice device={device} />}
+              {active && !device.current && device.revoke === null && (
+                <RevokeDevice device={device} connected={connectedThrough(list, device)} />
+              )}
             </DeviceCard>
           ))}
           {active && <AttestDevice />}

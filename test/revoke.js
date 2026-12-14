@@ -1,9 +1,10 @@
 // Проверка «Отзыв устройства».
 //
 // Первая часть — ядра приложения (core/messenger.js) через Hyperswarm: два устройства Алисы и Боб.
-// Отзыв подтверждается в каждой базе отдельно, большинством её голосующих устройств. Поэтому
+// Отзыв подтверждается в каждом чате отдельно, большинством его голосующих устройств. Поэтому
 // сценарий идёт от худшего случая к лучшему: большинства нет нигде, большинство есть в одном чате,
-// большинство есть везде.
+// большинство есть везде. Личная база подтверждения не ждёт: при отзыве она меняется на новую,
+// с новым ключом (test/rekey.js).
 //
 // Вторая часть — модель без сети: чего отзыв не закрывает. Эти проверки фиксируют известные дыры,
 // чтобы они были подтверждены опытом, а не рассуждением (см. «Открытые вопросы» в docs/decisions.md).
@@ -13,7 +14,6 @@ const path = require('path')
 const b4a = require('b4a')
 const Messenger = require('../core/messenger')
 const chat = require('../core/chat')
-const account = require('../core/account')
 const { createSecret, createPairing, pairingRequest } = require('../core/identity')
 const { encodeAddress } = require('../core/codec')
 const h = require('./helpers')
@@ -87,8 +87,8 @@ async function scenario(report) {
   await a1.revokeDevice(dev2)
   await h.sleep(3000)
   let d = await deviceOf(a1, dev2)
-  report.check('в личной базе отзыв ждёт подтверждения: голосующих два, в сети одно', d.account === 'revoking', d.account)
-  report.check('в чате с Бобом тоже: голосующих три, в сети одно', inChat(d, withBob) === 'revoking', inChat(d, withBob))
+  report.check('в личной базе отозвано сразу, хотя в сети одно устройство из двух', d.account === 'revoked', d.account)
+  report.check('в чате с Бобом отзыв ждёт подтверждения: голосующих три, в сети одно', inChat(d, withBob) === 'revoking', inChat(d, withBob))
   report.check('итог по устройству — «ждёт подтверждения», а не «отозвано»', d.revoke === 'pending', String(d.revoke))
 
   // ---------------------------------------------------------------
@@ -98,9 +98,9 @@ async function scenario(report) {
   report.check('в чате с Бобом отзыв подтверждён: два голоса из трёх', inOne)
   d = await deviceOf(a1, dev2)
   report.check(
-    'в личной базе и в чате без Боба отзыв по-прежнему ждёт: там нужен голос самого отзываемого',
-    d.account === 'revoking' && inChat(d, alone) === 'revoking',
-    d.account + ', ' + inChat(d, alone)
+    'в чате без Боба отзыв по-прежнему ждёт: там нужен голос самого отзываемого',
+    inChat(d, alone) === 'revoking',
+    inChat(d, alone)
   )
   report.check('итог по устройству всё ещё «ждёт подтверждения»', d.revoke === 'pending')
 
@@ -129,7 +129,7 @@ async function scenario(report) {
   const done = await h.until(async () => (await deviceOf(a1, dev2)).revoke === 'done', 30000)
   d = await deviceOf(a1, dev2)
   report.check(
-    'отзыв подтверждён в личной базе и в обоих чатах',
+    'отзыв подтверждён в обоих чатах',
     done,
     'личная база: ' + d.account + ', чаты: ' + d.chats.map((c) => c.state).join(', ')
   )
@@ -143,8 +143,10 @@ async function scenario(report) {
   const noPairing = await refused(() => a2.attestDevice(pairingRequest(createPairing())))
   report.check('подключить новое устройство с отозванного приложение не даёт', noPairing !== null, noPairing || '')
 
-  await a2.close()
   await b.send(atBob, 'после отзыва')
+  const reads = await h.until(async () => (await texts(a2, atSecond)).includes('он: после отзыва'), 30000)
+  report.check('ОТКРЫТЫЙ ВОПРОС: новые сообщения в чатах, которые у него уже были, отозванное устройство читает', reads)
+  await a2.close()
   const fixed = await h.until(async () => {
     const list = (await a1.readFeed(withBob)).entries
     return list.length === 2 && list.every((m) => m.fixed)
@@ -212,34 +214,16 @@ async function holes(report) {
   const fresh = await h.until(() => y2.writable === true, 8000)
   report.check('ОТКРЫТЫЙ ВОПРОС: отозванное устройство входит в чат, где его не отзывали', fresh)
 
-  // Личная база: отозванное устройство остаётся читателем
-  const openP = opener(account.openAccount, crypto.randomBytes(32))
-  const p1 = await openP('p1', null)
-  await p1.append(account.ops.init(p1, k1))
-  const p2 = await openP('p2', p1.key)
-  h.link(p1, p2)
-  await h.settle([p1, p2])
-  await account.join(p2, k2)
-  await h.settle([p1, p2])
-  await h.until(async () => account.deviceState((await account.read(p1)).devices, dev2) === 'active')
-  await p1.append(account.ops.revoke(p2.local.key))
-  await h.until(async () => account.deviceState((await account.read(p1)).devices, dev2) === 'revoked')
-  const secret = { key: crypto.randomBytes(32), encryptionKey: crypto.randomBytes(32), createdAt: Date.now() }
-  await p1.append(account.ops.chat(secret))
-  const leaked = await h.until(async () => {
-    const found = (await account.read(p2)).chats.find((c) => c.key === b4a.toString(secret.key, 'hex'))
-    return found !== undefined && found.encryptionKey === b4a.toString(secret.encryptionKey, 'hex')
-  }, 8000)
-  report.check('ОТКРЫТЫЙ ВОПРОС: отозванное устройство читает личную базу и видит ключ нового чата', leaked)
+  // Третья дыра, чтение личной базы после отзыва, закрыта сменой её ключа: test/rekey.js, шаг 2
 
   await h.cleanup(root, closables)
 }
 
 // -------------------------------------------------------------------------
-// Устройство потеряно навсегда, а голосующих в личной базе было два: отзыв в ней не подтверждается.
-// Можно ли при этом подключить новое устройство и работать дальше.
+// Устройство потеряно навсегда, а в личной базе было два устройства: большинства без потерянного в ней нет.
+// Отзыв меняет базу на новую, и голос потерянного больше не нужен. Подключаем новое и работаем дальше.
 async function third(report) {
-  report.step('7. Второе устройство потеряно, отзыв в личной базе не подтверждён: подключаем третье')
+  report.step('7. Второе устройство потеряно навсегда: отзываем его и подключаем третье')
   const root = h.tmpRoot('revoke-third')
   const testnet = await createTestnet(3)
   const secrets = { a1: await createSecret(), b: await createSecret() }
@@ -285,8 +269,8 @@ async function third(report) {
   const inChatDone = await h.until(async () => inChat(await deviceOf(a1, dev2), withBob) === 'revoked', 30000)
   let d = await deviceOf(a1, dev2)
   report.check(
-    'отзыв потерянного устройства: в чате с Бобом подтверждён, в личной базе ждёт',
-    inChatDone && d.account === 'revoking' && d.revoke === 'pending',
+    'потерянное устройство отозвано везде, хотя больше не появлялось',
+    inChatDone && d.account === 'revoked' && d.revoke === 'done',
     'личная база: ' + d.account + ', чат: ' + inChat(d, withBob)
   )
 
@@ -309,17 +293,13 @@ async function third(report) {
     return x !== undefined && inChat(x, withBob) === 'active'
   }, 30000)
   report.check('в чате вход третьего устройства закреплён: там голосуют первое устройство и Боб', inChat3)
-  await h.sleep(3000)
+  const inAccount3 = await h.until(async () => (await deviceOf(a1, dev3)).account === 'active', 30000)
   d = await deviceOf(a1, dev3)
-  report.check(
-    'в личной базе его вход не закреплён: там всё ждёт голоса потерянного устройства',
-    d.account === 'joining',
-    d.account
-  )
+  report.check('в личной базе тоже: потерянного среди голосующих в ней нет', inAccount3, d.account)
 
   await a3.renameDevice('Новый ноутбук')
   const renamed = await h.until(async () => ((await deviceOf(a1, dev3)) || {}).name === 'Новый ноутбук', 30000)
-  report.check('личная база при этом работает: имя третьего устройства дошло до первого', renamed)
+  report.check('личная база работает: имя третьего устройства дошло до первого', renamed)
   const stranger = encodeAddress(crypto.randomBytes(32))
   await a1.createChat(stranger)
   const adopted = await h.until(async () => ((await chatWith(a3, stranger)) || {}).state === 'ready', 30000)
@@ -345,13 +325,13 @@ async function third(report) {
   // Потерянное устройство всё же нашлось
   a1 = await start('a1')
   a2 = await start('a2')
-  const done = await h.until(async () => {
-    const lost = await deviceOf(a1, dev2)
-    const added = await deviceOf(a1, dev3)
-    return lost !== undefined && added !== undefined && lost.revoke === 'done' && added.account === 'active'
-  }, 30000)
-  d = await deviceOf(a1, dev3)
-  report.check('если потерянное устройство появилось, в личной базе закрепляются и отзыв, и вход третьего', done, 'третье: ' + d.account)
+  const told = await h.until(() => a2.profile().revoked === 'done', 30000)
+  const list = (await a1.listDevices()).devices
+  report.check(
+    'если потерянное устройство появилось, оно узнаёт, что отозвано, а в списке ничего не меняется',
+    told && list.length === 3 && list.filter((x) => x.account === 'active').length === 2,
+    String(a2.profile().revoked)
+  )
 
   await a1.close()
   await a2.close()
