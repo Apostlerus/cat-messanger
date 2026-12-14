@@ -1,7 +1,9 @@
 import { useCallback, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { GroupInviteNotice } from '@/features/answer-invite'
 import { AttachPictureButton, PictureDraftBar, pictureFromClipboard, usePictureDraft } from '@/features/attach-picture'
 import { ChangeKey } from '@/features/change-key'
 import { ContactDialog } from '@/features/edit-contact'
+import { GroupDialog } from '@/features/manage-group'
 import { useMarkRead } from '@/features/mark-read'
 import { EmojiButton, useInsertAtCaret } from '@/features/pick-emoji'
 import { MessageField, SendButton, useSendMessage } from '@/features/send-message'
@@ -18,6 +20,8 @@ import s from './ChatView.module.css'
 
 interface Props {
   chat: ChatInfo
+  // Все чаты: из них выбирают, кого позвать в группу
+  chats: ChatInfo[]
   // Это устройство отозвано (в этом чате или в другом месте): писать с него нельзя
   revoked: boolean
   // Уже звонят, в этом чате или в другом: второй звонок не начать
@@ -29,14 +33,30 @@ interface Props {
   onJoin: (() => void) | null
 }
 
+// Почему в группу сейчас нельзя писать: слова для поля ввода
+const CLOSED: Partial<Record<ChatInfo['state'], string>> = {
+  invited: 'Сначала вступите в группу',
+  waiting: 'Вы ещё не вошли в группу',
+  joining: 'Вы ещё не вошли в группу',
+  left: 'Вы вышли из группы',
+  removed: 'Вас исключили из группы'
+}
+
+// Что сказать в пустой ленте
+const EMPTY = 'Сообщений пока нет.'
+const NOT_YET: Partial<Record<ChatInfo['state'], string>> = {
+  invited: 'Переписка появится, когда вступите.',
+  waiting: 'Переписка появится вместе с ключом группы.'
+}
+
 // Открытый чат: шапка, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
 // текст, смайлики, стикеры, картинка, отправка и отметка «прочитано»
-export function ChatView({ chat, revoked, calling, covered, onCall, onJoin }: Props) {
+export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoin }: Props) {
   // Отказ ядра или подготовки картинки: одна строка над полем ввода на всё, что в чате может не получиться
   const [error, setError] = useState<string | null>(null)
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
   const [zoom, setZoom] = useState<string | null>(null) // картинка, открытая во всё окно
-  const [contact, setContact] = useState(false) // открыто ли окно сведений о собеседнике
+  const [contact, setContact] = useState(false) // открыто ли окно сведений о собеседнике или о группе
   const input = useRef<HTMLTextAreaElement>(null)
 
   const feed = useFeed(chat.id, setError)
@@ -84,27 +104,33 @@ export function ChatView({ chat, revoked, calling, covered, onCall, onJoin }: Pr
   const closeZoom = useCallback(() => setZoom(null), [])
   const closeContact = useCallback(() => setContact(false), [])
 
-  const canWrite = chat.state === 'ready' && !revoked
+  const { group } = chat
+  const canWrite = chat.state === 'ready' && !revoked && (group === null || !group.outdated)
   const placeholder = canWrite
     ? picture.draft !== null
       ? 'Подпись к картинке'
       : 'Написать сообщение…'
     : revoked || chat.state === 'revoked'
       ? 'Устройство отозвано'
-      : 'Писать можно будет после входа в чат'
+      : group === null
+        ? 'Писать можно будет после входа в чат'
+        : (CLOSED[chat.state] ?? 'Нужно обновить Kot')
 
   return (
     <section className={s.root} data-testid="chat" data-chat-id={chat.id}>
-      <ChatHeader chat={chat} canCall={canWrite && chat.peerJoined && !calling} onCall={onCall} onContact={() => setContact(true)} />
+      <ChatHeader chat={chat} canCall={canWrite && group === null && chat.peerJoined && !calling} onCall={onCall} onContact={() => setContact(true)} />
 
       {canWrite && !chat.peerJoined && <InviteBanner chat={chat} />}
-      {canWrite && (chat.moving || chat.peerBehind) && <KeyNotice key={String(chat.moving)} moving={chat.moving} />}
+      {canWrite && (chat.moving || chat.peerBehind) && <KeyNotice key={String(chat.moving)} moving={chat.moving} group={group !== null} />}
+      {group !== null && chat.state === 'invited' && <GroupInviteNotice id={chat.id} group={group} canAnswer={!revoked} />}
 
       {onJoin !== null && <GoingNotice onJoin={onJoin} />}
 
       <Feed
         chatId={chat.id}
         entries={feed.entries}
+        people={group === null ? [] : group.people}
+        empty={group === null ? EMPTY : (NOT_YET[chat.state] ?? EMPTY)}
         hasEarlier={feed.hasEarlier}
         onEarlier={feed.showEarlier}
         scroller={scroll.scroller}
@@ -139,7 +165,8 @@ export function ChatView({ chat, revoked, calling, covered, onCall, onJoin }: Pr
       </Bar>
 
       {zoom !== null && <Lightbox src={zoom} alt="Картинка" onClose={closeZoom} data-testid="lightbox" />}
-      {contact && (
+      {contact && group !== null && <GroupDialog chat={chat} group={group} chats={chats} canWrite={canWrite} onClose={closeContact} />}
+      {contact && group === null && (
         <ContactDialog chat={chat} canEdit={!revoked} onClose={closeContact}>
           <ChangeKey chat={chat} canChange={canWrite} />
         </ContactDialog>

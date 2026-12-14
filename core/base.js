@@ -8,7 +8,8 @@
 // Любой участник проверяет справку у себя и принимает устройство в писатели.
 //
 // Порядок закрепляют все устройства участников (решение 7): каждое принятое устройство
-// становится голосующим (индексатором).
+// становится голосующим (индексатором). Исключение — группа (core/groupbase.js): там голосует одно,
+// создавшее базу.
 //
 // Файл не зависит ни от Electron, ни от Node: он работает и в Node 22, и в Bare.
 const Autobase = require('autobase')
@@ -93,14 +94,16 @@ function proofChain(proofHex) {
 
 // Собирает функцию apply. Записи об устройствах (init, join, revoke, set-indexer) обрабатываются
 // здесь и одинаковы у всех баз. handlers — операции самой базы: тип записи -> функция
-// (op, { view, node, writer, identity, device }). Их вызывают только для принятого устройства.
+// (op, { view, host, node, writer, identity, device }). Их вызывают только для принятого устройства.
 //
-// rules — чем порядок приёма устройств в этой базе отличается от общего. Есть только у личной базы
-// (core/account.js), и действует там только после смены ключа:
-//   init(view, op, { who, chain })   что ещё записать при создании: { meta, device } — добавки к записям
-//                                    meta/init и device/<журнал>
+// rules — чем порядок приёма устройств в этой базе отличается от общего. Есть у личной базы
+// (core/account.js), где действует только после смены ключа, и у группы (core/groupbase.js):
+//   init(view, op, { who, chain, node, writer })
+//                                    что ещё записать при создании: { meta, device } — добавки к записям
+//                                    meta/init и device/<журнал>; null — запись не годится, базы ещё нет
 //   join(view, { who, chain })       добавка к записи device/<журнал>; null — устройство не впускать
 //   revokes(view)                    бывает ли в этой базе отзыв и передача голоса
+//   silent                           вошедшее устройство не голосует
 //
 // apply обязана быть детерминированной: Autobase отменяет и применяет записи заново,
 // когда порядок меняется. Поэтому она читает и пишет только view.
@@ -116,7 +119,8 @@ function createApply(handlers = {}, rules = null) {
         if ((await view.get('meta/init')) !== null) continue
         const who = verifyProof(op.proof, node.from.key)
         if (who === null) continue
-        const extra = rules === null ? {} : await rules.init(view, op, { who, chain: proofChain(op.proof) })
+        const extra = rules === null ? {} : await rules.init(view, op, { who, chain: proofChain(op.proof), node, writer })
+        if (extra === null) continue
         await view.put('meta/init', { by: who.identity, ...extra.meta })
         await view.put('member/' + who.identity, { role: 'admin', devices: 1 })
         await view.put('device/' + writer, { ...who, indexer: true, since: 0, ...extra.device })
@@ -134,12 +138,13 @@ function createApply(handlers = {}, rules = null) {
         const extra = rules === null ? {} : await rules.join(view, { who, chain: proofChain(op.proof) })
         if (extra === null) continue
 
-        // Голосует каждое устройство
-        await host.addWriter(node.from.key, { indexer: true })
+        // Голосует каждое устройство, а в группе — только создавшее базу
+        const indexer = rules === null || rules.silent !== true
+        await host.addWriter(node.from.key, { indexer })
         // since: сколько сообщений было в базе к моменту входа. Всё, что раньше, для этого
         // устройства — история: оно получило её разом, а не по мере написания
         const count = await view.get('meta/count')
-        await view.put('device/' + writer, { ...who, indexer: true, since: count === null ? 0 : count.value, ...extra })
+        await view.put('device/' + writer, { ...who, indexer, since: count === null ? 0 : count.value, ...extra })
         await view.put('member/' + who.identity, {
           ...member.value,
           devices: member.value.devices + 1
@@ -175,7 +180,7 @@ function createApply(handlers = {}, rules = null) {
       }
 
       if (Object.hasOwn(handlers, op.type)) {
-        await handlers[op.type](op, { view, node, writer, identity, device: author.value.device })
+        await handlers[op.type](op, { view, host, node, writer, identity, device: author.value.device })
       }
     }
   }

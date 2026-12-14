@@ -41,13 +41,18 @@ export function formatSpan(ms: number): string {
   return 'секунды'
 }
 
-// «1 устройство», «3 устройства», «12 устройств»
-export function formatDevices(count: number): string {
+// Число со словом в нужной форме: 1 — one, 3 — few, 12 — many
+function counted(count: number, one: string, few: string, many: string): string {
   const tens = count % 100
   const ones = count % 10
-  const few = ones >= 2 && ones <= 4 && (tens < 12 || tens > 14)
-  return count + ' ' + (ones === 1 && tens !== 11 ? 'устройство' : few ? 'устройства' : 'устройств')
+  return count + ' ' + (ones === 1 && tens !== 11 ? one : ones >= 2 && ones <= 4 && (tens < 12 || tens > 14) ? few : many)
 }
+
+// «1 устройство», «3 устройства», «12 устройств»
+export const formatDevices = (count: number) => counted(count, 'устройство', 'устройства', 'устройств')
+
+// «1 участник», «3 участника», «12 участников»
+export const formatPeople = (count: number) => counted(count, 'участник', 'участника', 'участников')
 
 // Когда устройство отмечалось в сети. Отметка ставится не чаще раза в сутки, поэтому только день
 export function formatSeen(ms: number | null): string {

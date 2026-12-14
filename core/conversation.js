@@ -1,4 +1,5 @@
-// Чат на этом устройстве: его базы, лента, картинки, вход и смена ключа.
+// Чат на двоих на этом устройстве: кто в нём, вход и смена ключа. Базы, лента и картинки — общее с группой,
+// оно в core/thread.js.
 //
 // У чата бывает несколько баз (parts): при смене ключа заводится новая, с новым ключом. Почему так и какая
 // из них нынешняя, решают правила в core/lineage.js, здесь — сама работа:
@@ -19,12 +20,10 @@
 const crypto = require('hypercore-crypto')
 
 const { openChat, join, ops, members, devices, deviceState, readOrigin, countMessages, hex, unhex } = require('./chat')
-const { readOne, readChains, logLength, nameNewer } = require('./base')
+const { readOne, logLength, nameNewer } = require('./base')
 const { encodeAddress, encodeInvite } = require('./codec')
-const { Feed } = require('./feed')
-const { Pictures } = require('./pictures')
+const { Thread, Part } = require('./thread')
 const lineage = require('./lineage')
-const account = require('./account')
 
 // Запись входа повторяется не чаще, чем раз в столько миллисекунд
 const JOIN_RETRY = 3000
@@ -35,242 +34,41 @@ const ORIGIN_WAIT = 15 * 1000
 // Столько предложенных баз могут ждать проверки сразу. Открытая база стоит места и памяти
 const MAX_WAITING = 8
 
-// Одна база чата. Поля key, origin и devices читают правила (core/lineage.js)
-class Part {
-  constructor({ key, encryptionKey, ns, origin = null, live = false, waiting = false, own = false, mark = 0 }) {
-    this.key = key // hex; null — базу ещё предстоит создать
-    this.encryptionKey = encryptionKey
-    this.ns = ns // пространство имён в хранилище журналов
-    this.origin = origin // с чего база началась (readOrigin в core/chat.js)
-    this.live = live // появилась, когда устройство в чате уже было: сообщения в ней — не история
-    this.waiting = waiting // ещё неизвестно, продолжает ли она этот чат
-    this.own = own // о ней сказала личная база, а не собеседник
-    this.mark = mark // когда о ней узнали, по счёту чата (clock)
-    this.first = false // первая база чата на этом устройстве
-
-    this.base = null
-    this.pictures = null // журналы картинок (core/pictures.js)
-    this.devices = []
-    this.people = []
-    this.fed = false // идут ли её сообщения в ленту
-    this.seeking = false // ждём ли из сети первую запись
-    this.broken = false // первая запись не читается
-    this.joinAt = 0
-    this.published = '' // какое своё имя это устройство уже дописало в базу
-  }
-
-  get record() {
-    const { key, encryptionKey, ns, origin, live, waiting, own, mark } = this
-    return { key, encryptionKey, ns, origin, live, waiting, own, mark }
-  }
-
-  async close() {
-    if (this.pictures !== null) await this.pictures.close().catch(() => {})
-    if (this.base !== null) await this.base.close().catch(() => {})
-  }
-}
-
-class Chat {
+class Chat extends Thread {
   // record  { id, key, encryptionKey, createdAt } и adopted: чат пришёл с другого своего устройства
-  // fresh   чат только что появился на этом устройстве, а не открыт с диска
-  constructor(messenger, record, { fresh = false } = {}) {
-    this.messenger = messenger
-    this.record = record
-    this.id = record.id
-    this.parts = new Map() // ключ базы -> Part, вместе с ожидающими
-    this.now = null // нынешняя база
-    this.strayed = new Map() // ключ -> запись базы этого чата, которая занята другим чатом
-    this.unfit = new Set() // базы, которые предлагали, а они не подошли
-    this.clock = 0 // счёт событий чата: о какой базе когда узнали
-    this.attachedAt = 0 // когда по этому счёту принята последняя
-    // С какого времени устройство в чате; null — ещё не вошло, 0 — давно, до сборки со сменой ключа
-    this.since = fresh ? null : 0
-    this.feed = null
-
+  constructor(messenger, record, opts) {
+    super(messenger, record, opts)
     this.peer = null // личность собеседника (hex)
     this.peerJoined = false // вошло ли в чат хотя бы одно его устройство
     this.peerBehind = false // вошло, но новой базы ещё не получило
     this.peerName = '' // как собеседник называет себя; пусто — никак
-    this.member = false // числится ли наша личность в участниках
-    this.revoked = null // отозвано ли это устройство в этом чате: null, 'pending' или 'done'
     this.gone = new Set() // свои устройства, которым верить нельзя
     this.lost = new Set() // все отозванные устройства чата, свои и собеседника
     this.leaked = new Set() // кто из своих отозванных знает нынешний ключ
     this.exposed = new Set() // кто из них ещё может читать собеседника: он пишет в прежнюю базу
-    this.chains = new Map() // журнал -> через кого подключено устройство
     this.tried = new Map() // какие отзывы база уже не приняла
-
-    this.opened = false
-    this.running = null
-    this.again = false
-    this.queue = Promise.resolve()
-    this.timer = null // отложенная смена ключа
-    this.feedTimer = null // лента первой базы ждёт её первую запись
-    this.openedAt = Date.now()
-    this.closed = false
-    this.shown = ''
     this.ticks = false
-    this.own = '' // свои устройства в чате: по этой строке видно, что их состав изменился
-    this.fetching = new Set() // места ленты, картинки которых сейчас скачиваются
-    this.picturesRun = null
-    this.picturesAgain = false
   }
-
-  // Действия, которые меняют набор баз, и проходы по ним идут по одному
-  _locked(fn) {
-    const run = this.queue.then(fn, fn)
-    this.queue = run.catch(() => {})
-    return run
-  }
-
-  // Базы, которые точно принадлежат чату
-  get attached() {
-    return [...this.parts.values()].filter((part) => !part.waiting)
-  }
-
-  // База нынешняя: в неё пишут
-  get base() {
-    return this.now.base
-  }
-
-  get pictures() {
-    return this.now.pictures
-  }
-
-  has(key) {
-    return this.parts.has(key) || this.unfit.has(key)
-  }
-
-  // ------------------------------------------------------------------ открытие
 
   // Открывает чат с диска или по ключам; если ключей нет (record.key === null), создаёт его на двоих с peer
-  async open(peer = null) {
-    const m = this.messenger
-    const saved = await m.db.get('line/' + this.id)
-    const list = saved === null ? [] : saved.bases
-    if (saved !== null) {
-      this.since = saved.since
-      this.attachedAt = saved.attachedAt
-      this.clock = Math.max(this.attachedAt, ...list.map((b) => b.mark))
-    }
-
-    const { key, encryptionKey } = this.record
-    const first = new Part({ ...list.find((b) => b.key === key), key, encryptionKey, ns: 'chat-' + this.id })
-    first.first = true
-    await this._openPart(first)
-    if (key === null) await first.base.append([ops.init(first.base, m.device), ops.addMember(peer)])
-    this.record.key = first.key
-    this.now = first
-    for (const record of list) {
-      if (record.key === first.key) continue
-      if (m.claim(record.key, this)) await this._openPart(new Part(record))
-      else this.strayed.set(record.key, record)
-    }
-
-    this.feed = new Feed(m.db, this.id, {
-      lateTolerance: m.lateTolerance,
-      onchange: (changes) => {
-        m.emit('feed', { id: this.id, ...changes })
-        m.emit('chats') // в списке чатов меняется последнее сообщение
-        this.syncPictures().catch(() => {}) // в новых сообщениях могут быть картинки
-      }
-    })
-    await this.feed.ready()
-    if (first.origin === null) first.origin = await this._origin(first)
-    // Чат был здесь и раньше: ленту не держим, даже если первой записи базы на диске нет
-    if (this.since !== null) await this._feed(first)
-    // Картинки, не скачанные до прошлого выключения, ставятся на загрузку снова
-    await this.syncPictures()
-
-    this.opened = true
-    await this.refresh()
+  open(peer = null) {
+    return super.open((base) => [ops.init(base, this.messenger.device), ops.addMember(peer)])
   }
 
-  // Ключ базы к этому времени уже занят за чатом (claim в core/messenger.js). У новой базы ключа ещё нет
-  async _openPart(part) {
-    const m = this.messenger
-    part.base = await openChat(m.store.namespace(part.ns), {
-      key: part.key === null ? null : unhex(part.key),
-      encryptionKey: unhex(part.encryptionKey),
-      ackInterval: m.ackInterval,
-      wakeup: m.wakeup
-    })
-    part.key = hex(part.base.key)
-    m.claim(part.key, this)
-    part.base.on('error', (err) => m.emit('warning', 'чат ' + this.id + ': ' + err.message))
-    part.base.on('warning', (err) => m.emit('warning', 'чат ' + this.id + ': ' + err.message))
-    part.base.on('update', () => this.refresh().catch(() => {}))
-    part.base.on('writable', () => this.refresh().catch(() => {}))
-    // Картинки лежат в своём пространстве имён хранилища, рядом с базой, но не в ней
-    part.pictures = new Pictures(m.store.namespace(part.ns.replace(/^chat-/, 'pictures-')), unhex(part.encryptionKey))
-    this.parts.set(part.key, part)
-    // Ищем собеседника и свои устройства по ключу каждой базы: отставшие знают только прежнюю
-    m.swarm.join(part.base.discoveryKey, { server: true, client: true })
+  _connect(store, opts) {
+    return openChat(store, opts)
   }
 
-  // Базы чата и остальное, что нужно помнить после смены ключа
-  _store() {
-    const bases = [...[...this.parts.values()].map((part) => part.record), ...this.strayed.values()]
-    return this.messenger._put('line/' + this.id, { since: this.since, attachedAt: this.attachedAt, bases })
+  _start(base, opts) {
+    return readOrigin(base, opts)
   }
 
-  _ns() {
-    return 'chat-' + this.id + '-' + hex(crypto.randomBytes(8))
-  }
-
-  // Первая запись базы. Её может не быть на диске: устройство, которое догоняет историю разом, старые
-  // журналы целиком не качает. Тогда просим её у сети, а пока null
-  async _origin(part) {
-    try {
-      const origin = await readOrigin(part.base)
-      if (origin !== null) return origin
-    } catch (err) {
-      part.broken = true
-      return null
-    }
-    if (!part.seeking) {
-      part.seeking = true
-      readOrigin(part.base, { wait: true })
-        .catch(() => null)
-        .then(() => {
-          part.seeking = false
-          if (!this.closed) this.refresh().catch(() => {})
-        })
-    }
-    return null
-  }
-
-  // Сообщения базы идут в ленту
-  async _feed(part) {
-    if (part.fed) return
-    part.fed = true
-    const after = part.origin === null ? [] : part.origin.from
-    await this.feed.add(part.base, { first: part.first, live: part.live, after })
+  // Встречаются с собеседником по ключу любой базы: отставшее устройство знает только прежнюю
+  get meeting() {
+    return [...this.parts.keys()]
   }
 
   // ------------------------------------------------------------------ проход по базам
-
-  // Перечитывает из баз, кто в чате, какая из них нынешняя, и при необходимости входит в неё.
-  // Вызовы идут по очереди, как в ленте
-  refresh() {
-    if (!this.opened) return Promise.resolve()
-    if (this.running !== null) {
-      this.again = true
-      return this.running
-    }
-    this.running = this._loop().finally(() => {
-      this.running = null
-    })
-    return this.running
-  }
-
-  async _loop() {
-    do {
-      this.again = false
-      if (this.closed) return
-      await this._locked(() => this._refresh())
-    } while (this.again)
-  }
 
   async _refresh() {
     if (this.closed) return
@@ -355,6 +153,7 @@ class Chat {
     if (changed) await this._store()
     if (known) m.unite().catch(() => {})
     this.review()
+    m.groups.review() // устройство собеседника могли только что принять в чат или отозвать
     m.calls.recheck(this)
     this._notify(parts)
   }
@@ -398,19 +197,6 @@ class Chat {
     return changed
   }
 
-  async _drop(part, why) {
-    this.messenger.emit('warning', 'чат ' + this.id + ': ' + why)
-    await this._remove(part)
-  }
-
-  async _remove(part) {
-    this.parts.delete(part.key)
-    this.unfit.add(part.key)
-    await this.messenger.swarm.leave(part.base.discoveryKey).catch(() => {})
-    await part.close()
-    this.messenger.free(part.key, this)
-  }
-
   // Отпускает базу, которая оказалась отдельным чатом. Возвращает, была ли она ещё здесь
   release(part) {
     return this._locked(async () => {
@@ -446,26 +232,6 @@ class Chat {
       for (const part of parts) await this._openPart(part)
     })
     await this.refresh()
-  }
-
-  // Свои устройства, которым верить нельзя: отозванные и ещё те, что в чате числятся, а личная база их
-  // не признаёт. Такое устройство подключил вор: справку ему выписало отозванное или сама украденная фраза
-  async _strangers(parts) {
-    const m = this.messenger
-    const { gone, known } = m.keyring.trusted()
-    const out = new Set(gone.keys())
-    if (gone.size === 0) return out
-    for (const part of parts) {
-      const doubt = part.devices.filter((d) => d.identity === m.identity && !known.has(d.device) && !gone.has(d.device))
-      const fresh = doubt.filter((d) => !this.chains.has(d.key))
-      if (fresh.length > 0) for (const [writer, chain] of await readChains(part.base, fresh)) this.chains.set(writer, chain)
-      for (const d of doubt) {
-        const chain = this.chains.get(d.key)
-        if (chain !== undefined && !account.trusts(chain, gone, known)) out.add(d.device)
-      }
-    }
-    out.delete(m.deviceKey)
-    return out
   }
 
   // Имена: как собеседник называет себя и как мы сами
@@ -537,13 +303,6 @@ class Chat {
     }
   }
 
-  // ------------------------------------------------------------------ состояние
-
-  // Было ли устройство принято хотя бы в одну из баз чата
-  get accepted() {
-    return this.attached.some((part) => part.base.writable)
-  }
-
   // Ключ сменился, а новая база ещё не получена. База, которую уже продолжает одна из наших, и та,
   // о которой узнали до неё, писать не мешают. База, занятая другим чатом, вернётся, когда чаты сведут
   get moving() {
@@ -563,6 +322,11 @@ class Chat {
     return this.member ? 'joining' : 'waiting'
   }
 
+  // Почему отсюда сейчас нельзя писать; null — можно
+  get refusal() {
+    return this.accepted ? null : 'Вы ещё не вошли в этот чат. Вход завершится, когда создатель чата появится в сети'
+  }
+
   // Состояние устройства в чате, своего или собеседника, с учётом всех баз. К состояниям базы (deviceState
   // в core/base.js) прибавляется waiting: нового ключа устройство ещё не получило.
   //   revoking  отозвано, но переписку ещё может читать: ключ не сменён или собеседник нового не получил
@@ -579,11 +343,6 @@ class Chat {
     return entry.fixed && !(this.peerBehind && this.partOf(entry.base) === this.now)
   }
 
-  // База, из которой пришло сообщение ленты. У сообщений первой базы ключ в записи не стоит
-  partOf(key) {
-    return key ? this.parts.get(key) : this.parts.get(this.record.key)
-  }
-
   get invite() {
     return encodeInvite({ key: this.base.key, encryptionKey: unhex(this.now.encryptionKey) })
   }
@@ -596,6 +355,7 @@ class Chat {
     const [last] = await this.feed.read({ limit: 1 })
     return {
       id: this.id,
+      group: null,
       peer: this.address,
       // Имена собеседника: как он называет себя сам и как его подписал владелец устройства.
       // Пустая строка — такого имени нет. Подпись главнее: её выбрал сам человек
@@ -622,7 +382,10 @@ class Chat {
             ts: last.ts,
             at: last.at,
             history: last.history === true,
-            mine: last.identity === this.messenger.identity
+            mine: last.identity === this.messenger.identity,
+            // Это нужно только группе (core/groupchat.js)
+            author: null,
+            event: null
           }
         : null
     }
@@ -725,6 +488,18 @@ class Chat {
     await this.refresh()
   }
 
+  // Собеседник ли на том конце, и не отозвано ли его устройство
+  _knows(link) {
+    const part = this.parts.get(link.key)
+    if (part === undefined || part.waiting || link.identity !== this.peer) return false
+    return !this.lost.has(link.device) && !lineage.barred(link.chain, this.attached, this.lost)
+  }
+
+  // Можно ли говорить с этим устройством о группах: оно ещё и принято в этот чат
+  trusts(link) {
+    return this._knows(link) && this.attached.some((part) => lineage.listed(part, link.device) !== null)
+  }
+
   // Отдаёт ключи устройствам собеседника, которые сейчас на связи, и разбирает то, что предложили они.
   // Вызывается после каждого прохода: кто принят и кто отозван, могло измениться
   review() {
@@ -732,9 +507,7 @@ class Chat {
     if (m.revoked !== null || this.revoked !== null || this.peer === null) return
     const parts = this.attached
     for (const link of m.handover.met()) {
-      const part = this.parts.get(link.key)
-      if (part === undefined || part.waiting || link.identity !== this.peer) continue
-      if (this.lost.has(link.device) || lineage.barred(link.chain, parts, this.lost)) continue
+      if (!this._knows(link)) continue
       for (const offer of link.offer || []) if (!this.has(offer.key)) this.consider(offer).catch(() => {})
       const bases = parts
         .filter((p) => lineage.entitled(p, parts, link, this.lost))
@@ -764,79 +537,6 @@ class Chat {
       }
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-  }
-
-  // attach — (журналы картинок базы) => ссылка на картинку: картинка лежит рядом со своим сообщением
-  async send(text, ts, attach = null) {
-    const part = await this.target()
-    const image = attach === null ? null : await attach(part.pictures)
-    await part.base.append(ops.msg(text, ts, image))
-    // К возврату сообщение уже стоит в ленте: окну не нужно гадать, когда её перечитывать
-    this.feed.release(part.base)
-    await this.feed.update()
-  }
-
-  // ------------------------------------------------------------------ картинки
-
-  // Проходит по сообщениям, картинки которых ещё не скачаны. Что уже лежит на диске, отмечает сразу;
-  // остальное ставит на загрузку и отмечает, когда она кончится. Вызовы идут по очереди
-  syncPictures() {
-    if (this.picturesRun !== null) {
-      this.picturesAgain = true
-      return this.picturesRun
-    }
-    this.picturesRun = this._picturesLoop().finally(() => {
-      this.picturesRun = null
-    })
-    return this.picturesRun
-  }
-
-  async _picturesLoop() {
-    do {
-      this.picturesAgain = false
-      if (this.closed) return
-      let settled = 0
-      for (const { pos, image, base } of await this.feed.wanted()) {
-        if (this.closed) return
-        const part = this.partOf(base)
-        if (part === undefined || this.fetching.has(pos)) continue
-        const local = await part.pictures.load(image)
-        if (local.state !== 'missing') {
-          await this.feed.settle(pos, local.state)
-          settled++
-          continue
-        }
-        // Загрузка идёт в фоне и может ждать долго: пока в сети нет никого, у кого картинка есть
-        this.fetching.add(pos)
-        part.pictures
-          .fetch(image)
-          .then(async (result) => {
-            this.fetching.delete(pos)
-            // null — чат закрыли; missing — загрузку прервали, следующий проход начнёт её заново
-            if (result === null || result.state === 'missing' || this.closed) return
-            await this.feed.settle(pos, result.state)
-            this._pictureChanged()
-          })
-          .catch(() => this.fetching.delete(pos))
-      }
-      if (settled > 0) this._pictureChanged()
-    } while (this.picturesAgain)
-  }
-
-  // Картинка скачалась (или оказалась негодной): окну пора перечитать ленту
-  _pictureChanged() {
-    this.messenger.emit('feed', { id: this.id, added: 0, removed: 0, fixed: 0, pictures: 1 })
-  }
-
-  async close() {
-    this.closed = true
-    clearTimeout(this.timer)
-    clearTimeout(this.feedTimer)
-    if (this.running !== null) await this.running.catch(() => {})
-    await this.queue
-    if (this.picturesRun !== null) await this.picturesRun.catch(() => {})
-    if (this.feed !== null) await this.feed.close().catch(() => {})
-    for (const part of this.parts.values()) await part.close()
   }
 }
 

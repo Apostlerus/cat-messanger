@@ -1,12 +1,11 @@
 .root {
-  padding: 22px 20px var(--space-m);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: var(--space-l) 20px var(--space-m);
 }
 
-.name {
-  margin-top: var(--space-m);
-  overflow-wrap: anywhere;
-}
-
-.device {
+.text {
+  min-width: 0;
   overflow-wrap: anywhere;
 }

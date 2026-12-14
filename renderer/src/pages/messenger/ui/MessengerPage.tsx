@@ -7,6 +7,7 @@ import { Sidebar } from '@/widgets/sidebar'
 import { useUpdate } from '@/features/apply-update'
 import { GatherDialog, hasVideo, useCallSession } from '@/features/call'
 import { CreateChatDialog } from '@/features/create-chat'
+import { CreateGroupDialog } from '@/features/create-group'
 import { JoinChatDialog } from '@/features/join-chat'
 import { PasscodeDialog } from '@/features/manage-passcode'
 import { RenameSelfDialog } from '@/features/rename-self'
@@ -20,7 +21,7 @@ import { useMessenger } from '../model/useMessenger'
 import s from './MessengerPage.module.css'
 
 // Окна поверх приложения, которые открываются из меню
-type DialogName = 'new' | 'join' | 'gather' | 'add' | 'devices' | 'name' | 'passcode' | null
+type DialogName = 'new' | 'group' | 'join' | 'gather' | 'add' | 'devices' | 'name' | 'passcode' | null
 
 // Основное окно: слева список чатов, справа открытый чат. Меню, диалоги и звонок открываются поверх
 export function MessengerPage({ info }: { info: AppInfo }) {
@@ -110,6 +111,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
             <ChatView
               key={active.id}
               chat={active}
+              chats={chats}
               revoked={revoked}
               calling={calling}
               covered={covered}
@@ -147,6 +149,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           onTheme={chooseTheme}
           onClose={closeMenu}
           onNew={() => open('new')}
+          onNewGroup={() => open('group')}
           onJoin={() => open('join')}
           onGather={revoked || calling ? null : () => open('gather')}
           onName={() => open('name')}
@@ -156,6 +159,16 @@ export function MessengerPage({ info }: { info: AppInfo }) {
       )}
 
       {dialog === 'new' && <CreateChatDialog onClose={closeDialog} onCreated={openChat} />}
+      {dialog === 'group' && (
+        <CreateGroupDialog
+          chats={chats}
+          onClose={closeDialog}
+          onCreated={(id) => {
+            setDialog(null)
+            openChat(id)
+          }}
+        />
+      )}
       {dialog === 'join' && (
         <JoinChatDialog
           onClose={closeDialog}

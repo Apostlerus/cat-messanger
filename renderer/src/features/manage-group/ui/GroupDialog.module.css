@@ -1,0 +1,29 @@
+/* Кружок, название и состояние */
+.card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: var(--space-m);
+}
+
+.cardText {
+  min-width: 0;
+}
+
+.title {
+  overflow-wrap: anywhere;
+}
+
+.section {
+  margin: var(--space-l) 0 0;
+}
+
+.section p {
+  margin: var(--space-s) 0;
+  font-size: var(--font-size-s);
+}
+
+/* Подсветка строки выходит за край текста, сам текст стоит вровень с остальным */
+.list {
+  margin: var(--space-xs) calc(-1 * var(--space-s)) var(--space-s);
+}

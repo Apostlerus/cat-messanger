@@ -6,6 +6,7 @@ import {
   Banner,
   Bar,
   Bubble,
+  BubbleAuthor,
   BubbleMeta,
   BubbleText,
   Button,
@@ -361,7 +362,7 @@ export function Samples() {
         </div>
       </Sample>
 
-      <Sample name="Bubble, BubbleText, BubbleMeta, ImageFrame" wide>
+      <Sample name="Bubble, BubbleAuthor, BubbleText, BubbleMeta, ImageFrame" wide>
         <Wallpaper className={s.feed}>
           <div className={s.day}>
             <Pill>сегодня</Pill>
@@ -390,6 +391,15 @@ export function Samples() {
               14:04
               <DoubleCheckIcon />
             </BubbleMeta>
+          </Bubble>
+          <Bubble side="in" leading={null}>
+            <BubbleAuthor seed="Алиса">Алиса</BubbleAuthor>
+            <BubbleText>В группе: над первым в пачке имя автора</BubbleText>
+            <BubbleMeta>14:03</BubbleMeta>
+          </Bubble>
+          <Bubble side="in" tail leading={<Avatar name="Алиса" seed="Алиса" size={34} />}>
+            <BubbleText>У последнего — его кружок (leading)</BubbleText>
+            <BubbleMeta>14:04</BubbleMeta>
           </Bubble>
           <Bubble side="in" plain>
             <img src={PICTURE} alt="Без пузыря (plain)" width={120} />

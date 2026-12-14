@@ -12,6 +12,9 @@
 // какие у человека чаты и устройства, и в неё же пишет своё имя и отметки «я в сети».
 // При отзыве устройства она меняется на новую, с новым ключом: этим занят core/keyring.js.
 // Меняется ключ и у каждого чата: чат и его базы — core/conversation.js, правила — core/lineage.js.
+//
+// Группы лежат рядом с чатами, в том же списке (chats), и отличаются полем group: core/groupchat.js. В личную базу
+// они не попадают, их свои устройства передают друг другу сами: core/groups.js.
 const EventEmitter = require('events')
 const Corestore = require('corestore')
 const Hyperswarm = require('hyperswarm')
@@ -25,6 +28,7 @@ const { readOne, isKey, isName, cleanName, MAX_NAME } = require('./base')
 const account = require('./account')
 const { Keyring } = require('./keyring')
 const { Chat } = require('./conversation')
+const { Groups } = require('./groups')
 const { Handover } = require('./handover')
 const { sniff } = require('./pictures')
 const { openVault } = require('./vault')
@@ -44,6 +48,9 @@ const SILENT_AFTER = 14 * DAY
 const REKEY_WAIT = 15 * 1000
 // Больше баз за раз собеседник предложить не может: столько раз подряд ключ не меняют
 const MAX_OFFER = 64
+
+// О чём говорят с собеседником, когда зовут его в группу (core/groups.js): сообщение -> предмет разговора
+const GROUP_TALK = new Map([['invite', 'invite'], ['uninvite', 'invite'], ['answer', 'answer'], ['group', 'group']])
 
 // Когда запись ленты показывать: историю — по времени написания, остальное — по времени прихода
 const moment = (entry) => (entry.history ? entry.ts : entry.at)
@@ -115,10 +122,11 @@ class Messenger extends EventEmitter {
       protocol: 'kot/chats',
       device: this.device,
       accept: (identity) => identity !== this.identity,
-      keys: () => [...this.chats.values()].flatMap((chat) => [...chat.parts.keys()]),
+      keys: () => [...this.chats.values()].flatMap((chat) => chat.meeting),
       onmeet: (link) => this._met(link),
       onmessage: (link, message) => this._offered(link, message)
     })
+    this.groups = new Groups(this) // группы человека: приглашения и свои устройства
     this.calls = new Calls(this, call) // звонки: состояние и обмен с собеседником
     this.updateOptions = update
     this.updates = null
@@ -183,12 +191,14 @@ class Messenger extends EventEmitter {
       this.chats.set(chat.id, chat)
       this.announce(chat)
     }
+    await this.groups.open()
 
     // Сводить устройство с личной базой можно, только когда открыты все чаты с диска:
     // иначе чат, который ещё не успел открыться, был бы принят за новый и открыт второй раз
     this.loaded = true
     await this.reconcile()
     await this.unite()
+    this.groups.review()
     this.timer = setInterval(() => this.reconcile().catch(() => {}), this.tick)
 
     if (this.updateOptions !== null) {
@@ -205,6 +215,11 @@ class Messenger extends EventEmitter {
   // Нынешняя личная база
   get account() {
     return this.keyring.base
+  }
+
+  // Чаты на двоих, без групп
+  get twosomes() {
+    return [...this.chats.values()].filter((chat) => !chat.group)
   }
 
   async _put(key, value) {
@@ -261,7 +276,8 @@ class Messenger extends EventEmitter {
 
     // 2. Отозвано ли это устройство: в личной базе или в любом из чатов
     const here = this.keyring.told ? 'revoked' : stateOf(snap, mine)
-    const states = [...this.chats.values()].map((chat) => chat.revoked)
+    // Группам здесь не верим: запись в них могло сделать и украденное устройство, а касается она только группы
+    const states = this.twosomes.map((chat) => chat.revoked)
     let revoked = null
     if (here === 'revoked' || states.includes('done')) revoked = 'done'
     else if (here === 'revoking' || states.includes('pending')) revoked = 'pending'
@@ -300,7 +316,7 @@ class Messenger extends EventEmitter {
 
       // 5. Базы чатов этого устройства, которых в личной базе ещё нет: после смены ключа у чата их несколько
       const known = new Set(snap.chats.map((c) => c.key))
-      for (const chat of this.chats.values()) {
+      for (const chat of this.twosomes) {
         const createdAt = this._createdAt(chat, snap)
         for (const { key, encryptionKey } of chat.attached) {
           if (known.has(key)) continue
@@ -410,7 +426,7 @@ class Messenger extends EventEmitter {
   // а проверяет её сам чат (_settle в core/conversation.js)
   async _adopt(record, snap) {
     if (this.closed || this.owners.has(record.key)) return
-    for (const chat of this.chats.values()) {
+    for (const chat of this.twosomes) {
       if (chat.unfit.has(record.key) || this._createdAt(chat, snap) !== record.createdAt) continue
       return chat.consider(record, { own: true })
     }
@@ -467,7 +483,7 @@ class Messenger extends EventEmitter {
 
   // Меняет ключ чата по просьбе человека: например, приглашение попало к постороннему
   async rekeyChat(id) {
-    const chat = this._chat(id)
+    const chat = this._twosome(id)
     this.refuse(chat)
     await chat.rekey({ manual: true })
   }
@@ -475,14 +491,23 @@ class Messenger extends EventEmitter {
   _met(link) {
     const chat = this._byKey(link.key)
     if (chat !== null) chat.review()
+    this.groups.review()
   }
 
   _offered(link, message) {
-    if (message.type !== 'keys' || !Array.isArray(message.bases)) return
-    link.offer = message.bases
-      .slice(0, MAX_OFFER)
-      .filter((b) => b && isKey(b.key) && isKey(b.encryptionKey))
-      .map(({ key, encryptionKey }) => ({ key, encryptionKey }))
+    if (message.type === 'keys' && Array.isArray(message.bases)) {
+      link.offer = message.bases
+        .slice(0, MAX_OFFER)
+        .filter((b) => b && isKey(b.key) && isKey(b.encryptionKey))
+        .map(({ key, encryptionKey }) => ({ key, encryptionKey }))
+    } else if (message.type === 'got' && message.logs !== null && typeof message.logs === 'object') {
+      link.got = message.logs
+    } else if (GROUP_TALK.has(message.type)) {
+      // Приглашение и его отзыв — об одном: последнее сказанное заменяет прежнее
+      link.inbox.set(GROUP_TALK.get(message.type) + message.group, message)
+    } else {
+      return
+    }
     this._met(link)
   }
 
@@ -518,7 +543,7 @@ class Messenger extends EventEmitter {
   _twins() {
     // Сколько баз было до последней базы чата
     const age = (chat) => Math.max(...chat.attached.map((part) => (part.origin === null ? 0 : part.origin.after.length)), 0)
-    const list = [...this.chats.values()].sort((x, y) => age(x) - age(y))
+    const list = this.twosomes.sort((x, y) => age(x) - age(y))
     for (const older of list) {
       for (const newer of list) {
         if (older === newer) continue
@@ -572,11 +597,13 @@ class Messenger extends EventEmitter {
     const out = []
     for (const [device, { chain }] of snap.own) {
       const here = device === this.deviceKey && this.keyring.told ? 'revoked' : stateOf(snap, device)
-      const chats = [...this.chats.values()].map((chat) => ({
+      // Группа, в которой человек уже не состоит, ключ сменила без него: говорить о ней нечего
+      const chats = [...this.chats.values()].filter((chat) => !chat.group || chat.member).map((chat) => ({
         id: chat.id,
-        peer: chat.address,
-        // Имя собеседника: подпись, а без неё — как он называет себя; пусто — имени нет
-        name: this._contactName(chat.peer) || chat.peerName,
+        group: chat.group === true,
+        peer: chat.group ? null : chat.address,
+        // Имя собеседника: подпись, а без неё — как он называет себя; пусто — имени нет. У группы — её название
+        name: chat.group ? chat.title : this._contactName(chat.peer) || chat.peerName,
         state: chat.stateOf(device)
       }))
       let revoke = null
@@ -721,11 +748,11 @@ class Messenger extends EventEmitter {
 
   // ------------------------------------------------------------------ чаты
 
-  // Чаты, сверху тот, где что-то происходило последним
+  // Чаты и группы, сверху те, где что-то происходило последним. У чата на двоих group — null
   async listChats() {
-    const list = []
-    for (const chat of this.chats.values()) list.push(await chat.info())
-    const activity = (c) => (c.last ? moment(c.last) : c.createdAt)
+    const list = this.groups.waiting()
+    for (const chat of [...this.chats.values()]) list.push(await chat.info())
+    const activity = (c) => Math.max(c.last ? moment(c.last) : c.createdAt, c.group === null ? 0 : c.group.askedAt || 0)
     return list.sort((a, b) => activity(b) - activity(a))
   }
 
@@ -781,7 +808,14 @@ class Messenger extends EventEmitter {
   }
 
   getInvite(id) {
-    return this._chat(id).invite
+    return this._twosome(id).invite
+  }
+
+  // Чат на двоих: то, чего с группой делать нельзя
+  _twosome(id) {
+    const chat = this._chat(id)
+    if (chat.group) throw new Error('Это группа, а не чат на двоих')
+    return chat
   }
 
   // Принято ли это устройство в чат; если нет — ошибка с объяснением
@@ -789,9 +823,7 @@ class Messenger extends EventEmitter {
     if (this.revoked !== null || chat.revoked !== null) {
       throw new Error('Это устройство отозвано: писать с него нельзя')
     }
-    if (!chat.accepted) {
-      throw new Error('Вы ещё не вошли в этот чат. Вход завершится, когда создатель чата появится в сети')
-    }
+    if (chat.refusal !== null) throw new Error(chat.refusal)
   }
 
   async send(id, text) {
@@ -845,6 +877,8 @@ class Messenger extends EventEmitter {
 
   // Лента чата для показа: последние limit записей или limit записей перед местом before
   async readFeed(id, { limit = 100, before = null } = {}) {
+    // Приглашение в группу: ленты ещё нет
+    if (this.groups.waiting().some((chat) => chat.id === id)) return { size: 0, entries: [] }
     const chat = this._chat(id)
     const entries = await chat.feed.read({ limit, before })
     return {
@@ -853,6 +887,9 @@ class Messenger extends EventEmitter {
         pos: m.pos,
         id: m.id,
         mine: m.identity === this.identity,
+        // Только в группе: кто написал (адрес) и событие группы, если это не сообщение
+        author: chat.group ? encodeAddress(unhex(m.identity)) : null,
+        event: chat.group ? chat.event(m) : null,
         text: m.text,
         // Картинка: вид, размеры в точках и в байтах, и что с ней на этом устройстве:
         // ready — лежит на диске, wanted — ещё не скачана, bad — скачана, но негодна
@@ -887,6 +924,7 @@ class Messenger extends EventEmitter {
     if (this.updates !== null) await this.updates.close()
     await this.calls.close()
     this.handover.close()
+    await this.groups.queue
     await this.queue
     if (this.running !== null) await this.running.catch(() => {})
     for (const chat of this.chats.values()) await chat.close()

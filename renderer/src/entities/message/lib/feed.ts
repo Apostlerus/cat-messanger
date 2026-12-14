@@ -9,9 +9,14 @@ export interface FeedRow {
   entry: FeedEntry
   // Подпись разделителя дней перед сообщением. null — день тот же, что у предыдущего
   day: string | null
+  // Первое в пачке: в группе над ним стоит имя автора
+  head: boolean
   // Последнее в пачке подряд идущих сообщений одного человека: у него «хвостик», после него отступ
   tail: boolean
 }
+
+// Один ли человек написал два соседних сообщения
+const together = (a: FeedEntry, b: FeedEntry) => a.event === null && b.event === null && a.mine === b.mine && a.author === b.author
 
 // Раскладывает ленту: где стоят разделители дней и где кончаются пачки
 export function layoutFeed(entries: FeedEntry[]): FeedRow[] {
@@ -22,9 +27,10 @@ export function layoutFeed(entries: FeedEntry[]): FeedRow[] {
     const key = dayKey(messageMoment(entry))
     const separator = key !== previousDay
     previousDay = key
-    // Пачка кончается, когда дальше пишет другой человек или начинается другой день
+    // Пачка кончается, когда дальше пишет другой человек, происходит событие или начинается другой день
     const next = index + 1 < entries.length ? entries[index + 1] : null
-    const tail = next === null || next.mine !== entry.mine || dayKey(messageMoment(next)) !== key
-    return { entry, day: separator ? formatDay(messageMoment(entry)) : null, tail }
+    const tail = next === null || !together(entry, next) || dayKey(messageMoment(next)) !== key
+    const head = separator || !together(entries[index - 1], entry)
+    return { entry, day: separator ? formatDay(messageMoment(entry)) : null, head, tail }
   })
 }

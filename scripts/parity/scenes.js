@@ -30,11 +30,11 @@ const INVITE = 'inv1' + 'yr8f4k3m9x7c1o5b8n6q8wye4r7t9y1u3i5o7p9a1s3d5f7g3j5k'.r
 const PAIR_REQUEST = 'req1' + 'kx7p3w9d5s1g6h8j4zctbnmqwertyuiopasdfghjk1345679xcbn'.repeat(4)
 const PAIR_RESPONSE = 'res1' + 'bq6nd1e8p5t3zwx7c4hkm9gsu3a5i7o1rfy4j8w6e3t5z7nbk1mc'.repeat(6)
 
-const last = (text, ts, mine, image = false) => ({ text, image, ts, at: ts, history: false, mine })
+const last = (text, ts, mine, image = false) => ({ text, image, ts, at: ts, history: false, mine, author: null, event: null })
 
-// formerly и дальше — про смену ключа чата: ключ первый, у обоих один
-const chats = () =>
-  listed().map((chat) => ({ formerly: [], changedAt: null, moving: false, peerBehind: false, ...chat }))
+// formerly и дальше — про смену ключа чата: ключ первый, у обоих один. group: null — чат на двоих
+const usual = (chat) => ({ group: null, formerly: [], changedAt: null, moving: false, peerBehind: false, ...chat })
+const chats = () => listed().map(usual)
 
 const listed = () => [
   { id: 'c1', peer: ALICE, peerName: 'Алиса', contactName: '', peerJoined: true, state: 'ready', createdAt: NOON - 30 * DAY, size: 18, unread: 0, last: last('до встречи', NOON - 5 * MIN, true) },
@@ -62,6 +62,8 @@ function feed(items) {
     history: false,
     late: false,
     fixed: true,
+    author: null,
+    event: null,
     at: item.ts,
     ...item
   }))
@@ -100,10 +102,10 @@ const feedBoris = () =>
   )
 
 const deviceChats = (state, other = state) => [
-  { id: 'c1', peer: ALICE, name: 'Алиса', state },
-  { id: 'c2', peer: BORIS, name: 'Боря (работа)', state: other },
-  { id: 'c4', peer: NONAME, name: '', state },
-  { id: 'c6', peer: null, name: '', state: other }
+  { id: 'c1', group: false, peer: ALICE, name: 'Алиса', state },
+  { id: 'c2', group: false, peer: BORIS, name: 'Боря (работа)', state: other },
+  { id: 'c4', group: false, peer: NONAME, name: '', state },
+  { id: 'c6', group: false, peer: null, name: '', state: other }
 ]
 
 const devices = () => ({
@@ -145,6 +147,8 @@ function base() {
     // Групповые звонки, которые идут без нас, и кого можно позвать в свой
     going: [],
     reach: REACH,
+    // Кого можно позвать в группу
+    candidates: REACH,
     // Код-пароль: задан ли и через сколько блокироваться самому
     lock: { enabled: false, autoLock: HOUR, choices: [0, MIN, 5 * MIN, HOUR, 5 * HOUR] },
     // Что известно о новой версии приложения
@@ -355,6 +359,59 @@ const drawn = `await Promise.all([...document.querySelectorAll('img')].map((img)
 
 // Ключ чата с Алисой сменили сегодня в 11:30
 const keys = (change) => (s) => Object.assign(s.chats[0], { changedAt: NOON - 30 * MIN, ...change })
+
+// Группа. Встаёт в список первой; люди в ней — и знакомые, и те, с кем чата нет
+const ZOYA = 'z7k2m4x9c1v5b8n3q6w8e2r4t7y9u1i3o5p7a9s1d3f5g7h9j1k3'
+const member = (address, name, more = {}) => ({ address, name, contactName: '', me: false, member: true, admin: false, joined: true, ...more })
+const invitee = (address, name, state, reach, more = {}) => ({ address, name, contactName: '', state, reach, ...more })
+const said = (address, text, ts, more = {}) => ({ author: address, mine: address === ME, text, ts, ...more })
+const happened = (address, kind, ts, more = {}) => ({ author: address, mine: address === ME, ts, event: { kind, who: null, title: null, ...more } })
+const crowd = (admin) => [
+  member(ME, 'Владимир', { me: true, admin: admin === ME }),
+  member(ALICE, 'Алиса', { admin: admin === ALICE }),
+  member(BORIS, 'Борис', { contactName: 'Боря (работа)' }),
+  member(ZOYA, 'Зоя'),
+  member(NONAME, '', { joined: false }),
+  member(GLEB, 'Глеб', { member: false })
+]
+const feedGroup = () =>
+  feed([
+    happened(ALICE, 'created', NOON - 2 * DAY, { title: 'Дача' }),
+    said(ALICE, 'Всем привет! Собираемся в субботу', NOON - 2 * DAY + MIN),
+    happened(ALICE, 'added', NOON - 2 * DAY + 2 * MIN, { who: ME }),
+    happened(ALICE, 'added', NOON - 2 * DAY + 3 * MIN, { who: GLEB }),
+    said(GLEB, 'Я пас', NOON - DAY),
+    happened(GLEB, 'left', NOON - DAY + MIN),
+    said(BORIS, 'Беру мангал', NOON - 3 * HOUR),
+    said(BORIS, 'Второе подряд: длинный текст, который не помещается в одну строку пузыря и поэтому переносится на следующую, а потом ещё на одну', NOON - 3 * HOUR + MIN),
+    said(BORIS, '🔥👍', NOON - 3 * HOUR + 2 * MIN),
+    said(ZOYA, sticker('Ем рыбку'), NOON - 2 * HOUR),
+    said(ME, 'А я — шахматы', NOON - 110 * MIN),
+    said(ME, 'И плед', NOON - 109 * MIN, { fixed: false }),
+    happened(ALICE, 'renamed', NOON - 100 * MIN, { title: 'Дача в субботу' }),
+    said(ZOYA, 'Вот дорога', NOON - 90 * MIN, { image: picture(320, 200) }),
+    said(ZOYA, '', NOON - 89 * MIN, { image: picture(200, 200) }),
+    said(NONAME, 'Опоздавшее', NOON - DAY - HOUR, { at: NOON - 60 * MIN, late: true }),
+    said(ALICE, 'Жду всех', NOON - 5 * MIN)
+  ])
+const group = (more = {}, change = {}) => (s) => {
+  const info = {
+    key: 'group1', title: 'Дача в субботу', by: null, askedAt: null, agreed: false, people: crowd(ALICE), invites: [], leading: false, heir: null, outdated: false, ...more
+  }
+  const entry = { text: 'Жду всех', image: false, ts: NOON - 5 * MIN, at: NOON - 5 * MIN, history: false, mine: false, author: ALICE, event: null }
+  s.chats.unshift(usual({ id: 'g1', peer: null, peerName: '', contactName: '', peerJoined: true, state: 'ready', createdAt: NOON - 2 * DAY, size: 17, unread: 2, last: entry, group: info, ...change }))
+  s.feeds.g1 = feedGroup()
+}
+const INVITES = [invitee(VERA, '', 'asked', 'online', { contactName: 'Вера' }), invitee(ALICE2, 'Алиса', 'asked', 'offline'), invitee(GLEB, 'Глеб', 'asked', 'outdated'), invitee(ZOYA, 'Зоя', 'no', 'online')]
+const led = (more = {}, change) => group({ leading: true, people: crowd(ME), ...more }, change)
+const ledWithInvites = led({ invites: INVITES, people: crowd(ME).slice(0, 3) })
+// Приглашение: данных группы ещё нет, известно только, кто и куда зовёт
+const asking = group({ by: { address: ALICE, name: 'Алиса', contactName: '' }, askedAt: NOON - 10 * MIN, people: [] }, { state: 'invited', peerJoined: false, last: null, size: 0, unread: 0 })
+const noFeed = (change) => (s) => (change(s), (s.feeds.g1 = []))
+const alone = (s) => led({ people: crowd(ME).slice(0, 1) })(s)
+const groupInfo = [openChat(0), click('chat-info')]
+const groupNew = [menu, click('new-group-button'), `await t.wait('group-candidate')`]
+const groupInvite = [...groupInfo, click('group-invite-open'), `await t.wait('group-candidate')`]
 
 const SCENES = [
   { name: 'setup-choose', state: (s) => (s.setup = { stage: 'choose' }) },
@@ -726,10 +783,60 @@ const SCENES = [
   { name: 'key-peer-behind', state: keys({ peerBehind: true }), steps: [openChat(0), `await t.wait('key-notice')`] },
   { name: 'key-peer-behind-dark', state: keys({ peerBehind: true }), steps: [...dark, openChat(0), `await t.wait('key-notice')`] },
   { name: 'key-peer-behind-min-size', size: [720, 480], state: keys({ peerBehind: true }), steps: [openChat(0), `await t.wait('key-notice')`] },
-  { name: 'key-peer-behind-contact', state: keys({ peerBehind: true }), steps: [openChat(0), click('chat-info')] },
+  { name: 'key-peer-behind-contact', state: keys({ peerBehind: true }), steps: [openChat(0), `await t.wait('key-notice')`, click('chat-info')] },
   { name: 'key-moving', state: keys({ moving: true, changedAt: null }), steps: [openChat(0), `await t.wait('key-notice')`] },
-  { name: 'key-moving-contact', state: keys({ moving: true, changedAt: null }), steps: [openChat(0), click('chat-info')] },
-  { name: 'key-device-behind', state: (s) => (s.devices.devices[1].chats = deviceChats('active', 'waiting')), steps: [menu, click('devices-button')] }
+  { name: 'key-moving-contact', state: keys({ moving: true, changedAt: null }), steps: [openChat(0), `await t.wait('key-notice')`, click('chat-info')] },
+  { name: 'key-device-behind', state: (s) => (s.devices.devices[1].chats = deviceChats('active', 'waiting')), steps: [menu, click('devices-button')] },
+  // Группы: список, лента, приглашение, сведения и всё, что делает тот, кто группу ведёт
+  { name: 'groupchat-list', state: group() },
+  { name: 'groupchat-list-event', state: (s) => (group()(s), Object.assign(s.chats[0].last, { text: '', event: { kind: 'added', who: ZOYA, title: null } })) },
+  { name: 'groupchat-search', state: group(), steps: [type('chat-search', 'дача')] },
+  { name: 'groupchat-feed', state: group(), steps: [openChat(0), drawn] },
+  { name: 'groupchat-feed-dark', state: group(), steps: [...dark, openChat(0), drawn] },
+  { name: 'groupchat-feed-top', state: group(), steps: [openChat(0), drawn, feedTop] },
+  { name: 'groupchat-feed-dark-top', state: group(), steps: [...dark, openChat(0), drawn, feedTop] },
+  { name: 'groupchat-feed-min-size', size: [720, 480], state: group(), steps: [openChat(0), drawn] },
+  { name: 'groupchat-feed-large', size: [1500, 900], state: group(), steps: [openChat(0), drawn] },
+  { name: 'groupchat-create', steps: [...groupNew] },
+  { name: 'groupchat-create-dark', steps: [...dark, ...groupNew] },
+  { name: 'groupchat-create-min-size', size: [720, 480], steps: [...groupNew] },
+  { name: 'groupchat-create-filled', steps: [...groupNew, type('new-group-title', 'Дача'), click('group-candidate', 0), click('group-candidate', 1)] },
+  { name: 'groupchat-create-request', steps: [...groupNew, type('new-group-title', 'Дача'), click('group-candidate', 0), click('new-group-submit')] },
+  { name: 'groupchat-create-refused', state: (s) => (s.fail['groups.create'] = 'Название группы пустое'), steps: [...groupNew, type('new-group-title', 'Дача'), click('new-group-submit'), `await t.wait('dialog-error')`] },
+  { name: 'groupchat-create-nobody', state: (s) => (s.candidates = []), steps: [menu, click('new-group-button'), `await t.wait('group-nobody')`] },
+  { name: 'groupchat-invited', state: noFeed(asking), steps: [openChat(0)] },
+  { name: 'groupchat-invited-list', state: noFeed(asking) },
+  { name: 'groupchat-invited-dark', state: noFeed(asking), steps: [...dark, openChat(0)] },
+  { name: 'groupchat-invited-min-size', size: [720, 480], state: noFeed(asking), steps: [openChat(0)] },
+  { name: 'groupchat-invited-answer', state: noFeed(asking), steps: [openChat(0), click('group-invite-yes')] },
+  { name: 'groupchat-invited-refused', state: (s) => (noFeed(asking)(s), (s.fail['groups.answer'] = 'Приглашение отозвано')), steps: [openChat(0), click('group-invite-no'), `await t.wait('group-invite-error')`] },
+  { name: 'groupchat-waiting-key', state: noFeed(group({ agreed: true, people: [] }, { state: 'waiting', last: null, size: 0, unread: 0 })), steps: [openChat(0)] },
+  { name: 'groupchat-joining', state: noFeed(group({}, { state: 'joining', last: null, size: 0, unread: 0 })), steps: [openChat(0)] },
+  { name: 'groupchat-moving', state: group({}, { moving: true }), steps: [openChat(0), `await t.wait('key-notice')`] },
+  { name: 'groupchat-outdated', state: group({ outdated: true }), steps: [openChat(0), drawn] },
+  { name: 'groupchat-left', state: group({}, { state: 'left' }), steps: [openChat(0), drawn] },
+  { name: 'groupchat-removed', state: group({}, { state: 'removed' }), steps: [openChat(0), drawn] },
+  { name: 'groupchat-info', state: group(), steps: [...groupInfo] },
+  { name: 'groupchat-info-dark', state: group(), steps: [...dark, ...groupInfo] },
+  { name: 'groupchat-info-min-size', size: [720, 480], state: group(), steps: [...groupInfo] },
+  { name: 'groupchat-info-person', state: group({}, { changedAt: NOON - 30 * MIN }), steps: [...groupInfo, click('person-open', 1)] },
+  { name: 'groupchat-info-removed', state: group({}, { state: 'removed' }), steps: [...groupInfo] },
+  { name: 'groupchat-info-leave', state: group(), steps: [...groupInfo, click('group-leave')] },
+  { name: 'groupchat-lead', state: led(), steps: [...groupInfo] },
+  { name: 'groupchat-lead-invites', state: ledWithInvites, size: [1000, 900], steps: [...groupInfo] },
+  { name: 'groupchat-lead-invites-dark', state: ledWithInvites, size: [1000, 900], steps: [...dark, ...groupInfo] },
+  { name: 'groupchat-lead-person', state: led(), steps: [...groupInfo, click('person-open', 1)] },
+  { name: 'groupchat-lead-remove', state: led(), steps: [...groupInfo, click('person-open', 1), click('person-remove')] },
+  { name: 'groupchat-lead-remove-refused', state: (s) => (led()(s), (s.fail['groups.remove'] = 'Этого человека в группе уже нет')), steps: [...groupInfo, click('person-open', 1), click('person-remove'), click('person-confirm'), `await t.wait('person-error')`] },
+  { name: 'groupchat-lead-hand', state: led(), steps: [...groupInfo, click('person-open', 1), click('person-hand')] },
+  { name: 'groupchat-lead-heir', state: group({ people: crowd(ME), heir: ALICE }), steps: [...groupInfo] },
+  { name: 'groupchat-lead-rename', state: led(), steps: [...groupInfo, click('group-rename')] },
+  { name: 'groupchat-lead-invite', state: led({ people: crowd(ME).slice(0, 2) }), steps: [...groupInvite] },
+  { name: 'groupchat-lead-invite-picked', state: led({ people: crowd(ME).slice(0, 2) }), steps: [...groupInvite, click('group-candidate', 0), click('group-invite-submit')] },
+  { name: 'groupchat-lead-alone', state: alone, steps: [...groupInfo, click('group-leave')] },
+  { name: 'groupchat-names-long', state: (s) => { group({ title: LONG })(s); s.chats[0].group.people[1].contactName = LONG }, steps: [openChat(0), drawn, feedTop] },
+  { name: 'groupchat-names-long-info', state: (s) => { led({ title: LONG })(s); s.chats[0].group.people[1].contactName = LONG }, steps: [...groupInfo] },
+  { name: 'groupchat-devices', state: (s) => (s.devices.devices[4].chats = [...deviceChats('revoked'), { id: 'g1', group: true, peer: null, name: 'Дача в субботу', state: 'revoking' }, { id: 'g2', group: true, peer: null, name: 'Соседи', state: 'revoked' }]), steps: [menu, click('devices-button'), `t.q('device-groups').scrollIntoView({ block: 'center' })`] }
 ]
 
 module.exports = { SCENES, base }

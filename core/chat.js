@@ -43,6 +43,32 @@ function imageRef(image) {
 // Ключ сообщения в виде: номер в общем порядке, с нулями слева, чтобы строки шли по порядку
 const msgKey = (n) => 'msg/' + String(n).padStart(10, '0')
 
+// Следующая запись переписки: встаёт в конец общего порядка.
+//   node, writer, identity   кто её сделал и в каком журнале она лежит
+//   fields                   что в ней: у сообщения text, ts и image, у события группы — event (core/groupbase.js)
+async function putEntry(view, { node, writer, identity }, fields) {
+  const count = await view.get('meta/count')
+  const n = count === null ? 0 : count.value
+  // id — постоянное имя сообщения: журнал устройства и номер записи в нём.
+  // Номер в общем порядке (ключ) может измениться, а это имя нет
+  await view.put(msgKey(n), { id: writer + ':' + node.length, identity, writer, ...fields })
+  await view.put('meta/count', n + 1)
+}
+
+// Сообщение. Что в него годится, одинаково и для чата, и для группы
+async function putMessage(op, { view, node, writer, identity }) {
+  if (typeof op.text !== 'string' || op.text.length > MAX_TEXT) return
+  // Сообщение с неверной ссылкой на картинку не принимается целиком, даже если текст в порядке
+  const image = op.image === undefined ? null : imageRef(op.image)
+  if (op.image !== undefined && image === null) return
+  // Текст может быть пустым, только если есть картинка
+  if (op.text.length === 0 && image === null) return
+  if (!Number.isSafeInteger(op.ts) || op.ts < 0) return
+  const message = { text: op.text, ts: op.ts }
+  if (image !== null) message.image = image
+  await putEntry(view, { node, writer, identity }, message)
+}
+
 // Вид чата, сверх общих записей (core/base.js):
 //   meta/count           сколько сообщений
 //   msg/<номер>          { id, identity, writer, text, ts } и image, если в сообщении картинка
@@ -60,29 +86,7 @@ const apply = base.createApply({
   // Имя ничего не доказывает — назваться можно как угодно; отличает человека только его личность
   profile: (op, { view, identity }) => putName(view, 'profile/' + identity, op),
 
-  msg: async (op, { view, node, writer, identity }) => {
-    if (typeof op.text !== 'string' || op.text.length > MAX_TEXT) return
-    // Сообщение с неверной ссылкой на картинку не принимается целиком, даже если текст в порядке
-    const image = op.image === undefined ? null : imageRef(op.image)
-    if (op.image !== undefined && image === null) return
-    // Текст может быть пустым, только если есть картинка
-    if (op.text.length === 0 && image === null) return
-    if (!Number.isSafeInteger(op.ts) || op.ts < 0) return
-    const count = await view.get('meta/count')
-    const n = count === null ? 0 : count.value
-    const message = {
-      // Постоянное имя сообщения: журнал устройства и номер записи в нём.
-      // Номер в общем порядке (ключ) может измениться, а это имя нет
-      id: writer + ':' + node.length,
-      identity,
-      writer,
-      text: op.text,
-      ts: op.ts
-    }
-    if (image !== null) message.image = image
-    await view.put(msgKey(n), message)
-    await view.put('meta/count', n + 1)
-  }
+  msg: putMessage
 })
 
 // Открывает чат. key = null создаёт новый. Параметры — как у openBase (core/base.js)
@@ -146,6 +150,8 @@ const profiles = (chat) => base.readAll(chat, 'profile')
 
 module.exports = {
   openChat,
+  putEntry,
+  putMessage,
   join: base.join,
   ops,
   readOrigin,

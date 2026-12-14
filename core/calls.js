@@ -141,7 +141,7 @@ class Calls {
   addConnection(connection) {
     this.connections.set(connection, new Set())
     connection.on('close', () => this.connections.delete(connection))
-    for (const chat of this.messenger.chats.values()) this._listen(chat, connection)
+    for (const chat of this.messenger.twosomes) this._listen(chat, connection)
   }
 
   // Появился чат или новая база у прежнего
@@ -201,6 +201,7 @@ class Calls {
   // без связи не узнать, что звонивший передумал
   _unlink(link) {
     this.links.delete(link)
+    if (link.device !== null && !link.group) this.messenger.groups.review()
     // Идёт ли ещё звонок, куда нас звали, без связи не узнать. Вернётся — организатор скажет снова
     const going = this.going.get(link.chat)
     if (going !== undefined && going.device === link.device && this._route({ ...going, chat: link.chat }) === null) this._forget(link.chat)
@@ -214,6 +215,11 @@ class Calls {
   // сюда не попадают
   _peers(chat) {
     return [...this.links].filter((link) => link.chat === chat && link.device !== null && link.identity === chat.peer)
+  }
+
+  // На связи ли у собеседника устройство со сборкой до 0.7.0: групповых звонков она не знает, а групп и подавно
+  old(chat) {
+    return this._peers(chat).some((link) => this._allowed(link) && !link.group)
   }
 
   // Канал к тому устройству, с которым идёт звонок; если их два, берём новый
@@ -291,6 +297,7 @@ class Calls {
     link.identity = who.identity
     link.device = who.device
     link.group = group
+    if (!group) this.messenger.groups.review() // приглашённому в группу нужна новая версия
 
     const call = this.call
     if (call === null || link.identity !== link.chat.peer) return
@@ -543,7 +550,7 @@ class Calls {
   _members(call) {
     const { messenger } = this
     const own = personTag(call.id, messenger.identity)
-    const chats = new Map([...messenger.chats.values()].filter((chat) => chat.peer !== null).map((chat) => [personTag(call.id, chat.peer), chat.id]))
+    const chats = new Map(messenger.twosomes.filter((chat) => chat.peer !== null).map((chat) => [personTag(call.id, chat.peer), chat.id]))
     return call.people.map((one) => ({ ...one, me: one.tag === own, chatId: chats.get(one.tag) || null, reason: null, session: 0 }))
   }
 
@@ -561,7 +568,7 @@ class Calls {
   // но со старой сборкой; offline — не в сети. Чатов, где звонить нельзя вовсе, в списке нет
   reach() {
     const out = []
-    for (const chat of this.messenger.chats.values()) {
+    for (const chat of this.messenger.twosomes) {
       if (chat.peer === null || this._refusal(chat) !== null) continue
       const links = this._peers(chat).filter((link) => this._allowed(link))
       out.push({ chatId: chat.id, state: links.length === 0 ? 'offline' : links.some((link) => link.group) ? 'online' : 'outdated' })
@@ -571,7 +578,7 @@ class Calls {
 
   // Позвонить собеседнику этого чата, голосом или с видео
   start(chatId, video = false) {
-    const chat = this.messenger._chat(chatId)
+    const chat = this.messenger._twosome(chatId)
     const now = this.call
     if (now !== null) {
       // Пока человек нажимал «Позвонить», собеседник позвонил сам
@@ -593,7 +600,7 @@ class Calls {
 
   // Собрать групповой звонок или добавить людей в тот, что идёт. Разговор вдвоём при этом становится группой
   async gather(chatIds) {
-    const chats = [...new Set(chatIds.map((id) => this.messenger._chat(id)))]
+    const chats = [...new Set(chatIds.map((id) => this.messenger._twosome(id)))]
     if (chats.length === 0) throw new Error('Выберите, кого позвать')
     for (const chat of chats) {
       const refusal = this._refusal(chat)

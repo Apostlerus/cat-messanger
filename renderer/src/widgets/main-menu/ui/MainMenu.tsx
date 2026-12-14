@@ -2,7 +2,7 @@ import { type UpdateInfo } from '@/features/apply-update'
 import { ThemeMenuItem } from '@/features/switch-theme'
 import { ViewerCard, type Profile } from '@/entities/viewer'
 import { CopyButton } from '@/shared/clipboard'
-import { Code, DevicesIcon, Drawer, GroupIcon, InviteIcon, Label, LockIcon, MenuItem, MenuMark, NewChatIcon, PersonIcon, Text, type Theme } from '@/shared/ui'
+import { Code, DevicesIcon, Drawer, GroupIcon, InviteIcon, Label, LockIcon, MenuItem, MenuMark, NewChatIcon, PersonIcon, PhoneIcon, Text, type Theme } from '@/shared/ui'
 import s from './MainMenu.module.css'
 
 interface Props {
@@ -22,6 +22,7 @@ interface Props {
   onTheme: (theme: Theme) => void
   onClose: () => void
   onNew: () => void
+  onNewGroup: () => void
   onJoin: () => void
   // Собрать групповой звонок; null — сейчас нельзя
   onGather: (() => void) | null
@@ -44,6 +45,7 @@ export function MainMenu({
   onTheme,
   onClose,
   onNew,
+  onNewGroup,
   onJoin,
   onGather,
   onName,
@@ -65,8 +67,9 @@ export function MainMenu({
 
       <nav className={s.items}>
         <MenuItem icon={<NewChatIcon />} label="Новый чат" data-testid="new-chat-button" disabled={revoked} onClick={onNew} />
+        <MenuItem icon={<GroupIcon />} label="Новая группа" data-testid="new-group-button" disabled={revoked} onClick={onNewGroup} />
         <MenuItem icon={<InviteIcon />} label="Войти по приглашению" data-testid="join-button" disabled={revoked} onClick={onJoin} />
-        <MenuItem icon={<GroupIcon />} label="Групповой звонок" data-testid="gather-button" disabled={onGather === null} onClick={onGather ?? undefined} />
+        <MenuItem icon={<PhoneIcon />} label="Групповой звонок" data-testid="gather-button" disabled={onGather === null} onClick={onGather ?? undefined} />
         <MenuItem icon={<PersonIcon />} label="Моё имя" data-testid="my-name-button" onClick={onName} />
         <MenuItem
           icon={<DevicesIcon />}

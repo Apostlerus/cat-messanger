@@ -1,14 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { fetchReach, type Reach } from '@/entities/call'
-import { ChatAvatar, chatTitle, twinFinder, type ChatInfo } from '@/entities/chat'
-import { shortAddress, useAction } from '@/shared/lib'
-import { Button, CheckItem, Dialog, DialogActions, ErrorText, Text } from '@/shared/ui'
-import s from './GatherDialog.module.css'
+import { PeoplePicker, useReach, type ChatInfo } from '@/entities/chat'
+import { useAction } from '@/shared/lib'
+import { Button, Dialog, DialogActions, ErrorText, Text } from '@/shared/ui'
 
 // Сколько человек в групповом звонке вместе с организатором. Следит за этим ядро (core/group.js), здесь — подсказка
 const MAX_PEOPLE = 10
-// Как часто смотреть, кто появился в сети
-const REFRESH = 2000
 
 const STATES: Record<Reach['state'], string> = {
   online: 'на связи',
@@ -28,33 +25,17 @@ interface Props {
   onClose: () => void
 }
 
-// Кого позвать в групповой звонок: люди из своих чатов. Групповой переписки в Kot нет, звонок собирают каждый раз
+// Кого позвать в групповой звонок: люди из своих чатов. С групповой перепиской он не связан, его собирают каждый раз
 export function GatherDialog({ chats, present, adding, losesVideo, onGather, onClose }: Props) {
-  const [reach, setReach] = useState<Map<string, Reach['state']> | null>(null)
+  const reach = useReach(fetchReach)
   const [picked, setPicked] = useState<string[]>([])
   const { busy, error, run } = useAction()
 
-  useEffect(() => {
-    let over = false
-    const look = async () => {
-      const list = await fetchReach().catch(() => null)
-      if (!over && list !== null) setReach(new Map(list.map(({ chatId, state }) => [chatId, state])))
-    }
-    look()
-    const timer = setInterval(look, REFRESH)
-    return () => {
-      over = true
-      clearInterval(timer)
-    }
-  }, [])
-
-  const twin = twinFinder(chats)
   const people = reach === null ? [] : chats.filter(({ id }) => reach.has(id) && !present.includes(id))
   // Пока окно открыто, человек мог обновиться или выйти из сети: считаем только тех, кого позвать можно
   const chosen = picked.filter((id) => people.some((chat) => chat.id === id && reach?.get(id) !== 'outdated'))
   const left = MAX_PEOPLE - 1 - present.length - chosen.length
 
-  const toggle = (id: string, checked: boolean) => setPicked(checked ? [...picked, id] : picked.filter((one) => one !== id))
   // Свой отказ новый звонок показывает на плашке, поэтому ждать здесь нечего. Добавление ждём: звонок уже на экране
   const submit = () => {
     if (adding) return run(() => onGather(chosen), onClose)
@@ -74,26 +55,16 @@ export function GatherDialog({ chats, present, adding, losesVideo, onGather, onC
           Камеры выключатся: видео в групповом звонке пока нет.
         </Text>
       )}
-      <div className={s.list}>
-        {people.map((chat) => {
-          const state = reach!.get(chat.id)!
-          const checked = chosen.includes(chat.id)
-          return (
-            <CheckItem
-              key={chat.id}
-              data-testid="gather-person"
-              data-chat-id={chat.id}
-              data-state={state}
-              leading={<ChatAvatar chat={chat} size={36} />}
-              label={chatTitle(chat)}
-              hint={(twin(chat) && chat.peer !== null ? shortAddress(chat.peer) + ' · ' : '') + STATES[state]}
-              checked={checked}
-              disabled={state === 'outdated' || (!checked && left <= 0)}
-              onChange={(value) => toggle(chat.id, value)}
-            />
-          )
-        })}
-      </div>
+      <PeoplePicker
+        data-testid="gather-person"
+        chats={chats}
+        people={people}
+        reach={reach ?? new Map()}
+        states={STATES}
+        picked={chosen}
+        full={left <= 0}
+        onChange={setPicked}
+      />
       {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
       <DialogActions>
         {left <= 0 && (

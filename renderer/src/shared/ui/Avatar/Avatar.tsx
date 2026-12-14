@@ -1,4 +1,5 @@
 import { cx } from '../lib/cx'
+import { hue } from '../lib/hue'
 import s from './Avatar.module.css'
 
 interface Props {
@@ -9,14 +10,6 @@ interface Props {
   size?: number
   // Обвести цветом: человек сейчас говорит
   active?: boolean
-}
-
-// Цвет кружка зависит от зерна (в приложении это адрес): человек всегда одного цвета, как бы он ни назвался
-function hue(text: string | null): number {
-  if (text === null) return 210
-  let sum = 0
-  for (let i = 0; i < text.length; i++) sum = (sum * 31 + text.charCodeAt(i)) % 360
-  return sum
 }
 
 // Буквы в кружке: первые буквы первых двух слов имени, а без имени — два первых знака зерна

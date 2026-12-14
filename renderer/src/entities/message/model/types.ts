@@ -1,3 +1,5 @@
+import { type GroupEvent } from '@/shared/api'
+
 // Картинка в сообщении: то, что известно о ней без её байтов
 export interface PictureInfo {
   mime: string
@@ -24,6 +26,9 @@ export interface FeedEntry {
   // Постоянное имя сообщения: журнал устройства и номер записи
   id: string
   mine: boolean
+  // Только в группе: адрес автора и событие, если это не сообщение. В чате на двоих оба null
+  author: string | null
+  event: GroupEvent | null
   // У сообщения с картинкой текст — подпись, он может быть пустым
   text: string
   image: PictureInfo | null
@@ -35,7 +40,7 @@ export interface FeedEntry {
   history: boolean
   // Опоздавшее: встало в ленту после сообщений, написанных позже него
   late: boolean
-  // Порядок закреплён большинством устройств чата
+  // В чате на двоих — порядок закреплён большинством устройств; в группе — сообщение есть хотя бы у одного участника
   fixed: boolean
 }
 

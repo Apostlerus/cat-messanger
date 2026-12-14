@@ -28,6 +28,9 @@
 //                  Записи нет — картинка лежит на диске. Сами картинки хранит core/pictures.js
 //   cuts           [[журнал, число]]: сколько записей отозванных устройств считается (cut)
 //   read           первое место ленты, которое человек на этом устройстве ещё не видел
+// Только в группе, где «дошло» считается не по закреплению, а по ответам других устройств (receipts):
+//   d/<имя>        место своего сообщения, которого ещё никто не подтвердил
+//   w/<журнал>     до какой записи чужого журнала лента дошла: это и есть ответ его хозяину
 const { msgKey, hex } = require('./chat')
 
 // На столько часы собеседников могут расходиться, чтобы сообщение не считалось опоздавшим
@@ -90,13 +93,17 @@ class Source {
 
 class Feed {
   // db: хранилище устройства. id: имя чата в хранилище. Базы чата добавляет add.
-  // onchange({ added, removed, fixed }) вызывается после каждого изменения ленты
-  constructor(db, id, { onchange = null, now = Date.now, lateTolerance = LATE_TOLERANCE } = {}) {
+  // onchange({ added, removed, fixed }) вызывается после каждого изменения ленты.
+  // receipts — своя личность, если о доставке судят по ответам других устройств (got); null — по закреплению
+  constructor(db, id, { onchange = null, now = Date.now, lateTolerance = LATE_TOLERANCE, receipts = null } = {}) {
     this.db = db
     this.prefix = 'feed/' + id + '/'
     this.onchange = onchange
     this.now = now
     this.lateTolerance = lateTolerance
+    this.receipts = receipts
+    this.heard = new Map() // чужой журнал -> до какой его записи дошла лента
+    this.unheard = new Map() // своё сообщение, которого ещё никто не подтвердил -> его место
 
     this.state = null
     this.sources = []
@@ -117,6 +124,51 @@ class Feed {
       maxTs: 0 // самое позднее время написания среди записей ленты
     }
     this.cuts = new Map((await this.db.get(this.prefix + 'cuts')) || [])
+    if (this.receipts === null) return
+    for (const { key, value } of await this.db.range({ gte: this.prefix + 'w/', lt: this.prefix + 'w0' })) {
+      this.heard.set(key.slice(this.prefix.length + 2), value)
+    }
+    for (const { key, value } of await this.db.range({ gte: this.prefix + 'd/', lt: this.prefix + 'd0' })) {
+      this.unheard.set(key.slice(this.prefix.length + 2), value)
+    }
+  }
+
+  // Какие из своих сообщений теперь подтверждены
+  _confirmed(logs) {
+    return [...this.unheard].filter(([id]) => {
+      const [writer, number] = id.split(':')
+      return Object.hasOwn(logs, writer) && Number(number) <= logs[writer]
+    })
+  }
+
+  // Чужое устройство сказало, до какой записи каждого нашего журнала оно дошло: { журнал: число }.
+  // Отмечает свои сообщения, которые до него дошли, и возвращает, сколько их
+  async got(logs) {
+    // Записи ленты правит и обновление, поэтому вместе они не идут
+    if (this._confirmed(logs).length === 0) return 0
+    while (this.running !== null) await this.running.catch(() => {})
+    if (this.closed) return 0
+    const run = this._got(logs)
+    this.running = run
+      .catch(() => {})
+      .finally(() => {
+        this.running = null
+        if (this.again && !this.closed) this.update().catch(() => {})
+      })
+    return run
+  }
+
+  async _got(logs) {
+    const batch = this.db.batch()
+    const list = this._confirmed(logs)
+    for (const [id, pos] of list) {
+      const entry = await this.db.get(this.prefix + 'e/' + posKey(pos))
+      if (entry !== null) batch.put(this.prefix + 'e/' + posKey(pos), { ...entry, got: true })
+      batch.del(this.prefix + 'd/' + id)
+    }
+    await batch.flush()
+    for (const [id] of list) this.unheard.delete(id)
+    return list.length
   }
 
   // Сколько записей отозванных устройств считать: Map «журнал -> число» (cutsOf в core/lineage.js). Остальные
@@ -219,6 +271,9 @@ class Feed {
     const view = source.base.view.snapshot()
     const batch = this.db.batch()
     const changes = { added: 0, removed: 0, fixed: 0 }
+    const heard = new Map()
+    const unheard = new Map()
+    const lost = []
 
     // Место входа этого устройства в базу (поле since записи об устройстве). Сообщения, стоящие
     // в общем порядке раньше, — история: устройство получило их разом, а не по мере написания.
@@ -270,6 +325,18 @@ class Feed {
         fixed: isFixed && (await delivered(m))
       }
       if (!source.first) record.base = source.key
+      if (m.event !== undefined) record.event = m.event
+      if (this.receipts !== null) {
+        const number = Number(m.id.slice(m.writer.length + 1))
+        if (m.identity !== this.receipts) {
+          heard.set(m.writer, Math.max(number, heard.get(m.writer) || this.heard.get(m.writer) || 0))
+        } else if (history) {
+          record.got = true // своё, полученное от других: значит, оно у кого-то есть
+        } else {
+          batch.put(this.prefix + 'd/' + m.id, pos)
+          unheard.set(m.id, pos)
+        }
+      }
       if (m.image !== undefined) {
         // Ссылка на картинку. Самой картинки на устройстве может ещё не быть: её надо скачать
         record.image = m.image
@@ -336,6 +403,8 @@ class Feed {
           batch.del(this.prefix + 'e/' + posKey(pos))
           batch.del(source.prefix + 't/' + id)
           batch.del(this.prefix + 'p/' + posKey(pos))
+          if (this.receipts !== null) batch.del(this.prefix + 'd/' + id)
+          lost.push(id)
           total.size--
           changes.removed++
         }
@@ -370,6 +439,7 @@ class Feed {
     const moved = JSON.stringify(state) !== JSON.stringify(source.state)
     const shared = source.first ? { ...state, ...total } : { ...this.state, ...total }
     if (moved && !source.first) batch.put(source.prefix + 'state', state)
+    for (const [writer, number] of heard) batch.put(this.prefix + 'w/' + writer, number)
     if (JSON.stringify(shared) !== JSON.stringify(this.state)) batch.put(this.prefix + 'state', shared)
     try {
       await batch.flush()
@@ -379,6 +449,9 @@ class Feed {
     }
 
     this.state = shared
+    for (const [writer, number] of heard) this.heard.set(writer, number)
+    for (const [id, pos] of unheard) this.unheard.set(id, pos)
+    for (const id of lost) this.unheard.delete(id)
     source.state = state
     source.fork = fork
     source.checked = true
@@ -450,6 +523,7 @@ class Feed {
     let count = 0
     for (const { value } of rows) {
       if (value.identity === identity) break
+      if (value.event !== undefined) continue // событие группы — не сообщение
       if (history || !value.history) count++
     }
     return count

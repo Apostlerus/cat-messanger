@@ -83,6 +83,9 @@ function rpc(state, method, params) {
   if (method === 'call.going') return state.going
   if (method === 'call.reach') return state.reach
   if (method.startsWith('call.')) return null // дальше звонок ведут события сцены
+  if (method === 'groups.reach') return state.candidates
+  if (method === 'groups.create') return { id: 'c1' }
+  if (method.startsWith('groups.')) return null
   if (method === 'devices.list') return state.devices
   if (method === 'devices.attest') return state.attestResponse
   if (['feed.seen', 'msg.send', 'picture.send', 'devices.revoke', 'devices.rename', 'profile.rename', 'contacts.rename', 'chats.rekey'].includes(method)) return null

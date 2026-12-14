@@ -16,13 +16,17 @@
 // знает только прежнюю.
 //
 // Сообщения, строки JSON:
-//   { type: 'hello', proof }                       кто на этом конце
+//   { type: 'hello', proof, groups }               кто на этом конце; groups — сборка знает о группах (с 0.8.0)
 // дальше у своих устройств:
 //   { type: 'keys', key, encryptionKey, gone }     в какой личной базе работаем мы и кто в ней отозван:
 //                                                  gone — [{ device, keep, name }]
 //   { type: 'gone' }                               вы отозваны
-// у собеседников:
+//   { type: 'group', … }                           что известно о группе (core/groups.js)
+// у собеседников и у участников группы:
 //   { type: 'keys', bases }                        базы чата: [{ key, encryptionKey }]
+//   { type: 'got', logs }                          до какой записи каждого вашего журнала мы дошли: { журнал: число }
+//   invite, uninvite, answer, group                приглашение в группу (core/groups.js)
+// Сообщений, которых сборка не знает, она не замечает.
 const Protomux = require('protomux')
 const c = require('compact-encoding')
 const crypto = require('hypercore-crypto')
@@ -47,17 +51,21 @@ class Link {
     this.identity = null
     this.device = null
     this.chain = null
-    this.said = '' // что мы сказали сюда последним
+    this.said = new Map() // что мы сказали сюда последним: предмет разговора -> сообщение
+    this.groups = false // знает ли сборка на том конце о группах
+    this.inbox = new Map() // что сказали о группах и что ещё не разобрано: предмет -> сообщение
+    this.got = null // до каких записей наших журналов там дошли
     this.offer = null // в какой базе работают там: последнее, что нам сказали
     this.gone = false // нам сказали, что это устройство отозвано
     this.judged = '' // какую пару баз, их и нашу, мы уже сравнили
   }
 
-  // Одно и то же дважды не говорим: проходов много, а новости редки
-  say(message) {
+  // Одно и то же дважды не говорим: проходов много, а новости редки. topic — о чём речь: сообщения о разном
+  // друг друга не заменяют
+  say(message, topic = '') {
     const text = JSON.stringify(message)
-    if (text === this.said) return
-    this.said = text
+    if (text === this.said.get(topic)) return
+    this.said.set(topic, text)
     this.channel.messages[0].send(text)
   }
 }
@@ -119,7 +127,7 @@ class Handover {
       onopen: () => {
         const { keyPair, proof } = this.device
         const signed = IdentityKey.attestData(helloData(this.ns.hello, link, connection.isInitiator), keyPair, proof)
-        link.say({ type: 'hello', proof: hex(signed) })
+        link.say({ type: 'hello', proof: hex(signed), groups: true })
       },
       onclose: () => this.links.delete(link)
     })
@@ -148,6 +156,7 @@ class Handover {
     link.identity = who.identity
     link.device = who.device
     link.chain = proofChain(m.proof)
+    link.groups = m.groups === true
     this.onmeet(link)
   }
 

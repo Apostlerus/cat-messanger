@@ -383,6 +383,7 @@ class Keyring {
         return
       }
       link.say({ type: 'keys', ...this._offer() })
+      m.groups.share(link)
       // Сравниваем снова, только если с прошлого раза что-то изменилось: их база, наша или список отозванных
       const pair = link.offer === null ? '' : [link.offer.key, this.record.key, this.next === null ? '' : this.next.record.key, gone.size].join('|')
       if (pair === link.judged) continue
@@ -407,6 +408,8 @@ class Keyring {
   _receive(link, message) {
     if (message.type === 'gone') {
       link.gone = true
+    } else if (message.type === 'group') {
+      link.inbox.set('group' + message.group, message)
     } else {
       if (message.type !== 'keys' || !isKey(message.key) || !isKey(message.encryptionKey) || !Array.isArray(message.gone)) return
       const gone = message.gone

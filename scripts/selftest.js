@@ -20,9 +20,11 @@
 // между разными сетями здесь не проверяются.
 //
 // Проход 3, четыре экземпляра: групповой звонок, см. scripts/selftest-group.js.
+// Проход 4, четыре экземпляра: групповой чат, см. scripts/selftest-groupchat.js.
 //
 // Запуск: npm run selftest
-//   npm run selftest -- group   только групповой звонок;
+//   npm run selftest -- group       только групповой звонок;
+//   npm run selftest -- groupchat   только групповой чат;
 //   по умолчанию экземпляры ищут друг друга через свои, местные узлы DHT: интернет не нужен;
 //   npm run selftest -- --public   через общую сеть Holepunch, как в обычной работе.
 require('../core/guard')
@@ -35,18 +37,20 @@ const createTestnet = require('hyperdht/testnet')
 const { encodeAddress } = require('../core/codec')
 const { createReport, sleep } = require('../test/helpers')
 const groupPass = require('./selftest-group')
+const groupChatPass = require('./selftest-groupchat')
 
 const ROOT = path.join(__dirname, '..')
 const DATA = path.join(ROOT, '.data')
 const SHOTS = path.join(DATA, 'selftest')
-const TIMEOUT = 900000
+const TIMEOUT = 1200000
 // Порог опоздания для самопроверки: две секунды вместо минуты, чтобы не ждать
 const LATE_MS = 2000
 // Порог молчания своего устройства во втором проходе: секунды вместо 14 дней
 const SILENT_MS = 12000
 const usePublic = process.argv.includes('--public')
-// Только групповой звонок, без первых двух проходов
+// Только третий или четвёртый проход, без первых двух
 const onlyGroup = process.argv.includes('group')
+const onlyGroupChat = process.argv.includes('groupchat')
 
 const q = (testId) => `document.querySelector('[data-testid="${testId}"]')`
 const sel = (selector) => `document.querySelector(${JSON.stringify(selector)})`
@@ -532,7 +536,7 @@ async function main() {
   const report = createReport('Самопроверка приложения: чат на двоих, имена, второе устройство, отзыв')
 
   // Каждый прогон начинается с чистых данных: личности создаются заново
-  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', ...groupPass.NAMES.map((name) => 'app-selftest-' + name), 'selftest']) {
+  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', ...[...groupPass.NAMES, ...groupChatPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
     fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
   }
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -568,10 +572,10 @@ async function main() {
     return instance.booted
   }
 
-  // Проход 3: четыре человека (scripts/selftest-group.js)
-  const runGroup = async () => {
+  // Проходы 3 и 4: четыре человека (scripts/selftest-group.js и scripts/selftest-groupchat.js)
+  const runGroup = async (pass) => {
     const earlier = errors.length
-    await groupPass({ report, launch, create, stop, spy: SPY, q, chatItem })
+    await pass({ report, launch, create, stop, spy: SPY, q, chatItem })
     const own = errors.slice(earlier)
     report.check('ошибок в окнах не было', own.length === 0, own.slice(0, 3).join(' | '))
   }
@@ -590,8 +594,8 @@ async function main() {
     process.exit(report.finish() === 0 ? 0 : 1)
   }
 
-  if (onlyGroup) {
-    await runGroup().catch(fail)
+  if (onlyGroup || onlyGroupChat) {
+    await runGroup(onlyGroup ? groupPass : groupChatPass).catch(fail)
     return finish()
   }
 
@@ -2576,7 +2580,8 @@ async function main() {
     const secondPassErrors = errors.slice(firstPassErrors)
     report.check('ошибок в окнах не было', secondPassErrors.length === 0, secondPassErrors.slice(0, 3).join(' | '))
 
-    await runGroup()
+    await runGroup(groupPass)
+    await runGroup(groupChatPass)
     report.note('снимки окон: ' + SHOTS)
   } catch (err) {
     fail(err)

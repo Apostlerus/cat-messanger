@@ -12,6 +12,33 @@
   justify-content: flex-end;
 }
 
+/* Место под кружок автора; «хвостик» пузыря встаёт между ними */
+.leading {
+  flex: none;
+  align-self: flex-end;
+  width: 34px;
+  margin-right: 10px;
+}
+
+.author {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--font-size-s);
+  font-weight: var(--font-weight-bold);
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.authorOverlay {
+  width: fit-content;
+  margin-bottom: var(--space-xs);
+  padding: 1px 8px;
+  border-radius: var(--radius-m);
+  background: var(--color-scrim);
+  color: var(--color-on-dark);
+}
+
 .bubble {
   position: relative;
   max-width: min(72%, 560px);

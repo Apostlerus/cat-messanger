@@ -33,6 +33,8 @@
   --color-bubble-out: #eeffde;
   --color-bubble-meta-in: #8b98a5;
   --color-bubble-meta-out: #5aa957;
+  /* Имя автора в пузыре: насыщенность и светлота, сам цвет у каждого человека свой */
+  --color-author: 62% 38%;
 
   /* Смысловые цвета */
   --color-danger: #d93025;
@@ -112,7 +114,7 @@
   --size-bar: 56px;
   /* Строка списка чатов и пункт меню */
   --size-list-item: 66px;
-  --size-menu-item: 42px;
+  --size-menu-item: 38px;
   /* Ширина левой колонки и выезжающего меню */
   --size-sidebar: 340px;
   --size-drawer: 300px;
@@ -159,6 +161,7 @@
   --color-bubble-out: #2b5278;
   --color-bubble-meta-in: #6d7f8f;
   --color-bubble-meta-out: #8fb9de;
+  --color-author: 62% 70%;
 
   --color-danger: #ec6a5e;
   --color-warning: #e2b45c;

@@ -1,0 +1,6 @@
+/* Значок группы перед названием: стоит в строке, как буква */
+.group {
+  display: inline-block;
+  margin-right: var(--space-xs);
+  vertical-align: -3px;
+}

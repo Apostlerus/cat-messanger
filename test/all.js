@@ -23,6 +23,8 @@ const SUITES = {
   // имена людей и счётчик непрочитанных
   names: ['Имена людей', () => require('./names')],
   unread: ['Счётчик непрочитанных', () => require('./unread')],
+  // группы
+  groupchat: ['Групповой чат', () => require('./groupchat')],
   // звонок
   calls: ['Звонок: сигнализация', () => require('./calls')],
   group: ['Групповой звонок: сигнализация', () => require('./group')],
@@ -33,7 +35,7 @@ const SUITES = {
 }
 
 // Набор, который завис, не должен держать проверку вечно
-const LIMIT = 10 * 60 * 1000
+const LIMIT = 15 * 60 * 1000
 
 async function main() {
   const argv = isBare ? Bare.argv.slice(2) : process.argv.slice(2)

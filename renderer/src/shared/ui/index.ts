@@ -10,7 +10,7 @@ export { cx } from './lib/cx'
 
 export { Avatar } from './Avatar/Avatar'
 export { Badge, Counter } from './Badge/Badge'
-export { Bubble, BubbleMeta, BubbleText } from './Bubble/Bubble'
+export { Bubble, BubbleAuthor, BubbleMeta, BubbleText } from './Bubble/Bubble'
 export { Button, Choice, type ButtonProps } from './Button/Button'
 export { CheckItem } from './CheckItem/CheckItem'
 export { Clickable, TileButton } from './Clickable/Clickable'

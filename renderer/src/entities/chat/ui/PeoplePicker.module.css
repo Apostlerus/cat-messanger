@@ -1,4 +1,4 @@
-.list {
+.root {
   max-height: 340px;
   margin: var(--space-m) calc(-1 * var(--space-s)) 0;
   overflow-y: auto;

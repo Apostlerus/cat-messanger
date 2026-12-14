@@ -1,7 +1,24 @@
-// Чат на двоих и собеседник в нём: каким чат приходит от ядра, как называется и что о нём показать в списке
-export { type ChatInfo, type ChatState } from './model/types'
+// Чат на двоих и группа: какими они приходят от ядра, как называются, кто в них и что о них показать в списке
+export { type ChatInfo, type ChatState, type GroupInfo, type GroupInvite, type GroupPerson, type Person, type ReachState } from './model/types'
+export { useReach } from './model/useReach'
 export { changeChatKey, createChat, fetchChats, fetchInvite, joinChat, renameContact } from './api/chatApi'
+export {
+  answerInvite,
+  cancelInvite,
+  createGroup,
+  fetchCandidates,
+  GROUP_LIMIT,
+  handGroup,
+  inviteToGroup,
+  leaveGroup,
+  removeFromGroup,
+  renameGroup
+} from './api/groupApi'
 export { chatName, chatTitle, twinFinder } from './lib/name'
+export { eventText, membersOf, personName, personOf } from './lib/person'
 export { chatKeyState, chatStatus } from './lib/summary'
 export { ChatAvatar } from './ui/ChatAvatar'
 export { ChatRow } from './ui/ChatRow'
+export { addressesOf, GroupCandidates } from './ui/GroupCandidates'
+export { PeoplePicker } from './ui/PeoplePicker'
+export { PersonAvatar } from './ui/PersonAvatar'

@@ -85,13 +85,19 @@ export function DeviceCard({ device, silentAfter, children }: Props) {
               ключом, и отозванное устройство такое сообщение прочтёт. Ваших новых сообщений оно уже не прочтёт.
             </p>
           )}
+          {device.chats.some((chat) => chat.group && chat.state === 'revoking') && (
+            <p data-testid="device-groups">
+              Ключ группы меняет тот, кто её ведёт: это случится, когда он окажется в сети. До этого новое в ней отозванное
+              устройство ещё может прочесть.
+            </p>
+          )}
           <ul>
             <Text as="li" tone={tone(device.account)} size="s" data-testid="device-account" data-state={device.account}>
               Список моих устройств — {revokeLabel(device.account)}
             </Text>
             {device.chats.map((chat) => (
               <Text as="li" tone={tone(chat.state)} size="s" key={chat.id} data-testid="device-chat" data-state={chat.state}>
-                Чат {chat.peer === null ? 'без собеседника' : 'с ' + (chat.name || shortAddress(chat.peer))} — {revokeLabel(chat.state)}
+                {chat.group ? 'Группа «' + chat.name + '»' : 'Чат ' + (chat.peer === null ? 'без собеседника' : 'с ' + (chat.name || shortAddress(chat.peer)))} — {revokeLabel(chat.state)}
               </Text>
             ))}
           </ul>

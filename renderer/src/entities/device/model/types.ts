@@ -24,8 +24,8 @@ export interface DeviceInfo {
   // Через какие устройства подключено: от первого до того, что выдало справку. У первого список пуст;
   // null — неизвестно
   via: string[] | null
-  // name — имя собеседника (подпись или как он называет себя); пустая строка — имени нет
-  chats: { id: string; peer: string | null; name: string; state: DeviceState }[]
+  // name — имя собеседника (подпись или как он называет себя), у группы — её название; пустая строка — имени нет
+  chats: { id: string; group: boolean; peer: string | null; name: string; state: DeviceState }[]
   // Итог отзыва по всем базам
   revoke: Revoke
 }

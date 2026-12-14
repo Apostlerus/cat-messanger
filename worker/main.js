@@ -137,6 +137,16 @@ const api = {
     const picture = await core().readPicture(id, pos)
     return picture === null ? null : { mime: picture.mime, data: b4a.toString(picture.bytes, 'base64') }
   },
+  // Группы (core/groups.js). people и address — адреса людей
+  'groups.create': ({ title, people }) => core().groups.create(title, people),
+  'groups.invite': ({ id, people }) => core().groups.invite(id, people),
+  'groups.uninvite': ({ id, address }) => core().groups.uninvite(id, address),
+  'groups.answer': ({ id, yes }) => core().groups.answer(id, yes === true),
+  'groups.remove': ({ id, address }) => core().groups.remove(id, address),
+  'groups.hand': ({ id, address }) => core().groups.hand(id, address),
+  'groups.rename': ({ id, title }) => core().groups.rename(id, title),
+  'groups.leave': ({ id }) => core().groups.leave(id),
+  'groups.reach': () => core().groups.candidates(),
   // Звонок (core/calls.js)
   'call.state': () => core().calls.state(),
   'call.start': ({ id, video }) => core().calls.start(id, video === true),
