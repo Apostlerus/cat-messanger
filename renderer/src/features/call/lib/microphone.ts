@@ -1,3 +1,5 @@
+import { cleanName } from './deviceName'
+
 // Микрофон, который можно выбрать
 export interface MicrophoneInfo {
   // Номер, который даёт браузер. Между запусками не меняется
@@ -19,9 +21,6 @@ const REFUSALS: Record<string, string> = {
   NotReadableError: 'Микрофон не включается: он занят другой программой или отключён',
   OverconstrainedError: 'Этот микрофон отключён. Выберите другой'
 }
-
-// В конце имени браузер дописывает номер устройства USB, человеку он ни к чему: «(17a0:0303)»
-const cleanName = (label: string) => label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '')
 
 // Какие микрофоны есть. Сами они при этом не включаются
 export async function listMicrophones(): Promise<MicrophoneInfo[]> {

@@ -5,11 +5,23 @@
   height: 100%;
 }
 
+/* position: видео звонка занимает всё это место */
 .main {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+
+/* Своего места не занимает: его содержимое стоит прямо в .main */
+.content {
+  display: contents;
+}
+
+/* Под видео звонка: не видно, с клавиатуры не попасть, но всё остаётся как было */
+.covered {
+  visibility: hidden;
 }
 
 /* Чат не выбран: подсказка посередине */

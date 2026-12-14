@@ -1,6 +1,6 @@
 // Звонок один на один: кто кому звонит, ответили ли, и обмен, по которому окна двух устройств
-// договариваются о прямом пути для звука. Самого звука здесь нет: его ведёт WebRTC в окне
-// (renderer/src/features/voice-call).
+// договариваются о прямом пути для звука и видео. Самих звука и видео здесь нет: их ведёт WebRTC в окне
+// (renderer/src/features/call).
 //
 // Сервера сигнализации нет. Сообщения идут отдельным каналом Protomux по тому же соединению Hyperswarm,
 // по которому устройства обмениваются журналами. Каналов на соединении столько, сколько общих баз чатов:
@@ -33,7 +33,8 @@
 //
 // Сообщения канала, строки JSON:
 //   { type: 'hello', proof }         кто на этом конце
-//   { type: 'ring', call }           звонок; повторяется на каждом новом соединении, пока не ответили
+//   { type: 'ring', call, video }    звонок; повторяется на каждом новом соединении, пока не ответили.
+//                                    video — звонят с видео: сборки до 0.6.0 этого не пишут и не читают
 //   { type: 'ringing', call }        звонок показан человеку
 //   { type: 'accept', call }         ответили
 //   { type: 'signal', call, data }   обмен окон (WebRTC); ядро его не разбирает
@@ -52,7 +53,7 @@ const [NS_CHANNEL, NS_HELLO] = crypto.namespace(PROTOCOL, 2)
 const RING_TIME = 60 * 1000
 // Нам звонят, а связь со звонящим пропала: столько ждём, что она вернётся, и считаем звонок пропущенным
 const RING_GRACE = 10 * 1000
-// Описание звукового пути занимает два-три килобайта; всё, что больше этого, не от нашего приложения
+// Описание пути для звука и видео занимает до десяти килобайт; всё, что больше этого, не от нашего приложения
 const MAX_MESSAGE = 64 * 1024
 // Сколько сообщений держать, пока связи с собеседником нет
 const MAX_OUTBOX = 200
@@ -67,6 +68,8 @@ const view = (call, reason = null) => ({
   id: call.id,
   chatId: call.chat.id,
   outgoing: call.outgoing,
+  // Звонок начат с видео. Камеру каждый включает сам, в любом звонке; это только то, как позвонили
+  video: call.video,
   stage: call.stage,
   reason,
   at: call.at
@@ -87,7 +90,7 @@ class Link {
     this.identity = null
     this.device = null
     this.rung = null // номер звонка, который мы сюда послали
-    this.held = null // номер звонка отсюда, который пока нельзя было принять: кто-то из двоих ещё входит в чат
+    this.held = null // звонок отсюда { id, video }, который пока нельзя было принять: кто-то из двоих ещё входит в чат
   }
 
   send(message) {
@@ -103,7 +106,7 @@ class Calls {
     this.ringGrace = ringGrace
     this.connections = new Map() // соединение -> ключи баз, по которым канал на нём уже ждёт
     this.links = new Set()
-    // Нынешний звонок: { id, chat, outgoing, stage, at, device, outbox, timer, grace }.
+    // Нынешний звонок: { id, chat, outgoing, video, stage, at, device, outbox, timer, grace }.
     // device — устройство собеседника, с которым звонок; null, пока не ответили
     this.call = null
     this.refused = null // от какого звонка человек отказался последним
@@ -220,7 +223,7 @@ class Calls {
     }
     if (!isCall(m.call) || link.identity !== link.chat.peer) return
 
-    if (m.type === 'ring') this._onRing(link, m.call)
+    if (m.type === 'ring') this._onRing(link, m.call, m.video === true)
     else if (m.type === 'ringing') this._onRinging(link, m.call)
     else if (m.type === 'accept') this._onAccept(link, m.call)
     else if (m.type === 'signal') this._onSignal(link, m.call, m.data)
@@ -243,9 +246,9 @@ class Calls {
     else if (link.device === call.device) this._flush(call)
   }
 
-  _onRing(link, id) {
+  _onRing(link, id, video) {
     if (!this._allowed(link)) {
-      link.held = id
+      link.held = { id, video }
       return
     }
     link.held = null
@@ -271,7 +274,7 @@ class Calls {
       if (call.id < id) return
       this._tellAll(call, 'elsewhere')
       this._clear(call)
-      this._begin({ id, chat: link.chat, outgoing: false, stage: 'active', device: link.device })
+      this._begin({ id, chat: link.chat, outgoing: false, video, stage: 'active', device: link.device })
       link.send({ type: 'accept', call: id })
       this._changed()
       return
@@ -281,7 +284,7 @@ class Calls {
       return
     }
 
-    const incoming = this._begin({ id, chat: link.chat, outgoing: false, stage: 'incoming', device: link.device })
+    const incoming = this._begin({ id, chat: link.chat, outgoing: false, video, stage: 'incoming', device: link.device })
     // Звонящий перестанет звонить сам. Этот предел на случай, если его «хватит» не дойдёт
     incoming.timer = setTimeout(() => this._finish(incoming, 'missed'), this.ringTime + this.ringGrace)
     link.send({ type: 'ringing', call: id })
@@ -322,7 +325,7 @@ class Calls {
   }
 
   _onEnd(link, id, reason) {
-    if (link.held === id) link.held = null
+    if (link.held !== null && link.held.id === id) link.held = null
     const call = this.call
     if (call === null || call.id !== id) return
 
@@ -346,7 +349,7 @@ class Calls {
     const same = (other) => other.connection === link.connection && other.device === link.device
     if (this._peers(call.chat).some((other) => same(other) && other.rung === call.id)) return
     link.rung = call.id
-    link.send({ type: 'ring', call: call.id })
+    link.send({ type: 'ring', call: call.id, video: call.video })
   }
 
   // Устройству, с которым идёт звонок. Если связи с ним сейчас нет, сообщение дождётся её
@@ -369,8 +372,8 @@ class Calls {
 
   // ------------------------------------------------------------------ ход звонка
 
-  _begin({ id, chat, outgoing, stage, device }) {
-    this.call = { id, chat, outgoing, stage, device, at: Date.now(), outbox: [], timer: null, grace: null }
+  _begin({ id, chat, outgoing, video, stage, device }) {
+    this.call = { id, chat, outgoing, video, stage, device, at: Date.now(), outbox: [], timer: null, grace: null }
     return this.call
   }
 
@@ -396,8 +399,8 @@ class Calls {
     return this.call === null ? null : view(this.call)
   }
 
-  // Позвонить собеседнику этого чата
-  start(chatId) {
+  // Позвонить собеседнику этого чата, голосом или с видео
+  start(chatId, video = false) {
     const chat = this.messenger._chat(chatId)
     const now = this.call
     if (now !== null) {
@@ -408,7 +411,7 @@ class Calls {
     const refusal = this._refusal(chat)
     if (refusal !== null) throw new Error(refusal)
 
-    const call = this._begin({ id: hex(crypto.randomBytes(16)), chat, outgoing: true, stage: 'calling', device: null })
+    const call = this._begin({ id: hex(crypto.randomBytes(16)), chat, outgoing: true, video, stage: 'calling', device: null })
     call.timer = setTimeout(() => {
       this._tellAll(call, 'no-answer')
       this._finish(call, call.stage === 'calling' ? 'offline' : 'no-answer')
@@ -465,7 +468,7 @@ class Calls {
   // Состав устройств чата изменился. Отозванному устройству, своему или чужому, разговор обрывается.
   // Устройство, принятое в чат во время звонка, тоже звонит
   recheck(chat) {
-    for (const link of this._peers(chat)) if (link.held !== null) this._onRing(link, link.held)
+    for (const link of this._peers(chat)) if (link.held !== null) this._onRing(link, link.held.id, link.held.video)
     const call = this.call
     if (call === null || call.chat !== chat) return
     const peer = call.device === null ? 'active' : chat.stateOf(call.device)

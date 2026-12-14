@@ -1,6 +1,6 @@
 // Ход звонка, как его ведёт ядро (core/calls.js):
 // calling — звоним, у собеседника никто ещё не отозвался; ringing — у него звонит; incoming — звонят нам;
-// active — ответили: окна находят путь для звука и разговаривают; ended — окончен
+// active — ответили: окна находят путь для звука и видео и разговаривают; ended — окончен
 export type CallStage = 'calling' | 'ringing' | 'incoming' | 'active' | 'ended'
 
 // Чем кончился звонок для этого устройства:
@@ -25,6 +25,8 @@ export interface CallInfo {
   chatId: string
   // Звоним мы
   outgoing: boolean
+  // Позвонили с видео. Камеру при этом каждый включает сам и может включить её в любом звонке
+  video: boolean
   stage: CallStage
   // Есть только у оконченного звонка
   reason: CallReason | null
@@ -32,5 +34,10 @@ export interface CallInfo {
   at: number
 }
 
-// Чем обмениваются окна собеседников, чтобы найти путь для звука. Ядро это только пересылает
-export type CallSignal = { type: 'offer' | 'answer'; sdp: string } | { type: 'ice'; candidate: RTCIceCandidateInit }
+// Чем обмениваются окна собеседников, чтобы найти путь для звука и видео. camera — включена ли камера у того,
+// кто пишет; окнам до 0.6.0 этого слать нельзя, они примут незнакомое сообщение за сбой. Ядро всё это
+// только пересылает
+export type CallSignal =
+  | { type: 'offer' | 'answer'; sdp: string }
+  | { type: 'ice'; candidate: RTCIceCandidateInit }
+  | { type: 'camera'; on: boolean }

@@ -1,16 +1,17 @@
 import { acceptCall, endCall, fetchCall, sendSignal, startCall, type CallInfo, type CallReason, type CallSignal } from '@/entities/call'
 import { onCoreEvent } from '@/shared/api'
-import { AudioLine } from '../lib/audioLine'
+import { CallCamera, type CameraView } from '../lib/callCamera'
 import { CallMicrophone, type MicrophoneView } from '../lib/callMicrophone'
+import { MediaLine } from '../lib/mediaLine'
 import { playRingtone, type Ringtone } from '../lib/ringtone'
 
 // Что окно знает о звонке
-export interface VoiceCallState {
+export interface CallSessionState {
   // Чат, в котором звонят; null — звонка нет и показывать нечего
   chatId: string | null
   // Звонок, как его ведёт ядро. null, пока он не начат: включается микрофон или начать не получилось
   call: CallInfo | null
-  // Включается микрофон
+  // Включается микрофон, а за ним, если звонят с видео, камера
   opening: boolean
   // Звук: none — ещё рано; connecting — окна ищут путь; talking — идёт; lost — пропал, путь ищется заново
   line: 'none' | 'connecting' | 'talking' | 'lost'
@@ -22,10 +23,21 @@ export interface VoiceCallState {
   error: string | null
   // Какой микрофон включён и из каких выбирать
   mic: MicrophoneView
+  // То же о камере, и картинка с неё
+  camera: CameraView
+  // Картинка собеседника; null — его камера выключена
+  picture: MediaStream | null
+  // Умеет ли собеседник видео; null — ещё не известно
+  canVideo: boolean | null
+  // Показывать видео крупно, на месте переписки. Нет — маленьким, на плашке
+  wide: boolean
 }
 
-// Всё, кроме микрофона: список устройств от звонка к звонку остаётся
-const IDLE: Omit<VoiceCallState, 'mic'> = {
+// Есть ли что показать
+export const hasVideo = ({ camera, picture }: CallSessionState) => camera.on || picture !== null
+
+// Всё, кроме микрофона и камеры: списки устройств от звонка к звонку остаются
+const IDLE: Omit<CallSessionState, 'mic' | 'camera'> = {
   chatId: null,
   call: null,
   opening: false,
@@ -33,12 +45,16 @@ const IDLE: Omit<VoiceCallState, 'mic'> = {
   since: null,
   lasted: null,
   muted: false,
-  error: null
+  error: null,
+  picture: null,
+  canVideo: null,
+  wide: false
 }
 
 // Сколько ждать звука после ответа. Прямой путь либо находится за секунды, либо не находится вовсе
 const CONNECT_TIME = 30000
 const LOST_MIC = 'Микрофон отключился: собеседник вас не слышит'
+const LOST_CAMERA = 'Камера отключилась: собеседник вас не видит'
 // Сколько показывать итог звонка
 const RESULT_TIME = 4000
 // Человек сам так решил, здесь или на другом своём устройстве: показывать нечего
@@ -46,24 +62,39 @@ const SILENT: CallReason[] = ['cancelled', 'elsewhere']
 // Итог, который человек мог не увидеть или должен прочесть: остаётся, пока его не закроют
 const KEPT: CallReason[] = ['missed', 'failed', 'lost']
 
-// Звонок в окне. Кто кому звонит, решает ядро; здесь микрофон, звук, мелодия и то, что показать.
+// Звонок в окне. Кто кому звонит, решает ядро; здесь микрофон, камера, звук и видео, мелодия и то, что показать.
 //
 // Микрофон включается до звонка и до ответа: если его нет, человек узнаёт об этом раньше собеседника.
-// Когда звонок окончен, микрофон выключается
-export class VoiceCall {
-  private state: VoiceCallState = { ...IDLE, mic: { devices: [], current: '', on: false, silent: false } }
+// Когда звонок окончен, микрофон выключается.
+//
+// Камеру включает только сам человек: позвонил с видео, ответил с видео или нажал на кнопку посреди разговора.
+// Видео крупно тоже открывается от его действия. Камера собеседника посреди голосового звонка появляется на плашке:
+// переписку, которую сейчас читают, она не закрывает
+export class CallSession {
+  private state: CallSessionState = {
+    ...IDLE,
+    mic: { devices: [], current: '', on: false, silent: false },
+    camera: { devices: [], current: '', on: false, opening: false, failed: false, stream: null }
+  }
   private readonly listeners = new Set<() => void>()
   private readonly mic = new CallMicrophone({
     onView: (mic) => this.set({ mic }),
     onReplace: async (track) => {
-      if (this.line !== null) await this.line.replace(track)
+      if (this.line !== null) await this.line.setMicrophone(track)
     },
     onLost: (lost) => {
       if (lost) this.set({ error: LOST_MIC })
       else if (this.state.error === LOST_MIC) this.set({ error: null })
     }
   })
-  private line: AudioLine | null = null
+  private readonly camera = new CallCamera({
+    onView: (camera) => this.set({ camera }),
+    onTrack: (track) => {
+      if (this.line !== null) this.line.setCamera(track)
+    },
+    onLost: () => this.set({ error: LOST_CAMERA })
+  })
+  private line: MediaLine | null = null
   private tune: { kind: Ringtone; stop: () => void } | null = null
   private timer: number | undefined
   // Номер попытки включить микрофон. Если за время ожидания всё отменилось, номер уже другой
@@ -80,7 +111,8 @@ export class VoiceCall {
 
   // Слушать ядро. Возвращает отписку
   readonly attach = () => {
-    const offDevices = this.mic.attach()
+    const offMicrophones = this.mic.attach()
+    const offCameras = this.camera.attach()
     const offCore = onCoreEvent((message) => {
       if (message.event === 'call') this.onCall(message.data as CallInfo)
       else if (message.event === 'signal') this.onSignal(message.data as { call: string; data: CallSignal })
@@ -97,21 +129,22 @@ export class VoiceCall {
       () => {}
     )
     return () => {
-      offDevices()
+      offMicrophones()
+      offCameras()
       offCore()
     }
   }
 
-  // Позвонить
-  readonly start = async (chatId: string) => {
+  // Позвонить, голосом или с видео. Не включилась камера — не звоним: человек хотел видео, пусть решит сам
+  readonly start = async (chatId: string, video: boolean) => {
     if (this.state.opening || (this.state.call !== null && this.state.call.stage !== 'ended')) return
     this.release()
     const attempt = this.attempt
-    this.set({ ...IDLE, chatId, opening: true })
+    this.set({ ...IDLE, chatId, opening: true, wide: video })
     try {
-      await this.mic.open()
+      await this.open(video)
       if (attempt !== this.attempt) return
-      const call = await startCall(chatId)
+      const call = await startCall(chatId, video)
       // Передумали, пока ядро отвечало
       if (attempt !== this.attempt) endCall(call.id).catch(() => {})
     } catch (err) {
@@ -119,14 +152,14 @@ export class VoiceCall {
     }
   }
 
-  // Ответить на входящий
-  readonly accept = async () => {
+  // Ответить на входящий, голосом или с видео
+  readonly accept = async (video: boolean) => {
     const { call, opening } = this.state
     if (call === null || call.stage !== 'incoming' || opening) return
     const attempt = this.attempt
-    this.set({ opening: true, error: null })
+    this.set({ opening: true, error: null, wide: video || call.video })
     try {
-      await this.mic.open()
+      await this.open(video)
       if (attempt !== this.attempt) return
       await acceptCall(call.id)
     } catch (err) {
@@ -157,16 +190,25 @@ export class VoiceCall {
     this.set({ muted })
   }
 
-  // Выбрать микрофон. Во время разговора звук сразу идёт с нового
-  readonly chooseMic = async (id: string) => {
-    const { attempt } = this
-    this.set({ error: null })
-    try {
-      await this.mic.choose(id)
-    } catch (err) {
-      if (attempt === this.attempt) this.set({ error: (err as Error).message })
-    }
+  // Выключить камеру или включить: до ответа на свой звонок и в разговоре
+  readonly toggleCamera = () => {
+    const { call, camera, canVideo } = this.state
+    if (camera.on) return this.camera.close()
+    if (call === null || call.stage === 'incoming' || call.stage === 'ended' || camera.opening || canVideo === false) return
+    this.attemptTo(async () => {
+      if (await this.camera.open()) this.set({ wide: true })
+    })
   }
+
+  // Видео крупно, на месте переписки, или маленьким, на плашке
+  readonly expand = () => this.set({ wide: true })
+  readonly collapse = () => this.set({ wide: false })
+
+  // Выбрать микрофон. Во время разговора звук сразу идёт с нового
+  readonly chooseMic = (id: string) => this.attemptTo(() => this.mic.choose(id))
+
+  // Выбрать камеру. Во время разговора собеседник сразу видит картинку с новой
+  readonly chooseCamera = (id: string) => this.attemptTo(() => this.camera.choose(id))
 
   // Громкость микрофона сейчас, от 0 до 1
   readonly micLevel = () => this.mic.level()
@@ -189,7 +231,7 @@ export class VoiceCall {
     const fresh = before === null || before.id !== call.id
     // Прежний звонок ещё на экране, а начался новый
     if (fresh) window.clearTimeout(this.timer)
-    this.set({ ...(fresh ? { ...IDLE, opening: this.state.opening } : {}), chatId: call.chatId, call })
+    this.set({ ...(fresh ? { ...IDLE, opening: this.state.opening, wide: this.state.wide } : {}), chatId: call.chatId, call })
     if (call.stage !== 'incoming') this.set({ opening: false })
     this.ring(call.stage === 'incoming' ? 'incoming' : call.stage === 'ringing' ? 'outgoing' : null)
     if (call.stage === 'active' && this.line === null) this.connect(call)
@@ -199,17 +241,33 @@ export class VoiceCall {
     if (this.line !== null && this.state.call !== null && this.state.call.id === call) this.line.take(data)
   }
 
-  // ---------------------------------------------------------------- звук
+  // ---------------------------------------------------------------- звук и видео
+
+  private async open(video: boolean) {
+    const { attempt } = this
+    // Прошлая попытка могла кончиться отказом камеры: при ответе голосом о нём уже не напоминаем
+    if (!video) this.camera.close()
+    await this.mic.open()
+    if (video && attempt === this.attempt) await this.camera.open()
+  }
 
   private connect(call: CallInfo) {
     if (this.mic.stream === null) {
       endCall(call.id, 'failed').catch(this.dismiss)
       return
     }
-    const line = new AudioLine(this.mic.stream, {
+    const line = new MediaLine(this.mic.stream, this.camera.track, {
       onSignal: (data) => sendSignal(call.id, data).catch(() => {}),
       onState: (state) => {
         if (line === this.line) this.onLine(call, state)
+      },
+      onVideo: (canVideo) => {
+        if (line !== this.line) return
+        this.set({ canVideo })
+        if (!canVideo) this.camera.close()
+      },
+      onPicture: (picture) => {
+        if (line === this.line) this.set({ picture })
       }
     })
     this.line = line
@@ -236,8 +294,20 @@ export class VoiceCall {
 
   // ---------------------------------------------------------------- состояние
 
+  // Действие посреди звонка: не получилось — объясняем, звонок идёт дальше
+  private async attemptTo(step: () => Promise<void>) {
+    const { attempt } = this
+    this.set({ error: null })
+    try {
+      await step()
+    } catch (err) {
+      if (attempt === this.attempt) this.set({ error: (err as Error).message })
+    }
+  }
+
   private fail(err: Error) {
     this.mic.close()
+    if (this.state.camera.on) this.camera.close()
     this.set({ opening: false, error: err.message })
   }
 
@@ -249,10 +319,14 @@ export class VoiceCall {
     if (this.line !== null) this.line.close()
     this.line = null
     this.mic.close()
+    this.camera.close()
   }
 
-  private set(change: Partial<VoiceCallState>) {
-    this.state = { ...this.state, ...change }
+  private set(change: Partial<CallSessionState>) {
+    const before = this.state
+    this.state = { ...before, ...change }
+    // Обе камеры выключились: когда картинка появится снова, место переписки она сама не займёт
+    if (hasVideo(before) && !hasVideo(this.state)) this.state.wide = false
     for (const listener of this.listeners) listener()
   }
 }

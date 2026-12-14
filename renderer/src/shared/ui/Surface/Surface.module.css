@@ -79,6 +79,14 @@
   overflow-y: auto;
 }
 
+/* ---------------------------------------------------------------- Stage */
+
+.stage {
+  background: var(--color-stage);
+  color: var(--color-on-dark);
+  overflow: hidden;
+}
+
 /* ---------------------------------------------------------------- Bar */
 
 .bar {

@@ -8,6 +8,19 @@
   padding: var(--space-m);
 }
 
+.video {
+  display: block;
+  width: 100%;
+  margin-bottom: var(--space-m);
+  border-radius: var(--radius-s);
+  overflow: hidden;
+}
+
+.picture {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
 .head {
   display: flex;
   align-items: center;
@@ -19,17 +32,6 @@
   min-width: 0;
 }
 
-.error {
-  margin-top: var(--space-m);
-}
-
-.mic {
-  margin-top: var(--space-m);
-}
-
-.buttons {
-  display: flex;
-  justify-content: center;
-  gap: var(--space-xl);
+.part {
   margin-top: var(--space-m);
 }

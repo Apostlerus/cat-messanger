@@ -21,12 +21,14 @@ interface Props {
   revoked: boolean
   // Уже звонят, в этом чате или в другом: второй звонок не начать
   calling: boolean
-  onCall: () => void
+  // На месте переписки сейчас видео звонка: её не видно, и прочитанной она не становится
+  covered: boolean
+  onCall: (video: boolean) => void
 }
 
 // Открытый чат: шапка, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
 // текст, смайлики, стикеры, картинка, отправка и отметка «прочитано»
-export function ChatView({ chat, revoked, calling, onCall }: Props) {
+export function ChatView({ chat, revoked, calling, covered, onCall }: Props) {
   // Отказ ядра или подготовки картинки: одна строка над полем ввода на всё, что в чате может не получиться
   const [error, setError] = useState<string | null>(null)
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
@@ -37,7 +39,7 @@ export function ChatView({ chat, revoked, calling, onCall }: Props) {
   const feed = useFeed(chat.id, setError)
   const scroll = useStickToBottom(feed.entries)
   const lastPos = feed.entries.length > 0 ? feed.entries[feed.entries.length - 1].pos : null
-  const markSeen = useMarkRead(chat.id, lastPos, scroll.stick)
+  const markSeen = useMarkRead(chat.id, lastPos, scroll.stick, covered)
 
   // Выбранная картинка встаёт над полем ввода. Уходит она по «Отправить», текст поля становится подписью
   const picture = usePictureDraft({

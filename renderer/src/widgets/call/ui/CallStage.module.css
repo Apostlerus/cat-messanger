@@ -1,0 +1,73 @@
+/* Занимает всё место переписки вместе с шапкой чата. Меню и диалоги открываются поверх */
+.root {
+  position: absolute;
+  inset: 0;
+}
+
+.large {
+  width: 100%;
+  height: 100%;
+}
+
+.hidden {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-m);
+  height: 100%;
+}
+
+.top {
+  position: absolute;
+  inset: var(--space-m) var(--space-m) auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-m);
+}
+
+.about {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Кнопки посередине внизу; выбор микрофона и камеры раскрывается над ними */
+.bottom {
+  position: absolute;
+  inset: auto var(--space-m) var(--space-l);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-m);
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-m);
+  width: 320px;
+  max-width: 100%;
+  padding: var(--space-m);
+}
+
+/* Своя картинка: в правом нижнем углу, над кнопками — так они не встречаются и в самом маленьком окне */
+.own {
+  position: absolute;
+  right: var(--space-m);
+  bottom: calc(var(--size-control-l) + 2 * var(--space-l));
+  width: clamp(120px, 24%, 240px);
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-s);
+  box-shadow: var(--shadow-m);
+}

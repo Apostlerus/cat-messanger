@@ -1,13 +1,15 @@
-import { type VoiceCallState } from '@/features/voice-call'
+import { type CallSessionState } from '@/features/call'
 import { callEnded } from '@/entities/call'
 import { formatDuration } from '@/shared/lib'
 
 // Что происходит со звонком, одной строкой
-export function callStatus({ call, opening, line, since, lasted }: VoiceCallState, now: number): string {
-  if (call === null) return opening ? 'Включаем микрофон…' : 'Позвонить не получилось'
+export function callStatus({ call, opening, line, since, lasted, camera }: CallSessionState, now: number): string {
+  const switching = camera.opening ? 'Включаем камеру…' : 'Включаем микрофон…'
+  if (call === null) return opening ? switching : 'Позвонить не получилось'
   switch (call.stage) {
     case 'incoming':
-      return opening ? 'Включаем микрофон…' : 'Звонит вам'
+      if (opening) return switching
+      return call.video ? 'Звонит вам с видео' : 'Звонит вам'
     case 'calling':
       return 'Ищем собеседника в сети…'
     case 'ringing':

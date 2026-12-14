@@ -46,6 +46,11 @@ export function Wallpaper({ as: Tag = 'div', centered = false, className, ...res
   return <Tag className={cx(s.wallpaper, centered && s.wallpaperCentered, className)} {...rest} />
 }
 
+// Тёмное место под видео. Картинку, подписи и кнопки поверх неё расставляет тот, кто его показывает
+export function Stage({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  return <div className={cx(s.stage, className)} {...rest} />
+}
+
 interface BarProps extends HTMLAttributes<HTMLElement> {
   as?: 'div' | 'header' | 'footer'
   // С какой стороны линия, отделяющая полосу от соседей

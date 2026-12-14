@@ -1,4 +1,4 @@
-import { CallButton } from '@/features/voice-call'
+import { CallButton } from '@/features/call'
 import { chatStatus, chatTitle, type ChatInfo } from '@/entities/chat'
 import { Bar, Clickable, IconButton, InfoIcon, Text } from '@/shared/ui'
 import s from './ChatHeader.module.css'
@@ -7,12 +7,12 @@ interface Props {
   chat: ChatInfo
   // Можно ли сейчас позвонить
   canCall: boolean
-  onCall: () => void
+  onCall: (video: boolean) => void
   // Открыть сведения о собеседнике
   onContact: () => void
 }
 
-// Шапка чата: название и состояние, справа «Позвонить» и «Сведения о собеседнике».
+// Шапка чата: название и состояние, справа «Позвонить», «Позвонить с видео» и «Сведения о собеседнике».
 // Нажатие на название тоже открывает сведения
 export function ChatHeader({ chat, canCall, onCall, onContact }: Props) {
   // Пока данные чата не получены, собеседник неизвестен и показать о нём нечего
@@ -33,7 +33,8 @@ export function ChatHeader({ chat, canCall, onCall, onContact }: Props) {
           {chatStatus(chat)}
         </Text>
       </Clickable>
-      <CallButton disabled={!canCall} onClick={onCall} />
+      <CallButton disabled={!canCall} onClick={() => onCall(false)} />
+      <CallButton video disabled={!canCall} onClick={() => onCall(true)} />
       <IconButton label="Сведения о собеседнике" data-testid="chat-info" disabled={!known} onClick={onContact}>
         <InfoIcon />
       </IconButton>

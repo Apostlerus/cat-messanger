@@ -56,6 +56,11 @@
   background: var(--color-danger);
 }
 
+.filled.scrim {
+  background: var(--color-scrim);
+  color: var(--color-on-dark);
+}
+
 .l {
   width: var(--size-control-l);
   height: var(--size-control-l);

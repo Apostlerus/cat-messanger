@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   AttachIcon,
   Avatar,
@@ -9,12 +9,15 @@ import {
   BubbleMeta,
   BubbleText,
   Button,
+  CameraIcon,
+  CameraOffIcon,
   Card,
   CheckIcon,
   Choice,
   Clickable,
   CloseIcon,
   Code,
+  CollapseIcon,
   Counter,
   DevicesIcon,
   Dialog,
@@ -22,6 +25,7 @@ import {
   DoubleCheckIcon,
   Drawer,
   ErrorText,
+  ExpandIcon,
   Field,
   HangUpIcon,
   IconButton,
@@ -35,6 +39,7 @@ import {
   ListItem,
   ListItemAccent,
   ListItemNote,
+  LiveVideo,
   LockIcon,
   MenuIcon,
   MenuItem,
@@ -55,7 +60,9 @@ import {
   SearchIcon,
   Select,
   SendIcon,
+  SettingsIcon,
   SmileIcon,
+  Stage,
   Switch,
   SwitchItem,
   Text,
@@ -95,8 +102,30 @@ const ICONS: [string, ReactNode][] = [
   ['PhoneIcon', <PhoneIcon />],
   ['HangUpIcon', <HangUpIcon />],
   ['MicIcon', <MicIcon />],
-  ['MicOffIcon', <MicOffIcon />]
+  ['MicOffIcon', <MicOffIcon />],
+  ['CameraIcon', <CameraIcon />],
+  ['CameraOffIcon', <CameraOffIcon />],
+  ['ExpandIcon', <ExpandIcon />],
+  ['CollapseIcon', <CollapseIcon />],
+  ['SettingsIcon', <SettingsIcon />]
 ]
+
+// Видео для образцов: картинка, нарисованная здесь же. Камера не включается
+function useSampleStream() {
+  const [stream, setStream] = useState<MediaStream | null>(null)
+  useEffect(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 320
+    canvas.height = 180
+    const image = new Image()
+    image.onload = () => {
+      canvas.getContext('2d')?.drawImage(image, 0, 0, 320, 180)
+      setStream(canvas.captureStream())
+    }
+    image.src = PICTURE
+  }, [])
+  return stream
+}
 
 // Один образец: имя компонента и он сам во всех своих видах
 function Sample({ name, children, wide = false }: { name: string; children: ReactNode; wide?: boolean }) {
@@ -119,6 +148,7 @@ export function Samples() {
   const [dialog, setDialog] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [lightbox, setLightbox] = useState(false)
+  const stream = useSampleStream()
   const closeDialog = useCallback(() => setDialog(false), [])
   const closeDrawer = useCallback(() => setDrawer(false), [])
   const closeLightbox = useCallback(() => setLightbox(false), [])
@@ -174,6 +204,16 @@ export function Samples() {
             <HangUpIcon />
           </IconButton>
         </Row>
+      </Sample>
+
+      <Sample name="Stage, LiveVideo, IconButton scrim">
+        <Stage className={s.stage}>
+          {stream !== null && <LiveVideo className={s.video} stream={stream} />}
+          {stream !== null && <LiveVideo className={s.video} stream={stream} mirrored fit="cover" />}
+          <IconButton label="scrim, size l" tone="scrim" size="l">
+            <CameraOffIcon />
+          </IconButton>
+        </Stage>
       </Sample>
 
       <Sample name="Input, TextArea, Select, Field">

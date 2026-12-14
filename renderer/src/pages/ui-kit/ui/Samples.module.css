@@ -92,3 +92,16 @@
 .drawerHead {
   padding: 22px 20px var(--space-m);
 }
+
+/* Два вида картинки рядом и кнопка поверх тёмного места */
+.stage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-m);
+  padding: var(--space-m);
+}
+
+.video {
+  width: 120px;
+  height: 120px;
+}

@@ -1,4 +1,4 @@
-import { type ComponentProps, type HTMLAttributes } from 'react'
+import { useEffect, useRef, type ComponentProps, type HTMLAttributes } from 'react'
 import { cx } from '../lib/cx'
 import s from './Media.module.css'
 
@@ -28,4 +28,21 @@ interface ThumbnailProps extends ComponentProps<'img'> {
 // Маленькая квадратная картинка: предпросмотр выбранного файла
 export function Thumbnail({ size = 56, alt = '', className, style, ...rest }: ThumbnailProps) {
   return <img alt={alt} className={cx(s.thumbnail, className)} style={{ width: size, height: size, ...style }} {...rest} />
+}
+
+interface LiveVideoProps extends Omit<ComponentProps<'video'>, 'ref' | 'src'> {
+  stream: MediaStream
+  // Как в зеркале: так человек привык видеть себя
+  mirrored?: boolean
+  // contain — картинка видна целиком; cover — заполняет место, края обрезаны
+  fit?: 'contain' | 'cover'
+}
+
+// Живое видео: с камеры или от собеседника. Без звука и без кнопок плеера
+export function LiveVideo({ stream, mirrored = false, fit = 'contain', className, ...rest }: LiveVideoProps) {
+  const video = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    if (video.current !== null) video.current.srcObject = stream
+  }, [stream])
+  return <video ref={video} autoPlay playsInline muted className={cx(s.video, s[fit], mirrored && s.mirrored, className)} {...rest} />
 }

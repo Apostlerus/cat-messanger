@@ -38,3 +38,22 @@
   object-fit: cover;
   background: var(--color-field);
 }
+
+/* ---------------------------------------------------------------- LiveVideo */
+
+.video {
+  display: block;
+  background: var(--color-stage);
+}
+
+.contain {
+  object-fit: contain;
+}
+
+.cover {
+  object-fit: cover;
+}
+
+.mirrored {
+  transform: scaleX(-1);
+}

@@ -93,6 +93,7 @@ module.exports = async function callsCheck(report) {
   await wait(b, 'incoming')
   const rung = last(b)
   report.check('у собеседника звонит: тот же звонок, в своём чате, входящий', rung !== null && rung.id === first.id && rung.chatId === idB && !rung.outgoing)
+  report.check('звонят голосом: о видео не сказано ни у кого', first.video === false && rung !== null && rung.video === false)
   report.check('звонящий узнал, что у собеседника звонит', await wait(a1, 'ringing'))
   b.calls.accept(rung.id)
   report.check('ответили: у обоих идёт разговор', (await wait(a1, 'active')) && at(b) === 'active')
@@ -117,10 +118,11 @@ module.exports = async function callsCheck(report) {
   report.check('ответить на оконченный звонок нельзя', /окончен/.test(late || ''), late || '')
 
   // ---------------------------------------------------------------
-  report.step('3. Отказ, отмена, нет ответа')
+  report.step('3. Звонок с видео, отказ, отмена, нет ответа')
   forget(a1, b)
-  let call = a1.calls.start(idA)
+  let call = a1.calls.start(idA, true)
   await wait(b, 'incoming')
+  report.check('звонят с видео: это знают оба', call.video === true && last(b).video === true)
   b.calls.end(call.id)
   report.check('отказ: у звонившего «отказались», у отказавшегося звонок убран', (await wait(a1, 'ended:declined')) && at(b) === 'ended:declined')
 
@@ -139,9 +141,11 @@ module.exports = async function callsCheck(report) {
   const glare = []
   for (let i = 0; i < 5; i++) {
     forget(a1, b)
-    const ids = [a1.calls.start(idA).id, b.calls.start(idB).id].sort()
+    // Алиса звонит с видео, Боб голосом: каким считать разговор, решает выбранный звонок, у обоих одинаково
+    const ids = [a1.calls.start(idA, true).id, b.calls.start(idB).id].sort()
     const both = (await wait(a1, 'active')) && (await wait(b, 'active'))
-    glare.push(both && last(a1).id === ids[0] && last(b).id === ids[0] && last(a1).outgoing !== last(b).outgoing)
+    const same = last(a1).id === ids[0] && last(b).id === ids[0] && last(a1).video === last(b).video
+    glare.push(both && same && last(a1).outgoing !== last(b).outgoing && last(a1).video === last(a1).outgoing)
     a1.calls.end(ids[0])
     await wait(b, 'ended:hangup')
   }
@@ -210,8 +214,9 @@ module.exports = async function callsCheck(report) {
 
   // Боб звонит, не дожидаясь, пока его база узнает о входе второго устройства: оно зазвонит, как только узнает
   forget(a1, a2, b)
-  call = b.calls.start(idB)
+  call = b.calls.start(idB, true)
   report.check('звонят оба устройства', (await wait(a1, 'incoming')) && (await wait(a2, 'incoming')))
+  report.check('оба знают, что звонят с видео', last(a1).video === true && last(a2).video === true)
   a2.calls.accept(call.id)
   report.check('ответили на втором: первое замолчало, пропущенного на нём нет', (await wait(b, 'active')) && (await wait(a1, 'ended:elsewhere')))
   b.calls.signal(call.id, { hello: 1 })
@@ -314,6 +319,7 @@ module.exports = async function callsCheck(report) {
   forget(a1, a2, b)
   const honest = await raw(b, a1, idB, signAs(b, chatKey))
   report.check('сверка: настоящий собеседник тем же путём дозванивается', !honest.closed && at(a1) === 'incoming' && last(a1).id === honest.call, at(a1))
+  report.check('сборка до 0.6.0 о видео не пишет: такой звонок голосовой', last(a1).video === false)
   a1.calls.end(honest.call)
   // После опыта канал между Алисой и Бобом открыт мимо ядра Боба: пересоединяем их
   for (const connection of [...b.swarm.connections]) connection.destroy()

@@ -152,6 +152,14 @@ const refused = async (fn) => {
     return err.message
   }
 }
+// Отзыв, при котором человек называет своими те устройства, о которых неизвестно, через кого они подключены.
+// Так бывает, когда последнее подключённое получило базу готовым видом, без чужих первых записей: сами они
+// к нему не приходят, и ядро о таких устройствах спрашивает (dependents в core/keyring.js)
+const revokeOne = async (app, device) => {
+  const { devices } = await app.listDevices()
+  const own = devices.filter((d) => d.via === null && !d.current && d.device !== device).map((d) => d.device)
+  await app.revokeDevice(device, { own })
+}
 const goneIn = async (app) =>
   (await app.listDevices()).devices
     .filter((d) => d.account === 'revoked')
@@ -324,13 +332,13 @@ async function race(report) {
   await h.until(async () => (await a3.listDevices()).devices.length === 4 && (await a4.listDevices()).devices.length === 4, 30000)
   await h.settle([a1.account, a2.account, a3.account, a4.account])
   await w.stop('a2', 'a3', 'a4')
-  await a1.revokeDevice(dev2)
+  await revokeOne(a1, dev2)
   const fromFirst = stranger()
   await a1.createChat(fromFirst)
   const first = baseKey(a1)
   await w.stop('a1')
   a3 = await w.start('a3')
-  await a3.revokeDevice(dev2)
+  await revokeOne(a3, dev2)
   const fromThird = stranger()
   await a3.createChat(fromThird)
   const keys = [first, baseKey(a3)].sort()
@@ -341,11 +349,11 @@ async function race(report) {
 
   report.step('7. С двух устройств отозвали разных')
   await w.stop('a1')
-  await a3.revokeDevice(dev4)
+  await revokeOne(a3, dev4)
   await w.stop('a3')
   // Четвёртое в это время само отзывает третье: о том, что отозвано, оно не знает
   a4 = await w.start('a4')
-  await a4.revokeDevice(a3.profile().device)
+  await revokeOne(a4, a3.profile().device)
   a1 = await w.start('a1')
   // Первое встретило четвёртое раньше третьего и приняло его отзыв. Его записи оно признаёт: отозванным
   // четвёртое не считает. Это граница решения: кто из двух своих устройств прав, ядро не знает
@@ -364,10 +372,10 @@ async function race(report) {
   await h.until(async () => (await b3.listDevices()).devices.length === 4, 30000)
   await h.settle([b1.account, b2.account, b3.account, b4.account])
   await v.stop('b2', 'b3', 'b4')
-  await b1.revokeDevice(lost[0])
+  await revokeOne(b1, lost[0])
   await v.stop('b1')
   b3 = await v.start('b3')
-  await b3.revokeDevice(lost[1])
+  await revokeOne(b3, lost[1])
   b1 = await v.start('b1')
   const merged = await h.until(async () => baseKey(b1) === baseKey(b3) && (await goneIn(b1)) === 'b2,b4' && (await goneIn(b3)) === 'b2,b4', 40000)
   report.check('два отзыва сложились: отозваны оба, база одна', merged, (await goneIn(b1)) + ' / ' + (await goneIn(b3)))

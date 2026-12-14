@@ -6,8 +6,8 @@
 //
 // Проход 1, два экземпляра: первый запуск, адрес, новый чат, приглашение, вход, сообщения, перезапуск,
 // смайлики (шаг 8а), картинки (шаг 8б), имена и поиск (шаг 8в), непрочитанные (шаг 8г),
-// ночной режим и меню (шаг 8д), голосовой звонок (шаг 8е), код-пароль и блокировка (шаг 8ж),
-// папка данных без открытого текста (шаг 8з).
+// ночной режим и меню (шаг 8д), голосовой звонок (шаг 8е), видеозвонок (шаг 8е2), код-пароль и блокировка
+// (шаг 8ж), папка данных без открытого текста (шаг 8з).
 // Проход 2, три экземпляра (первое и второе устройство одного человека и собеседник):
 // подключение второго устройства, прежняя переписка на нём, работа без первого, напоминание
 // о молчащем устройстве, новый чат на обоих устройствах, звонок на оба устройства (шаг 15а),
@@ -15,8 +15,9 @@
 // Первое устройство в нём закрывают раньше времени, как чаще всего и делает человек: сразу после
 // выдачи ответа (шаг 11а) и до того, как вход второго устройства в чат закрепился (шаг 12а).
 //
-// В звонке вместо микрофона тестовый сигнал Chromium, в колонки не выводится ничего. Что звук дошёл,
-// видно по замерам WebRTC на другом конце. Качество звука и путь между разными сетями здесь не проверяются.
+// В звонке вместо микрофона тестовый сигнал Chromium, вместо камеры нарисованная им картинка, в колонки
+// не выводится ничего. Что звук и видео дошли, видно по замерам WebRTC на другом конце. Качество и путь
+// между разными сетями здесь не проверяются.
 //
 // Запуск: npm run selftest
 //   по умолчанию экземпляры ищут друг друга через свои, местные узлы DHT: интернет не нужен;
@@ -49,12 +50,12 @@ const ACTIVE_PREVIEW = '[data-testid="chat-item"][data-active="true"] [data-test
 // Чужое (не это) устройство в окне «Мои устройства»
 const OTHER = '[data-testid="device-item"][data-current="false"]'
 
-// Подсматривает за звонком изнутри страницы, ничего в нём не меняя: запоминает соединения WebRTC и включённые
-// микрофоны. deny — имя ошибки, с которой микрофон «не включится»; dead — вместо микрофона ровная тишина, как от
+// Подсматривает за звонком изнутри страницы, ничего в нём не меняя: запоминает соединения WebRTC, включённые
+// микрофоны (mics) и камеры (cams). deny и denyCamera — имя ошибки, с которой микрофон или камера «не включится»; dead — вместо микрофона ровная тишина, как от
 // выключенного кнопкой; plug — что «подключено» к компьютеру: меняет список микрофонов и сообщает об этом странице
 const SPY = `(() => {
   if (window.callSpy) return true
-  const spy = (window.callSpy = { lines: [], mics: [], deny: null, dead: false })
+  const spy = (window.callSpy = { lines: [], mics: [], cams: [], deny: null, denyCamera: null, dead: false })
   const Real = window.RTCPeerConnection
   window.RTCPeerConnection = class extends Real {
     constructor(...args) {
@@ -65,6 +66,12 @@ const SPY = `(() => {
   const media = navigator.mediaDevices
   spy.real = media.getUserMedia.bind(media)
   media.getUserMedia = async (want) => {
+    if (want.video) {
+      if (spy.denyCamera !== null) throw new DOMException('проверка', spy.denyCamera)
+      const picture = await spy.real(want)
+      spy.cams.push(picture)
+      return picture
+    }
     if (spy.deny !== null) throw new DOMException('проверка', spy.deny)
     const stream = spy.dead ? new AudioContext().createMediaStreamDestination().stream : await spy.real(want)
     spy.mics.push(stream)
@@ -301,14 +308,15 @@ class Instance {
     ).catch(() => null)
   }
 
-  // Плашка звонка так, как она нарисована; null — её нет
+  // Плашка звонка так, как она нарисована, или видео, занявшее место переписки (large); null — нет ни того, ни другого
   panel() {
     return this.eval(`(() => {
-      const el = ${q('call-panel')}
+      const el = ${q('call-panel')} || ${q('call-stage')}
       if (!el) return null
       const textOf = (id) => (el.querySelector('[data-testid="' + id + '"]') || {}).textContent || ''
       return {
         chat: el.dataset.chatId,
+        large: el.dataset.testid === 'call-stage',
         stage: el.dataset.stage,
         line: el.dataset.line,
         reason: el.dataset.reason,
@@ -395,10 +403,60 @@ class Instance {
     })()`)
   }
 
-  // Что осталось включённым после звонков: микрофоны и соединения
+  // Видео: что нарисовано на плашке или на месте переписки, какие камеры включены и что принято от собеседника.
+  // own и peer — чья картинка показана крупной (или единственной); corner — есть ли своя в углу
+  video() {
+    return this.eval(`(async () => {
+      const { cams, lines } = window.callSpy
+      const live = cams.flatMap((stream) => stream.getTracks()).filter((track) => track.readyState === 'live')
+      const el = ${q('call-picture')}
+      const shown = el === null || el.srcObject === null ? null : el.srcObject.getVideoTracks()[0]
+      const out = {
+        live: live.map((track) => track.label),
+        opened: cams.length,
+        own: shown !== null && live.includes(shown),
+        peer: shown !== null && !cams.some((stream) => stream.getTracks().includes(shown)),
+        corner: !!${q('call-own-picture')},
+        width: el === null ? 0 : el.videoWidth,
+        played: el === null ? 0 : el.getVideoPlaybackQuality().totalVideoFrames,
+        frames: 0,
+        codec: '',
+        sent: 0,
+        sentCodec: '',
+        rate: 0
+      }
+      const line = lines[lines.length - 1]
+      if (!line || line.connectionState === 'closed') return out
+      const place = line.getTransceivers().find((one) => one.receiver.track.kind === 'video')
+      if (place) out.rate = (place.sender.getParameters().encodings[0] || {}).maxBitrate || 0
+      const stats = await line.getStats()
+      for (const item of stats.values()) {
+        if (item.kind !== 'video') continue
+        const codec = (stats.get(item.codecId) || {}).mimeType || ''
+        if (item.type === 'inbound-rtp') Object.assign(out, { frames: item.framesDecoded, codec })
+        if (item.type === 'outbound-rtp') Object.assign(out, { sent: item.framesSent, sentCodec: codec })
+      }
+      return out
+    })()`)
+  }
+
+  // Ждёт, пока с видео не станет так, как нужно. Возвращает последнее увиденное
+  async waitVideo(test, timeout = 15000) {
+    const started = Date.now()
+    let last = null
+    while (Date.now() - started < timeout) {
+      last = await this.video()
+      if (test(last)) return last
+      await sleep(100)
+    }
+    return last
+  }
+
+  // Что осталось включённым после звонков: микрофоны, камеры и соединения
   leftovers() {
     return this.eval(`({
       mics: window.callSpy.mics.flatMap((stream) => stream.getTracks()).filter((track) => track.readyState === 'live').length,
+      cams: window.callSpy.cams.flatMap((stream) => stream.getTracks()).filter((track) => track.readyState === 'live').length,
       lines: window.callSpy.lines.filter((line) => line.connectionState !== 'closed').length,
       calls: window.callSpy.lines.length
     })`)
@@ -1435,6 +1493,7 @@ async function main() {
       brief(atCallee)
     )
     report.check('пока звонят, микрофон Б не включён', (await b.leftovers()).mics === 0)
+    report.check('звонят голосом: ответить с видео не предлагают', !(await b.has('call-accept-video')))
     report.check('второй звонок начать нельзя: кнопка у А выключена', (await a.eval(`${q('call-button')}.disabled`)) === true)
     const shotCaller = await a.shot('2-a-call-outgoing')
     const shotCallee = await b.shot('2-b-call-incoming')
@@ -1623,10 +1682,171 @@ async function main() {
     report.check('Б закрыл приложение во время разговора: у А звонок окончен сразу', over('hangup')(gone), brief(gone))
     await a.waitPanel(noPanel, 8000)
 
-    // Камеру и уведомления главный процесс странице не даёт: спрашиваем мимо окна звонка
-    const camera = await a.eval(`window.callSpy.real({ video: true }).then(() => 'дали', (err) => err.name)`)
+    const voiceOnly = await a.leftovers()
+    report.check('за все голосовые звонки камера не включалась ни разу', (await a.video()).opened === 0 && voiceOnly.cams === 0)
+
+    // ---------------------------------------------------------------
+    report.step('8е2. Видеозвонок')
+    b = launch('b')
+    await b.ready
+    await b.eval(SPY)
+    await a.clickSel(chatItem(profileB.address))
+    await b.clickSel(chatItem(profileA.address))
+    const seesPeer = (v) => v.peer && v.frames > 20 && v.played > 20 && v.width > 0
+    const large = (p) => p !== null && p.large === true
+    const picture = (v) => (v.peer ? 'собеседник' : v.own ? 'своя' : 'нет') + (v.corner ? ' и своя в углу' : '') + ', кадров ' + v.frames + ', ширина ' + v.width + ', камеры: ' + (v.live.join(', ') || 'выключены')
+    const chatShown = (app) => app.eval(`getComputedStyle(${q('chat')}).visibility === 'visible'`)
+    // Сколько кадров собеседника раскрыто за две секунды
+    const flow = async (app) => {
+      const before = (await app.video()).frames
+      await sleep(2000)
+      return (await app.video()).frames - before
+    }
+
+    await a.click('video-call-button')
+    const videoOut = await a.waitPanel((p) => large(p) && p.stage === 'ringing')
+    const videoIn = await b.waitPanel((p) => p !== null && p.stage === 'incoming')
+    const selfie = await a.waitVideo((v) => v.own && v.width > 0)
+    report.check('А звонит с видео: на месте переписки его собственная картинка, ждём ответа', large(videoOut) && /Ждём ответа/.test(videoOut.status) && selfie.own && selfie.width > 0 && !(await chatShown(a)), brief(videoOut) + '; ' + picture(selfie))
+    const answers = (await b.has('call-accept')) && (await b.has('call-accept-video'))
+    const quiet = await b.leftovers()
+    report.check('у Б видно, что звонят с видео, и можно ответить голосом или с видео; камера и микрофон Б выключены', videoIn !== null && /с видео/.test(videoIn.status) && answers && quiet.mics === 0 && quiet.cams === 0, brief(videoIn))
+    await a.shot('2-a-video-outgoing')
+    await b.shot('2-b-video-incoming')
+
+    // Б отвечает голосом: видит А, а сам не показан
+    await b.click('call-accept')
+    const watching = await b.waitVideo(seesPeer)
+    const videoB = await b.waitPanel((p) => large(p) && talking(p))
+    const dark = await a.waitPanel((p) => large(p) && talking(p))
+    const unseen = await a.waitVideo((v) => !v.peer && !v.own && v.corner)
+    await a.shot('2-a-video-peer-off')
+    report.check('Б ответил голосом: видит А крупно, камера Б не включалась', seesPeer(watching) && large(videoB) && watching.opened === 0 && !watching.corner, picture(watching))
+    report.check('у А вместо картинки Б сказано, что его камера выключена, своя — в углу', large(dark) && unseen.corner && (await a.has('call-picture-off')), picture(unseen))
+    report.check('видео сжато в H.264', /H264/i.test(watching.codec), watching.codec)
+    const limits = [(await a.video()).rate, (await b.video()).rate]
+    report.check('предел скорости видео задан у обоих: иначе без видеокарты картинка осталась бы маленькой', limits.every((value) => value === 2500000), limits.join(' и ') + ' бит/с')
+    const loudBoth = [await a.sound(), await b.sound()]
+    const videoRates = [await rate(a), await rate(b)]
+    report.check('звук идёт в обе стороны и такими же короткими кусками, как без видео', loudBoth.every(heard) && videoRates.every((value) => value > 85 && value < 115), videoRates.join(' и ') + ' пакетов в секунду')
+    const shotVideo = await b.shot('2-b-video-watching')
+    report.check('снимок окна с видео не пустой', shotVideo.colors > 8)
+
+    // Б включает камеру посреди разговора
+    const linesBefore = (await b.leftovers()).calls
+    await b.click('call-camera')
+    const mutual = await a.waitVideo(seesPeer)
+    const mutualB = await b.waitVideo((v) => v.peer && v.corner && v.live.length === 1)
+    report.check('Б включил камеру: теперь оба видят друг друга', seesPeer(mutual) && mutual.corner && mutualB.corner && (await b.leftovers()).calls === linesBefore, 'А: ' + picture(mutual) + '; Б: ' + picture(mutualB))
+    await a.shot('2-a-video-both')
+
+    // Переписка под видео: не видна и прочитанной не становится
+    await a.click('call-collapse')
+    const small = await a.waitPanel((p) => p !== null && !p.large)
+    report.check('А свернул видео: оно маленькое, на плашке, переписка видна', small !== null && !small.large && (await a.has('call-small-video')) && (await chatShown(a)) && (await flow(a)) > 30, brief(small))
+    await a.shot('2-a-video-small')
+    await a.send('пишу под видео')
+    const behind = await waitChat(b, profileA.address, (c) => c.unread === 1, 15000)
+    report.check('сообщение пришло, а у Б на месте переписки видео: оно считается непрочитанным', behind !== null && behind.unread === 1 && large(await b.panel()), behind ? 'непрочитанных ' + behind.unread : '')
+    await b.clickSel(chatItem(profileA.address))
+    const back = await b.waitPanel((p) => p !== null && !p.large)
+    const readNow = await waitChat(b, profileA.address, (c) => c.unread === 0, 10000)
+    report.check('Б нажал на чат в списке: видео ушло на плашку, сообщение прочитано', back !== null && !back.large && readNow !== null && readNow.unread === 0 && (await b.waitMessage('пишу под видео')) !== null)
+    await a.click('call-expand')
+    report.check('А снова открыл видео крупно', large(await a.waitPanel(large)))
+
+    // Камеры. Настоящих здесь нет: у браузера три подставных. Вторая изображает датчик глубины, такие кадры WebRTC
+    // не пересылает ни у кого, поэтому выбираем третью
+    await a.click('call-settings-button')
+    const cameras = await a.eval(`[...${q('call-camera-choice')}.options].map((option) => ({ id: option.value, name: option.textContent }))`)
+    const before = await a.video()
+    await a.shot('2-a-video-settings')
+    const otherCamera = cameras[2] || { id: '', name: '' }
+    await a.choose('call-camera-choice', otherCamera.id)
+    const switched = await a.waitVideo((v) => v.live.length === 1 && v.live[0] === otherCamera.name)
+    report.check('А выбрал другую камеру из трёх: прежняя выключена, Б видит картинку дальше', cameras.length === 3 && switched.live.join() === otherCamera.name && otherCamera.name !== before.live[0] && (await flow(b)) > 30, picture(switched))
+    await a.eval(`(() => { window.callSpy.denyCamera = 'NotReadableError'; return true })()`)
+    await a.choose('call-camera-choice', cameras.find((option) => option.name === before.live[0]).id)
+    const keptCamera = await a.waitPanel((p) => p !== null && p.error !== '', 8000)
+    await a.eval(`(() => { window.callSpy.denyCamera = null; return true })()`)
+    const stayedCamera = await a.video()
+    report.check('новая камера занята: осталась прежняя, окно объясняет', keptCamera !== null && /Осталась прежняя камера/.test(keptCamera.error) && stayedCamera.live.join() === otherCamera.name && (await flow(b)) > 30, brief(keptCamera))
+
+    await a.eval(`(() => { for (const track of window.callSpy.cams.flatMap((stream) => stream.getTracks())) if (track.readyState === 'live') track.dispatchEvent(new Event('ended')); return true })()`)
+    const lostCamera = await a.waitPanel((p) => p !== null && /Камера отключилась/.test(p.error), 8000)
+    const blind = await b.waitVideo((v) => !v.peer)
+    report.check('камеру А вынули: окно говорит об этом, другая сама не включилась, у Б картинки нет, разговор идёт', lostCamera !== null && /Камера отключилась/.test(lostCamera.error) && (await a.video()).live.length === 0 && !blind.peer && talking(await b.panel()), brief(lostCamera))
+
+    // Обе камеры выключены: остаётся голосовая плашка. Включит один — у другого переписку видео не закрывает
+    await b.click('call-camera')
+    const voiceA = await a.waitPanel((p) => p !== null && !p.large)
+    const bothOff = [await a.waitVideo((v) => !v.peer && v.live.length === 0), await b.waitVideo((v) => v.live.length === 0)]
+    report.check('Б выключил камеру: она отпущена, разговор голосом, переписка на месте', voiceA !== null && !voiceA.large && talking(voiceA) && bothOff.every((v) => v.live.length === 0 && !v.peer) && (await chatShown(a)), brief(voiceA))
+    const [soundGap, gapFrom] = [await b.sound(), Date.now()]
+    await b.click('call-camera')
+    const largeB = await b.waitPanel(large)
+    const asideA = await a.waitVideo((v) => v.peer && v.width > 0)
+    const panelAside = await a.panel()
+    report.check('Б включил снова: у него видео крупно, у А — маленьким на плашке, переписку не закрывает', large(largeB) && asideA.peer && panelAside !== null && !panelAside.large && (await chatShown(a)), picture(asideA))
+    await b.click('call-camera')
+    await b.waitVideo((v) => v.live.length === 0)
+    await b.click('call-camera')
+    await b.waitVideo((v) => v.live.length === 1)
+    await sleep(2000)
+    const gapRate = Math.round((((await b.sound()).packets - soundGap.packets) * 1000) / (Date.now() - gapFrom))
+    report.check('пока камеру Б включали и выключали, звук не прерывался', gapRate > 85 && gapRate < 115 && heard(await a.sound()), gapRate + ' пакетов в секунду')
+
+    await b.click('call-end')
+    const videoOver = await a.waitPanel(over('hangup'), 10000)
+    await b.waitPanel(over('hangup'), 10000)
+    const offA = await a.leftovers()
+    const offB = await b.leftovers()
+    report.check('трубку положили: камеры и микрофоны выключены, соединения закрыты', over('hangup')(videoOver) && offA.mics + offB.mics + offA.cams + offB.cams + offA.lines + offB.lines === 0, JSON.stringify([offA, offB]))
+    await a.waitPanel(noPanel, 8000)
+    await b.waitPanel(noPanel, 8000)
+
+    // Ответ с видео
+    await b.click('video-call-button')
+    await a.waitPanel((p) => p !== null && p.stage === 'incoming')
+    await a.click('call-accept-video')
+    const face = [await a.waitVideo((v) => seesPeer(v) && v.corner), await b.waitVideo((v) => seesPeer(v) && v.corner)]
+    report.check('А ответил с видео: оба видят друг друга сразу', face.every((v) => seesPeer(v) && v.corner) && large(await a.panel()) && large(await b.panel()), face.map(picture).join('; '))
+    report.check('у А в новом звонке сразу выбранная раньше камера', face[0].live.join() === otherCamera.name, face[0].live.join())
+    await a.click('call-end')
+    await a.waitPanel(noPanel, 10000)
+    await b.waitPanel(noPanel, 10000)
+
+    // Камеры нет
+    const denyCamera = (app, name) => app.eval(`(() => { window.callSpy.denyCamera = ${JSON.stringify(name)}; return true })()`)
+    await denyCamera(a, 'NotFoundError')
+    await a.click('video-call-button')
+    const noCamera = await a.waitPanel((p) => p !== null && p.error !== '', 10000)
+    await sleep(1000)
+    report.check('камеры нет: окно говорит об этом, собеседника не беспокоит, микрофон выключен', noCamera !== null && /Камера не найдена/.test(noCamera.error) && (await b.panel()) === null && (await a.leftovers()).mics === 0, brief(noCamera))
+    await a.shot('2-a-video-no-camera')
+    await a.click('call-close')
+    await denyCamera(a, null)
+    await denyCamera(b, 'NotReadableError')
+    await a.click('video-call-button')
+    await b.waitPanel((p) => p !== null && p.stage === 'incoming')
+    await b.click('call-accept-video')
+    const busyCamera = await b.waitPanel((p) => p !== null && p.error !== '', 10000)
+    await b.click('call-accept')
+    const anyway = await b.waitPanel((p) => large(p) && talking(p))
+    report.check('камера Б занята: окно объясняет, звонок ещё идёт, и можно ответить голосом', busyCamera !== null && busyCamera.stage === 'incoming' && /занята/.test(busyCamera.error) && large(anyway) && anyway.error === '', brief(busyCamera))
+    await denyCamera(b, null)
+    await stop(b)
+    report.check('Б закрыл приложение: камера А выключилась', over('hangup')(await a.waitPanel(over('hangup'), 8000)) && (await a.leftovers()).cams === 0)
+    await a.waitPanel(noPanel, 8000)
+
+    // Экран и уведомления главный процесс странице не даёт: спрашиваем мимо окна звонка
+    const ask = (code) => a.eval(`${code}.then((got) => { if (got.getTracks) for (const track of got.getTracks()) track.stop(); return 'дали' }, (err) => err.name)`)
+    const screen = [
+      await ask(`window.callSpy.real({ video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: 'screen:0:0' } } })`),
+      await ask(`navigator.mediaDevices.getDisplayMedia({ video: true })`)
+    ]
     const notices = await a.eval(`Notification.requestPermission()`)
-    report.check('кроме микрофона странице ничего не разрешено: камеры и уведомлений нет', camera === 'NotAllowedError' && notices === 'denied', camera + ', ' + notices)
+    report.check('кроме микрофона и камеры странице ничего не разрешено: ни снимать экран, ни уведомлений', screen.every((answer) => answer === 'NotAllowedError') && notices === 'denied', [...screen, notices].join(', '))
     await stop(a)
 
     // ---------------------------------------------------------------

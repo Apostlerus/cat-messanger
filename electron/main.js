@@ -98,10 +98,10 @@ function readArgs(argv) {
 
 const args = readArgs(process.argv.slice(app.isPackaged ? 1 : 2))
 
-// В самопроверке вместо микрофона — тестовый сигнал Chromium (короткий писк раз в секунду), а в колонки
-// не выводится ничего. В собранном приложении этого нет
+// В самопроверке вместо микрофона — тестовый сигнал Chromium (короткий писк раз в секунду), вместо камеры —
+// нарисованная им картинка, а в колонки не выводится ничего. В собранном приложении этого нет
 if (args.selftest && !app.isPackaged) {
-  // Подставных микрофонов три: тот, что «в Windows», и два на выбор
+  // Подставных микрофонов три: тот, что «в Windows», и два на выбор. Камер тоже три
   app.commandLine.appendSwitch('use-fake-device-for-media-stream', 'device-count=3')
   app.commandLine.appendSwitch('mute-audio')
 }
@@ -294,14 +294,19 @@ function onCall(call) {
   if (win && !win.isDestroyed() && !args.hidden) win.flashFrame(call.stage === 'incoming' && !win.isFocused())
 }
 
-// Странице разрешён только микрофон. Камера, уведомления, место и остальное — нет: без этих обработчиков
-// Electron разрешает всё
-function allowMicrophoneOnly() {
+// Странице разрешено то, без чего нет звонка: микрофон, камера и просьба не гасить экран, пока на нём видео.
+// Снимать экран, показывать уведомления, узнавать место и остальное — нет: без этих обработчиков Electron
+// разрешает всё. Снимок экрана Electron спрашивает отдельно, под именем display-capture
+const CALL_MEDIA = ['audio', 'video']
+
+function allowCallsOnly() {
   session.defaultSession.setPermissionRequestHandler((contents, permission, done, details) => {
     const types = (details && details.mediaTypes) || []
-    done(permission === 'media' && types.length > 0 && types.every((type) => type === 'audio'))
+    done(permission === 'screen-wake-lock' || (permission === 'media' && types.length > 0 && types.every((type) => CALL_MEDIA.includes(type))))
   })
-  session.defaultSession.setPermissionCheckHandler((contents, permission, origin, details) => permission === 'media' && details.mediaType === 'audio')
+  session.defaultSession.setPermissionCheckHandler(
+    (contents, permission, origin, details) => permission === 'screen-wake-lock' || (permission === 'media' && CALL_MEDIA.includes(details.mediaType))
+  )
 }
 
 // ------------------------------------------------------------------ запуск ядра
@@ -536,7 +541,7 @@ ipcMain.handle('rpc', async (evt, method, params) => {
 ipcMain.handle('copy', (evt, text) => clipboard.writeText(String(text)))
 
 async function createWindow() {
-  allowMicrophoneOnly()
+  allowCallsOnly()
   win = new BrowserWindow({
     width: 1040,
     height: 720,

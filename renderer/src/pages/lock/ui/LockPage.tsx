@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ForgotPasscode, UnlockForm } from '@/features/unlock'
-import { playRingtone } from '@/features/voice-call'
+import { playRingtone } from '@/features/call'
 import { type Ring, type SetupState } from '@/entities/identity'
 import { onCoreEvent } from '@/shared/api'
 import { Card, ErrorText, LockIcon, Text, Wallpaper } from '@/shared/ui'

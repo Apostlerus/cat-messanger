@@ -171,3 +171,42 @@ export const MicOffIcon = ({ size }: Props) => (
     <path d="M4 4l16 16" />
   </Icon>
 )
+
+export const CameraIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="3" y="6.5" width="12.5" height="11" rx="2.5" />
+    <path d="M15.5 10.8l5-3v8.4l-5-3" />
+  </Icon>
+)
+
+// Камера перечёркнута: собеседник вас не видит
+export const CameraOffIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M9.5 6.5H13a2.5 2.5 0 0 1 2.5 2.5v3.3M15.5 10.8l5-3v8.4l-2-1.2" />
+    <path d="M15.3 16.1a2.5 2.5 0 0 1-2.3 1.4H5.5A2.5 2.5 0 0 1 3 15V9a2.5 2.5 0 0 1 2.2-2.5" />
+    <path d="M4 4l16 16" />
+  </Icon>
+)
+
+// Во всё место переписки
+export const ExpandIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M14 4.5h5.5V10M10 19.5H4.5V14M19.5 4.5L13.5 10.5M4.5 19.5l6-6" />
+  </Icon>
+)
+
+// Обратно в плашку
+export const CollapseIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M19 10.5h-5.5V5M5 13.5h5.5V19M13.5 10.5L20 4M10.5 13.5L4 20" />
+  </Icon>
+)
+
+// Ползунки: выбор микрофона и камеры
+export const SettingsIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4 8h8.5M17.5 8H20M4 16h2.5M11.5 16H20" />
+    <circle cx="15" cy="8" r="2.5" />
+    <circle cx="9" cy="16" r="2.5" />
+  </Icon>
+)

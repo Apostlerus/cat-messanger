@@ -1,20 +1,20 @@
 import { useCallback, useState } from 'react'
-import { CallPanel } from '@/widgets/call'
+import { CallPanel, CallStage } from '@/widgets/call'
 import { ChatView } from '@/widgets/chat'
 import { DevicesDialog } from '@/widgets/devices'
 import { MainMenu } from '@/widgets/main-menu'
 import { Sidebar } from '@/widgets/sidebar'
 import { useUpdate } from '@/features/apply-update'
+import { hasVideo, useCallSession } from '@/features/call'
 import { CreateChatDialog } from '@/features/create-chat'
 import { JoinChatDialog } from '@/features/join-chat'
 import { PasscodeDialog } from '@/features/manage-passcode'
 import { RenameSelfDialog } from '@/features/rename-self'
 import { useTheme } from '@/features/switch-theme'
-import { useVoiceCall } from '@/features/voice-call'
 import { silentDevices } from '@/entities/device'
 import { RevokedNotice } from '@/entities/viewer'
 import { type AppInfo } from '@/shared/api'
-import { Banner, Notice, Pill, Wallpaper } from '@/shared/ui'
+import { Banner, cx, Notice, Pill, Wallpaper } from '@/shared/ui'
 import { useLock } from '../model/useLock'
 import { useMessenger } from '../model/useMessenger'
 import s from './MessengerPage.module.css'
@@ -26,7 +26,7 @@ type DialogName = 'new' | 'join' | 'devices' | 'name' | 'passcode' | null
 export function MessengerPage({ info }: { info: AppInfo }) {
   const { profile, chats, devices, peers, fatal, reloadChats } = useMessenger()
   const { theme, choose: chooseTheme } = useTheme()
-  const { state: call, voice } = useVoiceCall()
+  const { state: call, session } = useCallSession()
   const lock = useLock()
   const update = useUpdate()
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -58,6 +58,8 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   // Чат, в котором звонят. Он может быть и не открыт
   const callChat = chats.find((chat) => chat.id === call.chatId) ?? null
   const calling = call.opening || (call.call !== null && call.call.stage !== 'ended')
+  // Видео звонка стоит на месте переписки. Сама она остаётся под ним: набранное и место в ленте не теряются
+  const covered = callChat !== null && call.wide && hasVideo(call)
 
   return (
     <div className={s.root} data-testid="app" data-revoked={profile === null ? 'none' : (profile.revoked ?? 'none')}>
@@ -67,7 +69,11 @@ export function MessengerPage({ info }: { info: AppInfo }) {
         activeId={active === null ? null : active.id}
         silent={revoked ? [] : silent}
         update={update}
-        onSelect={setActiveId}
+        // Открыли чат — значит, хотят читать: видео уходит на плашку
+        onSelect={(id) => {
+          session.collapse()
+          setActiveId(id)
+        }}
         onMenu={() => setMenu(true)}
         onDevices={() => open('devices')}
         onLock={lock.enabled ? lock.lock : null}
@@ -75,27 +81,37 @@ export function MessengerPage({ info }: { info: AppInfo }) {
 
       {/* Правая часть стоит на обоях: они видны и под лентой, и когда чат не выбран */}
       <Wallpaper as="main" className={s.main}>
-        {fatal !== null && <Banner data-testid="fatal">{fatal}</Banner>}
-        {profile !== null && <RevokedNotice profile={profile} />}
-        {lock.notice !== null && (
-          <Notice tone="warning" data-testid="lock-notice">
-            {lock.notice}
-          </Notice>
-        )}
-        {active !== null ? (
-          <ChatView key={active.id} chat={active} revoked={revoked} calling={calling} onCall={() => voice.start(active.id)} />
-        ) : (
-          <div className={s.empty} data-testid="empty">
-            <Pill as="p">Выберите чат, чтобы начать переписку</Pill>
-            <Pill as="p" weight="normal" className={s.hint}>
-              Чтобы вам написали, передайте собеседнику свой адрес: он в меню слева вверху. Чтобы написать самому, возьмите
-              адрес у него.
-            </Pill>
-          </div>
-        )}
+        <div className={cx(s.content, covered && s.covered)}>
+          {fatal !== null && <Banner data-testid="fatal">{fatal}</Banner>}
+          {profile !== null && <RevokedNotice profile={profile} />}
+          {lock.notice !== null && (
+            <Notice tone="warning" data-testid="lock-notice">
+              {lock.notice}
+            </Notice>
+          )}
+          {active !== null ? (
+            <ChatView
+              key={active.id}
+              chat={active}
+              revoked={revoked}
+              calling={calling}
+              covered={covered}
+              onCall={(video) => session.start(active.id, video)}
+            />
+          ) : (
+            <div className={s.empty} data-testid="empty">
+              <Pill as="p">Выберите чат, чтобы начать переписку</Pill>
+              <Pill as="p" weight="normal" className={s.hint}>
+                Чтобы вам написали, передайте собеседнику свой адрес: он в меню слева вверху. Чтобы написать самому, возьмите
+                адрес у него.
+              </Pill>
+            </div>
+          )}
+        </div>
+        {covered && <CallStage chat={callChat} state={call} session={session} />}
       </Wallpaper>
 
-      {callChat !== null && <CallPanel chat={callChat} state={call} voice={voice} />}
+      {callChat !== null && !covered && <CallPanel chat={callChat} state={call} session={session} />}
 
       {menu && (
         <MainMenu

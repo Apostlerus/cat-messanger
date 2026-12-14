@@ -19,11 +19,11 @@ export { Field } from './Field/Field'
 export { IconButton, type IconButtonProps } from './IconButton/IconButton'
 export { Input, Select, TextArea, type InputProps, type SelectProps, type TextAreaProps } from './Input/Input'
 export { Lightbox } from './Lightbox/Lightbox'
-export { ImageFrame, ImageFrameNote, Thumbnail } from './Media/Media'
+export { ImageFrame, ImageFrameNote, LiveVideo, Thumbnail } from './Media/Media'
 export { ListItem, ListItemAccent, ListItemNote } from './ListItem/ListItem'
 export { Meter } from './Meter/Meter'
 export { SearchField } from './SearchField/SearchField'
-export { Banner, Bar, Card, Code, Notice, Pill, Popover, Row, Wallpaper } from './Surface/Surface'
+export { Banner, Bar, Card, Code, Notice, Pill, Popover, Row, Stage, Wallpaper } from './Surface/Surface'
 export { Switch, SwitchItem } from './Switch/Switch'
 export { ErrorText, Label, Text, type TextProps } from './Text/Text'
 
@@ -47,5 +47,10 @@ export {
   PhoneIcon,
   HangUpIcon,
   MicIcon,
-  MicOffIcon
+  MicOffIcon,
+  CameraIcon,
+  CameraOffIcon,
+  ExpandIcon,
+  CollapseIcon,
+  SettingsIcon
 } from './icons'

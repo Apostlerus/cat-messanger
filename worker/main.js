@@ -138,7 +138,7 @@ const api = {
   },
   // Звонок (core/calls.js)
   'call.state': () => core().calls.state(),
-  'call.start': ({ id }) => core().calls.start(id),
+  'call.start': ({ id, video }) => core().calls.start(id, video === true),
   'call.accept': ({ call }) => core().calls.accept(call),
   'call.end': ({ call, reason }) => core().calls.end(call, reason),
   'call.signal': ({ call, data }) => core().calls.signal(call, data),

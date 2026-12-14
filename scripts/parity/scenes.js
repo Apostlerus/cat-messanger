@@ -183,9 +183,11 @@ const paste = (width, height) => `
 const locked = (s) => (s.setup = { stage: 'locked', ring: null })
 const lockable = (s) => (s.lock.enabled = true)
 // Звонок: весть ядра о его ходе
-const call = (stage, more = {}) => ({ id: 'call1', chatId: 'c1', outgoing: true, stage, reason: null, at: NOON, ...more })
+const call = (stage, more = {}) => ({ id: 'call1', chatId: 'c1', outgoing: true, stage, video: false, reason: null, at: NOON, ...more })
 const callEvent = (stage, more) => ({ event: { event: 'call', data: call(stage, more) } })
 const incoming = { outgoing: false }
+const video = { video: true }
+const incomingVideo = { outgoing: false, video: true }
 // Список микрофонов подставной: настоящий у каждого компьютера свой. У default подпись такая, какую даёт Chromium
 const MICS = [
   { kind: 'audioinput', deviceId: 'default', groupId: 'g1', label: 'Default - Микрофон (Realtek USB Audio) (0db0:a74b)' },
@@ -209,6 +211,57 @@ const quietMic = (level) => `
   }
 `
 const silentMic = quietMic(0.0001)
+// Камеры тоже подставные: настоящую стенд не включает. Вместо неё неподвижный рисунок: левая и правая стороны
+// у него разные, и видно, что своя картинка отражена, как в зеркале
+const CAMERAS = [
+  { kind: 'videoinput', deviceId: 'v1', groupId: 'g3', label: 'HD Pro Webcam (046d:0825)' },
+  { kind: 'videoinput', deviceId: 'v2', groupId: 'g4', label: 'Камера в крышке ноутбука с очень длинным названием' }
+]
+// Предложение собеседнику окно здесь не составляет: в нём случайные ключи, и запросы к ядру каждый раз были бы
+// другие, а ради своего адреса страница пошла бы в сеть
+const withCamera = `
+  ${silentMic}
+  RTCPeerConnection.prototype.setLocalDescription = () => new Promise(() => {})
+  ${micList([...MICS, ...CAMERAS])}
+  const listen = navigator.mediaDevices.getUserMedia
+  navigator.mediaDevices.getUserMedia = async (want) => {
+    if (!want.video) return listen(want)
+    const canvas = document.createElement('canvas')
+    canvas.width = 1280
+    canvas.height = 720
+    const pen = canvas.getContext('2d')
+    const shade = pen.createLinearGradient(0, 0, 1280, 720)
+    shade.addColorStop(0, '#31465c')
+    shade.addColorStop(1, '#b0795a')
+    pen.fillStyle = shade
+    pen.fillRect(0, 0, 1280, 720)
+    pen.fillStyle = '#f1d9c2'
+    pen.beginPath()
+    pen.arc(640, 300, 130, 0, 7)
+    pen.fill()
+    pen.beginPath()
+    pen.ellipse(640, 720, 300, 250, 0, 0, 7)
+    pen.fill()
+    pen.font = '90px sans-serif'
+    pen.fillText('слева', 60, 130)
+    const stream = canvas.captureStream()
+    // Рисунок не меняется, а новому <video> нужен свежий кадр: перерисовываем уголок
+    setInterval(() => pen.fillRect(640, 300, 1, 1), 50)
+    return stream
+  }
+`
+// Камера есть, но включиться не может
+const noCamera = (name) => `
+  ${withCamera}
+  ${name === 'NotFoundError' ? micList(MICS) : ''}
+  const microphone = navigator.mediaDevices.getUserMedia
+  navigator.mediaDevices.getUserMedia = async (want) => {
+    if (want.video) throw new DOMException('нет', '${name}')
+    return microphone(want)
+  }
+`
+// Позвонить с видео, у собеседника звонит
+const videoCall = [withCamera, openChat(0), click('video-call-button'), `await t.wait('call-stage')`, callEvent('calling', video), callEvent('ringing', video)]
 // Выбрать микрофон на плашке звонка и дождаться, пока он включится
 const pickMic = (id) => `
   await t.wait('call-mic')
@@ -515,6 +568,32 @@ const SCENES = [
   { name: 'call-failed', steps: [openChat(0), callEvent('calling'), callEvent('ended', { reason: 'failed' })] },
   { name: 'call-start-request', steps: [silentMic, openChat(0), click('call-button')] },
   { name: 'call-end-request', steps: [openChat(0), callEvent('calling'), click('call-end')] },
+  // Видеозвонок. Картинки собеседника здесь нет по той же причине: его окно есть только в самопроверке
+  { name: 'video-incoming', steps: [openChat(1), callEvent('incoming', incomingVideo)] },
+  { name: 'video-incoming-dark', steps: [...dark, openChat(1), callEvent('incoming', incomingVideo)] },
+  { name: 'video-ringing', steps: [...videoCall] },
+  { name: 'video-ringing-dark', steps: [...dark, ...videoCall] },
+  { name: 'video-min-size', size: [720, 480], steps: [...videoCall, callEvent('active', video), click('call-settings-button')] },
+  { name: 'video-long-name', state: longNames, steps: [...videoCall, callEvent('active', video)] },
+  { name: 'video-connecting', steps: [...videoCall, callEvent('active', video)] },
+  { name: 'video-connecting-dark', steps: [...dark, ...videoCall, callEvent('active', video)] },
+  { name: 'video-settings', steps: [...videoCall, callEvent('active', video), click('call-settings-button')] },
+  { name: 'video-settings-dark', steps: [...dark, ...videoCall, callEvent('active', video), click('call-settings-button')] },
+  { name: 'video-small', steps: [...videoCall, callEvent('active', video), click('call-collapse')] },
+  { name: 'video-small-dark', steps: [...dark, ...videoCall, callEvent('active', video), click('call-collapse')] },
+  { name: 'video-small-min-size', size: [720, 480], steps: [...videoCall, callEvent('active', video), click('call-collapse')] },
+  { name: 'video-expanded-back', steps: [...videoCall, callEvent('active', video), click('call-collapse'), click('call-expand')] },
+  { name: 'video-other-chat', steps: [...videoCall, callEvent('active', video), openChat(1)] },
+  { name: 'video-menu-over', steps: [...videoCall, callEvent('active', video), menu] },
+  { name: 'video-camera-off', steps: [...videoCall, callEvent('active', video), click('call-camera')] },
+  { name: 'video-camera-on', steps: [withCamera, openChat(0), callEvent('incoming', incoming), click('call-accept'), callEvent('active', incoming), click('call-camera')] },
+  { name: 'video-accept-voice', steps: [withCamera, openChat(0), callEvent('incoming', incomingVideo), click('call-accept'), callEvent('active', incomingVideo)] },
+  { name: 'video-accept', steps: [withCamera, openChat(0), callEvent('incoming', incomingVideo), click('call-accept-video'), callEvent('active', incomingVideo)] },
+  { name: 'video-no-camera', steps: [noCamera('NotFoundError'), openChat(0), click('video-call-button')] },
+  { name: 'video-no-camera-dark', steps: [...dark, noCamera('NotFoundError'), openChat(0), click('video-call-button')] },
+  { name: 'video-camera-busy', steps: [noCamera('NotReadableError'), openChat(0), callEvent('incoming', incomingVideo), click('call-accept-video')] },
+  { name: 'video-missed', steps: [openChat(0), callEvent('incoming', incomingVideo), callEvent('ended', { ...incomingVideo, reason: 'missed' })] },
+  { name: 'video-hang-up', steps: [...videoCall, callEvent('active', video), callEvent('ended', { ...video, reason: 'hangup' })] },
   // Экран блокировки
   { name: 'lock', state: locked },
   { name: 'lock-dark', state: locked, theme: 'dark' },

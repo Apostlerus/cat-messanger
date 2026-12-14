@@ -4,8 +4,8 @@ import { type CallInfo, type CallSignal } from '../model/types'
 // Нынешний звонок. null — никто не звонит
 export const fetchCall = () => request<CallInfo | null>('call.state')
 
-// Позвонить собеседнику этого чата
-export const startCall = (chatId: string) => request<CallInfo>('call.start', { id: chatId })
+// Позвонить собеседнику этого чата, голосом или с видео
+export const startCall = (chatId: string, video: boolean) => request<CallInfo>('call.start', { id: chatId, video })
 
 export const acceptCall = (call: string) => request<CallInfo>('call.accept', { call })
 
