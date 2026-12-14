@@ -2,7 +2,7 @@
 // лента лежит на диске, переживает перезапуск и обновляется по изменениям.
 const crypto = require('hypercore-crypto')
 const path = require('path')
-const { openChat, join, ops, messages } = require('../core/chat')
+const { openChat, join, ops, messages, hex } = require('../core/chat')
 const { Feed } = require('../core/feed')
 const LocalDB = require('../core/localdb')
 const h = require('./helpers')
@@ -24,8 +24,9 @@ async function world(label) {
     device.db = new LocalDB(path.join(root, device.name + '-local'))
     await device.db.ready()
     device.chat = await openChat(device.store, { key: chatKey, encryptionKey, ackInterval: 100 })
-    device.feed = new Feed(device.chat, device.db, 'chat')
+    device.feed = new Feed(device.db, 'chat')
     await device.feed.ready()
+    await device.feed.add(device.chat, { first: true })
   }
 
   return {
@@ -237,7 +238,41 @@ async function rejected(report) {
   await w.done()
 }
 
+// -------------------------------------------------------------------------
+async function cut(report) {
+  report.step('5. Записи отозванного после смены ключа: база их приняла, а лента не считает')
+  const w = await world('feed-5')
+  const alice = await h.newPerson()
+  const bob = await h.newPerson()
+  const a1 = await w.open('A1', alice.device)
+  await a1.chat.append(ops.addMember(bob.identityPublicKey))
+  const b1 = await w.enter('B1', bob.device, [a1])
+  const a2 = await w.enter('A2', h.secondDevice(alice.device), [a1, b1])
+  await say(a2, 'A2: до смены')
+  await w.sync([a1, a2, b1])
+  await h.until(async () => texts(await feedOf(b1)).includes('A2: до смены'))
+  await b1.feed.cut(new Map([[hex(a2.chat.local.key), a2.chat.local.length]]))
+  await say(a2, 'A2: после смены')
+  await w.sync([a1, a2, b1])
+  const inBase = async () => (await messages(b1.chat)).some((m) => m.text === 'A2: после смены')
+  report.check('в базе запись есть', await h.until(inBase))
+  await b1.feed.update()
+  report.check('в ленте её нет, а прежняя на месте', texts(await feedOf(b1)).join('|') === 'A2: до смены', texts(await feedOf(b1)).join('|'))
+
+  // Пока ленты не было, пришло ещё. После запуска база идёт в ленту раньше, чем чат разберётся, кто отозван
+  await b1.feed.close()
+  await say(a2, 'A2: пока лента закрыта')
+  await say(a1, 'A1: и от первого')
+  await w.sync([a1, a2, b1])
+  b1.feed = new Feed(b1.db, 'chat')
+  await b1.feed.ready()
+  await b1.feed.add(b1.chat, { first: true })
+  report.check('после перезапуска — тоже', texts(await feedOf(b1)).join('|') === 'A2: до смены|A1: и от первого', texts(await feedOf(b1)).join('|'))
+  await w.done()
+}
+
 module.exports = async function feedCheck(report) {
   await apart(report)
   await rejected(report)
+  await cut(report)
 }

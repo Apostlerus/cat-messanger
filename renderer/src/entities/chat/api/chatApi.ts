@@ -11,5 +11,8 @@ export const joinChat = (invite: string) => request<{ id: string; existing: bool
 // Приглашение в чат: строка, которую создатель передаёт собеседнику
 export const fetchInvite = (id: string) => request<string>('chats.invite', { id })
 
+// Меняет ключ чата. Собеседник получит новый сам
+export const changeChatKey = (id: string) => request<null>('chats.rekey', { id })
+
 // Подпись собеседника по его адресу: её видят только свои устройства. Пустая снимает прежнюю
 export const renameContact = (address: string, name: string) => request<null>('contacts.rename', { address, name })

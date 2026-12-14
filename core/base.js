@@ -202,7 +202,54 @@ async function openBase(store, { key = null, encryptionKey, ackInterval = 1000, 
   base.on('update', () => countOwnVote(base))
   countOwnVote(base)
   if (ackInterval > 0) keepVoting(base, ackInterval)
+  askForWriters(base)
   return base
+}
+
+// Через сколько тишины в базе спрашивать о журналах, мс
+const ASK_AFTER = 300
+
+// Спрашивает у каждого, с кем базу соединила сеть, какие журналы в ней он знает.
+//
+// Журнал вошедшего устройства, пока его вход не закреплён, из самой базы не виден: о нём говорят по протоколу
+// пробуждения. Сам Autobase 7.28.2 говорит о нём один раз, когда другой начинает качать вид базы, и если база
+// открылась на уже готовом соединении (ключ сменили, чат пришёл с другого своего устройства), этот раз можно
+// пропустить: журнала не видно, пока хозяин снова не напишет. Ответить на вопрос Autobase умеет, а задать его —
+// дело того, кто базу открыл. Проверка: test/chatkey.js, шаг 9.
+//
+// Спрашивать сразу нельзя. Если запись «вошёл» пришла раньше истории, по которой видно, что входящего звали,
+// Autobase её отвергает и сам к ней не возвращается (test/multi.js, шаг 15, перестаёт сходиться). Поэтому вопрос
+// уходит, когда база не пуста и затихла, и повторяется, только если она с прошлого вопроса выросла
+function askForWriters(base) {
+  const { key, discoveryKey } = base.wakeupCapability
+  const asked = new WeakMap() // узел сети → длина базы, при которой его спросили
+  let timer = null
+  const ask = () => {
+    if (base.closing || base.length === 0) return
+    for (const peer of session.peers) {
+      if (!peer.active || asked.get(peer) === base.length) continue
+      asked.set(peer, base.length)
+      session.lookup(peer)
+    }
+  }
+  const later = () => {
+    clearTimeout(timer)
+    timer = setTimeout(ask, ASK_AFTER)
+  }
+  const session = base.wakeupProtocol.session(key, {
+    discoveryKey,
+    onpeeractive(peer) {
+      asked.delete(peer)
+      later()
+    }
+  })
+  base.on('update', later)
+  // С кем соединились, пока база открывалась
+  later()
+  base.once('close', () => {
+    clearTimeout(timer)
+    session.destroy()
+  })
 }
 
 // Возвращает в счёт подписи самого этого устройства.
@@ -346,30 +393,47 @@ async function readAll(base, prefix) {
 const devices = (base) => readAll(base, 'device')
 const members = (base) => readAll(base, 'member')
 
+// Открывает журнал устройства (writer — его ключ, hex) мимо вида базы, только для чтения
+async function readLog(base, writer, fn) {
+  const core = base.store.get({
+    key: unhex(writer),
+    writable: false,
+    compat: false,
+    active: false,
+    encryption: base.getWriterEncryption()
+  })
+  try {
+    await core.ready()
+    return await fn(core)
+  } finally {
+    await core.close().catch(() => {})
+  }
+}
+
+// Первая запись журнала: с ней устройство вошло в базу или создало её. Подписей не сверяет.
+// null — на этом диске её ещё нет. wait — ждать её из сети, сколько понадобится
+function readFirst(base, writer, { wait = false } = {}) {
+  return readLog(base, writer, async (core) => {
+    const block = await core.get(0, { wait })
+    return block === null ? null : JSON.parse(b4a.toString(await Autobase.decodeValue(block)))
+  })
+}
+
+// Сколько записей в журнале устройства, по сведениям этого диска
+const logLength = (base, writer) => readLog(base, writer, (core) => core.length)
+
 // Через кого подключены устройства, принятые в базу: Map «журнал -> цепочка» (см. proofChain).
 // В записях вида её нет, поэтому она берётся из первой записи журнала: это справка, с которой
 // устройство вошло. Чего на этом диске ещё нет, того нет и в ответе
 async function readChains(base, list) {
   const out = new Map()
   for (const d of list) {
-    const core = base.store.get({
-      key: unhex(d.key),
-      writable: false,
-      compat: false,
-      active: false,
-      encryption: base.getWriterEncryption()
-    })
     try {
-      await core.ready()
-      const block = await core.get(0, { wait: false })
-      if (block === null) continue
-      const op = JSON.parse(b4a.toString(await Autobase.decodeValue(block)))
-      const chain = proofChain(op.proof)
+      const op = await readFirst(base, d.key)
+      const chain = op === null ? [] : proofChain(op.proof)
       if (chain[chain.length - 1] === d.device) out.set(d.key, chain)
     } catch {
-      // Записи нет или она не та: через кого подключено устройство, неизвестно
-    } finally {
-      await core.close().catch(() => {})
+      // Запись не та: через кого подключено устройство, неизвестно
     }
   }
   return out
@@ -401,6 +465,8 @@ module.exports = {
   devices,
   members,
   deviceState,
+  readFirst,
+  logLength,
   readChains,
   verifyProof,
   proofChain,

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { ChatAvatar, chatTitle, renameContact, type ChatInfo } from '@/entities/chat'
 import { CopyButton } from '@/shared/clipboard'
 import { useAction } from '@/shared/lib'
@@ -10,10 +10,12 @@ interface Props {
   // Можно ли менять подпись: с отозванного устройства нельзя
   canEdit: boolean
   onClose: () => void
+  // Что ещё показать о чате с ним
+  children?: ReactNode
 }
 
 // Сведения о собеседнике: адрес, как он называет себя, и подпись, которую ему даёт владелец устройства
-export function ContactDialog({ chat, canEdit, onClose }: Props) {
+export function ContactDialog({ chat, canEdit, onClose, children }: Props) {
   const [value, setValue] = useState(chat.contactName)
   const { busy, error, run } = useAction()
   const address = chat.peer ?? ''
@@ -40,6 +42,8 @@ export function ContactDialog({ chat, canEdit, onClose }: Props) {
       <Label>Адрес</Label>
       <Code data-testid="contact-address">{address}</Code>
       <Text tone="muted">Имя ничего не доказывает: назваться можно как угодно. Отличает человека только адрес, сверяйте его.</Text>
+
+      {children}
 
       <form onSubmit={submit}>
         <Field

@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { AttachPictureButton, PictureDraftBar, pictureFromClipboard, usePictureDraft } from '@/features/attach-picture'
+import { ChangeKey } from '@/features/change-key'
 import { ContactDialog } from '@/features/edit-contact'
 import { useMarkRead } from '@/features/mark-read'
 import { EmojiButton, useInsertAtCaret } from '@/features/pick-emoji'
@@ -11,6 +12,7 @@ import { useStickToBottom } from '../model/useStickToBottom'
 import { ChatHeader } from './ChatHeader'
 import { Feed } from './Feed'
 import { InviteBanner } from './InviteBanner'
+import { KeyNotice } from './KeyNotice'
 import s from './ChatView.module.css'
 
 interface Props {
@@ -91,6 +93,7 @@ export function ChatView({ chat, revoked, calling, onCall }: Props) {
       <ChatHeader chat={chat} canCall={canWrite && chat.peerJoined && !calling} onCall={onCall} onContact={() => setContact(true)} />
 
       {canWrite && !chat.peerJoined && <InviteBanner chat={chat} />}
+      {canWrite && (chat.moving || chat.peerBehind) && <KeyNotice key={String(chat.moving)} moving={chat.moving} />}
 
       <Feed
         chatId={chat.id}
@@ -129,7 +132,11 @@ export function ChatView({ chat, revoked, calling, onCall }: Props) {
       </Bar>
 
       {zoom !== null && <Lightbox src={zoom} alt="Картинка" onClose={closeZoom} data-testid="lightbox" />}
-      {contact && <ContactDialog chat={chat} canEdit={!revoked} onClose={closeContact} />}
+      {contact && (
+        <ContactDialog chat={chat} canEdit={!revoked} onClose={closeContact}>
+          <ChangeKey chat={chat} canChange={canWrite} />
+        </ContactDialog>
+      )}
     </section>
   )
 }

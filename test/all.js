@@ -16,6 +16,7 @@ const SUITES = {
   multi: ['Второе устройство через Hyperswarm', () => require('./multi')],
   revoke: ['Отзыв устройства', () => require('./revoke')],
   rekey: ['Смена ключа личной базы', () => require('./rekey')],
+  chatkey: ['Смена ключа чата', () => require('./chatkey')],
   reminder: ['Напоминание о молчащих устройствах', () => require('./reminder')],
   // картинки
   pictures: ['Картинки в отдельном журнале', () => require('./pictures')],

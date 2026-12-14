@@ -18,21 +18,26 @@
 //
 // Смена ключа. Отозванное устройство знает ключ базы и читало бы её дальше, поэтому при отзыве человек
 // получает новую базу с новым ключом (core/keyring.js). Она начинается с содержимого прежней и устроена
-// строже; в записи meta/init у неё стоит version: 2. Прибавляются записи:
+// строже; в записи meta/init у неё стоит version: 3. Прибавляются записи:
 //   gone/<устройство>       { keep }       отозвано до создания этой базы. keep — устройства, которые
 //                                          отозванное подключило, а человек подтвердил как свои
 //   known/<устройство>      { chain }      своё устройство; chain — через кого оно подключено
 //   meta/init               { past }       ключи прежних баз: по ним находят отставшие устройства
 // и { chain } в записи об устройстве. Список отозванных у базы не меняется никогда: следующий отзыв —
 // это следующая база. На этом держится сравнение двух баз (core/keyring.js).
+// Ещё в записи chat/<ключ> бывает { leaked }: какие из отозванных устройств знают ключ этого чата. Чат
+// перенесён из базы, которую они читали. По этой отметке меняют ключи чатов (core/lineage.js).
 //
 // База, в которой ключ не меняли, остаётся прежней, без version: её вид обязан совпадать
-// с тем, что строят сборки до 0.4.0.
+// с тем, что строят сборки до 0.4.0. Сборка 0.4.0 писала version: 2, без отметки leaked; такую базу
+// нынешняя сборка читает и сразу меняет на новую.
 const base = require('./base')
 
 const { hex, unhex, isKey, putName, MAX_NAME } = base
 
-const RENEWED = 2
+const RENEWED = 3
+// Все виды баз, созданных при смене ключа
+const VERSIONS = [2, RENEWED]
 
 const isChain = (chain) => Array.isArray(chain) && chain.length > 0 && chain.every(isKey)
 const isTime = (ts) => Number.isSafeInteger(ts) && ts >= 0
@@ -54,10 +59,9 @@ function barred(chain, gone) {
   return chain.some((device, i) => gone.has(device) && !chain.slice(i + 1).some((next) => gone.get(device).includes(next)))
 }
 
-const renewed = async (view) => {
-  const init = await view.get('meta/init')
-  return init !== null && init.value.version === RENEWED
-}
+// Вид базы: 1 — первая, остальные созданы при смене ключа
+const versionOf = (init) => (init !== null && VERSIONS.includes(init.value.version) ? init.value.version : 1)
+const renewed = async (view) => versionOf(await view.get('meta/init')) !== 1
 
 // То же по записям вида, для apply
 async function admitted(view, chain) {
@@ -79,7 +83,7 @@ async function carry(view, { device, name, seen }) {
 
 const rules = {
   async init(view, op, { who, chain }) {
-    if (op.version !== RENEWED) return {}
+    if (!VERSIONS.includes(op.version)) return {}
     for (const d of Array.isArray(op.devices) ? op.devices : []) {
       if (!d || !isKey(d.device)) continue
       await carry(view, d)
@@ -87,7 +91,7 @@ const rules = {
       else await view.put('known/' + d.device, { chain: isChain(d.chain) ? d.chain : null })
     }
     await view.put('known/' + who.device, { chain })
-    return { meta: { version: RENEWED, past: keysOf(op.past) }, device: { chain } }
+    return { meta: { version: op.version, past: keysOf(op.past) }, device: { chain } }
   },
 
   async join(view, { who, chain }) {
@@ -108,8 +112,18 @@ const apply = base.createApply(
     chat: async (op, { view, device }) => {
       if (!isKey(op.key) || !isKey(op.encryptionKey)) return
       if (!Number.isSafeInteger(op.createdAt) || op.createdAt < 0) return
-      if ((await view.get('chat/' + op.key)) !== null) return
-      await view.put('chat/' + op.key, { encryptionKey: op.encryptionKey, createdAt: op.createdAt, by: device })
+      const marked = versionOf(await view.get('meta/init')) === RENEWED
+      const leaked = marked ? keysOf(op.leaked) : []
+      const old = await view.get('chat/' + op.key)
+      if (old !== null) {
+        // Чат уже записан. Прибавиться могут только те, кто знает его ключ
+        const all = [...new Set([...(old.value.leaked || []), ...leaked])]
+        if (marked && all.length > (old.value.leaked || []).length) await view.put('chat/' + op.key, { ...old.value, leaked: all })
+        return
+      }
+      const record = { encryptionKey: op.encryptionKey, createdAt: op.createdAt, by: device }
+      if (leaked.length > 0) record.leaked = leaked
+      await view.put('chat/' + op.key, record)
     },
 
     // Имя устройство даёт себе само
@@ -165,7 +179,11 @@ const openAccount = (store, opts = {}) => base.openBase(store, { ...opts, apply 
 
 const ops = {
   ...base.ops,
-  chat: ({ key, encryptionKey, createdAt }) => ({ type: 'chat', key: hex(key), encryptionKey: hex(encryptionKey), createdAt }),
+  // leaked — какие из отозванных устройств знают ключ этого чата; без них поля в записи нет
+  chat: ({ key, encryptionKey, createdAt, leaked = [] }) => {
+    const op = { type: 'chat', key: hex(key), encryptionKey: hex(encryptionKey), createdAt }
+    return leaked.length === 0 ? op : { ...op, leaked }
+  },
   name: (name) => ({ type: 'name', name }),
   seen: (ts) => ({ type: 'seen', ts }),
   // name = '' снимает имя
@@ -201,14 +219,14 @@ async function read(account) {
   const init = await base.readOne(account, 'meta/init')
   const members = await base.members(account)
   const devices = await base.devices(account)
-  const version = init !== null && init.value.version === RENEWED ? RENEWED : 1
+  const version = versionOf(init)
   return {
     // Записана ли в базе сама личность: до этого устройству входить рано
     ready: members.length > 0,
     identity: members.length === 1 ? members[0].key : null,
-    // Меняли ли ключ: 1 — база первая, 2 — создана при смене ключа
+    // Меняли ли ключ: 1 — база первая, больше — создана при смене ключа
     version,
-    past: version === RENEWED ? init.value.past : [],
+    past: version !== 1 ? init.value.past : [],
     devices,
     own: await ownDevices(account, version, devices),
     chats: await base.readAll(account, 'chat'),
@@ -227,7 +245,7 @@ async function read(account) {
 //   keep    у отозванного: какие из подключённых им устройств человек оставил. У остальных null
 async function ownDevices(account, version, devices) {
   const out = new Map()
-  if (version !== RENEWED) {
+  if (version === 1) {
     const cache = await chainsOf(account, devices)
     for (const d of devices) {
       const state = base.deviceState(devices, d.device)
@@ -258,7 +276,14 @@ const carried = (snap, device) => ({
   seen: snap.seen.get(device)
 })
 
-const chatOps = (chats) => chats.map((chat) => ops.chat({ key: unhex(chat.key), encryptionKey: unhex(chat.encryptionKey), createdAt: chat.createdAt }))
+const chatOp = (chat, leaked) => ops.chat({ key: unhex(chat.key), encryptionKey: unhex(chat.encryptionKey), createdAt: chat.createdAt, leaked })
+
+// Кто из отозванных gone читал базу снимка snap и потому знает ключи всех чатов в ней. У базы с отметками
+// это те, кого отозвали уже после неё; первую и базу сборки 0.4.0 читали все
+const readersOf = (snap, gone) => {
+  const before = snap.version === RENEWED ? goneOf(snap) : new Map()
+  return [...gone].filter((device) => !before.has(device))
+}
 
 // С чего начинается база с новым ключом: содержимое прежней (снимок snap), кроме доступа для отозванных.
 //   account, device   новая база и это устройство
@@ -272,7 +297,9 @@ function renewal(account, device, snap, { gone, past }) {
     seen: snap.seen.get(key)
   }))
   for (const key of knownOf(snap)) if (!gone.has(key)) devices.push(carried(snap, key))
-  const out = [ops.renew(account, device, { devices, past }), ...chatOps(snap.chats)]
+  const readers = readersOf(snap, gone.keys())
+  const chats = snap.chats.map((chat) => chatOp(chat, [...new Set([...(chat.leaked || []), ...readers])]))
+  const out = [ops.renew(account, device, { devices, past }), ...chats]
   if (snap.profile !== null) out.push(ops.profile(snap.profile.name, snap.profile.ts))
   for (const [identity, { name, ts }] of snap.contacts) out.push(ops.contact(unhex(identity), name, ts))
   return out
@@ -281,8 +308,14 @@ function renewal(account, device, snap, { gone, past }) {
 // Чего из прежней базы (снимок old) нет в новой (снимок now): это записали, пока о новой не знали.
 // Имена сравниваются по времени записи, остальное — по наличию
 function missing(old, now) {
-  const known = new Set(now.chats.map((chat) => chat.key))
-  const out = chatOps(old.chats.filter((chat) => !known.has(chat.key)))
+  const readers = readersOf(old, goneOf(now).keys())
+  const there = new Map(now.chats.map((chat) => [chat.key, chat.leaked || []]))
+  const out = []
+  for (const chat of old.chats) {
+    const leaked = [...new Set([...(chat.leaked || []), ...readers])]
+    const known = there.get(chat.key)
+    if (known === undefined || leaked.some((device) => !known.includes(device))) out.push(chatOp(chat, leaked))
+  }
   const newer = (a, b) => a !== null && (b === null || b === undefined || base.nameNewer(a, b))
   if (newer(old.profile, now.profile)) out.push(ops.profile(old.profile.name, old.profile.ts))
   for (const [identity, record] of old.contacts) {

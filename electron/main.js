@@ -141,6 +141,7 @@ const WINDOW_METHODS = new Set([
   'chats.create',
   'chats.join',
   'chats.invite',
+  'chats.rekey',
   'feed.read',
   'feed.seen',
   'msg.send',

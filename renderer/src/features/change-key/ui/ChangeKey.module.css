@@ -1,0 +1,8 @@
+.root {
+  margin: var(--space-l) 0;
+}
+
+.root p {
+  margin: var(--space-s) 0;
+  font-size: var(--font-size-s);
+}

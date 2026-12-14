@@ -5,13 +5,10 @@
 //
 // Первая часть — правила самой базы, без сети: кого она впускает. Остальное — ядра приложения через Hyperswarm.
 // «Не было на связи» здесь значит «приложение выключено»: порядок встреч задаёт порядок запусков.
-const createTestnet = require('hyperdht/testnet')
 const crypto = require('hypercore-crypto')
 const IdentityKey = require('keet-identity-key')
-const path = require('path')
 const z32 = require('z32')
 const b4a = require('b4a')
-const Messenger = require('../core/messenger')
 const account = require('../core/account')
 const { createSecret, openSecret, createPairing, pairingRequest, finishPairing } = require('../core/identity')
 const { encodeAddress } = require('../core/codec')
@@ -143,54 +140,8 @@ async function model(report) {
 }
 
 // -------------------------------------------------------------------------
-// Одна сеть и набор приложений одного человека
-async function world(name) {
-  const root = h.tmpRoot('rekey-' + name)
-  const testnet = await createTestnet(3)
-  const secrets = {}
-  const running = new Map()
-  const warnings = []
-  const w = {
-    secrets,
-    warnings,
-    async start(who) {
-      if (!secrets[who]) secrets[who] = await createSecret()
-      const app = new Messenger({
-        storage: path.join(root, who),
-        secret: secrets[who],
-        bootstrap: testnet.bootstrap,
-        ackInterval: 100,
-        deviceName: who
-      })
-      app.on('warning', (text) => warnings.push(who + ': ' + text))
-      await app.ready()
-      running.set(who, app)
-      return app
-    },
-    async stop(...names) {
-      for (const who of names) {
-        await running.get(who).close()
-        running.delete(who)
-      }
-    },
-    // Подключает устройство who через via и ждёт, пока оба примут друг друга
-    async pair(who, via) {
-      secrets[who] = h.pairWith(via)
-      const app = await w.start(who)
-      const key = app.profile().device
-      await h.until(async () => ((await w.device(via, key)) || {}).account === 'active' && (await w.device(app, key)) !== undefined, 30000)
-      return app
-    },
-    device: async (app, key) => (await app.listDevices()).devices.find((d) => d.device === key),
-    async end() {
-      await w.stop(...running.keys())
-      await testnet.destroy()
-      await h.cleanup(root, [])
-    }
-  }
-  return w
-}
-
+// Дальше — приложения одного человека в общей сети (world в test/helpers.js)
+const world = (name) => h.world('rekey-' + name)
 const baseKey = (app) => app.keyring.record.key
 const chats = async (app) => (await app.listChats()).map((c) => c.peer).sort().join()
 const refused = async (fn) => {
@@ -229,7 +180,7 @@ async function revocation(report) {
   report.check('через отзываемое подключено другое: без ответа о нём отзыв не идёт', asked !== null, asked || '')
   const before = baseKey(a1)
   await a1.revokeDevice(dev2, { own: [dev3] })
-  report.check('ключ личной базы сменился сразу', baseKey(a1) !== before && a1.snapshot.version === 2)
+  report.check('ключ личной базы сменился сразу', baseKey(a1) !== before && a1.snapshot.version === account.RENEWED)
   const d = await w.device(a1, dev2)
   report.check('отозванное в личной базе отозвано сразу, ждать никого не нужно', d.account === 'revoked', d.account)
 
@@ -440,7 +391,7 @@ async function before(report) {
   const record = (await account.read(a1.account)).devices.find((d) => d.device === dev2)
   await a1.account.append(account.ops.revoke(b4a.from(record.key, 'hex')))
   await a1.reconcile()
-  report.check('ключ сменился сам', await h.until(() => baseKey(a1) !== was && a1.snapshot.version === 2, 30000))
+  report.check('ключ сменился сам', await h.until(() => baseKey(a1) !== was && a1.snapshot.version === account.RENEWED, 30000))
   report.check(
     'подключённое через отозванное осталось своим и перешло следом',
     await h.until(async () => baseKey(a3) === baseKey(a1) && (await goneIn(a3)) === 'a2' && (await goneIn(a1)) === 'a2', 30000)
@@ -451,7 +402,7 @@ async function before(report) {
   // Строку ответа от базы с новым ключом прежняя сборка принять не должна: вид она построила бы другой
   const pending = createPairing()
   const answer = a1.attestDevice(pairingRequest(pending))
-  report.check('ответ новому устройству помечен другим видом', z32.decode(answer.trim())[0] === 4 && finishPairing(pending, answer) !== null)
+  report.check('ответ новому устройству помечен другим видом', z32.decode(answer.trim())[0] === 5 && finishPairing(pending, answer) !== null)
   await w.end()
 }
 

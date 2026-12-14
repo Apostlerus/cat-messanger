@@ -83,7 +83,7 @@ function rpc(state, method, params) {
   if (method.startsWith('call.')) return null // дальше звонок ведут события сцены
   if (method === 'devices.list') return state.devices
   if (method === 'devices.attest') return state.attestResponse
-  if (['feed.seen', 'msg.send', 'picture.send', 'devices.revoke', 'devices.rename', 'profile.rename', 'contacts.rename'].includes(method)) return null
+  if (['feed.seen', 'msg.send', 'picture.send', 'devices.revoke', 'devices.rename', 'profile.rename', 'contacts.rename', 'chats.rekey'].includes(method)) return null
   throw new Error('Неизвестная команда: ' + method)
 }
 

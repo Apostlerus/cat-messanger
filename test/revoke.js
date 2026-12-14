@@ -1,13 +1,13 @@
 // Проверка «Отзыв устройства».
 //
 // Первая часть — ядра приложения (core/messenger.js) через Hyperswarm: два устройства Алисы и Боб.
-// Отзыв подтверждается в каждом чате отдельно, большинством его голосующих устройств. Поэтому
-// сценарий идёт от худшего случая к лучшему: большинства нет нигде, большинство есть в одном чате,
-// большинство есть везде. Личная база подтверждения не ждёт: при отзыве она меняется на новую,
-// с новым ключом (test/rekey.js).
+// При отзыве ключ меняется и у личной базы (test/rekey.js), и у каждого чата (test/chatkey.js). Личной базе
+// ждать некого, а в чате отзыв вступает в силу, когда новый ключ получит собеседник: до этого он пишет в прежнюю
+// базу, и отозванное её читает. Сценарий идёт от худшего случая к лучшему: собеседника нет в сети, он вернулся
+// без нас, все на месте.
 //
-// Вторая часть — модель без сети: чего отзыв не закрывает. Эти проверки фиксируют известные дыры,
-// чтобы они были подтверждены опытом, а не рассуждением (см. «Открытые вопросы» в docs/decisions.md).
+// Вторая часть — модель без сети: чего сама запись об отзыве в базе чата не закрывает. Для этого и нужна смена
+// ключа: в прежнюю базу отозванное войдёт и после отзыва, а нового ключа не получит.
 const createTestnet = require('hyperdht/testnet')
 const crypto = require('hypercore-crypto')
 const path = require('path')
@@ -38,6 +38,11 @@ async function scenario(report) {
   const chatWith = async (app, address) => (await app.listChats()).find((c) => c.peer === address) || null
   const deviceOf = async (app, key) => (await app.listDevices()).devices.find((d) => d.device === key)
   const inChat = (device, id) => device.chats.find((c) => c.id === id).state
+  // Закреплён ли отзыв устройства в первой базе чата, по сведениям app
+  const revokedBy = async (app, id, device) => {
+    const own = app.chats.get(id)
+    return chat.deviceState(await chat.devices(own.partOf(null).base), device) === 'revoked'
+  }
   const refused = async (fn) => {
     try {
       await fn()
@@ -74,7 +79,7 @@ async function scenario(report) {
   const atSecond = (await chatWith(a2, addressB)).id
 
   // ---------------------------------------------------------------
-  report.step('2. Большинства нет: отзыв записан, но не подтверждён')
+  report.step('2. Собеседника нет в сети: нового ключа чата у него ещё нет')
   // Устройства уходят в спокойный миг: их последние записи дошли до остальных (см. test/multi.js, шаг 15)
   await h.calmChat([[a1, withBob], [a2, atSecond], [b, atBob]])
   await a2.close()
@@ -88,21 +93,18 @@ async function scenario(report) {
   await h.sleep(3000)
   let d = await deviceOf(a1, dev2)
   report.check('в личной базе отозвано сразу, хотя в сети одно устройство из двух', d.account === 'revoked', d.account)
-  report.check('в чате с Бобом отзыв ждёт подтверждения: голосующих три, в сети одно', inChat(d, withBob) === 'revoking', inChat(d, withBob))
-  report.check('итог по устройству — «ждёт подтверждения», а не «отозвано»', d.revoke === 'pending', String(d.revoke))
+  report.check('в чате с Бобом отзыв ждёт: Боб ещё пишет прежним ключом', inChat(d, withBob) === 'revoking', inChat(d, withBob))
+  report.check('в чате, куда второй человек не вошёл, ждать некого: ключ уже новый', inChat(d, alone) === 'revoked', inChat(d, alone))
+  report.check('итог по устройству — «ждёт», а не «отозвано»', d.revoke === 'pending', String(d.revoke))
 
   // ---------------------------------------------------------------
-  report.step('3. Вернулся Боб: в его чате большинство есть')
+  report.step('3. Вернулся Боб: новый ключ он получил')
   b = await start('b')
   const inOne = await h.until(async () => inChat(await deviceOf(a1, dev2), withBob) === 'revoked', 30000)
-  report.check('в чате с Бобом отзыв подтверждён: два голоса из трёх', inOne)
+  report.check('в чате с Бобом отзыв вступил в силу', inOne)
   d = await deviceOf(a1, dev2)
-  report.check(
-    'в чате без Боба отзыв по-прежнему ждёт: там нужен голос самого отзываемого',
-    inChat(d, alone) === 'revoking',
-    inChat(d, alone)
-  )
-  report.check('итог по устройству всё ещё «ждёт подтверждения»', d.revoke === 'pending')
+  report.check('и по устройству в целом: ждать его самого не нужно', d.revoke === 'done', String(d.revoke))
+  report.check('отзыв записан и в прежней базе: по ней о нём узнаёт отозванное', await h.until(() => revokedBy(b, atBob, dev2), 30000))
 
   // ---------------------------------------------------------------
   report.step('4. Отозванное устройство об отзыве не знает и пишет')
@@ -124,12 +126,12 @@ async function scenario(report) {
   report.check('чат на нём помечен как отозванный', (await chatWith(a2, addressB)).state === 'revoked')
 
   // ---------------------------------------------------------------
-  report.step('5. Вернулось первое устройство: отзыв подтверждается везде')
+  report.step('5. Вернулось первое устройство: отозванное встретилось со всеми')
   a1 = await start('a1')
   const done = await h.until(async () => (await deviceOf(a1, dev2)).revoke === 'done', 30000)
   d = await deviceOf(a1, dev2)
   report.check(
-    'отзыв подтверждён в обоих чатах',
+    'отзыв в силе в обоих чатах',
     done,
     'личная база: ' + d.account + ', чаты: ' + d.chats.map((c) => c.state).join(', ')
   )
@@ -144,8 +146,9 @@ async function scenario(report) {
   report.check('подключить новое устройство с отозванного приложение не даёт', noPairing !== null, noPairing || '')
 
   await b.send(atBob, 'после отзыва')
-  const reads = await h.until(async () => (await texts(a2, atSecond)).includes('он: после отзыва'), 30000)
-  report.check('ОТКРЫТЫЙ ВОПРОС: новые сообщения в чатах, которые у него уже были, отозванное устройство читает', reads)
+  await h.until(async () => (await texts(a1, withBob)).includes('он: после отзыва'), 30000)
+  await h.sleep(3000)
+  report.check('новых сообщений отозванное устройство не получает, хотя оно в сети', !(await texts(a2, atSecond)).includes('он: после отзыва'), (await texts(a2, atSecond)).join('  /  '))
   await a2.close()
   const fixed = await h.until(async () => {
     const list = (await a1.readFeed(withBob)).entries
@@ -165,7 +168,7 @@ async function scenario(report) {
 
 // -------------------------------------------------------------------------
 async function holes(report) {
-  report.step('6. Чего отзыв не закрывает (открытые вопросы, не ошибки проверки)')
+  report.step('6. Чего одна запись об отзыве не закрывает: для этого ключ чата и меняют')
   const root = h.tmpRoot('revoke-holes')
   const closables = []
   const alice = await h.newPerson()
@@ -201,7 +204,7 @@ async function holes(report) {
   await h.settle([x1, x3])
   await chat.join(x3, k3)
   const again = await h.until(() => x3.writable === true, 8000)
-  report.check('ОТКРЫТЫЙ ВОПРОС: устройство со справкой от отозванного входит в тот же чат', again)
+  report.check('в прежнюю базу чата устройство со справкой от отозванного входит и после отзыва', again)
 
   // Новый чат той же личности: записи об отзыве в нём нет
   const openY = opener(chat.openChat, crypto.randomBytes(32))
@@ -212,9 +215,7 @@ async function holes(report) {
   await h.settle([y1, y2])
   await chat.join(y2, k2)
   const fresh = await h.until(() => y2.writable === true, 8000)
-  report.check('ОТКРЫТЫЙ ВОПРОС: отозванное устройство входит в чат, где его не отзывали', fresh)
-
-  // Третья дыра, чтение личной базы после отзыва, закрыта сменой её ключа: test/rekey.js, шаг 2
+  report.check('в базу чата, где его не отзывали, отозванное устройство вошло бы, будь у него её ключ', fresh)
 
   await h.cleanup(root, closables)
 }

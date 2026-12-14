@@ -11,6 +11,7 @@
 // Устройства одного человека связывает личная база (core/account.js). Из неё устройство узнаёт,
 // какие у человека чаты и устройства, и в неё же пишет своё имя и отметки «я в сети».
 // При отзыве устройства она меняется на новую, с новым ключом: этим занят core/keyring.js.
+// Меняется ключ и у каждого чата: чат и его базы — core/conversation.js, правила — core/lineage.js.
 const EventEmitter = require('events')
 const Corestore = require('corestore')
 const Hyperswarm = require('hyperswarm')
@@ -18,13 +19,14 @@ const Wakeup = require('protomux-wakeup')
 const crypto = require('hypercore-crypto')
 const b4a = require('b4a')
 
-const { openChat, join, ops, members, devices, deviceState, imageRef, hex, unhex } = require('./chat')
+const { imageRef, hex, unhex } = require('./chat')
 const { MAX_TEXT, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE } = require('./chat')
-const { readOne, isName, cleanName, nameNewer, MAX_NAME } = require('./base')
+const { readOne, isKey, isName, cleanName, MAX_NAME } = require('./base')
 const account = require('./account')
 const { Keyring } = require('./keyring')
-const { Feed } = require('./feed')
-const { Pictures, sniff } = require('./pictures')
+const { Chat } = require('./conversation')
+const { Handover } = require('./handover')
+const { sniff } = require('./pictures')
 const { openVault } = require('./vault')
 const { Calls } = require('./calls')
 const { Updates } = require('./updates')
@@ -38,267 +40,16 @@ const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
 // Через столько молчания своё устройство считается заброшенным, и приложение напоминает о нём
 const SILENT_AFTER = 14 * DAY
+// Сколько ждать, что ключ чата сменит то устройство, которое отзывало, прежде чем взяться самим
+const REKEY_WAIT = 15 * 1000
+// Больше баз за раз собеседник предложить не может: столько раз подряд ключ не меняют
+const MAX_OFFER = 64
 
 // Когда запись ленты показывать: историю — по времени написания, остальное — по времени прихода
 const moment = (entry) => (entry.history ? entry.ts : entry.at)
 
 // Состояние своего устройства в личной базе
 const stateOf = (snap, device) => (snap.own.has(device) ? snap.own.get(device).state : 'absent')
-
-class Chat {
-  constructor(messenger, record) {
-    this.messenger = messenger
-    this.record = record // { id, key, encryptionKey, createdAt }
-    this.id = record.id
-    this.base = null
-    this.feed = null
-    this.pictures = null // журналы картинок этого чата (core/pictures.js)
-    this.discovery = null
-
-    this.peer = null // личность собеседника (hex)
-    this.peerJoined = false // вошло ли в чат хотя бы одно его устройство
-    this.peerName = '' // как собеседник называет себя; пусто — никак
-    this.published = '' // какое своё имя это устройство уже дописало в чат
-    this.member = false // числится ли наша личность в участниках
-    this.revoked = null // отозвано ли это устройство в этом чате: null, 'pending' или 'done'
-    this.joinAt = 0
-    this.running = null
-    this.again = false
-    this.closed = false
-    this.shown = ''
-    this.own = '' // свои устройства в чате: по этой строке видно, что их состав изменился
-    this.fetching = new Set() // места ленты, картинки которых сейчас скачиваются
-    this.picturesRun = null
-    this.picturesAgain = false
-  }
-
-  // Открывает чат с диска или создаёт новый (record.key === null)
-  async open() {
-    const m = this.messenger
-    this.base = await openChat(m.store.namespace('chat-' + this.id), {
-      key: this.record.key === null ? null : unhex(this.record.key),
-      encryptionKey: unhex(this.record.encryptionKey),
-      ackInterval: m.ackInterval,
-      wakeup: m.wakeup
-    })
-    this.base.on('error', (err) => m.emit('warning', 'чат ' + this.id + ': ' + err.message))
-    this.base.on('warning', (err) => m.emit('warning', 'чат ' + this.id + ': ' + err.message))
-
-    // Картинки лежат в своём пространстве имён хранилища, рядом с базой чата, но не в ней
-    this.pictures = new Pictures(m.store.namespace('pictures-' + this.id), unhex(this.record.encryptionKey))
-
-    this.feed = new Feed(this.base, m.db, this.id, {
-      lateTolerance: m.lateTolerance,
-      onchange: (changes) => {
-        m.emit('feed', { id: this.id, ...changes })
-        m.emit('chats') // в списке чатов меняется последнее сообщение
-        this.syncPictures().catch(() => {}) // в новых сообщениях могут быть картинки
-      }
-    })
-    await this.feed.ready()
-    // Картинки, не скачанные до прошлого выключения, ставятся на загрузку снова
-    await this.syncPictures()
-
-    this.base.on('update', () => this.refresh().catch(() => {}))
-    this.base.on('writable', () => this.refresh().catch(() => {}))
-    await this.refresh()
-
-    // Ищем собеседника и свои устройства в сети по ключу чата
-    this.discovery = m.swarm.join(this.base.discoveryKey, { server: true, client: true })
-  }
-
-  // Перечитывает из базы, кто в чате, и при необходимости входит в него.
-  // Вызовы идут по очереди, как в ленте
-  refresh() {
-    if (this.running !== null) {
-      this.again = true
-      return this.running
-    }
-    this.running = this._loop().finally(() => {
-      this.running = null
-    })
-    return this.running
-  }
-
-  async _loop() {
-    do {
-      this.again = false
-      if (this.closed) return
-      await this._refresh()
-    } while (this.again)
-  }
-
-  async _refresh() {
-    const m = this.messenger
-    const me = m.identity
-    let mine = false
-    for (const member of await members(this.base)) {
-      if (member.key === me) {
-        mine = true
-      } else {
-        this.peer = member.key
-        this.peerJoined = member.devices > 0
-      }
-    }
-    this.member = mine
-
-    const list = await devices(this.base)
-    const record = list.find((d) => d.key === hex(this.base.local.key)) || null
-    this.revoked = record !== null && record.revoked ? (record.fixed ? 'done' : 'pending') : null
-    m.calls.recheck(this, list)
-
-    // Устройство входит само, как только видит свою личность в списке участников.
-    // Раньше нельзя: запись входа встала бы в порядке до записи об участнике и была бы отвергнута.
-    // Отозванное устройство в чаты больше не входит
-    const retry = Date.now() - this.joinAt >= JOIN_RETRY
-    if (mine && record === null && !this.base.writable && m.revoked === null && retry) {
-      this.joinAt = Date.now()
-      await join(this.base, m.device)
-    }
-
-    // Как собеседник называет себя
-    const theirs = this.peer === null ? null : await readOne(this.base, 'profile/' + this.peer)
-    this.peerName = theirs === null ? '' : theirs.value.name
-
-    // Своё имя человек задаёт в личной базе, а в чат его дописывает любое его устройство, принятое в чат.
-    // Дописывает, только если имя в личной базе новее, чем в чате: устройство, давно не бывшее на связи
-    // со своими, свежее имя старым не затрёт
-    const named = m.snapshot === null ? null : m.snapshot.profile
-    if (named !== null && record !== null && !record.revoked && this.base.writable && m.revoked === null) {
-      const here = await readOne(this.base, 'profile/' + me)
-      const behind = here === null ? named.name !== '' : nameNewer(named, here.value)
-      const mark = named.ts + ':' + named.name
-      // Одну и ту же запись второй раз не пишем, даже если база её не приняла
-      if (behind && this.published !== mark) {
-        this.published = mark
-        await this.base.append(ops.profile(named.name, named.ts))
-      }
-    }
-
-    const shown = [this.peer, this.peerJoined, this.state, this.peerName].join('|')
-    if (shown !== this.shown) {
-      this.shown = shown
-      m.emit('chats')
-    }
-
-    // Состав своих устройств в чате изменился: это видно на экране «Мои устройства»,
-    // и по этому же поводу личная база может дописать в чат отзыв
-    const own = list
-      .filter((d) => d.identity === me)
-      .map((d) => d.key + (d.revoked ? 'r' : 'a') + (d.fixed ? 'f' : 'u'))
-      .join(',')
-    if (own !== this.own) {
-      this.own = own
-      m.emit('devices')
-      m.reconcile().catch(() => {})
-    }
-  }
-
-  // Проходит по сообщениям, картинки которых ещё не скачаны. Что уже лежит на диске, отмечает сразу;
-  // остальное ставит на загрузку и отмечает, когда она кончится. Вызовы идут по очереди
-  syncPictures() {
-    if (this.picturesRun !== null) {
-      this.picturesAgain = true
-      return this.picturesRun
-    }
-    this.picturesRun = this._picturesLoop().finally(() => {
-      this.picturesRun = null
-    })
-    return this.picturesRun
-  }
-
-  async _picturesLoop() {
-    do {
-      this.picturesAgain = false
-      if (this.closed) return
-      let settled = 0
-      for (const { pos, image } of await this.feed.wanted()) {
-        if (this.closed) return
-        if (this.fetching.has(pos)) continue
-        const local = await this.pictures.load(image)
-        if (local.state !== 'missing') {
-          await this.feed.settle(pos, local.state)
-          settled++
-          continue
-        }
-        // Загрузка идёт в фоне и может ждать долго: пока в сети нет никого, у кого картинка есть
-        this.fetching.add(pos)
-        this.pictures
-          .fetch(image)
-          .then(async (result) => {
-            this.fetching.delete(pos)
-            // null — чат закрыли; missing — загрузку прервали, следующий проход начнёт её заново
-            if (result === null || result.state === 'missing' || this.closed) return
-            await this.feed.settle(pos, result.state)
-            this._pictureChanged()
-          })
-          .catch(() => this.fetching.delete(pos))
-      }
-      if (settled > 0) this._pictureChanged()
-    } while (this.picturesAgain)
-  }
-
-  // Картинка скачалась (или оказалась негодной): окну пора перечитать ленту
-  _pictureChanged() {
-    this.messenger.emit('feed', { id: this.id, added: 0, removed: 0, fixed: 0, pictures: 1 })
-  }
-
-  // ready     можно писать
-  // joining   наша личность в списке есть, устройство входит
-  // waiting   данных чата ещё нет: создатель чата не появлялся в сети
-  // revoked   это устройство в чате отозвано
-  get state() {
-    if (this.revoked !== null) return 'revoked'
-    if (this.base.writable) return 'ready'
-    return this.member ? 'joining' : 'waiting'
-  }
-
-  get invite() {
-    return encodeInvite({ key: this.base.key, encryptionKey: unhex(this.record.encryptionKey) })
-  }
-
-  get address() {
-    return this.peer === null ? null : encodeAddress(unhex(this.peer))
-  }
-
-  async info() {
-    const [last] = await this.feed.read({ limit: 1 })
-    return {
-      id: this.id,
-      peer: this.address,
-      // Имена собеседника: как он называет себя сам и как его подписал владелец устройства.
-      // Пустая строка — такого имени нет. Подпись главнее: её выбрал сам человек
-      peerName: this.peerName,
-      contactName: this.messenger._contactName(this.peer),
-      peerJoined: this.peerJoined,
-      state: this.state,
-      createdAt: this.record.createdAt,
-      size: this.feed.size,
-      // Сколько чужих сообщений человек на этом устройстве ещё не видел (не больше UNREAD_LIMIT).
-      // У чата, пришедшего с другого своего устройства, прежняя переписка не считается
-      unread: await this.feed.unread(this.messenger.identity, { history: this.record.adopted !== true }),
-      last: last
-        ? {
-            text: last.text,
-            image: last.image !== undefined, // в сообщении картинка; текст тогда — подпись, он может быть пустым
-            ts: last.ts,
-            at: last.at,
-            history: last.history === true,
-            mine: last.identity === this.messenger.identity
-          }
-        : null
-    }
-  }
-
-  async close() {
-    this.closed = true
-    if (this.running !== null) await this.running.catch(() => {})
-    if (this.picturesRun !== null) await this.picturesRun.catch(() => {})
-    if (this.feed !== null) await this.feed.close().catch(() => {})
-    if (this.pictures !== null) await this.pictures.close().catch(() => {})
-    if (this.base !== null) await this.base.close().catch(() => {})
-  }
-}
 
 class Messenger extends EventEmitter {
   // storage        папка данных этого устройства
@@ -309,6 +60,7 @@ class Messenger extends EventEmitter {
   // silentAfter    через сколько миллисекунд молчания своё устройство считается заброшенным
   // now            часы для отметок «я в сети»; проверки подставляют свои
   // call           пределы ожидания в звонке (core/calls.js): { ringTime, ringGrace }, мс
+  // rekeyWait      сколько ждать смены ключа чата другим своим устройством, мс; проверки сокращают
   // update         что работает сейчас и откуда брать новое (core/updates.js): { key, root, version, electron, bad };
   //                null — приложение запущено не из сборки, и обновлять нечего
   constructor({
@@ -321,6 +73,7 @@ class Messenger extends EventEmitter {
     silentAfter = SILENT_AFTER,
     now = Date.now,
     call = {},
+    rekeyWait = REKEY_WAIT,
     update = null
   }) {
     super()
@@ -350,6 +103,22 @@ class Messenger extends EventEmitter {
     this.wakeup = null
     this.keyring = new Keyring(this) // личная база: какая из них нынешняя и смена её ключа
     this.chats = new Map()
+    // Чья база: ключ базы -> чат. Занимают её до открытия. Журнал устройства в базе Autobase держит под
+    // единоличным замком, и второе открытие той же базы не отказывает, а ждёт первого без конца
+    this.owners = new Map()
+    this.united = new Map() // чаты, слитые с другими за этот запуск: прежний id -> нынешний
+    this.rekeyWait = rekeyWait
+    this.rekeys = Promise.resolve() // ключи чатов меняются по одному
+    // Канал к устройствам собеседников: по нему отдают ключи чатов. Кто из них чей собеседник, видно
+    // не сразу (чат мог ещё не открыться), поэтому представиться может любой, а отбирает review в чате
+    this.handover = new Handover({
+      protocol: 'kot/chats',
+      device: this.device,
+      accept: (identity) => identity !== this.identity,
+      keys: () => [...this.chats.values()].flatMap((chat) => [...chat.parts.keys()]),
+      onmeet: (link) => this._met(link),
+      onmessage: (link, message) => this._offered(link, message)
+    })
     this.calls = new Calls(this, call) // звонки: состояние и обмен с собеседником
     this.updateOptions = update
     this.updates = null
@@ -359,10 +128,10 @@ class Messenger extends EventEmitter {
     this.snapshot = null // последнее прочитанное содержимое личной базы
     this.quietUntil = null // до этого времени о молчащих устройствах не напоминаем
     this.joinAt = 0
-    this.revokeTried = new Map()
     this.signature = ''
     this.nameMark = null // своё имя, каким оно было в личной базе на прошлом проходе
     this.contactsMark = '[]' // подписи собеседников на прошлом проходе
+    this.trustMark = null // кто отозван и чьи ключи он знает, на прошлом проходе
 
     this.loaded = false // открыты ли личная база и все чаты с диска
     this.running = null
@@ -395,6 +164,7 @@ class Messenger extends EventEmitter {
       this.wakeup.addStream(stream)
       this.calls.addConnection(connection)
       this.keyring.handover.addConnection(connection)
+      this.handover.addConnection(connection)
       this.emit('peers', this.peers())
       connection.on('close', () => {
         this.links.delete(connection)
@@ -404,17 +174,21 @@ class Messenger extends EventEmitter {
 
     await this.keyring.open(this.paired)
 
-    for (const { value } of await this.db.range({ gte: 'chat/', lt: 'chat0' })) {
-      const chat = new Chat(this, value)
+    const saved = (await this.db.range({ gte: 'chat/', lt: 'chat0' })).map(({ value }) => new Chat(this, value))
+    // Одна база может числиться за двумя чатами: так выходит после возврата на прежнюю сборку. Достаётся она тому,
+    // у кого первая, а чаты сводит unite
+    for (const chat of saved) this.claim(chat.record.key, chat)
+    for (const chat of saved) {
       await chat.open()
       this.chats.set(chat.id, chat)
-      this.calls.addChat(chat)
+      this.announce(chat)
     }
 
     // Сводить устройство с личной базой можно, только когда открыты все чаты с диска:
     // иначе чат, который ещё не успел открыться, был бы принят за новый и открыт второй раз
     this.loaded = true
     await this.reconcile()
+    await this.unite()
     this.timer = setInterval(() => this.reconcile().catch(() => {}), this.tick)
 
     if (this.updateOptions !== null) {
@@ -524,25 +298,30 @@ class Messenger extends EventEmitter {
       if (!snap.names.has(mine)) await acc.append(account.ops.name(this.deviceName))
       if (seen === null || now - seen >= this.seenInterval) await acc.append(account.ops.seen(now))
 
-      // 5. Чаты этого устройства, которых в личной базе ещё нет
+      // 5. Базы чатов этого устройства, которых в личной базе ещё нет: после смены ключа у чата их несколько
       const known = new Set(snap.chats.map((c) => c.key))
       for (const chat of this.chats.values()) {
-        const { key, encryptionKey, createdAt } = chat.record
-        if (key === null || known.has(key)) continue
-        known.add(key)
-        await acc.append(account.ops.chat({ key: unhex(key), encryptionKey: unhex(encryptionKey), createdAt }))
+        const createdAt = this._createdAt(chat, snap)
+        for (const { key, encryptionKey } of chat.attached) {
+          if (known.has(key)) continue
+          known.add(key)
+          await acc.append(account.ops.chat({ key: unhex(key), encryptionKey: unhex(encryptionKey), createdAt }))
+        }
       }
     }
 
     if (active) {
       // 6. Чаты из личной базы, которых нет на этом устройстве: открываем и входим по справке
       for (const record of snap.chats) {
-        if (this._byKey(record.key) === null) await this._exclusive(() => this._adopt(record))
+        if (!this.owners.has(record.key)) await this._exclusive(() => this._adopt(record, snap))
       }
+    }
 
-      // 7. Отзыв устройства дописывается в каждый чат, где оно числится
-      const gone = account.goneOf(snap)
-      if (gone.size > 0) await this._revokeInChats(gone)
+    // 7. Изменилось, кто отозван и какие ключи он знает: каждый чат дописывает в себя отзыв и меняет свой ключ
+    const trustMark = JSON.stringify([[...account.goneOf(snap).keys()], [...account.knownOf(snap)], snap.chats.map((c) => [c.key, c.by, c.leaked])])
+    if (trustMark !== this.trustMark) {
+      this.trustMark = trustMark
+      for (const chat of this.chats.values()) chat.refresh().catch(() => {})
     }
 
     // 8. Изменилось ли то, что показывает экран «Мои устройства»
@@ -601,23 +380,6 @@ class Messenger extends EventEmitter {
     }
   }
 
-  async _revokeInChats(gone) {
-    for (const chat of this.chats.values()) {
-      if (!chat.base.writable) continue
-      const list = await devices(chat.base)
-      const state = list.map((d) => d.key + (d.revoked ? 'r' : 'a') + (d.fixed ? 'f' : 'u')).join(',')
-      for (const d of list) {
-        if (d.revoked || d.identity !== this.identity || !gone.has(d.device)) continue
-        // База может отзыв не принять: последнее голосующее устройство убрать нельзя.
-        // Тогда повторяем, только когда состав устройств чата изменится
-        const tried = chat.id + ':' + d.key
-        if (this.revokeTried.get(tried) === state) continue
-        this.revokeTried.set(tried, state)
-        await chat.base.append(ops.revoke(unhex(d.key)))
-      }
-    }
-  }
-
   // Действия, меняющие список чатов, идут по одному: иначе один и тот же чат,
   // пришедший сразу и по приглашению, и из личной базы, открылся бы дважды
   _exclusive(fn) {
@@ -626,26 +388,147 @@ class Messenger extends EventEmitter {
     return run
   }
 
-  _byKey(key) {
-    for (const chat of this.chats.values()) {
-      if (chat.record.key === key) return chat
-    }
-    return null
+  // Занимает базу за чатом. false — она уже у другого
+  claim(key, chat) {
+    const owner = this.owners.get(key)
+    if (owner === undefined) this.owners.set(key, chat)
+    return owner === undefined || owner === chat
   }
 
-  // Чат, о котором устройство узнало из личной базы
-  async _adopt(record) {
-    if (this.closed || this._byKey(record.key) !== null) return
-    const chat = new Chat(this, {
-      id: hex(crypto.randomBytes(8)),
-      key: record.key,
-      encryptionKey: record.encryptionKey,
-      createdAt: record.createdAt,
-      // Чат уже был у человека на другом устройстве: прежнюю переписку он читал там
-      adopted: true
-    })
+  free(key, chat) {
+    if (this.owners.get(key) === chat) this.owners.delete(key)
+  }
+
+  // Открытый чат, у которого есть база с таким ключом
+  _byKey(key) {
+    const chat = this.owners.get(key)
+    return chat !== undefined && this.chats.has(chat.id) && chat.parts.has(key) ? chat : null
+  }
+
+  // База чата, о которой устройство узнало из личной базы. Это или новый чат, или прежний со сменившимся
+  // ключом: у всех баз одного чата в личной базе стоит одно и то же createdAt. Это только подсказка,
+  // а проверяет её сам чат (_settle в core/conversation.js)
+  async _adopt(record, snap) {
+    if (this.closed || this.owners.has(record.key)) return
+    for (const chat of this.chats.values()) {
+      if (chat.unfit.has(record.key) || this._createdAt(chat, snap) !== record.createdAt) continue
+      return chat.consider(record, { own: true })
+    }
+    await this._adoptNew(record)
+  }
+
+  async _adoptNew({ key, encryptionKey, createdAt }) {
+    // adopted: чат уже был у человека на другом устройстве, и прежнюю переписку он читал там
+    const record = { id: hex(crypto.randomBytes(8)), key, encryptionKey, createdAt, adopted: true }
+    const chat = new Chat(this, record, { fresh: true })
     await chat.open()
     await this._save(chat)
+  }
+
+  // Когда создан чат, по личной базе; если её записи о нём ещё нет — по этому устройству
+  _createdAt(chat, snap) {
+    const record = snap.chats.find((c) => chat.parts.has(c.key))
+    return record === undefined ? chat.record.createdAt : record.createdAt
+  }
+
+  // ------------------------------------------------------------------ смена ключа чатов
+
+  // У чата появилась база: по ней нужны каналы, а остальные свои устройства узнают о ней из личной базы
+  announce(chat) {
+    if (!this.chats.has(chat.id)) return // чат ещё открывается, см. _save
+    this.calls.addChat(chat)
+    this.handover.refresh()
+    this.reconcile().catch(() => {})
+  }
+
+  // Кто из отозванных знает ключ базы по записям личной базы
+  leakedKey(key) {
+    const record = this._record(key)
+    return record === undefined ? [] : record.leaked || []
+  }
+
+  // Какое устройство записало базу чата в нынешнюю личную базу
+  recordedBy(key) {
+    const record = this._record(key)
+    return record === undefined ? null : record.by
+  }
+
+  _record(key) {
+    return this.snapshot === null ? undefined : this.snapshot.chats.find((c) => c.key === key)
+  }
+
+  // Меняет ключ чата сам, без человека
+  rekeyInTurn(chat) {
+    this.rekeys = this.rekeys.then(() => chat.rekey()).catch((err) => {
+      if (!this.closed) this.emit('warning', 'смена ключа чата ' + chat.id + ': ' + err.message)
+    })
+    return this.rekeys
+  }
+
+  // Меняет ключ чата по просьбе человека: например, приглашение попало к постороннему
+  async rekeyChat(id) {
+    const chat = this._chat(id)
+    this.refuse(chat)
+    await chat.rekey({ manual: true })
+  }
+
+  _met(link) {
+    const chat = this._byKey(link.key)
+    if (chat !== null) chat.review()
+  }
+
+  _offered(link, message) {
+    if (message.type !== 'keys' || !Array.isArray(message.bases)) return
+    link.offer = message.bases
+      .slice(0, MAX_OFFER)
+      .filter((b) => b && isKey(b.key) && isKey(b.encryptionKey))
+      .map(({ key, encryptionKey }) => ({ key, encryptionKey }))
+    this._met(link)
+  }
+
+  // Предложенная база оказалась отдельным чатом
+  separate(chat, part) {
+    return this._exclusive(async () => {
+      if (this.closed || !(await chat.release(part))) return
+      const { key, encryptionKey } = part
+      const record = this._record(key)
+      await this._adoptNew({ key, encryptionKey, createdAt: record === undefined ? Date.now() : record.createdAt })
+    })
+  }
+
+  // Сводит вместе чаты, которые на самом деле один: прежняя сборка, получив приглашение в новую базу чата,
+  // открывала её как отдельный чат. То же бывает, если человек принял такое приглашение сам
+  unite() {
+    return this._exclusive(async () => {
+      for (let pair = this._twins(); pair !== null && !this.closed; pair = this._twins()) {
+        const [older, newer] = pair
+        this.calls.moveChat(newer, older)
+        this.chats.delete(newer.id)
+        for (const [id, now] of this.united) if (now === newer.id) this.united.set(id, older.id)
+        this.united.set(newer.id, older.id)
+        await older.absorb(newer)
+        this.announce(older)
+        this.emit('chats')
+      }
+    })
+  }
+
+  // Два чата, которые на самом деле один: у них один и тот же человек и база одного продолжает базу другого.
+  // Если таких чатов больше двух, сперва сводим самые ранние: прочитанное в них ложится в ленту по порядку слияния
+  _twins() {
+    // Сколько баз было до последней базы чата
+    const age = (chat) => Math.max(...chat.attached.map((part) => (part.origin === null ? 0 : part.origin.after.length)), 0)
+    const list = [...this.chats.values()].sort((x, y) => age(x) - age(y))
+    for (const older of list) {
+      for (const newer of list) {
+        if (older === newer) continue
+        // Базу второго этот чат уже считал своей
+        if ([...newer.parts.keys()].some((key) => older.strayed.has(key))) return [older, newer]
+        if (older.peer === null || older.peer !== newer.peer || !older.member || !newer.member) continue
+        if (newer.attached.some((part) => part.origin !== null && part.origin.after.some((key) => older.parts.has(key)))) return [older, newer]
+      }
+    }
+    return null
   }
 
   // ------------------------------------------------------------------ профиль и устройства
@@ -674,30 +557,27 @@ class Messenger extends EventEmitter {
 
   // Устройства этой личности для экрана «Мои устройства».
   // У каждого: имя, когда отмечалось в сети, молчит ли давно, и состояние в личной базе
-  // и в каждом чате (см. deviceState в core/base.js). Отзыв подтверждается в каждой базе
-  // отдельно, большинством её устройств, поэтому и состояние у каждой своё.
-  //   account  состояние в личной базе. Отзыв в ней подтверждать некому и незачем: у отозванного
-  //            устройства нет её нового ключа. waiting — ключ сменился, а устройство нового ещё не получило
-  //   revoke   null — устройство не отзывали; 'pending' — отзыв где-то ещё не подтверждён
-  //            и устройство там может писать; 'done' — подтверждён везде
+  // и в каждом чате (см. stateOf в core/conversation.js). При отзыве ключ меняется у личной базы сразу,
+  // а у каждого чата в своё время, поэтому и состояние у каждого своё.
+  //   account  состояние в личной базе. waiting — ключ сменился, а устройство нового ещё не получило
+  //   revoke   null — устройство не отзывали; 'pending' — новое в каком-то из чатов оно ещё может прочесть:
+  //            ключ там не сменён или собеседник нового ещё не получил; 'done' — не может нигде
   //   via      через кого подключено: ключи устройств от первого до того, что выдало справку;
   //            null — неизвестно. При отзыве окно спрашивает о тех, кого подключило отзываемое
   async listDevices() {
     const now = this.now()
     const snap = await this._readAccount()
     const silent = new Set(this._silent(snap, now))
-    const lists = []
-    for (const chat of this.chats.values()) lists.push({ chat, list: await devices(chat.base) })
 
     const out = []
     for (const [device, { chain }] of snap.own) {
       const here = device === this.deviceKey && this.keyring.told ? 'revoked' : stateOf(snap, device)
-      const chats = lists.map(({ chat, list }) => ({
+      const chats = [...this.chats.values()].map((chat) => ({
         id: chat.id,
         peer: chat.address,
         // Имя собеседника: подпись, а без неё — как он называет себя; пусто — имени нет
         name: this._contactName(chat.peer) || chat.peerName,
-        state: deviceState(list, device)
+        state: chat.stateOf(device)
       }))
       let revoke = null
       if (here === 'revoking' || here === 'revoked') {
@@ -737,13 +617,13 @@ class Messenger extends EventEmitter {
     // Меняли ли ключ базы, видно только из неё самой, а сказать об этом новому устройству нужно (core/codec.js)
     if (this.snapshot === null || !this.snapshot.ready) throw new Error('Списка ваших устройств здесь ещё нет: подключить другое устройство пока нельзя')
     const { key, encryptionKey } = this.keyring.record
-    const renewed = this.snapshot.version === account.RENEWED
+    const renewed = this.snapshot.version !== 1
     return attestPairing(this.device, request, { key: unhex(key), encryptionKey: unhex(encryptionKey), renewed })
   }
 
   // Отзывает другое своё устройство. Личная база меняется на новую, ключа которой у него нет
-  // (core/keyring.js), а в каждый чат дописывается отзыв.
-  // Подтверждения в чатах этот вызов не ждёт: за ним следят по listDevices.
+  // (core/keyring.js), в каждый чат дописывается отзыв, а ключи чатов меняются следом, по одному.
+  // Этого вызов не ждёт: за чатами следят по listDevices.
   //
   // Устройства, которые подключило отзываемое, тоже под вопросом: вор мог подключить им своё. Кто из них свой,
   // знает только человек:
@@ -764,6 +644,11 @@ class Messenger extends EventEmitter {
       await this.keyring.revoke(snap, [device, ...asked.filter((key) => !own.includes(key))])
     })
     await this.reconcile()
+    await this._refreshChats()
+  }
+
+  _refreshChats() {
+    return Promise.all([...this.chats.values()].map((chat) => chat.refresh().catch(() => {})))
   }
 
   async renameDevice(name) {
@@ -806,8 +691,8 @@ class Messenger extends EventEmitter {
       // Прежнее имя могло прийти и через чат, от своего устройства, с которым это давно не было на связи:
       // новая запись должна быть позже всего, что это устройство видело
       let latest = old === null ? 0 : old.value.ts
-      for (const chat of this.chats.values()) {
-        const here = await readOne(chat.base, 'profile/' + this.identity)
+      for (const { base } of [...this.chats.values()].flatMap((chat) => chat.attached)) {
+        const here = await readOne(base, 'profile/' + this.identity)
         if (here !== null && here.value.ts > latest) latest = here.value.ts
       }
       await acc.append(account.ops.profile(clean, this._nameTime(latest)))
@@ -816,7 +701,7 @@ class Messenger extends EventEmitter {
     if (!written) return
     await this.reconcile()
     // К возврату имя уже дописано в чаты, куда это устройство может писать
-    await Promise.all([...this.chats.values()].map((chat) => chat.refresh().catch(() => {})))
+    await this._refreshChats()
   }
 
   // Подпись собеседника по его адресу. Лежит в личной базе: её видят только свои устройства,
@@ -856,17 +741,9 @@ class Messenger extends EventEmitter {
         if (chat.peer === hex(peer)) return { id: chat.id, invite: chat.invite, existing: true }
       }
 
-      const chat = new Chat(this, {
-        id: hex(crypto.randomBytes(8)),
-        key: null,
-        encryptionKey: hex(crypto.randomBytes(32)),
-        createdAt: Date.now()
-      })
-      await chat.open()
-      await chat.base.append(ops.init(chat.base, this.device))
-      await chat.base.append(ops.addMember(peer))
-      chat.record.key = hex(chat.base.key)
-
+      const record = { id: hex(crypto.randomBytes(8)), key: null, encryptionKey: hex(crypto.randomBytes(32)), createdAt: Date.now() }
+      const chat = new Chat(this, record, { fresh: true })
+      await chat.open(peer)
       await this._save(chat)
       return { id: chat.id, invite: chat.invite, existing: false }
     })
@@ -878,15 +755,11 @@ class Messenger extends EventEmitter {
     return this._exclusive(async () => {
       const { key, encryptionKey } = decodeInvite(invite)
       if (this.revoked !== null) throw new Error('Это устройство отозвано: входить в чаты с него нельзя')
-      const existing = this._byKey(hex(key))
-      if (existing !== null) return { id: existing.id, existing: true }
+      const existing = this.owners.get(hex(key))
+      if (existing !== undefined) return { id: existing.id, existing: true }
 
-      const chat = new Chat(this, {
-        id: hex(crypto.randomBytes(8)),
-        key: hex(key),
-        encryptionKey: hex(encryptionKey),
-        createdAt: Date.now()
-      })
+      const record = { id: hex(crypto.randomBytes(8)), key: hex(key), encryptionKey: hex(encryptionKey), createdAt: Date.now() }
+      const chat = new Chat(this, record, { fresh: true })
       await chat.open()
       await this._save(chat)
       return { id: chat.id, existing: false }
@@ -896,15 +769,13 @@ class Messenger extends EventEmitter {
   async _save(chat) {
     await this._put('chat/' + chat.id, chat.record)
     this.chats.set(chat.id, chat)
-    this.calls.addChat(chat)
+    this.announce(chat)
     await chat.refresh()
     this.emit('chats')
-    // Остальные устройства человека узнают о чате из личной базы
-    this.reconcile().catch(() => {})
   }
 
   _chat(id) {
-    const chat = this.chats.get(id)
+    const chat = this.chats.get(this.united.get(id) || id)
     if (!chat) throw new Error('Такого чата нет')
     return chat
   }
@@ -913,12 +784,12 @@ class Messenger extends EventEmitter {
     return this._chat(id).invite
   }
 
-  // Может ли это устройство сейчас писать в чат; если нет — ошибка с объяснением
-  _writable(chat) {
+  // Принято ли это устройство в чат; если нет — ошибка с объяснением
+  refuse(chat) {
     if (this.revoked !== null || chat.revoked !== null) {
       throw new Error('Это устройство отозвано: писать с него нельзя')
     }
-    if (!chat.base.writable) {
+    if (!chat.accepted) {
       throw new Error('Вы ещё не вошли в этот чат. Вход завершится, когда создатель чата появится в сети')
     }
   }
@@ -928,10 +799,8 @@ class Messenger extends EventEmitter {
     const clean = String(text || '').trim()
     if (clean.length === 0) throw new Error('Пустое сообщение')
     if (clean.length > MAX_TEXT) throw new Error('Сообщение длиннее ' + MAX_TEXT + ' знаков')
-    this._writable(chat)
-    await chat.base.append(ops.msg(clean))
-    // К возврату сообщение уже стоит в ленте: окну не нужно гадать, когда её перечитывать
-    await chat.feed.update()
+    this.refuse(chat)
+    await chat.send(clean, Date.now())
   }
 
   // Отправляет картинку. Её байты уходят в журнал картинок этого устройства (core/pictures.js),
@@ -953,14 +822,14 @@ class Messenger extends EventEmitter {
     for (const side of [width, height]) {
       if (!Number.isSafeInteger(side) || side < 1 || side > MAX_IMAGE_SIDE) throw new Error('Неверные размеры картинки')
     }
-    this._writable(chat)
+    this.refuse(chat)
 
-    const place = await chat.pictures.put(bytes)
-    const image = imageRef({ ...place, mime, width, height })
-    if (image === null) throw new Error('Картинку не удалось записать')
-    await chat.base.append(ops.msg(clean, Date.now(), image))
+    await chat.send(clean, Date.now(), async (pictures) => {
+      const image = imageRef({ ...(await pictures.put(bytes)), mime, width, height })
+      if (image === null) throw new Error('Картинку не удалось записать')
+      return image
+    })
     // К возврату сообщение стоит в ленте, а картинка в нём отмечена как лежащая на диске
-    await chat.feed.update()
     await chat.syncPictures()
   }
 
@@ -970,7 +839,7 @@ class Messenger extends EventEmitter {
     const chat = this._chat(id)
     const entry = await chat.feed.entry(pos)
     if (entry === null || entry.image === undefined) throw new Error('В этом сообщении нет картинки')
-    const local = await chat.pictures.load(entry.image)
+    const local = await chat.partOf(entry.base).pictures.load(entry.image)
     return local.state === 'ready' ? { mime: entry.image.mime, bytes: local.bytes } : null
   }
 
@@ -995,7 +864,7 @@ class Messenger extends EventEmitter {
         at: m.at,
         history: m.history === true,
         late: m.late,
-        fixed: m.fixed
+        fixed: chat.fixed(m)
       }))
     }
   }
@@ -1017,6 +886,7 @@ class Messenger extends EventEmitter {
     if (this.timer !== null) clearInterval(this.timer)
     if (this.updates !== null) await this.updates.close()
     await this.calls.close()
+    this.handover.close()
     await this.queue
     if (this.running !== null) await this.running.catch(() => {})
     for (const chat of this.chats.values()) await chat.close()

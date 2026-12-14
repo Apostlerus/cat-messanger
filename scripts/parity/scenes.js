@@ -32,7 +32,11 @@ const PAIR_RESPONSE = 'res1' + 'bq6nd1e8p5t3zwx7c4hkm9gsu3a5i7o1rfy4j8w6e3t5z7nb
 
 const last = (text, ts, mine, image = false) => ({ text, image, ts, at: ts, history: false, mine })
 
-const chats = () => [
+// formerly и дальше — про смену ключа чата: ключ первый, у обоих один
+const chats = () =>
+  listed().map((chat) => ({ formerly: [], changedAt: null, moving: false, peerBehind: false, ...chat }))
+
+const listed = () => [
   { id: 'c1', peer: ALICE, peerName: 'Алиса', contactName: '', peerJoined: true, state: 'ready', createdAt: NOON - 30 * DAY, size: 18, unread: 0, last: last('до встречи', NOON - 5 * MIN, true) },
   {
     id: 'c2', peer: BORIS, peerName: 'Борис', contactName: 'Боря (работа)', peerJoined: true, state: 'ready', createdAt: NOON - 29 * DAY, size: 130, unread: 3,
@@ -254,6 +258,9 @@ const withStickers = (s) => {
 const stickers = [openChat(0), click('emoji-button'), click('sticker-tab')]
 // Рисунки страница грузит сама; снимок делаем, когда открылись все
 const drawn = `await Promise.all([...document.querySelectorAll('img')].map((img) => img.decode().catch(() => {})))`
+
+// Ключ чата с Алисой сменили сегодня в 11:30
+const keys = (change) => (s) => Object.assign(s.chats[0], { changedAt: NOON - 30 * MIN, ...change })
 
 const SCENES = [
   { name: 'setup-choose', state: (s) => (s.setup = { stage: 'choose' }) },
@@ -554,7 +561,23 @@ const SCENES = [
   { name: 'sticker-feed-dark', state: withStickers, steps: [...dark, openChat(0), drawn] },
   { name: 'sticker-feed-top', state: withStickers, steps: [openChat(0), drawn, feedTop] },
   { name: 'sticker-sent', steps: [...stickers, type('composer-input', 'недописанное'), click('sticker-item', 8)] },
-  { name: 'sticker-send-error', state: (s) => (s.fail['msg.send'] = 'Сообщение не отправлено: устройство отозвано'), steps: [...stickers, click('sticker-item', 8)] }
+  { name: 'sticker-send-error', state: (s) => (s.fail['msg.send'] = 'Сообщение не отправлено: устройство отозвано'), steps: [...stickers, click('sticker-item', 8)] },
+  // Ключ чата: сведения о собеседнике и полоса над лентой. Полоса появляется не сразу (KeyNotice), её ждём
+  { name: 'key-confirm', steps: [openChat(0), click('chat-info'), click('chat-key-change')] },
+  { name: 'key-confirm-dark', steps: [...dark, openChat(0), click('chat-info'), click('chat-key-change')] },
+  { name: 'key-confirm-min-size', size: [720, 480], steps: [openChat(0), click('chat-info'), click('chat-key-change')] },
+  { name: 'key-confirm-not-joined', state: (s) => Object.assign(s.chats[0], { peerJoined: false, last: null, size: 0 }) && (s.feeds.c1 = []), steps: [openChat(0), click('chat-info'), click('chat-key-change')] },
+  { name: 'key-changed', state: keys({}), steps: [openChat(0), click('chat-info')] },
+  { name: 'key-request', steps: [openChat(0), click('chat-info'), click('chat-key-change'), click('chat-key-confirm')] },
+  { name: 'key-refused', state: (s) => (s.fail['chats.rekey'] = 'Ключ чата уже сменился, а новая переписка ещё не получена. Повторите, когда собеседник появится в сети'), steps: [openChat(0), click('chat-info'), click('chat-key-change'), click('chat-key-confirm'), `await t.wait('chat-key-error')`] },
+  { name: 'key-busy', state: (s) => (s.slow['chats.rekey'] = true), steps: [openChat(0), click('chat-info'), click('chat-key-change'), click('chat-key-confirm')] },
+  { name: 'key-peer-behind', state: keys({ peerBehind: true }), steps: [openChat(0), `await t.wait('key-notice')`] },
+  { name: 'key-peer-behind-dark', state: keys({ peerBehind: true }), steps: [...dark, openChat(0), `await t.wait('key-notice')`] },
+  { name: 'key-peer-behind-min-size', size: [720, 480], state: keys({ peerBehind: true }), steps: [openChat(0), `await t.wait('key-notice')`] },
+  { name: 'key-peer-behind-contact', state: keys({ peerBehind: true }), steps: [openChat(0), click('chat-info')] },
+  { name: 'key-moving', state: keys({ moving: true, changedAt: null }), steps: [openChat(0), `await t.wait('key-notice')`] },
+  { name: 'key-moving-contact', state: keys({ moving: true, changedAt: null }), steps: [openChat(0), click('chat-info')] },
+  { name: 'key-device-behind', state: (s) => (s.devices.devices[1].chats = deviceChats('active', 'waiting')), steps: [menu, click('devices-button')] }
 ]
 
 module.exports = { SCENES, base }

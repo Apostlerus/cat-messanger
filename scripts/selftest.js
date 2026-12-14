@@ -1380,6 +1380,38 @@ async function main() {
     report.check('обратное переключение возвращает прежнюю тему', (await themeOf(a)) === themeBefore)
 
     // ---------------------------------------------------------------
+    report.step('8д1. Ключ чата: кнопка «Сменить ключ»')
+    await a.clickSel(chatItem(profileB.address))
+    await b.clickSel(chatItem(profileA.address))
+    const keyState = (app) => app.eval(`(${q('chat-key-state')} || {}).textContent || ''`)
+    // Лента открытого чата рисуется не сразу
+    await a.waitFor(`document.querySelectorAll('[data-testid="message"]').length > 5`, 'лента чата')
+    const beforeKey = (await a.messages()).map((m) => m.text)
+    await a.click('chat-info')
+    report.check('в сведениях о собеседнике сказано, что ключ не менялся', /не менялся/.test(await keyState(a)), await keyState(a))
+    await a.click('chat-key-change')
+    report.check('кнопка сначала спрашивает: ключ ещё прежний', (await a.has('chat-key-confirm')) && /не менялся/.test(await keyState(a)))
+    const shotKey = await a.shot('2-a-chat-key')
+    report.check('снимок окна с вопросом не пустой', shotKey.colors > 8, 'цветов ' + shotKey.colors)
+    await a.click('chat-key-confirm')
+    const keyChanged = await a.waitFor(`/^Сменён сегодня/.test((${q('chat-key-state')} || {}).textContent || '')`, 'ключ сменён', 20000).catch(() => false)
+    report.check('ключ сменён, окно говорит когда', keyChanged === true, await keyState(a))
+    await a.click('dialog-close')
+    await b.click('chat-info')
+    const keyAtPeer = await b.waitFor(`/^Сменён сегодня/.test((${q('chat-key-state')} || {}).textContent || '')`, 'новый ключ у Б', 30000).catch(() => false)
+    report.check('собеседник получил новый ключ сам', keyAtPeer === true, await keyState(b))
+    await b.click('dialog-close')
+    await a.send('Под новым ключом от А')
+    const newKeyToB = await b.waitMessage('Под новым ключом от А')
+    await b.send('Под новым ключом от Б')
+    const newKeyToA = await a.waitMessage('Под новым ключом от Б')
+    const newKeyFixed = await a.waitMessage('Под новым ключом от А', { fixed: true })
+    report.check('сообщения идут в обе стороны, ✓✓ ставятся', newKeyToB !== null && newKeyToA !== null && newKeyFixed !== null)
+    const afterKey = (await a.messages()).map((m) => m.text)
+    report.check('прежняя переписка на месте и в том же порядке', beforeKey.length > 5 && beforeKey.slice(-5).join('|') === afterKey.slice(0, -2).slice(-5).join('|'), beforeKey.slice(-2).join(' / ') + ' … ' + afterKey.slice(-4).join(' / '))
+    report.check('чат в списке один, пояснений о ключе в нём нет', (await a.chats()).filter((chat) => chat.peer === profileB.address).length === 1 && !(await a.has('key-notice')) && !(await b.has('key-notice')))
+
+    // ---------------------------------------------------------------
     report.step('8е. Голосовой звонок')
     const talking = (p) => p !== null && p.stage === 'active' && p.line === 'talking' && /^\d+:\d\d$/.test(p.status)
     const over = (reason) => (p) => p !== null && p.stage === 'ended' && p.reason === reason
@@ -1688,6 +1720,8 @@ async function main() {
     await a.unlock(CODE)
     report.check('компьютер спал два часа: заблокировалось, хотя человек уже вернулся', (await a.idle(3, 2 * 60 * 60)) === true && (await a.waitLocked()))
     await a.unlock(CODE)
+    // Клавиши действуют с того мига, как окно узнало, что код включён: тогда же появляется и кнопка
+    await a.waitFor(`!!${q('lock-button')}`, 'кнопка «Заблокировать»')
     await a.eval(ctrlL)
     report.check('Ctrl+L блокирует и в русской раскладке', await a.waitLocked())
     await a.unlock(CODE)
@@ -2101,27 +2135,47 @@ async function main() {
     await a2.waitPanel((panel) => panel === null, 10000)
 
     // ---------------------------------------------------------------
-    report.step('16. Отзыв при выключенном втором устройстве: записан, в чатах ждёт подтверждения')
+    report.step('16. Отзыв, когда собеседника нет в сети: ключи чатов меняются, отзыв ждёт собеседника')
     await stop(a2)
+    await stop(p)
     await a1.menu('devices-button')
     await a1.clickSel(OTHER + ' [data-testid="device-revoke"]')
     report.check('через второе никого не подключали: вопроса о других устройствах нет', !(await a1.has('revoke-connected')))
     await a1.click('device-revoke-confirm')
     const waiting = await a1
-      .waitDevice((d) => d.revoke === 'pending' && d.chats.includes('revoked'), 'отзыв записан и подтверждён в чате с собеседником')
+      .waitDevice((d) => d.revoke === 'pending' && d.account === 'revoked' && d.chats.includes('revoked'), 'отзыв записан, ключи сменились')
       .catch(() => null)
-    report.check('отзыв показан как процесс: «ждёт подтверждения»', waiting !== null && /ждёт подтверждения/.test(waiting.status), waiting === null ? '' : waiting.revoke)
     report.check(
-      'в списке устройств отозвано сразу; в чатах у каждого своё: с собеседником отозвано, без него ждёт',
-      waiting !== null && waiting.chats.join(',') === 'revoked,revoking' && waiting.account === 'revoked',
+      'в списке устройств отозвано сразу; чат, где собеседника ещё нет, закрыт; чат с собеседником ждёт его',
+      waiting !== null && waiting.chats.join(',') === 'revoked,revoking',
       waiting === null ? '' : 'список: ' + waiting.account + '; чаты: ' + waiting.chats.join(', ')
     )
-    report.check('окно говорит прямо: там, где отзыв не подтверждён, устройство ещё может писать', waiting !== null && /может писать/.test(waiting.status))
-    await sleep(4000)
-    const still = (await a1.devices()).find((d) => !d.current)
-    report.check('без отзываемого устройства большинства в этом чате нет: отзыв так и ждёт', still !== undefined && still.revoke === 'pending' && still.chats.includes('revoking'))
+    report.check('отзыв показан как процесс: «ждёт смены ключа»', waiting !== null && /ждёт смены ключа/.test(waiting.status), waiting === null ? '' : waiting.revoke)
+    report.check('окно говорит прямо: что собеседник напишет прежним ключом, устройство прочтёт', waiting !== null && /прежним ключом, и отозванное устройство такое сообщение прочтёт/.test(waiting.status))
     const shotWaiting = await a1.shot('5-a1-revoke-waiting')
     report.check('снимок окна с ожидающим отзывом не пустой', shotWaiting.colors > 8, 'цветов ' + shotWaiting.colors)
+    await a1.click('dialog-close')
+
+    await a1.clickSel(chatItem(profileP.address))
+    const keyNotice = await a1.waitFor(`(${q('key-notice')} || {}).textContent`, 'пояснение о новом ключе', 15000).catch(() => '')
+    report.check('в чате сказано, что собеседник нового ключа ещё не получил и какая ему нужна версия', /ещё не получил/.test(keyNotice) && /0\.5\.0/.test(keyNotice), keyNotice.slice(0, 80))
+    const shotNotice = await a1.shot('5-a1-key-notice')
+    report.check('снимок чата с пояснением не пустой', shotNotice.colors > 8, 'цветов ' + shotNotice.colors)
+    await a1.send('Первое: уже под новым ключом')
+    const oneTick = await a1.waitMessage('Первое: уже под новым ключом')
+    report.check('писать можно сразу; пока собеседник ключа не получил, стоит одна ✓', oneTick !== null && !oneTick.fixed)
+
+    p = launch('p', silent)
+    await p.ready
+    await p.click('chat-item')
+    const underNew = await p.waitMessage('Первое: уже под новым ключом', {}, 60000)
+    report.check('собеседник вернулся, сам получил новый ключ и сообщение', underNew !== null && !underNew.mine)
+    const thenFixed = await a1.waitMessage('Первое: уже под новым ключом', { fixed: true }, 60000)
+    const noticeGone = await a1.waitFor(`!${q('key-notice')}`, 'пояснение убрано', 15000).catch(() => false)
+    report.check('у первого устройства ✓✓, пояснения больше нет', thenFixed !== null && noticeGone === true)
+    await a1.menu('devices-button')
+    const closed = await a1.waitDevice((d) => d.revoke === 'done', 'отзыв завершён', 30000).catch(() => null)
+    report.check('отзыв завершён: «отозвано» во всех чатах', closed !== null && closed.chats.join(',') === 'revoked,revoked')
     await a1.click('dialog-close')
 
     // ---------------------------------------------------------------
@@ -2143,11 +2197,11 @@ async function main() {
     await p.waitMessage('Собеседник: вижу второе устройство')
     const banner = await a2.waitFor(`(${q('revoked-banner')} || {}).textContent`, 'окно говорит об отзыве', 60000).catch(() => '')
     report.check('встретив собеседника, устройство узнало об отзыве: окно говорит, что оно отозвано', /отозвано/.test(banner), banner.slice(0, 60))
-    const dropped = await a2
-      .waitFor(`![...document.querySelectorAll('[data-testid="message-text"]')].some((el) => el.textContent === 'Второе: пишу, не зная об отзыве')`, 'сообщение убрано из ленты', 40000)
-      .catch(() => false)
-    report.check('его сообщение база отвергла: из его же ленты оно пропало', dropped === true)
     await sleep(3000)
+    // База отзыв закрепить могла и не успеть: первое устройство закрыли сразу. Тогда запись в ней остаётся,
+    // но остальные её не считают, и ✓✓ у неё быть не должно (test/chatkey.js, шаг 16)
+    const leftover = (await a2.messages()).find((m) => m.text === 'Второе: пишу, не зная об отзыве')
+    report.check('у него самого это сообщение пропало или стоит без ✓✓', leftover === undefined || !leftover.fixed, leftover === undefined ? 'пропало' : 'без ✓✓')
     const feedP = (await p.messages()).map((m) => m.text)
     report.check('у собеседника сообщение отозванного устройства не появилось', feedP.length > 0 && !feedP.includes('Второе: пишу, не зная об отзыве'), feedP.join('  /  '))
     const composerOff = await a2.waitFor(`(${q('composer-input')} || {}).disabled === true`, 'поле ввода выключено', 20000).catch(() => false)
@@ -2174,19 +2228,19 @@ async function main() {
     report.check('снимок окна отозванного устройства не пустой', shotRevoked.colors > 8, 'цветов ' + shotRevoked.colors)
 
     // ---------------------------------------------------------------
-    report.step('18. Первое устройство вернулось: отзыв подтверждён везде')
+    report.step('18. Первое устройство вернулось: отзыв так и стоит, чат работает')
     a1 = launch('a1', silent)
     await a1.ready
     await a1.menu('devices-button')
-    const done = await a1.waitDevice((d) => d.revoke === 'done', 'отзыв подтверждён везде', 90000).catch(() => null)
+    const done = await a1.waitDevice((d) => d.revoke === 'done', 'отозвано везде', 90000).catch(() => null)
     report.check(
-      'в окне «Мои устройства» отзыв дошёл до «отозвано»: в списке устройств и в обоих чатах',
+      'в окне «Мои устройства» стоит «отозвано»: в списке устройств и в обоих чатах',
       done !== null && done.account === 'revoked' && done.chats.join(',') === 'revoked,revoked',
       done === null ? JSON.stringify((await a1.devices()).find((d) => !d.current) || null) : ''
     )
     report.check('отозвать его второй раз окно не предлагает', done !== null && !done.canRevoke)
     const shotDone = await a1.shot('5-a1-revoked')
-    report.check('снимок окна с подтверждённым отзывом не пустой', shotDone.colors > 8, 'цветов ' + shotDone.colors)
+    report.check('снимок окна с завершённым отзывом не пустой', shotDone.colors > 8, 'цветов ' + shotDone.colors)
     await a1.click('dialog-close')
     await a1.clickSel(chatItem(profileP.address))
     await a1.send('Первое: второе устройство отозвано')

@@ -36,5 +36,15 @@ export function chatStatus(chat: ChatInfo): string {
   if (chat.state === 'waiting') return 'ждём данные чата: нужен в сети тот, у кого чат уже есть'
   if (chat.state === 'joining') return 'входим в чат…'
   if (!chat.peerJoined) return 'собеседник ещё не вошёл'
+  if (chat.moving) return 'ключ сменился, ждём новую переписку'
+  if (chat.peerBehind) return 'собеседник ещё не получил новый ключ'
   return 'чат на двоих, шифруется'
+}
+
+// Ключ чата словами: когда менялся и у всех ли новый
+export function chatKeyState(chat: ChatInfo): string {
+  if (chat.moving) return 'Сменился, но новая переписка сюда ещё не пришла: для этого в сети нужен собеседник или другое ваше устройство.'
+  if (chat.changedAt === null) return 'Им зашифрована переписка. С создания чата не менялся.'
+  const when = 'Сменён ' + formatDay(chat.changedAt) + ' в ' + formatTime(chat.changedAt) + '.'
+  return chat.peerBehind ? when + ' Собеседник новый ключ ещё не получил: получит сам, когда вы оба окажетесь в сети.' : when
 }

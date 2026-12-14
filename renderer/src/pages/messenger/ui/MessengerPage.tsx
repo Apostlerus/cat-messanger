@@ -50,7 +50,8 @@ export function MessengerPage({ info }: { info: AppInfo }) {
     setDialog(name)
   }
 
-  const active = chats.find((chat) => chat.id === activeId) ?? null
+  // Открытый чат мог оказаться тем же, что и другой: ядро свело их, и остался второй
+  const active = chats.find((chat) => chat.id === activeId || (activeId !== null && chat.formerly.includes(activeId))) ?? null
   // Свои устройства, которые давно молчат и ещё не отозваны: о них напоминаем
   const silent = silentDevices(devices)
   const revoked = profile !== null && profile.revoked !== null
@@ -63,7 +64,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
       <Sidebar
         profile={profile}
         chats={chats}
-        activeId={activeId}
+        activeId={active === null ? null : active.id}
         silent={revoked ? [] : silent}
         update={update}
         onSelect={setActiveId}

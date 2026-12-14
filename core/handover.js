@@ -1,12 +1,13 @@
-// Канал между своими устройствами: по нему они отдают друг другу ключи новой личной базы,
-// когда ключ сменили, а отозванному говорят, что оно отозвано. Что говорить и чему верить, решает
-// core/keyring.js; здесь только сам канал и ответ на вопрос «кто на другом конце».
+// Канал, по которому отдают ключи новых баз, когда ключ сменили. Таких каналов два вида:
+//   kot/devices  между своими устройствами: ключи личной базы (core/keyring.js)
+//   kot/chats    между устройствами собеседников: ключи чата (core/conversation.js)
+// Что говорить и чему верить, решают они; здесь только сам канал и ответ на вопрос «кто на другом конце».
 //
-// Почему не записью в прежней базе. Её читает и отозванное устройство, а сборки до 0.4.0 такой записи
+// Почему не записью в прежней базе. Её читает и отозванное устройство, а прежние сборки такой записи
 // не знают: вид базы у разных сборок разошёлся бы, и устройство, обновившееся позже, застряло бы в нём.
 //
 // Канал устроен как звонок (core/calls.js): отдельный протокол Protomux на том же соединении Hyperswarm.
-//   - Номер канала выводится из ключа личной базы и отпечатка соединения. Посторонний по номеру
+//   - Номер канала выводится из ключа базы и отпечатка соединения. Посторонний по номеру
 //     не узнает, чьё это устройство, и не проверит, есть ли у нас такая база.
 //   - Первым сообщением сторона подписывает ключом устройства отпечаток этого соединения и предъявляет
 //     справку. Подпись не годится ни для другого соединения, ни в обратную сторону.
@@ -16,9 +17,12 @@
 //
 // Сообщения, строки JSON:
 //   { type: 'hello', proof }                       кто на этом конце
+// дальше у своих устройств:
 //   { type: 'keys', key, encryptionKey, gone }     в какой личной базе работаем мы и кто в ней отозван:
 //                                                  gone — [{ device, keep, name }]
 //   { type: 'gone' }                               вы отозваны
+// у собеседников:
+//   { type: 'keys', bases }                        базы чата: [{ key, encryptionKey }]
 const Protomux = require('protomux')
 const c = require('compact-encoding')
 const crypto = require('hypercore-crypto')
@@ -26,14 +30,12 @@ const IdentityKey = require('keet-identity-key')
 const b4a = require('b4a')
 const { verifyProof, proofChain, hex, unhex } = require('./base')
 
-const PROTOCOL = 'kot/devices'
-const [NS_CHANNEL, NS_HELLO] = crypto.namespace(PROTOCOL, 2)
 // Список отозванных растёт на сотню-другую байтов с каждым устройством; больше этого — не от нашего приложения
 const MAX_MESSAGE = 256 * 1024
 
 // Что подписывает сторона, представляясь. initiator — она ли открывала соединение
-const helloData = (link, initiator) =>
-  b4a.concat([NS_HELLO, unhex(link.key), link.connection.handshakeHash, b4a.from([initiator ? 1 : 0])])
+const helloData = (ns, link, initiator) =>
+  b4a.concat([ns, unhex(link.key), link.connection.handshakeHash, b4a.from([initiator ? 1 : 0])])
 
 // Канал по одной базе на одном соединении
 class Link {
@@ -41,7 +43,8 @@ class Link {
     this.connection = connection
     this.key = key
     this.channel = null
-    // Кто представился: ключ устройства и через кого оно подключено; null — ещё никто
+    // Кто представился: личность, ключ устройства и через кого оно подключено; null — ещё никто
+    this.identity = null
     this.device = null
     this.chain = null
     this.said = '' // что мы сказали сюда последним
@@ -60,14 +63,18 @@ class Link {
 }
 
 class Handover {
+  // protocol   вид канала: 'kot/devices' или 'kot/chats'
   // device     { keyPair, proof } этого устройства
-  // identity   своя личность (hex)
-  // keys       () => ключи личных баз, которые это устройство знает (hex)
-  // onmeet     (link) => своё устройство представилось
+  // accept     (identity) => нужна ли нам эта личность на другом конце
+  // keys       () => ключи баз, которые это устройство знает (hex)
+  // onmeet     (link) => устройство представилось
   // onmessage  (link, message) => оно что-то сказало
-  constructor({ device, identity, keys, onmeet, onmessage }) {
+  constructor({ protocol, device, accept, keys, onmeet, onmessage }) {
+    this.protocol = protocol
+    const [channel, hello] = crypto.namespace(protocol, 2)
+    this.ns = { channel, hello }
     this.device = device
-    this.identity = identity
+    this.accept = accept
     this.keys = keys
     this.onmeet = onmeet
     this.onmessage = onmessage
@@ -96,9 +103,9 @@ class Handover {
   // Канал открывают обе стороны. Если другая этой базы не знает, она откажет
   _listen(connection, key) {
     const mux = Protomux.from(connection)
-    const id = crypto.hash([NS_CHANNEL, connection.handshakeHash, unhex(key)])
+    const id = crypto.hash([this.ns.channel, connection.handshakeHash, unhex(key)])
     const open = () => this._open(connection, key, mux, id)
-    mux.pair({ protocol: PROTOCOL, id }, open)
+    mux.pair({ protocol: this.protocol, id }, open)
     open()
   }
 
@@ -106,12 +113,12 @@ class Handover {
     if (this.closed) return
     const link = new Link(connection, key)
     link.channel = mux.createChannel({
-      protocol: PROTOCOL,
+      protocol: this.protocol,
       id,
       messages: [{ encoding: c.string, onmessage: (text) => this._receive(link, text) }],
       onopen: () => {
         const { keyPair, proof } = this.device
-        const signed = IdentityKey.attestData(helloData(link, connection.isInitiator), keyPair, proof)
+        const signed = IdentityKey.attestData(helloData(this.ns.hello, link, connection.isInitiator), keyPair, proof)
         link.say({ type: 'hello', proof: hex(signed) })
       },
       onclose: () => this.links.delete(link)
@@ -133,17 +140,18 @@ class Handover {
     if (link.device !== null) return this.onmessage(link, m)
     if (m.type !== 'hello') return
 
-    const who = verifyProof(m.proof, helloData(link, !link.connection.isInitiator))
-    if (who === null || who.identity !== this.identity || who.device === hex(this.device.keyPair.publicKey)) {
+    const who = verifyProof(m.proof, helloData(this.ns.hello, link, !link.connection.isInitiator))
+    if (who === null || !this.accept(who.identity) || who.device === hex(this.device.keyPair.publicKey)) {
       link.channel.close()
       return
     }
+    link.identity = who.identity
     link.device = who.device
     link.chain = proofChain(m.proof)
     this.onmeet(link)
   }
 
-  // Каналы к своим устройствам, которые представились
+  // Каналы к устройствам, которые представились
   met() {
     return [...this.links].filter((link) => link.device !== null)
   }
@@ -153,4 +161,4 @@ class Handover {
   }
 }
 
-module.exports = { Handover, PROTOCOL }
+module.exports = { Handover }

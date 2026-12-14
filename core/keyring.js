@@ -68,8 +68,9 @@ class Keyring {
     this.waiting = new Set()
     this.chain = proofChain(hex(messenger.device.proof))
     this.handover = new Handover({
+      protocol: 'kot/devices',
       device: messenger.device,
-      identity: messenger.identity,
+      accept: (identity) => identity === messenger.identity,
       keys: () => this._keys(),
       onmeet: () => this.review(),
       onmessage: (link, message) => this._receive(link, message)
@@ -355,7 +356,7 @@ class Keyring {
 
   // Кому мы верим: отозванные и свои известные устройства по тому, что знаем сейчас.
   // Подключённое устройство базы могло ещё не получить, но тех, через кого оно подключено, знает по справке
-  _trusted() {
+  trusted() {
     const snap = this.messenger.snapshot
     const gone = snap === null ? new Map() : account.goneOf(snap)
     const known = snap === null ? new Set() : account.knownOf(snap)
@@ -369,7 +370,7 @@ class Keyring {
   review() {
     const m = this.messenger
     if (this.record === null || m.snapshot === null || m.revoked !== null || this.told) return
-    const { gone, known } = this._trusted()
+    const { gone, known } = this.trusted()
     for (const link of this.handover.met()) {
       if (account.barred(link.chain, gone)) {
         link.say({ type: 'gone' })

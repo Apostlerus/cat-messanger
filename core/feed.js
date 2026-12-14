@@ -13,12 +13,20 @@
 //      вид обрезается (событие truncate, растёт счётчик fork) и дописывается заново.
 //      Нет перестановки — читаем только новые сообщения. Была — сверяем хвост целиком.
 //
+// У чата бывает несколько баз: при смене ключа заводится новая (core/lineage.js), а лента у них одна.
+// Сообщения в неё идут из всех баз, и у каждой свой счёт просмотренного. Порядок прихода при этом
+// не страдает: сообщения новой базы ждут, пока дойдут те, что были в прежней до смены ключа.
+//
 // Записи в хранилище устройства (prefix = feed/<чат>/):
-//   state          { fixed, count, signed, next, size, maxTs }
-//   e/<место>      запись ленты: сообщение, когда оно пришло, история ли это
-//   t/<имя>        место в ленте для сообщения из незакреплённого хвоста
+//   state          { fixed, count, signed, next, size, maxTs }: первые три — счёт первой базы чата,
+//                  остальные — общие на всю ленту
+//   b/<база>/state счёт остальных баз: { fixed, count, signed }
+//   e/<место>      запись ленты: сообщение, когда оно пришло, история ли это. base — ключ базы, если она не первая
+//   t/<имя>        место в ленте для сообщения из незакреплённого хвоста первой базы
+//   b/<база>/t/<имя>  то же для остальных
 //   p/<место>      что с картинкой сообщения: 'wanted' — ещё не скачана, 'bad' — скачана, но негодна.
 //                  Записи нет — картинка лежит на диске. Сами картинки хранит core/pictures.js
+//   cuts           [[журнал, число]]: сколько записей отозванных устройств считается (cut)
 //   read           первое место ленты, которое человек на этом устройстве ещё не видел
 const { msgKey, hex } = require('./chat')
 
@@ -28,37 +36,75 @@ const LATE_TOLERANCE = 60 * 1000
 // Дальше этого непрочитанные не считаются: окну хватает «очень много»
 const UNREAD_LIMIT = 1000
 
+// Столько сообщения новой базы ждут прежних (см. HOLD в _ready). Дольше ждать нельзя: того, у кого они есть,
+// может не быть в сети ещё долго
+const HOLD = 15 * 1000
+
 const posKey = (pos) => String(pos).padStart(10, '0')
 
 // Сообщения общего порядка с номерами от from (включая) до to (не включая)
 const range = (view, from, to) => view.createReadStream({ gte: msgKey(from), lt: msgKey(to) })
 
-class Feed {
-  // base: чат (Autobase). db: хранилище устройства. id: имя чата в хранилище.
-  // onchange({ added, removed, fixed }) вызывается после каждого изменения ленты
-  constructor(base, db, id, { onchange = null, now = Date.now, lateTolerance = LATE_TOLERANCE } = {}) {
+// Одна база чата в ленте: что из неё уже просмотрено
+class Source {
+  //   first   первая ли это база чата на этом устройстве: её счёт лежит в общей записи ленты
+  //   live    устройство уже было в чате, когда эта база появилась: её сообщения — не история
+  //   after   чего ждать: [{ key, count }] — сколько сообщений было в прежней базе к смене ключа
+  constructor(feed, base, { first = false, live = false, after = [] } = {}) {
+    this.feed = feed
     this.base = base
+    this.key = hex(base.key)
+    this.first = first
+    this.live = live
+    this.after = after
+    this.writer = hex(base.local.key) // журнал этого устройства в этой базе
+    this.prefix = first ? feed.prefix : feed.prefix + 'b/' + this.key + '/'
+    this.until = Date.now() + HOLD
+    this.timer = null
+
+    this.state = null // { fixed, count, signed }
+    this.core = null // журнал вида, на события которого подписаны
+    this.checked = false // хвост сверен с базой после открытия
+    this.truncated = false // вид обрезался с прошлого обновления
+    this.fork = -1
+
+    this.onupdate = () => feed.update().catch(() => {})
+    this.ontruncate = () => {
+      this.truncated = true
+    }
+  }
+
+  listen() {
+    this.base.on('update', this.onupdate)
+    // После быстрой перемотки вид приходит готовым состоянием, а не событиями обрезки
+    this.base.on('fast-forward', this.ontruncate)
+  }
+
+  close() {
+    clearTimeout(this.timer)
+    this.base.off('update', this.onupdate)
+    this.base.off('fast-forward', this.ontruncate)
+    if (this.core !== null) this.core.off('truncate', this.ontruncate)
+  }
+}
+
+class Feed {
+  // db: хранилище устройства. id: имя чата в хранилище. Базы чата добавляет add.
+  // onchange({ added, removed, fixed }) вызывается после каждого изменения ленты
+  constructor(db, id, { onchange = null, now = Date.now, lateTolerance = LATE_TOLERANCE } = {}) {
     this.db = db
-    this.writer = hex(base.local.key) // журнал этого устройства в чате
     this.prefix = 'feed/' + id + '/'
     this.onchange = onchange
     this.now = now
     this.lateTolerance = lateTolerance
 
     this.state = null
-    this.core = null // журнал вида, на события которого подписаны
-    this.checked = false // хвост сверен с базой после открытия
-    this.truncated = false // вид обрезался с прошлого обновления
-    this.fork = -1
+    this.sources = []
+    this.cuts = new Map() // журнал отозванного устройства -> сколько его записей считается
     this.running = null
     this.again = false
     this.closed = false
     this.reads = 0 // сколько сообщений прочитано из базы за всё время; по нему проверки видят цену обновления
-
-    this._onupdate = () => this.update().catch(() => {})
-    this._ontruncate = () => {
-      this.truncated = true
-    }
   }
 
   async ready() {
@@ -70,17 +116,38 @@ class Feed {
       size: 0, // сколько записей в ленте сейчас
       maxTs: 0 // самое позднее время написания среди записей ленты
     }
-    this.base.on('update', this._onupdate)
-    // После быстрой перемотки вид приходит готовым состоянием, а не событиями обрезки
-    this.base.on('fast-forward', this._ontruncate)
+    this.cuts = new Map((await this.db.get(this.prefix + 'cuts')) || [])
+  }
+
+  // Сколько записей отозванных устройств считать: Map «журнал -> число» (cutsOf в core/lineage.js). Остальные
+  // в ленту не попадут. Хранится на диске: после запуска лента читает базы раньше, чем чат разберётся, кто отозван.
+  // Что уже стоит в ленте, остаётся: иначе тот, кто украл устройство, объявил бы отозванными остальные
+  // и стёр бы у собеседника их сообщения
+  async cut(cuts) {
+    const list = [...cuts].sort()
+    if (JSON.stringify(list) === JSON.stringify([...this.cuts].sort())) return
+    this.cuts = cuts
+    const batch = this.db.batch()
+    batch.put(this.prefix + 'cuts', list)
+    await batch.flush()
+  }
+
+  // Добавляет базу чата и вносит в ленту всё, что в ней есть. Параметры — у Source
+  async add(base, opts) {
+    const source = new Source(this, base, opts)
+    const { fixed, count, signed } = source.first
+      ? this.state
+      : (await this.db.get(source.prefix + 'state')) || { fixed: 0, count: 0, signed: 0 }
+    source.state = { fixed, count, signed }
+    if (count > 0) source.after = [] // ждать прежних было нужно при первом знакомстве
+    this.sources.push(source)
+    source.listen()
     await this.update()
   }
 
   close() {
     this.closed = true
-    this.base.off('update', this._onupdate)
-    this.base.off('fast-forward', this._ontruncate)
-    if (this.core !== null) this.core.off('truncate', this._ontruncate)
+    for (const source of this.sources) source.close()
     return this.running || Promise.resolve()
   }
 
@@ -100,52 +167,94 @@ class Feed {
   async _loop() {
     do {
       this.again = false
-      if (this.closed) return
-      await this._sync()
+      for (const source of [...this.sources]) {
+        if (this.closed) return
+        if (this._ready(source)) await this._sync(source)
+      }
     } while (this.again)
   }
 
-  async _sync() {
-    const live = this.base.view.core
-    if (live !== this.core) {
+  // Пора ли вносить в ленту сообщения этой базы. Устройство, которое получает всю переписку разом, иначе
+  // могло бы поставить написанное после смены ключа выше написанного до неё
+  _ready(source) {
+    if (source.after.length === 0) return true
+    const behind = source.after.some(({ key, count }) => {
+      const before = this.sources.find((other) => other.key === key)
+      return before === undefined || before.state.count < count
+    })
+    const left = source.until - Date.now()
+    if (behind && left > 0) {
+      if (source.timer === null) source.timer = setTimeout(source.onupdate, left + 10)
+      return false
+    }
+    clearTimeout(source.timer)
+    source.after = []
+    return true
+  }
+
+  // Больше не ждать прежних баз: человек сам написал в эту, и сообщение должно встать в ленту сразу
+  release(base) {
+    for (const source of this.sources) if (source.base === base) source.after = []
+  }
+
+  async _sync(source) {
+    const live = source.base.view.core
+    if (live !== source.core) {
       // Первый проход или база пересоздала вид: подписываемся и сверяем хвост целиком
-      if (this.core !== null) this.core.off('truncate', this._ontruncate)
-      live.on('truncate', this._ontruncate)
-      this.core = live
-      this.truncated = true
+      if (source.core !== null) source.core.off('truncate', source.ontruncate)
+      live.on('truncate', source.ontruncate)
+      source.core = live
+      source.truncated = true
     }
 
-    const state = { ...this.state }
+    const state = { ...source.state }
+    const total = { next: this.state.next, size: this.state.size, maxTs: this.state.maxTs }
     const fork = live.fork
-    const truncated = !this.checked || this.truncated || fork !== this.fork
-    this.truncated = false
+    const truncated = !source.checked || source.truncated || fork !== source.fork
+    source.truncated = false
     // Читаем до снимка: значение может только вырасти, а меньшее безопасно
     const signed = live.signedLength
 
     // Снимок вида: пока читаем, база может переставить хвост
-    const view = this.base.view.snapshot()
+    const view = source.base.view.snapshot()
     const batch = this.db.batch()
     const changes = { added: 0, removed: 0, fixed: 0 }
 
-    // Место входа этого устройства в чат (поле since записи об устройстве). Сообщения, стоящие
-    // в общем порядке раньше, — история: устройство получило их разом, а не по мере написания
+    // Место входа этого устройства в базу (поле since записи об устройстве). Сообщения, стоящие
+    // в общем порядке раньше, — история: устройство получило их разом, а не по мере написания.
+    // В базе, которая появилась при нём, истории нет: оно входит в неё позже создателя, но в чате уже было
     let since = null
     const isHistory = async (entry) => {
+      if (source.live) return false
       if (since === null) {
-        const mine = await view.get('device/' + this.writer)
+        const mine = await view.get('device/' + source.writer)
         // Устройство ещё не вошло: всё, что оно сейчас видит, написано до его входа
         since = mine === null ? Infinity : mine.value.since || 0
       }
       return Number(entry.key.slice(4)) < since
     }
 
+    // Дошло ли закреплённое сообщение до людей, то есть ставить ли ему ✓✓. Своё с отозванного устройства — нет:
+    // прежняя база его принять могла, если отзыв в ней закрепиться не успел, но остальные его не считают (cut)
+    let out = null
+    const delivered = async (m) => {
+      if (m.writer !== source.writer) return true
+      if (out === null) {
+        const mine = await view.get('device/' + source.writer)
+        out = mine !== null && mine.value.revoked
+      }
+      return !out
+    }
+
     const append = async (entry, isFixed) => {
       const m = entry.value
+      // Написано отозванным устройством после того, как при его отзыве сменили ключ
+      if (this.cuts.has(m.writer) && Number(m.id.slice(m.writer.length + 1)) > this.cuts.get(m.writer)) return
       const history = await isHistory(entry)
       const at = this.now()
       // Раньше, чем пришло, сообщение написано быть не могло: чужие часы могут спешить
       const ts = Math.min(m.ts, at)
-      const pos = state.next++
+      const pos = total.next++
       const record = {
         id: m.id,
         identity: m.identity,
@@ -157,18 +266,19 @@ class Feed {
         history,
         // Опоздавшее: выше в ленте уже стоит сообщение, написанное заметно позже.
         // К истории это не относится: она вся пришла разом
-        late: !history && ts < state.maxTs - this.lateTolerance,
-        fixed: isFixed
+        late: !history && ts < total.maxTs - this.lateTolerance,
+        fixed: isFixed && (await delivered(m))
       }
+      if (!source.first) record.base = source.key
       if (m.image !== undefined) {
         // Ссылка на картинку. Самой картинки на устройстве может ещё не быть: её надо скачать
         record.image = m.image
         batch.put(this.prefix + 'p/' + posKey(pos), 'wanted')
       }
       batch.put(this.prefix + 'e/' + posKey(pos), record)
-      if (!isFixed) batch.put(this.prefix + 't/' + m.id, pos)
-      if (ts > state.maxTs) state.maxTs = ts
-      state.size++
+      if (!isFixed) batch.put(source.prefix + 't/' + m.id, pos)
+      if (ts > total.maxTs) total.maxTs = ts
+      total.size++
       changes.added++
     }
 
@@ -183,26 +293,26 @@ class Feed {
     try {
       await view.ready()
       const counter = await view.get('meta/count')
-      const total = counter === null ? 0 : counter.value
+      const count = counter === null ? 0 : counter.value
       // Сверять ли хвост целиком
-      const full = truncated || total < state.count
+      const full = truncated || count < state.count
 
       // 1. Что закрепилось с прошлого раза. Закреплённые сообщения идут в общем порядке подряд
       const fixedNow = new Set()
       if (full || signed !== state.signed) {
-        for await (const entry of slice(state.fixed, total)) {
+        for await (const entry of slice(state.fixed, count)) {
           if (entry.seq >= signed) break
           const m = entry.value
-          const pos = await this.db.get(this.prefix + 't/' + m.id)
+          const pos = await this.db.get(source.prefix + 't/' + m.id)
           const key = pos === null ? null : this.prefix + 'e/' + posKey(pos)
           const old = key === null ? null : await this.db.get(key)
           if (old === null) {
             await append(entry, true) // пришло уже закреплённым
-          } else {
+          } else if (await delivered(m)) {
             batch.put(key, { ...old, fixed: true })
             changes.fixed++
           }
-          if (pos !== null) batch.del(this.prefix + 't/' + m.id)
+          if (pos !== null) batch.del(source.prefix + 't/' + m.id)
           fixedNow.add(m.id)
           state.fixed++
         }
@@ -212,37 +322,37 @@ class Feed {
       if (full) {
         // Сверка: что в ленте числится в хвосте и что в хвосте базы на самом деле
         const known = new Map()
-        const tail = { gte: this.prefix + 't/', lt: this.prefix + 't0' }
+        const tail = { gte: source.prefix + 't/', lt: source.prefix + 't0' }
         for (const { key, value } of await this.db.range(tail)) {
-          const id = key.slice(this.prefix.length + 2)
+          const id = key.slice(source.prefix.length + 2)
           if (!fixedNow.has(id)) known.set(id, value)
         }
-        for await (const entry of slice(state.fixed, total)) {
+        for await (const entry of slice(state.fixed, count)) {
           if (known.has(entry.value.id)) known.delete(entry.value.id)
           else await append(entry, false)
         }
         // База приняла сообщение, а после перестановки отвергла: из ленты оно пропадает
         for (const [id, pos] of known) {
           batch.del(this.prefix + 'e/' + posKey(pos))
-          batch.del(this.prefix + 't/' + id)
+          batch.del(source.prefix + 't/' + id)
           batch.del(this.prefix + 'p/' + posKey(pos))
-          state.size--
+          total.size--
           changes.removed++
         }
       } else {
         // Перестановки не было: всё прежнее на месте, читаем только новое
-        for await (const entry of slice(Math.max(state.count, state.fixed), total)) {
-          if ((await this.db.get(this.prefix + 't/' + entry.value.id)) !== null) continue
+        for await (const entry of slice(Math.max(state.count, state.fixed), count)) {
+          if ((await this.db.get(source.prefix + 't/' + entry.value.id)) !== null) continue
           await append(entry, false)
         }
       }
 
-      state.count = total
+      state.count = count
       state.signed = signed
     } catch (err) {
       // Проход не удался: на диск ничего не попало, а сверку хвоста следующий проход повторит
       batch.discard()
-      if (truncated) this.truncated = true
+      if (truncated) source.truncated = true
       throw err
     } finally {
       await view.close().catch(() => {})
@@ -251,21 +361,27 @@ class Feed {
     // Пока читали, вид мог обрезаться: тогда прочитанное могло не сойтись с прежним.
     // Дубликатов это не даёт (каждое сообщение сверяется по имени), но убранные базой
     // сообщения проход мог пропустить — следующий сверит хвост целиком
-    if (this.truncated || live.fork !== fork) this.again = true
+    if (source.truncated || live.fork !== fork) this.again = true
     // Закреплённая длина выросла, пока читали: событие об этом уже могло пройти
     if (live.signedLength !== signed) this.again = true
+    // Этой базы могли ждать другие
+    if (state.count !== source.state.count) this.again = this.again || this.sources.some((other) => other.after.length > 0)
 
-    if (JSON.stringify(state) !== JSON.stringify(this.state)) batch.put(this.prefix + 'state', state)
+    const moved = JSON.stringify(state) !== JSON.stringify(source.state)
+    const shared = source.first ? { ...state, ...total } : { ...this.state, ...total }
+    if (moved && !source.first) batch.put(source.prefix + 'state', state)
+    if (JSON.stringify(shared) !== JSON.stringify(this.state)) batch.put(this.prefix + 'state', shared)
     try {
       await batch.flush()
     } catch (err) {
-      if (truncated) this.truncated = true
+      if (truncated) source.truncated = true
       throw err
     }
 
-    this.state = state
-    this.fork = fork
-    this.checked = true
+    this.state = shared
+    source.state = state
+    source.fork = fork
+    source.checked = true
 
     if (this.onchange !== null && changes.added + changes.removed + changes.fixed > 0) {
       this.onchange(changes)
@@ -299,13 +415,13 @@ class Feed {
     return value === null ? null : { pos, ...value }
   }
 
-  // Сообщения, картинки которых ещё не скачаны: [{ pos, image }]
+  // Сообщения, картинки которых ещё не скачаны: [{ pos, image, base }]; base — ключ базы, null — первая
   async wanted() {
     const out = []
     for (const { key, value } of await this.db.range({ gte: this.prefix + 'p/', lt: this.prefix + 'p0' })) {
       if (value !== 'wanted') continue
       const entry = await this.entry(Number(key.slice(this.prefix.length + 2)))
-      if (entry !== null && entry.image !== undefined) out.push({ pos: entry.pos, image: entry.image })
+      if (entry !== null && entry.image !== undefined) out.push({ pos: entry.pos, image: entry.image, base: entry.base || null })
     }
     return out
   }
@@ -350,6 +466,55 @@ class Feed {
     batch.put(this.prefix + 'read', next)
     await batch.flush()
     return true
+  }
+
+  // Принимает в себя другую ленту: оказалось, что это один и тот же чат (unite в core/messenger.js). Её записи
+  // встают ниже своих с прежними отметками, а на диске её больше нет. Другую ленту сначала закрывают.
+  //   key    ключ первой базы другой ленты
+  //   skip   базы, которые есть и здесь: их сообщения в этой ленте уже стоят
+  //   extra  (batch) => что записать той же пачкой
+  async absorb(other, key, skip, extra) {
+    while (this.running !== null) await this.running.catch(() => {})
+    this.running = this._absorb(other, key, skip, extra).finally(() => {
+      this.running = null
+    })
+    await this.running
+  }
+
+  async _absorb(other, first, skip, extra) {
+    const batch = this.db.batch()
+    const shift = this.state.next
+    const at = this.prefix
+    const total = { next: shift + other.state.next, size: this.state.size, maxTs: Math.max(this.state.maxTs, other.state.maxTs) }
+    const end = other.prefix.slice(0, -1) + '0' // знак «0» идёт сразу после «/»
+    for (const { key, value } of await this.db.range({ gte: other.prefix, lt: end })) {
+      batch.del(key)
+      const [kind, ...rest] = key.slice(other.prefix.length).split('/')
+      const pos = () => posKey(Number(rest[0]) + shift)
+      if (kind === 'e' && !skip.has(value.base || first)) {
+        batch.put(at + 'e/' + pos(), { ...value, base: value.base || first })
+        total.size++
+      } else if (kind === 'p') {
+        const entry = await other.entry(Number(rest[0]))
+        if (entry !== null && !skip.has(entry.base || first)) batch.put(at + 'p/' + pos(), value)
+      } else if (kind === 't' && !skip.has(first)) {
+        batch.put(at + 'b/' + first + '/t/' + rest.join('/'), value + shift)
+      } else if (kind === 'b' && !skip.has(rest[0])) {
+        batch.put(at + 'b/' + rest.join('/'), rest[1] === 't' ? value + shift : value)
+      }
+    }
+    if (!skip.has(first)) {
+      const { fixed, count, signed } = other.state
+      batch.put(at + 'b/' + first + '/state', { fixed, count, signed })
+    }
+    // Если здесь всё прочитано, остаётся то, чего человек не видел там
+    const mark = (await this.db.get(at + 'read')) || 0
+    if (mark >= shift) batch.put(at + 'read', shift + ((await this.db.get(other.prefix + 'read')) || 0))
+    const state = { ...this.state, ...total }
+    batch.put(at + 'state', state)
+    extra(batch)
+    await batch.flush()
+    this.state = state
   }
 
   get size() {

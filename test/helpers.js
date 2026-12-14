@@ -169,6 +169,63 @@ async function cleanup(root, closables) {
   } catch {}
 }
 
+// Несколько ядер приложения (core/messenger.js) в одном процессе, соединённых через Hyperswarm с местными узлами DHT.
+// «Не на связи» здесь значит «выключено»: порядок встреч задаёт порядок запусков.
+//   opts  параметры ядра сверх обычных
+async function world(name, opts = {}) {
+  const createTestnet = require('hyperdht/testnet')
+  const Messenger = require('../core/messenger')
+  const root = tmpRoot(name)
+  const testnet = await createTestnet(3)
+  const secrets = {}
+  const running = new Map()
+  const warnings = []
+  const w = {
+    root,
+    secrets,
+    warnings,
+    bootstrap: testnet.bootstrap,
+    async start(who) {
+      if (!secrets[who]) secrets[who] = await createSecret()
+      const app = new Messenger({
+        storage: path.join(root, who),
+        secret: secrets[who],
+        bootstrap: testnet.bootstrap,
+        ackInterval: 100,
+        deviceName: who,
+        ...opts
+      })
+      app.on('warning', (text) => warnings.push(who + ': ' + text))
+      await app.ready()
+      running.set(who, app)
+      return app
+    },
+    async stop(...names) {
+      for (const who of names) {
+        await running.get(who).close()
+        running.delete(who)
+      }
+    },
+    // Подключает устройство who через via и ждёт, пока оба примут друг друга
+    async pair(who, via) {
+      secrets[who] = pairWith(via)
+      const app = await w.start(who)
+      const key = app.profile().device
+      await until(async () => ((await w.device(via, key)) || {}).account === 'active' && (await w.device(app, key)) !== undefined, 30000)
+      return app
+    },
+    device: async (app, key) => (await app.listDevices()).devices.find((d) => d.device === key),
+    // Каналы смены ключа чатов от app к устройству other по базе key (core/handover.js)
+    links: (app, other, key) => app.handover.met().filter((link) => link.key === key && link.device === other.deviceKey),
+    async end() {
+      await w.stop(...running.keys())
+      await testnet.destroy()
+      await cleanup(root, [])
+    }
+  }
+  return w
+}
+
 // Учёт проверок: печатает строку и запоминает результат
 function createReport(title) {
   let failed = 0
@@ -208,6 +265,7 @@ module.exports = {
   calm,
   until,
   cleanup,
+  world,
   createReport,
   sleep
 }

@@ -6,7 +6,7 @@
 // Файл не зависит ни от Electron, ни от Node: он работает и в Node 22, и в Bare.
 const base = require('./base')
 
-const { hex, unhex, isKey, putName } = base
+const { hex, unhex, isKey, putName, verifyProof, proofChain } = base
 
 // Длиннее этого сообщение не принимается никем. Проверка стоит в apply, поэтому одинакова у всех
 const MAX_TEXT = 16 * 1024
@@ -88,8 +88,48 @@ const apply = base.createApply({
 // Открывает чат. key = null создаёт новый. Параметры — как у openBase (core/base.js)
 const openChat = (store, opts = {}) => base.openBase(store, { ...opts, apply })
 
+// С чего началась база чата. Чат переживает смену ключа: для него заводится новая база (core/lineage.js),
+// и в её первую запись создатель кладёт сведения о прежних. В виде базы их нет, поэтому вид одинаков
+// и у сборок, которые о смене ключа не знают: для них это обычный чат.
+//   identity, device, chain   кто создал базу и через кого подключено его устройство
+//   after    ключи всех прежних баз чата, какие знал создатель; у первой базы пусто
+//   from     последние из них: [{ key, count }], count — сколько в ней было сообщений
+//   gone     отозванные устройства, о которых знал создатель: [{ device, identity, logs }]; logs — сколько записей
+//            их журналов он видел в прежних базах: { ключ журнала: число }
+//   at       когда создана, по часам создателя; у первой базы null
+// null — первой записи на этом диске ещё нет; wait — ждать её из сети
+async function readOrigin(chat, opts) {
+  const op = await base.readFirst(chat, hex(chat.key), opts)
+  if (op === null) return null
+  const who = op && op.type === 'init' ? verifyProof(op.proof, chat.key) : null
+  if (who === null) throw new Error('база чата начинается не с записи о создателе')
+  const list = (value) => (Array.isArray(value) ? value : [])
+  return {
+    ...who,
+    chain: proofChain(op.proof),
+    after: list(op.after).filter(isKey),
+    from: list(op.from).filter((b) => b && isKey(b.key) && isCount(b.count, 0, Number.MAX_SAFE_INTEGER)).map(({ key, count }) => ({ key, count })),
+    gone: list(op.gone)
+      .filter((d) => d && isKey(d.device) && isKey(d.identity))
+      .map(({ device, identity, logs }) => ({
+        device,
+        identity,
+        logs: Object.fromEntries(Object.entries(logs || {}).filter(([key, n]) => isKey(key) && isCount(n, 0, Number.MAX_SAFE_INTEGER)))
+      })),
+    at: isCount(op.at, 1, Number.MAX_SAFE_INTEGER) ? op.at : null
+  }
+}
+
+// Сколько в чате сообщений
+async function countMessages(chat) {
+  const entry = await base.readOne(chat, 'meta/count')
+  return entry === null ? 0 : entry.value
+}
+
 const ops = {
   ...base.ops,
+  // Первая запись базы, которая продолжает прежние (см. readOrigin)
+  next: (chat, device, { after, from, gone, at }) => ({ ...base.ops.init(chat, device), after, from, gone, at }),
   addMember: (identityPublicKey) => ({ type: 'add-member', identity: hex(identityPublicKey) }),
   // image — ссылка на картинку (см. imageRef); без картинки поля в записи нет
   msg: (text, ts = Date.now(), image = null) => (image === null ? { type: 'msg', text, ts } : { type: 'msg', text, ts, image }),
@@ -108,6 +148,8 @@ module.exports = {
   openChat,
   join: base.join,
   ops,
+  readOrigin,
+  countMessages,
   messages,
   profiles,
   devices: base.devices,

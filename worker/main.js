@@ -124,6 +124,7 @@ const api = {
   'chats.create': ({ address }) => core().createChat(address),
   'chats.join': ({ invite }) => core().acceptInvite(invite),
   'chats.invite': ({ id }) => core().getInvite(id),
+  'chats.rekey': ({ id }) => core().rekeyChat(id),
   'feed.read': ({ id, limit, before }) => core().readFeed(id, { limit, before }),
   // Человек видел ленту до места pos: для счётчика непрочитанных
   'feed.seen': ({ id, pos }) => core().markRead(id, pos),

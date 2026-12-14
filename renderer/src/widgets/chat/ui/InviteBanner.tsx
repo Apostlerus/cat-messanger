@@ -9,7 +9,8 @@ export function InviteBanner({ chat }: { chat: ChatInfo }) {
   const [invite, setInvite] = useState<string | null>(null)
   useEffect(() => {
     fetchInvite(chat.id).then(setInvite, () => {})
-  }, [chat.id])
+    // Со сменой ключа меняется и приглашение
+  }, [chat.id, chat.changedAt])
   if (invite === null) return null
   return (
     <Notice className={s.root} data-testid="invite-banner">
@@ -21,7 +22,7 @@ export function InviteBanner({ chat }: { chat: ChatInfo }) {
       <Row>
         <CopyButton text={invite} label="Скопировать приглашение" />
         <Text as="span" tone="muted">
-          Кто видел приглашение, может читать этот чат.
+          Кто видел приглашение, может читать этот чат, пока вы не смените ключ в сведениях о собеседнике.
         </Text>
       </Row>
     </Notice>

@@ -13,13 +13,15 @@ interface Props {
   children?: ReactNode
 }
 
-// Где отзыв ещё не доведён до конца, строка выделена: там устройство пока может писать
+// Где отзыв ещё не доведён до конца, строка выделена: там устройство пока может читать
 const tone = (state: DeviceState) => (revokeSettled(state) ? 'muted' : 'warning')
 
 // Одно своё устройство: имя, когда было в сети, принято ли оно везде и как идёт его отзыв
 export function DeviceCard({ device, silentAfter, children }: Props) {
   const accepted = isAccepted(device)
   const inChats = device.chats.filter((chat) => chat.state === 'active').length
+  // В скольких чатах ключ сменился, а устройство нового ещё не получило
+  const behind = device.chats.filter((chat) => chat.state === 'waiting').length
 
   return (
     <Card
@@ -39,7 +41,7 @@ export function DeviceCard({ device, silentAfter, children }: Props) {
         </Text>
         {device.current && <Badge>это устройство</Badge>}
         {device.revoke === 'done' && <Badge tone="neutral">отозвано</Badge>}
-        {device.revoke === 'pending' && <Badge tone="warning">отзыв ждёт подтверждения</Badge>}
+        {device.revoke === 'pending' && <Badge tone="warning">отзыв ещё не во всех чатах</Badge>}
       </div>
       <Text as="div" tone="muted" className={s.line} data-testid="device-seen">
         {device.current ? 'в сети сейчас' : formatSeen(device.seen)} · ключ {device.device.slice(0, 8)}
@@ -48,8 +50,8 @@ export function DeviceCard({ device, silentAfter, children }: Props) {
       {device.silent && (
         <Text tone="warning" size="s" className={s.note} data-testid="device-silent">
           Не отмечалось в сети дольше {formatSpan(silentAfter)}. Пока оно числится в чатах, его голос нужен, чтобы
-          закреплять порядок сообщений. Если устройство потеряно или заброшено, отзовите его сейчас, пока остальные
-          устройства бывают в сети: позже отзыв может уже не подтвердиться.
+          закреплять порядок сообщений. Если устройство потеряно или заброшено, отзовите его: ключи сменятся, и новых
+          сообщений на нём никто не прочтёт.
         </Text>
       )}
 
@@ -60,7 +62,14 @@ export function DeviceCard({ device, silentAfter, children }: Props) {
         </Text>
       )}
 
-      {device.revoke === null && device.account !== 'waiting' && !accepted && (
+      {device.revoke === null && device.account === 'active' && behind > 0 && (
+        <Text tone="muted" className={s.line} data-testid="device-behind">
+          Нового ключа чата ещё не получило, таких чатов: {behind}. Получит само, когда окажется в сети вместе с другим
+          вашим устройством.
+        </Text>
+      )}
+
+      {device.revoke === null && device.account !== 'waiting' && behind === 0 && !accepted && (
         <Text tone="muted" className={s.line} data-testid="device-joining">
           Подключается: {device.account === 'active' ? 'в списке устройств принято' : 'в список устройств ещё входит'}, в чатах
           принято в {inChats} из {device.chats.length}. Вход подтверждают остальные устройства каждого чата, когда бывают в
@@ -72,8 +81,8 @@ export function DeviceCard({ device, silentAfter, children }: Props) {
         <div className={s.status} data-testid="device-status" data-state={device.revoke}>
           {device.revoke === 'pending' && (
             <p>
-              Отзыв записан, но ещё не подтверждён во всех чатах. Там, где он не подтверждён, устройство пока может писать.
-              Отзыв подтверждает большинство устройств чата, в каждом своё: им нужно побывать в сети.
+              Ключи чатов меняются сами, но собеседник получает новый, только когда вы оба в сети. До этого он пишет прежним
+              ключом, и отозванное устройство такое сообщение прочтёт. Ваших новых сообщений оно уже не прочтёт.
             </p>
           )}
           <ul>

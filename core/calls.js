@@ -3,7 +3,8 @@
 // (renderer/src/features/voice-call).
 //
 // Сервера сигнализации нет. Сообщения идут отдельным каналом Protomux по тому же соединению Hyperswarm,
-// по которому устройства обмениваются журналами. Каналов на соединении столько, сколько общих чатов.
+// по которому устройства обмениваются журналами. Каналов на соединении столько, сколько общих баз чатов:
+// после смены ключа у чата их несколько, и отставшее устройство знает только прежнюю.
 //
 // Кто на другом конце. Ключ соединения случайный и об устройстве ничего не говорит, а соединиться
 // по теме чата может любой, кто видел приглашение. Поэтому:
@@ -42,7 +43,7 @@ const c = require('compact-encoding')
 const crypto = require('hypercore-crypto')
 const IdentityKey = require('keet-identity-key')
 const b4a = require('b4a')
-const { devices, deviceState, verifyProof, hex, unhex } = require('./base')
+const { verifyProof, hex, unhex } = require('./base')
 
 const PROTOCOL = 'kot/call'
 const [NS_CHANNEL, NS_HELLO] = crypto.namespace(PROTOCOL, 2)
@@ -73,12 +74,13 @@ const view = (call, reason = null) => ({
 
 // Что подписывает сторона, представляясь. initiator — она ли открывала соединение
 const helloData = (link, initiator) =>
-  b4a.concat([NS_HELLO, unhex(link.chat.record.key), link.connection.handshakeHash, b4a.from([initiator ? 1 : 0])])
+  b4a.concat([NS_HELLO, unhex(link.key), link.connection.handshakeHash, b4a.from([initiator ? 1 : 0])])
 
-// Канал одного чата на одном соединении
+// Канал одной базы чата на одном соединении
 class Link {
-  constructor(chat, connection) {
+  constructor(chat, key, connection) {
     this.chat = chat
+    this.key = key // ключ базы (hex)
     this.connection = connection
     this.channel = null
     // Кто представился на другом конце (hex); null — ещё никто
@@ -86,7 +88,6 @@ class Link {
     this.device = null
     this.rung = null // номер звонка, который мы сюда послали
     this.held = null // номер звонка отсюда, который пока нельзя было принять: кто-то из двоих ещё входит в чат
-    this.queue = Promise.resolve()
   }
 
   send(message) {
@@ -100,7 +101,7 @@ class Calls {
     this.messenger = messenger
     this.ringTime = ringTime
     this.ringGrace = ringGrace
-    this.connections = new Set()
+    this.connections = new Map() // соединение -> ключи баз, по которым канал на нём уже ждёт
     this.links = new Set()
     // Нынешний звонок: { id, chat, outgoing, stage, at, device, outbox, timer, grace }.
     // device — устройство собеседника, с которым звонок; null, пока не ответили
@@ -112,32 +113,46 @@ class Calls {
   // ------------------------------------------------------------------ каналы
 
   addConnection(connection) {
-    this.connections.add(connection)
+    this.connections.set(connection, new Set())
     connection.on('close', () => this.connections.delete(connection))
     for (const chat of this.messenger.chats.values()) this._listen(chat, connection)
   }
 
+  // Появился чат или новая база у прежнего
   addChat(chat) {
-    for (const connection of this.connections) this._listen(chat, connection)
+    for (const connection of this.connections.keys()) this._listen(chat, connection)
   }
 
-  // Канал открывают обе стороны. Если у другой этого чата ещё нет, она откажет; когда чат у неё
+  // Канал открывают обе стороны. Если у другой этой базы ещё нет, она откажет; когда база у неё
   // появится, она откроет канал сама, и тогда сработает pair
   _listen(chat, connection) {
     const mux = Protomux.from(connection)
-    const id = crypto.hash([NS_CHANNEL, connection.handshakeHash, unhex(chat.record.key), unhex(chat.record.encryptionKey)])
-    const open = () => this._open(chat, connection, mux, id)
-    mux.pair({ protocol: PROTOCOL, id }, open)
-    open()
+    const listening = this.connections.get(connection)
+    for (const { key, encryptionKey } of chat.attached) {
+      if (listening.has(key)) continue
+      listening.add(key)
+      const id = crypto.hash([NS_CHANNEL, connection.handshakeHash, unhex(key), unhex(encryptionKey)])
+      const open = () => this._open(key, connection, mux, id)
+      mux.pair({ protocol: PROTOCOL, id }, open)
+      open()
+    }
   }
 
-  _open(chat, connection, mux, id) {
-    if (this.closed) return
-    const link = new Link(chat, connection)
+  // Два чата оказались одним (unite в core/messenger.js): каналы и звонок переходят к оставшемуся
+  moveChat(from, to) {
+    for (const link of this.links) if (link.chat === from) link.chat = to
+    if (this.call !== null && this.call.chat === from) this.call.chat = to
+  }
+
+  _open(key, connection, mux, id) {
+    // Чат спрашиваем здесь, а не при подписке: за это время он мог слиться с другим
+    const chat = this.messenger._byKey(key)
+    if (this.closed || chat === null) return
+    const link = new Link(chat, key, connection)
     link.channel = mux.createChannel({
       protocol: PROTOCOL,
       id,
-      messages: [{ encoding: c.string, onmessage: (text) => this._enqueue(link, text) }],
+      messages: [{ encoding: c.string, onmessage: (text) => this._receive(link, text) }],
       onopen: () => {
         const { keyPair, proof } = this.messenger.device
         const signed = IdentityKey.attestData(helloData(link, connection.isInitiator), keyPair, proof)
@@ -171,34 +186,25 @@ class Calls {
     return this._peers(call.chat).filter((link) => link.device === call.device).pop() || null
   }
 
-  // Можно ли с этим устройством созваниваться: оно принято в чат и не отозвано, и наше тоже
-  async _allowed(link) {
+  // Можно ли с этим устройством созваниваться: оно принято в чат и не отозвано, и наше тоже. Нового ключа
+  // чата (waiting) у него может ещё не быть: звонку это не мешает
+  _allowed(link) {
     if (link.identity !== link.chat.peer || this._refusal(link.chat) !== null) return false
-    const state = deviceState(await devices(link.chat.base), link.device)
-    return state === 'active' || state === 'joining'
+    return ['active', 'joining', 'waiting'].includes(link.chat.stateOf(link.device))
   }
 
   // Почему с этого устройства в этом чате звонить нельзя; null — можно
   _refusal(chat) {
     if (this.messenger.revoked !== null || chat.revoked !== null) return 'Это устройство отозвано: звонить с него нельзя'
-    if (!chat.base.writable) return 'Вы ещё не вошли в этот чат. Вход завершится, когда создатель чата появится в сети'
+    if (!chat.accepted) return 'Вы ещё не вошли в этот чат. Вход завершится, когда создатель чата появится в сети'
     if (!chat.peerJoined) return 'Собеседник ещё не вошёл в чат: позвонить можно будет после этого'
     return null
   }
 
   // ------------------------------------------------------------------ приём
 
-  // Сообщения одного канала разбираются строго по очереди: проверка устройства читает базу и занимает время
-  _enqueue(link, text) {
+  _receive(link, text) {
     if (text.length > MAX_MESSAGE) return
-    link.queue = link.queue
-      .then(() => this._receive(link, text))
-      .catch((err) => {
-        if (!this.closed) this.messenger.emit('warning', 'звонок: ' + err.message)
-      })
-  }
-
-  async _receive(link, text) {
     if (this.closed) return
     let m = null
     try {
@@ -214,11 +220,11 @@ class Calls {
     }
     if (!isCall(m.call) || link.identity !== link.chat.peer) return
 
-    if (m.type === 'ring') await this._onRing(link, m.call)
+    if (m.type === 'ring') this._onRing(link, m.call)
     else if (m.type === 'ringing') this._onRinging(link, m.call)
-    else if (m.type === 'accept') await this._onAccept(link, m.call)
+    else if (m.type === 'accept') this._onAccept(link, m.call)
     else if (m.type === 'signal') this._onSignal(link, m.call, m.data)
-    else if (m.type === 'end') await this._onEnd(link, m.call, m.reason)
+    else if (m.type === 'end') this._onEnd(link, m.call, m.reason)
   }
 
   _hello(link, proof) {
@@ -233,12 +239,12 @@ class Calls {
     const call = this.call
     if (call === null || call.chat !== link.chat || link.identity !== link.chat.peer) return
     // Устройство собеседника появилось в сети, пока мы звоним: у него тоже должно зазвонить
-    if (waiting(call)) this._ring(call, link).catch(() => {})
+    if (waiting(call)) this._ring(call, link)
     else if (link.device === call.device) this._flush(call)
   }
 
-  async _onRing(link, id) {
-    if (!(await this._allowed(link))) {
+  _onRing(link, id) {
+    if (!this._allowed(link)) {
       link.held = id
       return
     }
@@ -289,8 +295,8 @@ class Calls {
     this._changed()
   }
 
-  async _onAccept(link, id) {
-    if (!(await this._allowed(link))) return
+  _onAccept(link, id) {
+    if (!this._allowed(link)) return
     const call = this.call
     if (call === null || call.id !== id || !call.outgoing) {
       link.send({ type: 'end', call: id, reason: 'cancelled' })
@@ -315,14 +321,14 @@ class Calls {
     this.messenger.emit('signal', { call: id, data })
   }
 
-  async _onEnd(link, id, reason) {
+  _onEnd(link, id, reason) {
     if (link.held === id) link.held = null
     const call = this.call
     if (call === null || call.id !== id) return
 
     if (waiting(call)) {
       // Отказ на одном устройстве — это отказ человека: остальные тоже замолкают
-      if (!(await this._allowed(link)) || this.call !== call || !waiting(call)) return
+      if (!this._allowed(link)) return
       this._tellAll(call, 'declined', link.device)
       this._finish(call, reason === 'busy' ? 'busy' : 'declined')
       return
@@ -334,9 +340,11 @@ class Calls {
 
   // ------------------------------------------------------------------ отправка
 
-  async _ring(call, link) {
-    if (!(await this._allowed(link))) return
-    if (this.call !== call || !waiting(call) || link.rung === call.id) return
+  // По одному соединению устройство зовём один раз, хотя каналов на нём может быть несколько
+  _ring(call, link) {
+    if (this.call !== call || !waiting(call) || !this._allowed(link)) return
+    const same = (other) => other.connection === link.connection && other.device === link.device
+    if (this._peers(call.chat).some((other) => same(other) && other.rung === call.id)) return
     link.rung = call.id
     link.send({ type: 'ring', call: call.id })
   }
@@ -406,7 +414,7 @@ class Calls {
       this._finish(call, call.stage === 'calling' ? 'offline' : 'no-answer')
     }, this.ringTime)
     this._changed()
-    for (const link of this._peers(chat)) this._ring(call, link).catch(() => {})
+    for (const link of this._peers(chat)) this._ring(call, link)
     return view(call)
   }
 
@@ -456,22 +464,20 @@ class Calls {
 
   // Состав устройств чата изменился. Отозванному устройству, своему или чужому, разговор обрывается.
   // Устройство, принятое в чат во время звонка, тоже звонит
-  recheck(chat, list) {
-    for (const link of this._peers(chat)) {
-      if (link.held !== null) this._enqueue(link, JSON.stringify({ type: 'ring', call: link.held }))
-    }
+  recheck(chat) {
+    for (const link of this._peers(chat)) if (link.held !== null) this._onRing(link, link.held)
     const call = this.call
     if (call === null || call.chat !== chat) return
-    const peer = call.device === null ? 'active' : deviceState(list, call.device)
+    const peer = call.device === null ? 'active' : chat.stateOf(call.device)
     if (chat.revoked !== null || peer === 'revoking' || peer === 'revoked') this.end(call.id)
-    else if (waiting(call)) for (const link of this._peers(chat)) this._ring(call, link).catch(() => {})
+    else if (waiting(call)) for (const link of this._peers(chat)) this._ring(call, link)
   }
 
   // Приложение закрывается. На звонящий входящий не отвечаем ничего: его могут принять на другом устройстве
   async close() {
     if (this.call !== null && this.call.stage !== 'incoming') {
       this.end(this.call.id)
-      const sent = [...this.connections].map((connection) => connection.flush().catch(() => {}))
+      const sent = [...this.connections.keys()].map((connection) => connection.flush().catch(() => {}))
       let timer = null
       await Promise.race([Promise.all(sent), new Promise((resolve) => (timer = setTimeout(resolve, CLOSE_WAIT)))])
       clearTimeout(timer)

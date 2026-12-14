@@ -54,8 +54,9 @@ async function scenario(root, closables) {
   // Лента открыта всё время, как в приложении
   const db = new LocalDB(path.join(root, 'b-local'))
   await db.ready()
-  const feed = new Feed(b, db, 'chat')
+  const feed = new Feed(db, 'chat')
   await feed.ready()
+  await feed.add(b, { first: true })
   closables.unshift(feed)
   closables.push(db)
 
