@@ -38,6 +38,7 @@
 //     outdated — у приглашённого старая сборка. Последняя и nobody бывают только у организатора;
 //   - разговор вдвоём может стать группой на ходу. Организатором становится тот, кто добавляет людей,
 //     и сперва он спрашивает собеседника (host): вдруг тот в этот же миг делает то же самое.
+// Звонок из группы (core/room.js) идёт по каналам, открытым по первой базе группы, и держащий в нём меняется.
 //
 // Сообщения канала, строки JSON:
 //   { type: 'hello', proof, group }  кто на этом конце; group — умеет ли групповой звонок (сборки с 0.7.0)
@@ -54,13 +55,21 @@
 //   { type: 'group', call, people }      список людей изменился
 //   { type: 'going', call, quiet }       звонок идёт, войти можно самому, послав accept
 //   { type: 'end', call, reason, over }  over — вернуться в него уже нельзя
+// Только в звонке из группы (сборки с 0.9.0; прежние каналов по группе не открывают):
+//   ring, going и group несут term — в который раз звонок сменил держащего; ring и going ещё size — сколько
+//   человек в звонке вместе с держащим. В списке людей есть личности и устройства
+//   { type: 'moved', call, to, term, holder, device }  звонок держит теперь другой: войдите к нему (accept).
+//                                                      to — номер звонка: другой, если два звонка слились в один
+//   { type: 'handoff', call, term, people }            держащий уходит: звонок теперь ваш
 const Protomux = require('protomux')
 const c = require('compact-encoding')
 const crypto = require('hypercore-crypto')
 const IdentityKey = require('keet-identity-key')
 const b4a = require('b4a')
-const { verifyProof, cleanName, isName, isKey, hex, unhex } = require('./base')
+const { verifyProof, proofChain, cleanName, isName, isKey, hex, unhex } = require('./base')
+const { encodeAddress, decodeAddress } = require('./codec')
 const { Group, personTag, MAX_PEOPLE } = require('./group')
+const { Member, stronger } = require('./room')
 
 const PROTOCOL = 'kot/call'
 const [NS_CHANNEL, NS_HELLO] = crypto.namespace(PROTOCOL, 2)
@@ -77,19 +86,34 @@ const MAX_OUTBOX = 200
 const CLOSE_WAIT = 1000
 // Сколько ждать, пока собеседник согласится, что группу из разговора собираем мы
 const HOST_WAIT = 5000
+// Звонок из группы перешёл к нам: столько ждём, что участник войдёт к нам снова
+const MOVE_WAIT = 10 * 1000
+// Звук с держащим звонка из группы оборвался: столько ждём его ответа, а потом — своей очереди взять звонок на себя
+const RESCUE_WAIT = 4000
 
 const isCall = (id) => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id)
 const waiting = (call) => call.stage === 'calling' || call.stage === 'ringing'
 
-// Список людей, пришедший от организатора. Что не похоже на правду, выбрасываем: имена люди дают себе сами
+const count = (value, fallback) => (Number.isSafeInteger(value) && value >= 0 ? value : fallback)
+
+// Список людей, пришедший от держащего. Что не похоже на правду, выбрасываем: имена люди дают себе сами.
+// В звонке из группы у каждого ещё личность и устройство
 const peopleFrom = (list) =>
   (Array.isArray(list) ? list : [])
     .filter((one) => one !== null && typeof one === 'object' && Number.isInteger(one.n) && isKey(one.tag))
     .slice(0, MAX_PEOPLE)
-    .map(({ n, name, tag, stage }) => {
+    .map(({ n, name, tag, stage, identity, device, order }) => {
       const clean = cleanName(name)
-      return { n, name: isName(clean) ? clean : '', tag, stage: stage === 'active' ? 'active' : 'calling' }
+      const one = { n, name: isName(clean) ? clean : '', tag, stage: stage === 'active' ? 'active' : 'calling' }
+      return isKey(identity) ? { ...one, identity, device: isKey(device) ? device : null, order: count(order, n) } : one
     })
+
+// Кто был в звонке из группы, по словам ушедшего держащего
+const handedFrom = (list) =>
+  (Array.isArray(list) ? list : [])
+    .filter((one) => one !== null && typeof one === 'object' && Number.isInteger(one.n) && one.n > 0 && isKey(one.identity))
+    .slice(0, MAX_PEOPLE)
+    .map(({ n, identity, device, order, stage }) => ({ n, identity, device: isKey(device) ? device : null, order: count(order, n), stage: stage === 'active' ? 'active' : 'calling' }))
 
 // Что подписывает сторона, представляясь. initiator — она ли открывала соединение
 const helloData = (link, initiator) =>
@@ -98,13 +122,16 @@ const helloData = (link, initiator) =>
 // Канал одной базы чата на одном соединении
 class Link {
   constructor(chat, key, connection) {
+    // Чат на двоих. У канала по группе — сперва сама группа, а когда устройство представится, Member: его владелец
     this.chat = chat
+    this.room = chat.group ? chat : null // группа, по первой базе которой открыт канал
     this.key = key // ключ базы (hex)
     this.connection = connection
     this.channel = null
-    // Кто представился на другом конце (hex); null — ещё никто
+    // Кто представился на другом конце (hex) и через какие устройства оно подключено; null — ещё никто
     this.identity = null
     this.device = null
+    this.chain = null
     this.group = false // умеет ли устройство на том конце групповой звонок
     this.rung = null // номер звонка, который мы сюда послали
     this.held = null // звонок отсюда { id, video, people, turn }, который пока нельзя было принять: кто-то из двоих ещё входит в чат
@@ -117,21 +144,31 @@ class Link {
 
 class Calls {
   // messenger  ядро (core/messenger.js): чаты, ключи устройства, события окну
-  constructor(messenger, { ringTime = RING_TIME, ringGrace = RING_GRACE, aloneTime } = {}) {
+  constructor(messenger, { ringTime = RING_TIME, ringGrace = RING_GRACE, aloneTime, moveWait = MOVE_WAIT, rescueWait = RESCUE_WAIT } = {}) {
     this.messenger = messenger
     this.ringTime = ringTime
     this.ringGrace = ringGrace
     this.aloneTime = aloneTime
+    this.moveWait = moveWait
+    this.rescueWait = rescueWait
     this.connections = new Map() // соединение -> ключи баз, по которым канал на нём уже ждёт
     this.links = new Set()
     // Нынешний звонок: { id, chat, outgoing, video, stage, at, device, people, turn, outbox, timer, grace }.
     //   device  устройство собеседника, с которым звонок; null, пока не ответили
     //   people  список людей в групповом звонке, куда позвали нас; null — говорим вдвоём
-    // Или Group: групповой звонок, который собрали мы
+    // У звонка из группы ещё:
+    //   room    группа; chat — Member, тот, кто держит звонок
+    //   term    в который раз звонок сменил держащего
+    //   adrift  когда оборвался звук с держащим; null — не обрывался. rescue — что ждём после этого
+    //   next    другой взял звонок на себя, пока наш держащий был на связи: { id, term, chat, device }
+    //   early   кто вошёл к нам, пока звонок к нам ещё не перешёл
+    // Или Group: групповой звонок, который держим мы
     this.call = null
     this.refused = null // от какого звонка человек отказался последним
-    // Групповые звонки, которые идут без нас, а войти в них можно: чат с организатором -> { id, device, quiet }
+    // Групповые звонки, которые идут без нас, а войти в них можно. Звонок из меню — по чату с организатором:
+    // чат -> { id, device, quiet }; звонок из группы — по группе: группа -> { id, device, quiet, chat, term, size }
     this.going = new Map()
+    this.members = new Map() // группа -> личность -> Member
     this.asking = null // ждём согласия собеседника собрать группу: { call, done }
     this.closed = false
   }
@@ -141,12 +178,38 @@ class Calls {
   addConnection(connection) {
     this.connections.set(connection, new Set())
     connection.on('close', () => this.connections.delete(connection))
-    for (const chat of this.messenger.twosomes) this._listen(chat, connection)
+    for (const chat of this.messenger.chats.values()) this._listen(chat, connection)
   }
 
-  // Появился чат или новая база у прежнего
+  // Появился чат, группа или новая база у прежнего чата
   addChat(chat) {
     for (const connection of this.connections.keys()) this._listen(chat, connection)
+  }
+
+  // Базы, по которым открываются каналы: у чата на двоих — все, у группы — первая: она есть у всех участников
+  _bases(chat) {
+    if (!chat.group) return chat.attached
+    return chat.gid === null ? [] : [{ key: chat.gid, encryptionKey: chat.record.encryptionKey }]
+  }
+
+  // Собеседник в группе (core/room.js)
+  member(room, identity) {
+    let list = this.members.get(room)
+    if (list === undefined) this.members.set(room, (list = new Map()))
+    let one = list.get(identity)
+    if (one === undefined) list.set(identity, (one = new Member(room, identity)))
+    return one
+  }
+
+  // Где лежит дорога назад в групповой звонок: у звонка из меню — чат с организатором, у звонка из группы — группа
+  _place(chat) {
+    return chat instanceof Member ? chat.room : chat
+  }
+
+  // Свой чат на двоих с этим человеком; null — его нет
+  chatWith(identity) {
+    const chat = this.messenger.twosomes.find((one) => one.peer === identity)
+    return chat === undefined ? null : chat.id
   }
 
   // Канал открывают обе стороны. Если у другой этой базы ещё нет, она откажет; когда база у неё
@@ -154,7 +217,7 @@ class Calls {
   _listen(chat, connection) {
     const mux = Protomux.from(connection)
     const listening = this.connections.get(connection)
-    for (const { key, encryptionKey } of chat.attached) {
+    for (const { key, encryptionKey } of this._bases(chat)) {
       if (listening.has(key)) continue
       listening.add(key)
       const id = crypto.hash([NS_CHANNEL, connection.handshakeHash, unhex(key), unhex(encryptionKey)])
@@ -203,8 +266,9 @@ class Calls {
     this.links.delete(link)
     if (link.device !== null && !link.group) this.messenger.groups.review()
     // Идёт ли ещё звонок, куда нас звали, без связи не узнать. Вернётся — организатор скажет снова
-    const going = this.going.get(link.chat)
-    if (going !== undefined && going.device === link.device && this._route({ ...going, chat: link.chat }) === null) this._forget(link.chat)
+    const place = this._place(link.chat)
+    const going = this.going.get(place)
+    if (going !== undefined && going.device === link.device && this._route({ chat: going.chat || place, device: going.device }) === null) this._forget(place)
     const call = this.call
     if (call === null || call.stage !== 'incoming' || call.grace !== null) return
     if (call.device !== link.device || this._route(call) !== null) return
@@ -230,16 +294,28 @@ class Calls {
   // Можно ли с этим устройством созваниваться: оно принято в чат и не отозвано, и наше тоже. Нового ключа
   // чата (waiting) у него может ещё не быть: звонку это не мешает
   _allowed(link) {
+    if (link.room !== null) return link.chat instanceof Member && this._refusal(link.chat) === null && link.chat.trusts(link)
     if (link.identity !== link.chat.peer || this._refusal(link.chat) !== null) return false
     return ['active', 'joining', 'waiting'].includes(link.chat.stateOf(link.device))
   }
 
   // Почему с этого устройства в этом чате звонить нельзя; null — можно
   _refusal(chat) {
+    if (chat instanceof Member) {
+      const refusal = this._roomRefusal(chat.room)
+      if (refusal !== null) return refusal
+      return chat.member ? null : 'Этого человека уже нет в группе'
+    }
     if (this.messenger.revoked !== null || chat.revoked !== null) return 'Это устройство отозвано: звонить с него нельзя'
     if (!chat.accepted) return 'Вы ещё не вошли в этот чат. Вход завершится, когда создатель чата появится в сети'
     if (!chat.peerJoined) return 'Собеседник ещё не вошёл в чат: позвонить можно будет после этого'
     return null
+  }
+
+  // Почему из этой группы сейчас нельзя звонить; null — можно
+  _roomRefusal(room) {
+    if (this.messenger.revoked !== null || room.revoked !== null) return 'Это устройство отозвано: звонить с него нельзя'
+    return room.refusal
   }
 
   // ------------------------------------------------------------------ приём
@@ -263,13 +339,17 @@ class Calls {
 
     // Звонок окончен совсем, или человек вошёл в него с другого своего устройства
     const gone = m.type === 'end' && (m.over === true || m.reason === 'elsewhere')
-    if (gone && this.going.has(link.chat) && this.going.get(link.chat).id === m.call) this._forget(link.chat)
+    const place = this._place(link.chat)
+    if (gone && this.going.has(place) && this.going.get(place).id === m.call) this._forget(place)
     if (m.type === 'ring') {
       const people = Array.isArray(m.group) ? peopleFrom(m.group) : null
-      this._onRing(link, { id: m.call, video: m.video === true, people, turn: Number.isInteger(m.turn) ? m.turn : 0 })
+      const turn = Number.isInteger(m.turn) ? m.turn : 0
+      this._onRing(link, { id: m.call, video: m.video === true, people, turn, term: count(m.term, 0), size: count(m.size, 1) })
       return
     }
-    if (m.type === 'going') this._onGoing(link, m.call, m.quiet === true)
+    if (m.type === 'going') this._onGoing(link, m.call, m.quiet === true, count(m.term, 0), count(m.size, 1))
+    else if (m.type === 'moved') this._onMoved(link, m)
+    else if (m.type === 'handoff') this._onHandoff(link, m)
     else if (this.call instanceof Group) {
       if (this.call.id !== m.call) {
         // Нас зовут вернуться или отвечают на то, чего уже нет
@@ -296,8 +376,10 @@ class Calls {
     }
     link.identity = who.identity
     link.device = who.device
+    link.chain = proofChain(proof)
     link.group = group
-    if (!group) this.messenger.groups.review() // приглашённому в группу нужна новая версия
+    if (link.room !== null) link.chat = this.member(link.room, who.identity)
+    else if (!group) this.messenger.groups.review() // приглашённому в группу нужна новая версия
 
     const call = this.call
     if (call === null || link.identity !== link.chat.peer) return
@@ -318,6 +400,9 @@ class Calls {
     const call = this.call
 
     if (call !== null && call.id === id) {
+      // Звонок из группы перешёл к другому держащему, а сказать нам об этом прежний ещё не успел
+      const room = !(call instanceof Group) && call.room !== null && link.chat.room === call.room
+      if (room && call.device !== link.device && ring.term > call.term) this._shift(call, { id, term: ring.term, chat: link.chat, device: link.device })
       // Тот же звонок по новому соединению: связь со звонящим вернулась
       if (call.stage === 'incoming' && call.device === link.device) {
         clearTimeout(call.grace)
@@ -329,6 +414,13 @@ class Calls {
     if (this.refused === id + turn) {
       // От него уже отказались, но отказ до звонящего не дошёл
       link.send({ type: 'end', call: id, reason: 'declined' })
+      return
+    }
+    if (call !== null && link.room !== null && call.room === link.room) {
+      // В этой группе уже идёт другой звонок. Держащий слабого переходит в сильный, остальные заняты
+      const theirs = { lone: ring.size <= 1, id, term: ring.term, holder: link.identity }
+      if (call instanceof Group && stronger(theirs, call.rank())) return this._yield(call, { id, term: ring.term, chat: link.chat, device: link.device })
+      link.send({ type: 'end', call: id, reason: 'busy' })
       return
     }
     if (call !== null && people !== null && waiting(call) && call.chat === link.chat) {
@@ -354,8 +446,8 @@ class Calls {
       return
     }
 
-    this.going.delete(link.chat)
-    const incoming = this._begin({ id, chat: link.chat, outgoing: false, video, stage: 'incoming', device: link.device, people, turn })
+    this.going.delete(this._place(link.chat))
+    const incoming = this._begin({ id, chat: link.chat, outgoing: false, video, stage: 'incoming', device: link.device, people, turn, term: ring.term })
     // Звонящий перестанет звонить сам. Этот предел на случай, если его «хватит» не дойдёт
     incoming.timer = setTimeout(() => this._finish(incoming, 'missed'), this.ringTime + this.ringGrace)
     link.send({ type: 'ringing', call: id })
@@ -372,6 +464,11 @@ class Calls {
   _onAccept(link, id) {
     if (!this._allowed(link)) return
     const call = this.call
+    if (call !== null && call.id === id && call.room !== null && link.chat.room === call.room && !call.outgoing) {
+      // Звонок из группы переходит к нам: прежний держащий сказал об этом участнику раньше, чем нам
+      call.early.push(link)
+      return
+    }
     if (call === null || call.id !== id || !call.outgoing) {
       link.send({ type: 'end', call: id, reason: 'cancelled', over: true })
       return
@@ -414,8 +511,8 @@ class Calls {
     if (this.asking !== null && this.asking.call.id === id && this.asking.call.device === link.device) this.asking.done(ok)
   }
 
-  // Список людей от организатора. Нас в этом звонке уже нет (приложение закрыли и открыли снова), а он
-  // считает, что есть, — говорим ему
+  // Список людей от держащего. Нас в этом звонке уже нет (приложение закрыли и открыли снова, или мы перешли
+  // к другому держащему), а он считает, что есть, — говорим ему
   _onGroup(link, id, people) {
     const call = this.call
     if (call === null || call.id !== id || call.stage !== 'active' || call.device !== link.device) {
@@ -424,18 +521,124 @@ class Calls {
     }
     if (call.people === null) return
     call.people = peopleFrom(people)
+    // Держащий звонка из группы на связи: искать другого не нужно
+    if (call.room !== null) {
+      clearTimeout(call.rescue)
+      Object.assign(call, { adrift: null, rescue: null, next: null })
+    }
     this._changed()
   }
 
-  // Групповой звонок идёт без нас, и войти в него можно
-  _onGoing(link, id, quiet) {
-    if (!this._allowed(link) || (this.call !== null && this.call.id === id)) return
-    this._remember(link.chat, { id, device: link.device, quiet })
+  // Групповой звонок идёт без нас, и войти в него можно. У звонка из группы term и size — см. stronger в core/room.js
+  _onGoing(link, id, quiet, term, size) {
+    if (!this._allowed(link)) return
+    const call = this.call
+    if (link.room !== null && call !== null && call.room === link.room) return this._sameRoom(call, link, { id, term, size })
+    if (call !== null && call.id === id) return
+    const going = { id, device: link.device, quiet }
+    this._remember(this._place(link.chat), link.room === null ? going : { ...going, chat: link.chat, term, size })
   }
 
-  _remember(chat, going) {
-    this.going.set(chat, going)
+  // О звонке из той же группы, где идёт наш, говорит другой держащий
+  _sameRoom(call, link, { id, term, size }) {
+    const to = { id, term, chat: link.chat, device: link.device }
+    if (call instanceof Group) {
+      // Нас двое держащих: слабый переходит к сильному
+      if (stronger({ lone: size <= 1, id, term, holder: link.identity }, call.rank())) this._yield(call, to)
+      return
+    }
+    // Другой звонок в группе: кто куда перейдёт, решат держащие между собой. Дорога в него пригодится потом
+    if (call.id !== id) return this._remember(call.room, { id, device: link.device, quiet: true, chat: link.chat, term, size })
+    if (link.device === call.device || term <= call.term) return
+    // Звонок взял на себя другой. Пока наш держащий на связи, остаёмся с ним: если он жив, решат держащие
+    if (call.adrift !== null || call.stage === 'incoming') return this._shift(call, to)
+    call.next = to
+  }
+
+  // Дорога в звонок из той же группы: из двух помним ту, что ведёт в сильный
+  _remember(place, going) {
+    const now = this.going.get(place)
+    const rank = (one) => ({ lone: one.size <= 1, id: one.id, term: one.term, holder: one.chat.peer })
+    if (going.chat !== undefined && now !== undefined && now.device !== going.device && !stronger(rank(going), rank(now))) return
+    this.going.set(place, going)
     this._tellWindow()
+  }
+
+  // ------------------------------------------------------------------ звонок из группы: смена держащего
+
+  // Держащий ушёл или звонки слились: звонок держит теперь другой (to — { id, term, chat, device }), входим к нему.
+  // Входящий звонок звонит дальше, но отвечать на него — новому держащему. Не ответит он — ищем, кто возьмёт
+  // звонок на себя (_rescue)
+  _shift(call, to) {
+    clearTimeout(call.rescue)
+    Object.assign(call, { id: to.id, term: to.term, chat: to.chat, device: to.device, outbox: [], next: null, early: [], rescue: null })
+    if (call.stage === 'active') {
+      call.adrift = Date.now()
+      call.rescue = setTimeout(() => this._rescue(call), this.rescueWait)
+      this._tell(call, { type: 'accept', call: call.id })
+    }
+    this._changed()
+  }
+
+  // Держащий говорит, что звонок теперь держит другой
+  _onMoved(link, m) {
+    const call = this.call
+    if (call === null || call instanceof Group || call.room === null || call.id !== m.call || call.device !== link.device) return
+    if (!isCall(m.to) || !isKey(m.holder) || !isKey(m.device) || !Number.isSafeInteger(m.term)) return
+    if (m.holder === this.messenger.identity) return // звонок передали нам: об этом handoff
+    this._shift(call, { id: m.to, term: m.term, chat: this.member(call.room, m.holder), device: m.device })
+  }
+
+  // Держащий уходит и передаёт звонок нам
+  _onHandoff(link, m) {
+    const call = this.call
+    if (call === null || call instanceof Group || call.room === null || call.id !== m.call || call.device !== link.device) return
+    if (call.stage !== 'active' || !Number.isSafeInteger(m.term) || m.term <= call.term) return
+    this._take(call, m.term, handedFrom(m.people), 'hangup')
+  }
+
+  // Звонок из группы переходит к нам: прежний держащий ушёл (hangup) или пропал (lost)
+  _take(call, term, people, reason) {
+    this._clear(call)
+    const group = new Group(this, { id: call.id, at: call.at, aloneTime: this.aloneTime, room: call.room, term })
+    this.call = group
+    group.inherit(people, call.chat, reason)
+    for (const link of call.early) if (this.call === group) group.onAccept(link)
+  }
+
+  // Звук с держащим оборвался, а он мог и не пропасть: входим к нему снова. Если звонок уже взял на себя другой,
+  // переходим к нему
+  _adrift(call) {
+    if (call.next !== null) return this._shift(call, call.next)
+    if (call.adrift !== null) return
+    call.adrift = Date.now()
+    this._tell(call, { type: 'accept', call: call.id })
+    call.rescue = setTimeout(() => this._rescue(call), this.rescueWait)
+  }
+
+  // Держащий не отвечает. Звонок берёт на себя первый по порядку входа из тех, кто остался; каждый следующий ждёт
+  // на RESCUE_WAIT дольше: вдруг тот, чья очередь раньше, тоже пропал. Если остались мы одни, звонок окончен
+  _rescue(call) {
+    if (this.call !== call || call.adrift === null) return
+    const me = this.messenger.identity
+    const known = call.people.filter((one) => one.identity !== undefined)
+    const order = known.filter((one) => one.stage === 'active' && one.n !== 0 && one.identity !== call.chat.peer).sort((x, y) => x.order - y.order)
+    if (!order.some((one) => one.identity !== me)) return this._finish(call, 'lost', false)
+    const place = order.findIndex((one) => one.identity === me)
+    const take = () => {
+      if (this.call === call && call.adrift !== null) this._take(call, call.term + 1, known, 'lost')
+    }
+    call.rescue = setTimeout(take, (place === -1 ? order.length : place) * this.rescueWait)
+  }
+
+  // Наш звонок из группы слабее другого в ней же: все, кто в нашем, переходят туда, и мы тоже
+  _yield(group, to) {
+    group.moveAll({ id: to.id, term: to.term, holder: to.chat.peer, device: to.device })
+    this.going.delete(group.room)
+    const call = this._begin({ id: to.id, chat: to.chat, outgoing: false, video: false, stage: 'active', device: to.device, people: [], term: to.term })
+    this._tell(call, { type: 'accept', call: to.id })
+    this._tellWindow()
+    this._changed()
   }
 
   _forget(chat) {
@@ -473,7 +676,7 @@ class Calls {
     const same = (other) => other.connection === link.connection && other.device === link.device
     if (this._peers(call.chat).some((other) => same(other) && other.rung === call.id)) return
     link.rung = call.id
-    link.send({ type: 'ring', call: call.id, video: call.video, ...(hosting ? { group: this.call.people(), turn: call.turn } : {}) })
+    link.send({ type: 'ring', call: call.id, video: call.video, ...(hosting ? this.call.ringOf(call) : {}) })
   }
 
   // Устройству, с которым идёт звонок. Если связи с ним сейчас нет, сообщение дождётся её.
@@ -498,14 +701,17 @@ class Calls {
 
   // ------------------------------------------------------------------ ход звонка
 
-  _begin({ id, chat, outgoing, video, stage, device, people = null, turn = 0 }) {
+  _begin({ id, chat, outgoing, video, stage, device, people = null, turn = 0, term = 0 }) {
+    const room = chat instanceof Member ? chat.room : null
     this.call = { id, chat, outgoing, video, stage, device, people, turn, at: Date.now(), outbox: [], timer: null, grace: null }
+    Object.assign(this.call, { room, term, adrift: null, rescue: null, next: null, early: [] })
     return this.call
   }
 
   _clear(call) {
     clearTimeout(call.timer)
     clearTimeout(call.grace)
+    clearTimeout(call.rescue)
   }
 
   _finish(call, reason, over = true) {
@@ -516,8 +722,10 @@ class Calls {
     if (this.asking !== null) this.asking.done(false)
     this.messenger.emit('call', this._view(call, reason))
     // Группа живёт и без нас: запоминаем дорогу назад, если организатор на связи
-    if (call.people && !over && reason !== 'elsewhere' && this._route(call) !== null) {
-      this._remember(call.chat, { id: call.id, device: call.device, quiet: reason === 'hangup' || reason === 'declined' })
+    if (call.people && !over && reason !== 'elsewhere' && this._route(call) !== null && this._refusal(call.chat) === null) {
+      const going = { id: call.id, device: call.device, quiet: reason === 'hangup' || reason === 'declined' }
+      const size = call.people.filter((one) => one.stage === 'active').length
+      this._remember(this._place(call.chat), call.room === null ? going : { ...going, chat: call.chat, term: call.term, size })
     }
   }
 
@@ -541,17 +749,37 @@ class Calls {
       at: call.at,
       // Можно ли сделать из разговора группу: собеседник должен уметь групповые звонки
       canGroup: link !== null && link.group,
-      // Группа: мы ли её собрали и кто в ней. null — говорим вдвоём
-      group: hosting ? { host: true, members: call.members() } : call.people === null ? null : { host: false, members: this._members(call) }
+      // Группа: мы ли её держим и кто в ней. null — говорим вдвоём. room — звонок из группы; term — в который раз
+      // он сменил держащего: окно по нему видит, что соединяться пора с другим
+      group: hosting
+        ? { host: true, members: call.members(), room: call.room !== null, term: call.term }
+        : call.people === null
+          ? null
+          : { host: false, members: this._members(call), room: call.room !== null, term: call.term }
     }
   }
 
-  // Люди группового звонка, как их видит участник. Знакомых узнаём по метке: у них есть свой чат
+  // Люди группового звонка, как их видит участник. В звонке из меню знакомых узнаём по метке: у них есть свой чат.
+  // В звонке из группы личности известны, а имя берём то, каким человек назвал себя в группе
   _members(call) {
     const { messenger } = this
+    const shown = ({ n, name, tag, stage }) => ({ n, name, tag, stage, reason: null, session: 0 })
+    if (call.room !== null) {
+      return call.people.map((one) => {
+        const known = one.identity !== undefined
+        const named = known ? this.member(call.room, one.identity).peerName : ''
+        return {
+          ...shown(one),
+          name: named || one.name,
+          me: known && one.identity === messenger.identity,
+          chatId: known ? this.chatWith(one.identity) : null,
+          address: known ? encodeAddress(unhex(one.identity)) : null
+        }
+      })
+    }
     const own = personTag(call.id, messenger.identity)
     const chats = new Map(messenger.twosomes.filter((chat) => chat.peer !== null).map((chat) => [personTag(call.id, chat.peer), chat.id]))
-    return call.people.map((one) => ({ ...one, me: one.tag === own, chatId: chats.get(one.tag) || null, reason: null, session: 0 }))
+    return call.people.map((one) => ({ ...shown(one), me: one.tag === own, chatId: chats.get(one.tag) || null, address: null }))
   }
 
   // Нынешний звонок или null
@@ -559,9 +787,9 @@ class Calls {
     return this.call === null ? null : this._view(this.call)
   }
 
-  // Групповые звонки, которые идут без нас: [{ call, chatId, quiet }]
+  // Групповые звонки, которые идут без нас: [{ call, chatId, quiet }]. У звонка из группы chatId — её чат
   underway() {
-    return [...this.going].map(([chat, { id, quiet }]) => ({ call: id, chatId: chat.id, quiet }))
+    return [...this.going].map(([place, { id, quiet }]) => ({ call: id, chatId: place.id, quiet }))
   }
 
   // Кого из собеседников можно позвать в группу прямо сейчас: online — на связи; outdated — на связи,
@@ -574,6 +802,76 @@ class Calls {
       out.push({ chatId: chat.id, state: links.length === 0 ? 'offline' : links.some((link) => link.group) ? 'online' : 'outdated' })
     }
     return out
+  }
+
+  // Кого из группы можно позвать сейчас: [{ address, state }], состояния те же, что у reach. Сборка до 0.9.0
+  // на связи по группе, но канала звонка по ней не открывает: такой человек — outdated
+  roomReach(roomId) {
+    const room = this._room(roomId)
+    if (room.now === null) return []
+    const me = this.messenger.identity
+    const out = []
+    for (const { key } of room.now.people) {
+      if (key === me) continue
+      const chat = this.member(room, key)
+      const online = this._peers(chat).some((link) => this._allowed(link))
+      out.push({ address: encodeAddress(unhex(key)), state: online ? 'online' : this.outdated(chat) ? 'outdated' : 'offline' })
+    }
+    return out
+  }
+
+  // На связи ли по группе устройство этого человека со сборкой до 0.9.0
+  outdated(chat) {
+    const { room, peer } = chat
+    return this.messenger.handover.met().some((link) => link.key === room.gid && link.identity === peer && !link.rooms && room._trusts(link))
+  }
+
+  _room(id) {
+    const chat = this.messenger._chat(id)
+    if (!chat.group) throw new Error('Это чат на двоих, а не группа')
+    return chat
+  }
+
+  // Участники группы по адресам
+  _invitees(room, addresses) {
+    const me = this.messenger.identity
+    const identities = [...new Set(addresses.map((address) => hex(decodeAddress(address))))]
+    return identities.map((identity) => {
+      if (identity === me) throw new Error('Это вы сами')
+      const chat = this.member(room, identity)
+      if (!chat.member) throw new Error('Такого участника в группе нет')
+      return chat
+    })
+  }
+
+  // Позвонить из группы: этих её участников (адреса) зовём, остальные видят, что звонок идёт. Если в группе
+  // звонок уже идёт, входим в него; если его держим мы, зовём в него ещё людей
+  callRoom(roomId, addresses) {
+    const room = this._room(roomId)
+    const now = this.call
+    if (now instanceof Group && now.room === room) {
+      now.add(this._invitees(room, addresses))
+      return this._view(now)
+    }
+    if (now !== null) {
+      if (now.stage === 'incoming' && now.room === room) return this.accept(now.id)
+      throw new Error('Сначала завершите текущий звонок')
+    }
+    const refusal = this._roomRefusal(room)
+    if (refusal !== null) throw new Error(refusal)
+    const going = this.going.get(room)
+    if (going !== undefined) return this.join(going.id)
+    const chats = this._invitees(room, addresses)
+    if (chats.length === 0) throw new Error('Выберите, кого позвать')
+    const group = new Group(this, { id: hex(crypto.randomBytes(16)), aloneTime: this.aloneTime, room })
+    this.call = group
+    try {
+      group.open(chats)
+    } catch (err) {
+      this.call = null
+      throw err
+    }
+    return this._view(group)
   }
 
   // Позвонить собеседнику этого чата, голосом или с видео
@@ -667,11 +965,12 @@ class Calls {
     const found = [...this.going].find(([, going]) => going.id === id)
     if (found === undefined) throw new Error('Этот звонок уже окончен')
     if (this.call !== null) throw new Error('Сначала завершите текущий звонок')
-    const [chat, { device }] = found
+    const [place, going] = found
+    const chat = going.chat || place
     const refusal = this._refusal(chat)
     if (refusal !== null) throw new Error(refusal)
-    this.going.delete(chat)
-    const call = this._begin({ id, chat, outgoing: false, video: false, stage: 'active', device, people: [] })
+    this.going.delete(place)
+    const call = this._begin({ id, chat, outgoing: false, video: false, stage: 'active', device: going.device, people: [], term: going.term || 0 })
     this._tell(call, { type: 'accept', call: id })
     this._tellWindow()
     this._changed()
@@ -700,6 +999,8 @@ class Calls {
     if (call === null || call.id !== id) return
     if (call instanceof Group) {
       if (member !== null) return call.release(member, ['failed', 'lost', 'removed'].includes(reason) ? reason : 'hangup')
+      // Звонок из группы без нас не кончается: его держит дальше тот, кто вошёл раньше всех
+      if (call.handoff()) return this._finish(call, 'hangup')
       call.finish()
       this._finish(call, reason === 'nobody' ? 'nobody' : waiting(call) ? 'cancelled' : 'hangup')
       return
@@ -709,6 +1010,8 @@ class Calls {
       this._finish(call, 'cancelled')
       return
     }
+    // Звук с держащим звонка из группы оборвался: звонок от этого не кончается
+    if (call.room !== null && call.stage === 'active' && ['failed', 'lost'].includes(reason)) return this._adrift(call)
     let why = ['failed', 'lost'].includes(reason) ? reason : 'hangup'
     if (call.stage === 'incoming') {
       this.refused = id + call.turn
@@ -733,6 +1036,7 @@ class Calls {
   // Состав устройств чата изменился. Отозванному устройству, своему или чужому, разговор обрывается.
   // Устройство, принятое в чат во время звонка, тоже звонит
   recheck(chat) {
+    if (chat.group) return this._recheckRoom(chat)
     for (const link of this._peers(chat)) if (link.held !== null) this._onRing(link, link.held)
     if (chat.revoked !== null) this._forget(chat)
     const call = this.call
@@ -741,6 +1045,25 @@ class Calls {
     const peer = call.device === null ? 'active' : chat.stateOf(call.device)
     if (chat.revoked !== null || peer === 'revoking' || peer === 'revoked') this.end(call.id)
     else if (waiting(call)) for (const link of this._peers(chat)) this._ring(call, link)
+  }
+
+  // Группа изменилась: кто-то вышел или исключён, чьё-то устройство отозвано, вступили мы сами
+  _recheckRoom(room) {
+    for (const link of this.links) if (link.room === room && link.device !== null && link.held !== null) this._onRing(link, link.held)
+    const call = this.call
+    if (call !== null && call.room === room) {
+      if (call instanceof Group) {
+        if (this._roomRefusal(room) !== null) this.end(call.id)
+        else call.recheck(room)
+      } else {
+        // Нас в группе больше нет, или держащему больше нельзя верить
+        const link = this._route(call)
+        if (this._refusal(call.chat) !== null || (link !== null && !this._allowed(link))) this.end(call.id)
+      }
+    }
+    const going = this.going.get(room)
+    if (going === undefined) return
+    if (this._refusal(going.chat) !== null || !this._peers(going.chat).some((link) => link.device === going.device && this._allowed(link))) this._forget(room)
   }
 
   // Приложение закрывается. На звонящий входящий не отвечаем ничего: его могут принять на другом устройстве

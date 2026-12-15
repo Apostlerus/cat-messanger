@@ -100,6 +100,7 @@ class Groups {
     await chat.open()
     m.chats.set(chat.id, chat)
     m.handover.refresh()
+    m.calls.addChat(chat)
     return chat
   }
 
@@ -264,6 +265,7 @@ class Groups {
         invites: this._invite({}, people)
       })
       m.chats.set(chat.id, chat)
+      m.calls.addChat(chat)
       this.changed(chat)
       this.review()
       return { id: chat.id }

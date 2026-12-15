@@ -13,7 +13,7 @@ interface Props {
 }
 
 // Шапка чата: название и состояние, справа «Позвонить», «Позвонить с видео» и «Сведения о собеседнике».
-// Нажатие на название тоже открывает сведения. У группы кнопок звонка нет: звонить в неё пока нельзя
+// Нажатие на название тоже открывает сведения. У группы звонок только голосом: видео в групповом звонке пока нет
 export function ChatHeader({ chat, canCall, onCall, onContact }: Props) {
   // Пока данные чата не получены, собеседник неизвестен и показать о нём нечего
   const known = chat.group !== null ? chat.group.people.length > 0 : chat.peer !== null
@@ -34,12 +34,8 @@ export function ChatHeader({ chat, canCall, onCall, onContact }: Props) {
           {chatStatus(chat)}
         </Text>
       </Clickable>
-      {chat.group === null && (
-        <>
-          <CallButton disabled={!canCall} onClick={() => onCall(false)} />
-          <CallButton video disabled={!canCall} onClick={() => onCall(true)} />
-        </>
-      )}
+      <CallButton disabled={!canCall} onClick={() => onCall(false)} />
+      {chat.group === null && <CallButton video disabled={!canCall} onClick={() => onCall(true)} />}
       <IconButton label={info} data-testid="chat-info" disabled={!known} onClick={onContact}>
         <InfoIcon />
       </IconButton>

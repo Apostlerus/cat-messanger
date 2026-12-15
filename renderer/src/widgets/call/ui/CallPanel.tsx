@@ -33,6 +33,8 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd }: Props)
   const now = useNow(since)
   // Группа собрана нами или нас в неё позвали
   const grouped = chat === null || (call !== null && call.group !== null)
+  // Звонок из группы называется, как она сама, а у звонка вдвоём и у входящего — название чата
+  const named = chat !== null && (!grouped || stage === 'incoming' || (call !== null && call.group !== null && call.group.room))
   // Из этого звонка вышли или в него не успели, а он ещё идёт
   const back = stage === 'ended' && call !== null ? state.going.find((one) => one.call === call.id) : undefined
   useScreenAwake(hasVideo(state))
@@ -62,10 +64,10 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd }: Props)
       )}
 
       <div className={s.head}>
-        {chat !== null && (!grouped || stage === 'incoming') ? <ChatAvatar chat={chat} size={44} /> : <GroupIcon size={36} />}
+        {named ? <ChatAvatar chat={chat} size={44} /> : <GroupIcon size={36} />}
         <div className={s.about}>
           <Text as="div" size="l" weight="bold" truncate data-testid="call-title">
-            {chat !== null && (!grouped || stage === 'incoming') ? chatTitle(chat) : 'Групповой звонок'}
+            {named ? chatTitle(chat) : 'Групповой звонок'}
           </Text>
           <Text as="div" tone="muted" data-testid="call-status">
             {callStatus(state, now)}

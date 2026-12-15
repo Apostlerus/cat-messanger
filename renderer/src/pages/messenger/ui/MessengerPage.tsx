@@ -5,13 +5,14 @@ import { DevicesDialog } from '@/widgets/devices'
 import { MainMenu } from '@/widgets/main-menu'
 import { Sidebar } from '@/widgets/sidebar'
 import { useUpdate } from '@/features/apply-update'
-import { GatherDialog, hasVideo, useCallSession } from '@/features/call'
+import { GatherDialog, hasVideo, RoomCallDialog, useCallSession } from '@/features/call'
 import { CreateChatDialog } from '@/features/create-chat'
 import { CreateGroupDialog } from '@/features/create-group'
 import { JoinChatDialog } from '@/features/join-chat'
 import { PasscodeDialog } from '@/features/manage-passcode'
 import { RenameSelfDialog } from '@/features/rename-self'
 import { useTheme } from '@/features/switch-theme'
+import { type ChatInfo } from '@/entities/chat'
 import { silentDevices } from '@/entities/device'
 import { RevokedNotice } from '@/entities/viewer'
 import { type AppInfo } from '@/shared/api'
@@ -21,7 +22,7 @@ import { useMessenger } from '../model/useMessenger'
 import s from './MessengerPage.module.css'
 
 // Окна поверх приложения, которые открываются из меню
-type DialogName = 'new' | 'group' | 'join' | 'gather' | 'add' | 'devices' | 'name' | 'passcode' | null
+type DialogName = 'new' | 'group' | 'join' | 'gather' | 'add' | 'room' | 'devices' | 'name' | 'passcode' | null
 
 // Основное окно: слева список чатов, справа открытый чат. Меню, диалоги и звонок открываются поверх
 export function MessengerPage({ info }: { info: AppInfo }) {
@@ -71,13 +72,23 @@ export function MessengerPage({ info }: { info: AppInfo }) {
     : call.call!.group === null
       ? [call.chatId!]
       : call.call!.group.members.flatMap(({ chatId, stage }) => (chatId !== null && stage !== 'ended' ? [chatId] : []))
+  // Звонок из группы: людей в него зовут из этой группы, по адресам
+  const roomCall = running && call.call!.group !== null && call.call!.group.room
+  const roomPresent = roomCall ? call.call!.group!.members.flatMap(({ address, stage }) => (address !== null && stage !== 'ended' ? [address] : [])) : []
   const offerChat = call.offer === null ? null : (chats.find(({ id }) => id === call.offer!.chatId) ?? null)
   const going = active === null || calling ? undefined : call.going.find(({ chatId }) => chatId === active.id)
 
   // Пока выбирали, кого позвать, звонок кончился или начался другой: выбирать больше не для чего
   useEffect(() => {
-    setDialog((name) => ((name === 'add' && !canAdd) || (name === 'gather' && calling) ? null : name))
+    setDialog((name) => ((name === 'add' && !canAdd) || ((name === 'gather' || name === 'room') && calling) ? null : name))
   }, [canAdd, calling])
+
+  // Трубка в шапке. В группе: если звонок в ней уже идёт, входим в него, иначе выбираем, кого позвать
+  const callIn = (chat: ChatInfo, video: boolean) => {
+    if (chat.group === null) session.start(chat.id, video)
+    else if (going !== undefined) session.join(going)
+    else open('room')
+  }
 
   return (
     <div className={s.root} data-testid="app" data-revoked={profile === null ? 'none' : (profile.revoked ?? 'none')}>
@@ -115,7 +126,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
               revoked={revoked}
               calling={calling}
               covered={covered}
-              onCall={(video) => session.start(active.id, video)}
+              onCall={(video) => callIn(active, video)}
               onJoin={going === undefined ? null : () => session.join(going)}
             />
           ) : (
@@ -178,7 +189,13 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           }}
         />
       )}
-      {(dialog === 'gather' || dialog === 'add') && (
+      {dialog === 'room' && active !== null && active.group !== null && (
+        <RoomCallDialog chat={active} present={[]} adding={false} onCall={(people) => session.startRoom(active.id, people)} onClose={closeDialog} />
+      )}
+      {dialog === 'add' && roomCall && callChat !== null && (
+        <RoomCallDialog chat={callChat} present={roomPresent} adding onCall={(people) => session.startRoom(callChat.id, people)} onClose={closeDialog} />
+      )}
+      {(dialog === 'gather' || (dialog === 'add' && !roomCall)) && (
         <GatherDialog
           chats={chats}
           present={present}

@@ -17,7 +17,8 @@ interface Props {
 
 // Кнопки идущего звонка: микрофон, камера, завершить; у входящего — отклонить и ответить.
 // Отвечают голосом или, если звонят с видео, с видео: сама камера не включается никогда.
-// В групповом звонке камеры нет, а людей добавляет только тот, кто его собрал
+// В групповом звонке камеры нет, а людей добавляет только тот, кто его держит. Звонок из группы с уходом
+// держащего не кончается: он переходит к другому
 export function CallControls({ state, session, onVideo = false, onAdd, children, className }: Props) {
   const { call, opening, muted, camera, canVideo } = state
   const stage = call === null ? null : call.stage
@@ -26,6 +27,8 @@ export function CallControls({ state, session, onVideo = false, onAdd, children,
   const idle = onVideo ? 'scrim' : 'neutral'
   const group = call === null ? null : call.group
   const hosting = group !== null && group.host
+  // Держащий звонок из меню, уходя, кончает его для всех
+  const ending = hosting && !group.room
   return (
     <div className={cx(s.root, className)}>
       {stage === 'active' && (
@@ -69,7 +72,7 @@ export function CallControls({ state, session, onVideo = false, onAdd, children,
         </IconButton>
       )}
       {children}
-      <IconButton label={incoming ? 'Отклонить' : hosting ? 'Завершить для всех' : group !== null ? 'Выйти из звонка' : 'Завершить'} tone="danger" size="l" data-testid="call-end" onClick={session.end}>
+      <IconButton label={incoming ? 'Отклонить' : ending ? 'Завершить для всех' : group !== null ? 'Выйти из звонка' : 'Завершить'} tone="danger" size="l" data-testid="call-end" onClick={session.end}>
         <HangUpIcon />
       </IconButton>
       {incoming && (

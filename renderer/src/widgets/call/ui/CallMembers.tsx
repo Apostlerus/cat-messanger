@@ -1,5 +1,5 @@
 import { type CallSession, type CallSessionState } from '@/features/call'
-import { ChatAvatar, type ChatInfo } from '@/entities/chat'
+import { ChatAvatar, PersonAvatar, personOf, type ChatInfo } from '@/entities/chat'
 import { Avatar, CloseIcon, cx, IconButton, MicOffIcon, PhoneIcon, Text } from '@/shared/ui'
 import { memberStatus, memberTitle } from '../lib/member'
 import s from './CallMembers.module.css'
@@ -24,11 +24,15 @@ export function CallMembers({ state, session, chats, className }: Props) {
   const running = call.stage !== 'ended' && !incoming
   const members = call.group.members.filter(({ me, n }) => running || (!me && n !== 0))
   if (members.length === 0 || (call.stage === 'ended' && call.reason !== 'nobody')) return null
+  // Звонок из группы: людей называем, как в ней
+  const room = call.group.room ? (chats.find(({ id }) => id === call.chatId) ?? null) : null
+  const people = room !== null && room.group !== null ? room.group.people : []
   return (
     <ul className={cx(s.root, className)} data-testid="call-members">
       {members.map((member) => {
         const chat = chats.find(({ id }) => id === member.chatId) ?? null
-        const title = memberTitle(member, chat)
+        const person = member.me ? null : personOf(people, member.address)
+        const title = memberTitle(member, chat, person)
         const here = member.stage === 'active'
         const speaking = running && here && voices.speaking.includes(member.n)
         const muted = running && here && voices.muted.includes(member.n)
@@ -43,9 +47,15 @@ export function CallMembers({ state, session, chats, className }: Props) {
             data-reason={member.reason ?? 'none'}
             data-speaking={speaking}
             data-muted={muted}
-            data-known={member.me || chat !== null}
+            data-known={member.me || chat !== null || person !== null}
           >
-            {chat !== null ? <ChatAvatar chat={chat} size={32} active={speaking} /> : <Avatar seed={member.name} name={member.name || title} size={32} active={speaking} />}
+            {person !== null ? (
+              <PersonAvatar person={person} size={32} active={speaking} />
+            ) : chat !== null ? (
+              <ChatAvatar chat={chat} size={32} active={speaking} />
+            ) : (
+              <Avatar seed={member.name} name={member.name || title} size={32} active={speaking} />
+            )}
             <div className={s.about}>
               <Text as="div" truncate tone={here ? 'default' : 'muted'} size="m" data-testid="call-member-title">
                 {title}
@@ -57,8 +67,8 @@ export function CallMembers({ state, session, chats, className }: Props) {
               )}
             </div>
             {muted && <MicOffIcon size={18} />}
-            {host && running && !member.me && member.stage === 'ended' && member.reason !== 'outdated' && member.chatId !== null && (
-              <IconButton label="Позвать ещё раз" size="s" data-testid="call-member-again" onClick={() => session.callAgain(member.chatId!)}>
+            {host && running && !member.me && member.stage === 'ended' && member.reason !== 'outdated' && (member.address ?? member.chatId) !== null && (
+              <IconButton label="Позвать ещё раз" size="s" data-testid="call-member-again" onClick={() => session.callAgain(member)}>
                 <PhoneIcon size={18} />
               </IconButton>
             )}

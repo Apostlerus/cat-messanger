@@ -331,3 +331,4 @@ module.exports = async function groupPass({ report, launch, create, stop, spy, q
 }
 
 module.exports.NAMES = NAMES
+module.exports.voice = voice

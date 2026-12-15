@@ -7,7 +7,21 @@ export {
   type CallStage,
   type GoingCall,
   type Reach,
+  type RoomReach,
   type Voices
 } from './model/types'
-export { acceptCall, endCall, fetchCall, fetchGoing, fetchReach, gatherCall, joinCall, releaseMember, sendSignal, startCall } from './api/callApi'
+export {
+  acceptCall,
+  callRoom,
+  endCall,
+  fetchCall,
+  fetchGoing,
+  fetchReach,
+  fetchRoomReach,
+  gatherCall,
+  joinCall,
+  releaseMember,
+  sendSignal,
+  startCall
+} from './api/callApi'
 export { callEnded } from './lib/ended'

@@ -149,7 +149,7 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   await a.waitFor(`!${q('dialog')}`, 'диалог закрыт')
   const alone = await a.text('chat-state')
   report.check('группа открылась; пока никто не вступил, в ней один человек', alone === '1 участник, шифруется', alone)
-  report.check('кнопок звонка в группе нет', !(await a.has('call-button')))
+  report.check('пока в группе никого нет, звонить некому', await a.eval(`${q('call-button')}.disabled`))
   await a.send('Всем привет')
   const first = await waitFeed(a, said('Всем привет'))
   report.check('в ленте — событие «создана» и своё сообщение с одной галочкой', first !== null && happened('Вы создали группу «Дача»')(first) && first.find((one) => one.text === 'Всем привет').fixed === false, (first || []).map((one) => one.text).join(' / '))

@@ -5,7 +5,7 @@ import { Button, CloseIcon, IconButton, Popover, Text } from '@/shared/ui'
 import s from './CallPanel.module.css'
 
 interface Props {
-  // Чат с организатором
+  // Чат с организатором, а у звонка из группы — сама группа
   chat: ChatInfo
   offer: GoingCall
   session: CallSession
@@ -22,7 +22,7 @@ export function CallOffer({ chat, offer, session }: Props) {
             {chatTitle(chat)}
           </Text>
           <Text as="div" tone="muted">
-            Идёт групповой звонок, вас ждут
+            {chat.group !== null ? 'Идёт звонок в группе, вас ждут' : 'Идёт групповой звонок, вас ждут'}
           </Text>
         </div>
         <IconButton label="Закрыть" size="s" data-testid="call-offer-close" onClick={session.declineOffer}>

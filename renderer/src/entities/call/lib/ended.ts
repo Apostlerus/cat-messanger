@@ -13,7 +13,7 @@ export function callEnded(call: CallInfo): string {
     case 'offline':
       return 'Собеседника нет в сети'
     case 'missed':
-      return (call.group !== null ? 'Пропущенный групповой звонок, ' : call.video ? 'Пропущенный видеозвонок, ' : 'Пропущенный звонок, ') + formatTime(call.at)
+      return (call.group === null ? (call.video ? 'Пропущенный видеозвонок, ' : 'Пропущенный звонок, ') : call.group.room ? 'Пропущенный звонок в группе, ' : 'Пропущенный групповой звонок, ') + formatTime(call.at)
     case 'failed':
       return 'Не удалось соединиться напрямую'
     case 'lost':

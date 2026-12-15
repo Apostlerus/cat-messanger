@@ -7,7 +7,7 @@ import { GroupDialog } from '@/features/manage-group'
 import { useMarkRead } from '@/features/mark-read'
 import { EmojiButton, useInsertAtCaret } from '@/features/pick-emoji'
 import { MessageField, SendButton, useSendMessage } from '@/features/send-message'
-import { type ChatInfo } from '@/entities/chat'
+import { membersOf, type ChatInfo } from '@/entities/chat'
 import { Bar, Lightbox, Text } from '@/shared/ui'
 import { useFeed } from '../model/useFeed'
 import { useStickToBottom } from '../model/useStickToBottom'
@@ -29,7 +29,7 @@ interface Props {
   // На месте переписки сейчас видео звонка: её не видно, и прочитанной она не становится
   covered: boolean
   onCall: (video: boolean) => void
-  // Собеседник собрал групповой звонок, и он идёт без нас: войти в него. null — такого нет
+  // Групповой звонок идёт без нас: его собрал собеседник или в группе позвонили. Войти в него; null — такого нет
   onJoin: (() => void) | null
 }
 
@@ -106,6 +106,8 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
 
   const { group } = chat
   const canWrite = chat.state === 'ready' && !revoked && (group === null || !group.outdated)
+  // Звонить есть кому: собеседник вошёл в чат, а в группе есть кто-то кроме нас
+  const someone = group === null ? chat.peerJoined : membersOf(chat).some(({ me }) => !me)
   const placeholder = canWrite
     ? picture.draft !== null
       ? 'Подпись к картинке'
@@ -118,13 +120,13 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
 
   return (
     <section className={s.root} data-testid="chat" data-chat-id={chat.id}>
-      <ChatHeader chat={chat} canCall={canWrite && group === null && chat.peerJoined && !calling} onCall={onCall} onContact={() => setContact(true)} />
+      <ChatHeader chat={chat} canCall={canWrite && someone && !calling} onCall={onCall} onContact={() => setContact(true)} />
 
       {canWrite && !chat.peerJoined && <InviteBanner chat={chat} />}
       {canWrite && (chat.moving || chat.peerBehind) && <KeyNotice key={String(chat.moving)} moving={chat.moving} group={group !== null} />}
       {group !== null && chat.state === 'invited' && <GroupInviteNotice id={chat.id} group={group} canAnswer={!revoked} />}
 
-      {onJoin !== null && <GoingNotice onJoin={onJoin} />}
+      {onJoin !== null && <GoingNotice group={group !== null} onJoin={onJoin} />}
 
       <Feed
         chatId={chat.id}

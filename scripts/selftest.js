@@ -21,6 +21,7 @@
 //
 // Проход 3, четыре экземпляра: групповой звонок, см. scripts/selftest-group.js.
 // Проход 4, четыре экземпляра: групповой чат, см. scripts/selftest-groupchat.js.
+// Проход 5, четыре экземпляра: звонок из группы, см. scripts/selftest-room.js.
 //
 // Запуск: npm run selftest
 //   npm run selftest -- group       только групповой звонок;
@@ -38,6 +39,7 @@ const { encodeAddress } = require('../core/codec')
 const { createReport, sleep } = require('../test/helpers')
 const groupPass = require('./selftest-group')
 const groupChatPass = require('./selftest-groupchat')
+const roomPass = require('./selftest-room')
 
 const ROOT = path.join(__dirname, '..')
 const DATA = path.join(ROOT, '.data')
@@ -48,9 +50,10 @@ const LATE_MS = 2000
 // Порог молчания своего устройства во втором проходе: секунды вместо 14 дней
 const SILENT_MS = 12000
 const usePublic = process.argv.includes('--public')
-// Только третий или четвёртый проход, без первых двух
+// Только третий, четвёртый или пятый проход, без первых двух
 const onlyGroup = process.argv.includes('group')
 const onlyGroupChat = process.argv.includes('groupchat')
+const onlyRoom = process.argv.includes('room')
 
 const q = (testId) => `document.querySelector('[data-testid="${testId}"]')`
 const sel = (selector) => `document.querySelector(${JSON.stringify(selector)})`
@@ -536,7 +539,7 @@ async function main() {
   const report = createReport('Самопроверка приложения: чат на двоих, имена, второе устройство, отзыв')
 
   // Каждый прогон начинается с чистых данных: личности создаются заново
-  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', ...[...groupPass.NAMES, ...groupChatPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
+  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...roomPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
     fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
   }
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -572,7 +575,7 @@ async function main() {
     return instance.booted
   }
 
-  // Проходы 3 и 4: четыре человека (scripts/selftest-group.js и scripts/selftest-groupchat.js)
+  // Проходы 3, 4 и 5: четыре человека (scripts/selftest-group.js, selftest-groupchat.js и selftest-room.js)
   const runGroup = async (pass) => {
     const earlier = errors.length
     await pass({ report, launch, create, stop, spy: SPY, q, chatItem })
@@ -594,8 +597,8 @@ async function main() {
     process.exit(report.finish() === 0 ? 0 : 1)
   }
 
-  if (onlyGroup || onlyGroupChat) {
-    await runGroup(onlyGroup ? groupPass : groupChatPass).catch(fail)
+  if (onlyGroup || onlyGroupChat || onlyRoom) {
+    await runGroup(onlyRoom ? roomPass : onlyGroup ? groupPass : groupChatPass).catch(fail)
     return finish()
   }
 
@@ -2582,6 +2585,7 @@ async function main() {
 
     await runGroup(groupPass)
     await runGroup(groupChatPass)
+    await runGroup(roomPass)
     report.note('снимки окон: ' + SHOTS)
   } catch (err) {
     fail(err)

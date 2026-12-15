@@ -28,16 +28,19 @@ export type CallReason =
 
 // Человек в групповом звонке
 export interface CallMember {
-  // Номер в этом звонке; организатор — 0
+  // Номер в этом звонке; тот, кто держит звонок, — 0
   n: number
   // Это мы сами
   me: boolean
-  // Свой чат с этим человеком; null — он нам незнаком
+  // Свой чат с этим человеком; null — он нам незнаком или чата на двоих с ним нет
   chatId: string | null
+  // Адрес человека: только в звонке из группы, там все друг друга знают
+  address: string | null
   // Как человек называет себя; пустая строка — никак
   name: string
-  // Участник видит только calling (человека ещё зовут) и active, остальное знает организатор
-  stage: CallStage
+  // Участник видит только calling (человека ещё зовут) и active, остальное знает тот, кто держит звонок.
+  // moving — звонок из группы перешёл к нам, и человек вот-вот войдёт к нам снова
+  stage: CallStage | 'moving'
   // Почему человека в звонке нет. Знает только организатор
   reason: CallReason | null
   // В который раз он вошёл: на каждый вход у окна организатора своё соединение
@@ -47,7 +50,7 @@ export interface CallMember {
 // Групповой звонок, который идёт без нас, а войти в него можно
 export interface GoingCall {
   call: string
-  // Чат с организатором
+  // Чат с организатором, а у звонка из группы — чат группы
   chatId: string
   // Человек сам вышел или отказался: напоминать ему не надо
   quiet: boolean
@@ -57,6 +60,12 @@ export interface GoingCall {
 export interface Reach {
   chatId: string
   state: 'online' | 'offline' | 'outdated'
+}
+
+// То же об участнике группы: в звонок из группы зовут по адресу
+export interface RoomReach {
+  address: string
+  state: Reach['state']
 }
 
 export interface CallInfo {
@@ -74,8 +83,9 @@ export interface CallInfo {
   at: number
   // Можно ли сделать из разговора вдвоём групповой звонок: собеседник должен это уметь
   canGroup: boolean
-  // Групповой звонок: мы ли его собрали и кто в нём. null — говорят вдвоём
-  group: { host: boolean; members: CallMember[] } | null
+  // Групповой звонок: держим ли его мы и кто в нём. null — говорят вдвоём.
+  // room — звонок из группы: тот, кто держит, может смениться, и term — в который раз это случилось
+  group: { host: boolean; members: CallMember[]; room: boolean; term: number } | null
 }
 
 // Чем обмениваются окна собеседников, чтобы найти путь для звука и видео. camera — включена ли камера у того,

@@ -160,6 +160,9 @@ const api = {
   'call.join': ({ call }) => core().calls.join(call),
   'call.going': () => core().calls.underway(),
   'call.reach': () => core().calls.reach(),
+  // Звонок из группы (core/room.js)
+  'call.room': ({ id, people }) => core().calls.callRoom(id, Array.isArray(people) ? people : []),
+  'call.roomReach': ({ id }) => core().calls.roomReach(id),
   'devices.list': () => core().listDevices(),
   'devices.attest': ({ request }) => core().attestDevice(request),
   // own и others — устройства, подключённые через отзываемое: какие человек подтвердил как свои и какие нет

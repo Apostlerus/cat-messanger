@@ -16,7 +16,8 @@
 // знает только прежнюю.
 //
 // Сообщения, строки JSON:
-//   { type: 'hello', proof, groups }               кто на этом конце; groups — сборка знает о группах (с 0.8.0)
+//   { type: 'hello', proof, groups, rooms }        кто на этом конце; groups — сборка знает о группах (с 0.8.0),
+//                                                  rooms — умеет звонок из группы (с 0.9.0, core/room.js)
 // дальше у своих устройств:
 //   { type: 'keys', key, encryptionKey, gone }     в какой личной базе работаем мы и кто в ней отозван:
 //                                                  gone — [{ device, keep, name }]
@@ -53,6 +54,7 @@ class Link {
     this.chain = null
     this.said = new Map() // что мы сказали сюда последним: предмет разговора -> сообщение
     this.groups = false // знает ли сборка на том конце о группах
+    this.rooms = false // умеет ли она звонок из группы
     this.inbox = new Map() // что сказали о группах и что ещё не разобрано: предмет -> сообщение
     this.got = null // до каких записей наших журналов там дошли
     this.offer = null // в какой базе работают там: последнее, что нам сказали
@@ -127,7 +129,7 @@ class Handover {
       onopen: () => {
         const { keyPair, proof } = this.device
         const signed = IdentityKey.attestData(helloData(this.ns.hello, link, connection.isInitiator), keyPair, proof)
-        link.say({ type: 'hello', proof: hex(signed), groups: true })
+        link.say({ type: 'hello', proof: hex(signed), groups: true, rooms: true })
       },
       onclose: () => this.links.delete(link)
     })
@@ -157,6 +159,7 @@ class Handover {
     link.device = who.device
     link.chain = proofChain(m.proof)
     link.groups = m.groups === true
+    link.rooms = m.rooms === true
     this.onmeet(link)
   }
 

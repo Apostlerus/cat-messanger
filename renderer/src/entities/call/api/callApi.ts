@@ -1,5 +1,5 @@
 import { request } from '@/shared/api'
-import { type CallInfo, type CallSignal, type GoingCall, type Reach } from '../model/types'
+import { type CallInfo, type CallSignal, type GoingCall, type Reach, type RoomReach } from '../model/types'
 
 // Нынешний звонок. null — никто не звонит
 export const fetchCall = () => request<CallInfo | null>('call.state')
@@ -25,6 +25,13 @@ export const releaseMember = (call: string, member: number, reason: 'removed' | 
 export const joinCall = (call: string) => request<CallInfo>('call.join', { call })
 
 export const fetchGoing = () => request<GoingCall[]>('call.going')
+
+// Позвонить из группы: людей с этими адресами зовём, остальные видят в группе, что звонок идёт. Если он уже идёт,
+// входим в него; если его держим мы — зовём в него ещё
+export const callRoom = (roomId: string, people: string[]) => request<CallInfo>('call.room', { id: roomId, people })
+
+// Кого из группы можно позвать
+export const fetchRoomReach = (roomId: string) => request<RoomReach[]>('call.roomReach', { id: roomId })
 
 // Кого из собеседников можно позвать. Тех, с кем чат ещё не готов, в ответе нет
 export const fetchReach = () => request<Reach[]>('call.reach')

@@ -1,5 +1,6 @@
 import {
   acceptCall,
+  callRoom,
   endCall,
   fetchCall,
   fetchGoing,
@@ -9,6 +10,7 @@ import {
   sendSignal,
   startCall,
   type CallInfo,
+  type CallMember,
   type CallReason,
   type CallSignal,
   type GoingCall,
@@ -87,6 +89,9 @@ const IDLE: Omit<CallSessionState, 'mic' | 'camera' | 'going' | 'offer'> = {
 const CONNECT_TIME = 30000
 const LOST_MIC = 'Микрофон отключился: вас не слышно'
 const LOST_CAMERA = 'Камера отключилась: собеседник вас не видит'
+// Звук с держащим звонка из группы пропал: браузер замечает это секунд через пять тишины и потом долго ищет путь
+// заново. Держащий мог пропасть совсем, и тогда звонок возьмёт на себя другой; ждём ещё немного и спрашиваем ядро
+const ADRIFT_TIME = 3000
 // Сколько показывать итог звонка
 const RESULT_TIME = 4000
 // Список номеров из сообщения чужого окна: там может оказаться что угодно
@@ -95,6 +100,8 @@ const numbers = (list: unknown) => (Array.isArray(list) ? list.filter((one) => N
 const SILENT: CallReason[] = ['cancelled', 'elsewhere']
 // Итог, который человек мог не увидеть или должен прочесть: остаётся, пока его не закроют
 const KEPT: CallReason[] = ['missed', 'failed', 'lost', 'nobody', 'removed', 'full']
+// Звонок из группы: тот, кто его держит, может смениться
+const isRoom = (call: CallInfo | null) => call !== null && call.group !== null && call.group.room
 
 // Звонок в окне. Кто кому звонит, решает ядро; здесь микрофон, камера, звук и видео, мелодия и то, что показать.
 //
@@ -105,8 +112,11 @@ const KEPT: CallReason[] = ['missed', 'failed', 'lost', 'nobody', 'removed', 'fu
 // Видео крупно тоже открывается от его действия. Камера собеседника посреди голосового звонка появляется на плашке:
 // переписку, которую сейчас читают, она не закрывает.
 //
-// Групповой звонок для участника устроен так же, как разговор вдвоём: одно соединение, с организатором.
-// У организатора соединений много, и голоса он сводит сам (GroupHub)
+// Групповой звонок для участника устроен так же, как разговор вдвоём: одно соединение, с тем, кто держит звонок.
+// У держащего соединений много, и голоса он сводит сам (GroupHub).
+//
+// В звонке из группы держащий может смениться: ушёл и передал звонок, пропал, или два звонка слились в один.
+// Тогда прежние соединения закрываются, а микрофон и время разговора остаются: для человека это тот же звонок
 export class CallSession {
   private state: CallSessionState = {
     ...IDLE,
@@ -140,6 +150,7 @@ export class CallSession {
   private readonly hushed = new Set<string>()
   private tune: { kind: Ringtone; stop: () => void } | null = null
   private timer: number | undefined
+  private adrift: number | undefined
   // Номер попытки включить микрофон. Если за время ожидания всё отменилось, номер уже другой
   private attempt = 0
 
@@ -201,6 +212,18 @@ export class CallSession {
     await this.begin({ hosting: true }, () => gatherCall(chatIds))
   }
 
+  // Позвонить из группы этим её участникам (адреса). Если звонок из группы держим мы, зовём их в него.
+  // Если в группе звонок уже идёт, ядро впустит в него, а не начнёт второй
+  readonly startRoom = async (roomId: string, people: string[]) => {
+    const { call, opening } = this.state
+    if (call !== null && call.stage !== 'ended') {
+      await callRoom(roomId, people)
+      return
+    }
+    if (opening) return
+    await this.begin({ chatId: roomId }, () => callRoom(roomId, people))
+  }
+
   // Войти в групповой звонок, который идёт без нас
   readonly join = async ({ call, chatId }: GoingCall) => {
     if (this.state.opening || (this.state.call !== null && this.state.call.stage !== 'ended')) return
@@ -213,9 +236,11 @@ export class CallSession {
     if (call !== null) this.attemptTo(() => releaseMember(call.id, member, 'removed').then(() => {}))
   }
 
-  // Позвать ещё раз того, кто не ответил или вышел
-  readonly callAgain = (chatId: string) => {
-    this.attemptTo(() => this.gather([chatId]))
+  // Позвать ещё раз того, кто не ответил или вышел. В звонок из меню зовут по чату, в звонок из группы — по адресу
+  readonly callAgain = ({ chatId, address }: CallMember) => {
+    const { call } = this.state
+    if (isRoom(call) && call!.chatId !== null && address !== null) this.attemptTo(() => this.startRoom(call!.chatId!, [address]))
+    else if (chatId !== null) this.attemptTo(() => this.gather([chatId]))
   }
 
   // Больше не предлагать войти в этот звонок. Войти всё равно можно: из чата с организатором
@@ -304,19 +329,28 @@ export class CallSession {
       return
     }
 
+    // Звонок из группы сменил держащего или слился с другим в той же группе: разговор для человека тот же
+    const moved =
+      before !== null &&
+      before.stage !== 'ended' &&
+      isRoom(before) &&
+      isRoom(call) &&
+      before.chatId === call.chatId &&
+      (before.id !== call.id || before.group!.term !== call.group!.term || before.group!.host !== call.group!.host)
     // В групповой звонок могут позвать снова, и номер у него тот же
-    const fresh = before === null || before.id !== call.id || before.stage === 'ended'
+    const fresh = !moved && (before === null || before.id !== call.id || before.stage === 'ended')
     // Прежний звонок ещё на экране, а начался новый
     if (fresh) window.clearTimeout(this.timer)
     this.set({ ...(fresh ? { ...IDLE, opening: this.state.opening, wide: this.state.wide } : {}), chatId: call.chatId, hosting: call.group !== null && call.group.host, call })
     if (call.stage !== 'incoming') this.set({ opening: false })
     this.ring(call.stage === 'incoming' ? 'incoming' : call.stage === 'ringing' ? 'outgoing' : null)
+    if (moved && call.stage === 'active') this.rewire()
     const grouped = call.group !== null && call.stage === 'active' && (fresh || before.group === null)
     if (grouped) this.dropVideo()
     if (call.group !== null && call.group.host) this.host(call)
     else if (call.stage === 'active' && this.line === null) this.connect(call)
-    // Организатор про наш выключенный микрофон ещё не знает
-    if (grouped && this.state.muted) this.tellMic()
+    // Держащий про наш выключенный микрофон ещё не знает
+    if ((grouped || moved) && this.state.muted) this.tellMic()
   }
 
   private onSignal({ call, member, data }: { call: string; member: number; data: CallSignal }) {
@@ -368,6 +402,30 @@ export class CallSession {
       }
     }
     this.hub.sync(group.members)
+  }
+
+  // Звонок из группы держит теперь другой, или его держим мы: прежние соединения больше не нужны.
+  // Микрофон и время разговора остаются
+  private rewire() {
+    window.clearTimeout(this.timer)
+    window.clearTimeout(this.adrift)
+    if (this.line !== null) this.line.close()
+    this.line = null
+    if (this.hub !== null) this.hub.close()
+    this.hub = null
+    this.set({ line: 'connecting', lines: {}, voices: { speaking: [], muted: [] } })
+  }
+
+  // Звук с держащим звонка из группы пропал совсем. Звонок от этого не кончается: ядро входит к держащему снова
+  // или ищет, кто возьмёт звонок на себя, а окно готовит новое соединение и ждёт
+  private reconnect() {
+    window.clearTimeout(this.adrift)
+    const { call } = this.state
+    if (this.line !== null) this.line.close()
+    this.line = null
+    if (call === null || call.stage !== 'active' || call.group === null || call.group.host) return
+    this.connect(call)
+    this.set({ line: 'lost' })
   }
 
   // Звонок у организатора держится, пока на связи хоть кто-то
@@ -434,9 +492,12 @@ export class CallSession {
     const { since } = this.state
     if (state === 'failed') {
       endCall(call.id, since === null ? 'failed' : 'lost').catch(this.dismiss)
+      if (isRoom(this.state.call)) this.reconnect()
       return
     }
     if (state === 'talking') window.clearTimeout(this.timer)
+    window.clearTimeout(this.adrift)
+    if (state === 'lost' && isRoom(this.state.call) && !this.state.call!.group!.host) this.adrift = window.setTimeout(() => this.onLine(call, 'failed'), ADRIFT_TIME)
     this.set({ line: state, since: since ?? Date.now() })
   }
 
@@ -469,6 +530,7 @@ export class CallSession {
   private release() {
     this.attempt++
     window.clearTimeout(this.timer)
+    window.clearTimeout(this.adrift)
     this.ring(null)
     if (this.line !== null) this.line.close()
     this.line = null

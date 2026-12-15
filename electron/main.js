@@ -163,6 +163,8 @@ const WINDOW_METHODS = new Set([
   'call.join',
   'call.going',
   'call.reach',
+  'call.room',
+  'call.roomReach',
   'devices.list',
   'devices.attest',
   'devices.revoke',

@@ -147,6 +147,7 @@ class GroupChat extends Thread {
     if (changed) await this._store()
     if (this.member) m.groups.entered(this)
     this.review()
+    m.calls.recheck(this) // участника могли исключить, а его устройство — отозвать
     this._notify(parts)
   }
 
