@@ -197,6 +197,12 @@ async function readStart(chat, opts) {
 }
 
 // Всё, что нужно знать о базе, кроме сообщений
+// Что readGroup отдаёт о базе, которую ещё не читали: никого и ничего. Новая база попадает в список баз группы
+// раньше, чем её прочтут, а список в это время могут читать другие (info в core/groupchat.js)
+function blankGroup() {
+  return { admin: null, heir: null, title: null, people: [], devices: [], outs: [], gone: [], profiles: [] }
+}
+
 async function readGroup(chat) {
   const title = await base.readOne(chat, 'meta/title')
   const heir = await base.readOne(chat, 'meta/heir')
@@ -244,4 +250,4 @@ const ops = {
   gone: (device, keep) => ({ type: 'gone', device, keep })
 }
 
-module.exports = { openGroup, readStart, readGroup, countMessages, join: base.join, ops, VERSION, MAX_PEOPLE }
+module.exports = { openGroup, readStart, readGroup, blankGroup, countMessages, join: base.join, ops, VERSION, MAX_PEOPLE }

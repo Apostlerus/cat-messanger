@@ -197,6 +197,28 @@ async function apart(report) {
   // запас на то, что закрепление приходит несколькими шагами
   report.check('на одно новое сообщение из базы прочитано не больше пяти', spent <= 5, 'прочитано ' + spent)
 
+  // База переставила хвост, пока лента его читала: снимок вида обрезан, и hypercore отвечает
+  // SNAPSHOT_NOT_AVAILABLE. Поймать это настоящей перестановкой нельзя, поэтому первый снимок портим сами
+  const view = a.chat.view
+  const realSnapshot = view.snapshot
+  let spoiled = 0
+  view.snapshot = function (...args) {
+    const snap = realSnapshot.apply(this, args)
+    if (spoiled++ > 0) return snap
+    snap.get = async () => {
+      const err = new Error('snapshot at index 13 not available (max compat length 9)')
+      err.code = 'SNAPSHOT_NOT_AVAILABLE'
+      throw err
+    }
+    return snap
+  }
+  const sent = await say(a, 'A: пока читали, хвост переставили')
+    .then(() => a.feed.update())
+    .then(() => true, (err) => err.message)
+  delete view.snapshot
+  report.check('перестановка посреди чтения: лента читает заново, а не отвечает ошибкой', sent === true && spoiled >= 2, String(sent))
+  report.check('и новое сообщение в ней есть', texts(await feedOf(a)).includes('A: пока читали, хвост переставили'))
+
   await w.done()
 }
 

@@ -20,7 +20,8 @@ function ignore(file) {
 }
 
 // Модули Holepunch несут готовые сборки под все системы сразу (папки prebuilds/<система>-<процессор>),
-// а пакет bare-sidecar так же несёт среду Bare. В сборке остаётся только своя система
+// и в папке каждой системы — по два файла: *.node для Node и *.bare для Bare. Ядро в приложении работает
+// в Node, встроенном в Electron (worker/main.js), поэтому остаются только *.node своей системы
 function prunePrebuilds(dir, wanted) {
   let removed = 0
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -31,9 +32,17 @@ function prunePrebuilds(dir, wanted) {
       continue
     }
     for (const target of fs.readdirSync(full, { withFileTypes: true })) {
-      if (target.name === wanted) continue
-      fs.rmSync(path.join(full, target.name), { recursive: true, force: true })
-      removed++
+      const folder = path.join(full, target.name)
+      if (target.name !== wanted) {
+        fs.rmSync(folder, { recursive: true, force: true })
+        removed++
+        continue
+      }
+      for (const file of fs.readdirSync(folder)) {
+        if (!file.endsWith('.bare')) continue
+        fs.rmSync(path.join(folder, file), { force: true })
+        removed++
+      }
     }
   }
   return removed
@@ -54,7 +63,8 @@ module.exports = {
     name: pkg.productName,
     executableName: pkg.productName,
     icon: 'build/icon',
-    // Без архива asar: ядро работает в отдельном процессе Bare, а он читает обычные файлы с диска
+    // Без архива asar: запускатель подменяет папку resources/kot целиком (launcher/main.js),
+    // а модули *.node всё равно должны лежать на диске обычными файлами
     asar: false,
     prune: true,
     ignore,
@@ -66,14 +76,14 @@ module.exports = {
     }
   },
 
-  // Ничего не пересобираем под Electron: в главном процессе нет модулей на C++, а ядру в Bare
-  // нужны готовые сборки *.bare, которые модули несут с собой
+  // Ничего не пересобираем под Electron: в главном процессе нет модулей на C++, а готовые сборки *.node,
+  // которые модули Holepunch несут с собой, написаны на Node-API и подходят к Node внутри Electron без пересборки
   rebuildConfig: { onlyModules: [] },
 
   hooks: {
     packageAfterPrune: async (config, buildPath, electronVersion, platform, arch) => {
       const removed = prunePrebuilds(path.join(buildPath, 'node_modules'), platform + '-' + arch)
-      console.log('\n  убрано готовых сборок под другие системы: ' + removed)
+      console.log('\n  убрано готовых сборок под другие системы и под Bare: ' + removed)
       addLauncher(buildPath)
       if (!pkg.releaseKey) console.log('  ВНИМАНИЕ: ключа выпуска нет (npm run release:key), обновляться по сети эта сборка не будет')
     }

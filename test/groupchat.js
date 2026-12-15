@@ -329,7 +329,14 @@ async function leaving(report) {
   await w.stop('gena')
 
   const first = keyOf(a, id)
-  await a.groups.remove(id, b.profile().address)
+  // Окно спрашивает список чатов когда угодно, в том числе пока ключ меняется: новая база уже открыта,
+  // а её состав ещё не прочитан
+  let removing = true
+  const asked = []
+  const removal = a.groups.remove(id, b.profile().address).finally(() => (removing = false))
+  while (removing) asked.push(await a.listChats().then(() => true, (err) => err.message))
+  await removal
+  report.check('пока ключ меняется, список чатов читается', asked.every((x) => x === true), asked.find((x) => x !== true) || 'спрошено ' + asked.length + ' раз')
   report.check('исключили — ключ сменился сразу', keyOf(a, id) !== first)
   await a.send(id, 'без Боба')
   report.check('остальные перешли на новый', (await together([[a, id], [c, atC]])) && (await until(() => has(c, atC, 'без Боба'))))

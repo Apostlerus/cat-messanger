@@ -108,13 +108,18 @@ async function main() {
     report.check('личности на устройстве нет: окно предлагает создать её', (await a.waitFor(`!!${q('setup-create')}`, 'первый запуск').catch(() => false)) === true)
 
     // ---------------------------------------------------------------
-    report.step('2. Создаётся личность: ядро работает в процессе Bare из папки приложения')
+    report.step('2. Создаётся личность: ядро работает в процессе Kot.exe, отдельной программы нет')
     await a.click('setup-create')
     const addressA = await a.address().catch(() => '')
     report.check('в меню показан адрес из 52 знаков', addressA.length === 52, addressA)
     const procs = processesIn(APP_DIR).filter((p) => !before.has(p.pid))
-    const bare = procs.filter((p) => p.name.toLowerCase() === 'bare.exe')
-    report.check('ядро запущено: процесс bare.exe из папки приложения', bare.length === 1, bare.map((p) => path.relative(APP_DIR, p.file)).join(', '))
+    const core = procs.filter((p) => p.core)
+    report.check('ядро запущено: один процесс ядра, и это Kot.exe из папки приложения', core.length === 1 && core[0].name === pkg.productName + '.exe', core.map((p) => path.relative(APP_DIR, p.file)).join(', '))
+    // Брандмауэр Windows спрашивает про каждую программу. Программа одна — и вопрос один, с именем Kot
+    const programs = [...new Set(procs.map((p) => p.name))]
+    report.check('все процессы приложения — один и тот же Kot.exe', programs.length === 1 && programs[0] === pkg.productName + '.exe', programs.join(', '))
+    const strays = fs.readdirSync(APP_DIR, { recursive: true }).filter((file) => /(^|[\\/])bare\.exe$|\.bare$/i.test(file))
+    report.check('в сборке нет bare.exe и модулей *.bare', strays.length === 0, strays.slice(0, 3).join(', '))
     report.check('секрет личности лежит в профиле пользователя', fs.existsSync(path.join(DATA, 'pack-a', 'identity.secret')), path.join(DATA, 'pack-a'))
     const secretBytes = fs.existsSync(path.join(DATA, 'pack-a', 'identity.secret')) ? fs.readFileSync(path.join(DATA, 'pack-a', 'identity.secret')) : Buffer.alloc(0)
     report.check('в файле секрета нет открытого текста', secretBytes.length > 0 && !secretBytes.toString('latin1').includes('mnemonic'))

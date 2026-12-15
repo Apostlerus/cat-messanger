@@ -1,26 +1,28 @@
-// Фоновый процесс на Bare. Здесь живёт ядро: диск, сеть, чаты.
-// Его запускает главный процесс Electron (electron/main.js) через bare-sidecar.
+// Фоновый процесс. Здесь живёт ядро: диск, сеть, чаты.
+// Его запускает главный процесс Electron (electron/main.js) через utilityProcess: это отдельный процесс
+// того же Kot.exe, со своим Node внутри. Окна и Chromium в нём нет.
 //
-// Связь с главным процессом — канал Bare.IPC. По нему в обе стороны идут строки JSON:
+// Связь с главным процессом — process.parentPort. По нему в обе стороны идут строки JSON:
 //   запрос   { id, method, params }
 //   ответ    { id, result }  или  { id, error }
 //   событие  { event, data }
+// Строки, а не сами объекты: так ответ выглядит ровно как после JSON, и окно получает то же, что раньше.
 //
 // Аргументы запуска: папка данных; необязательно — свои узлы DHT («хост:порт,хост:порт»)
 // и порог опоздания сообщения в миллисекундах.
-const FramedStream = require('framed-stream')
+//
+// Само ядро (core/) от Electron не зависит и работает и в Bare (npm run check:bare). Этот файл — только в Electron.
 const b4a = require('b4a')
 const Messenger = require('../core/messenger')
 const { createSecret, createPairing, pairingRequest, finishPairing } = require('../core/identity')
 const { sealSecret, unsealSecret } = require('../core/passcode')
 
-const storage = Bare.argv[2]
-const bootstrap = parseBootstrap(Bare.argv[3])
-const lateTolerance = Bare.argv[4] ? Number(Bare.argv[4]) : undefined
+const storage = process.argv[2]
+const bootstrap = parseBootstrap(process.argv[3])
+const lateTolerance = process.argv[4] ? Number(process.argv[4]) : undefined
 
-// Bare.IPC — поток байтов; FramedStream делит его на отдельные сообщения
-const pipe = new FramedStream(Bare.IPC)
-const send = (message) => pipe.write(JSON.stringify(message))
+const port = process.parentPort
+const send = (message) => port.postMessage(JSON.stringify(message))
 const emit = (event, data = null) => send({ event, data })
 
 let app = null
@@ -110,7 +112,7 @@ const api = {
   async shutdown() {
     await close()
     // Ответ должен успеть уйти, поэтому выходим не сразу
-    setTimeout(() => Bare.exit(0), 50)
+    setTimeout(() => process.exit(0), 50)
   },
 
   // --- для окна ---
@@ -170,10 +172,10 @@ function close() {
   return closing
 }
 
-pipe.on('data', async (data) => {
+port.on('message', async ({ data }) => {
   let id = null
   try {
-    const request = JSON.parse(data.toString())
+    const request = JSON.parse(String(data))
     id = request.id
     if (!Object.hasOwn(api, request.method)) throw new Error('Неизвестная команда: ' + request.method)
     const result = await api[request.method](request.params || {})
@@ -184,16 +186,14 @@ pipe.on('data', async (data) => {
   }
 })
 
-// Главный процесс закрылся или закрыл канал: сохраняем всё и выходим
-pipe.on('close', async () => {
-  await close().catch(() => {})
-  Bare.exit(0)
-})
-pipe.on('error', () => {})
+// Если главный процесс упадёт или его снимут в диспетчере задач, этот процесс завершится вместе с ним, сразу:
+// закрыть хранилища он не успеет. Записанное от этого не теряется: каждая запись сразу попадает в файл журнала
+// RocksDB, а не только в память процесса (проверено опытом, см. docs/decisions.md). При обычном выходе главный процесс сначала присылает
+// shutdown (electron/main.js, stopWorker)
 
-Bare.on('unhandledRejection', (err) => {
+process.on('unhandledRejection', (err) => {
   console.error('[worker] необработанная ошибка:', err)
   emit('warning', { text: String((err && err.message) || err) })
 })
 
-emit('started', { bare: Bare.version })
+emit('started', { node: process.versions.node, electron: process.versions.electron })

@@ -21,12 +21,14 @@ function freePort() {
   })
 }
 
-// Процессы, запущенные из папки dir: «имя|номер|путь». Чужие процессы с тем же именем
-// (например, bare.exe другой программы) сюда не попадают: отбор идёт по пути к файлу
+// Процессы, запущенные из папки dir: { name, pid, file, core }. Чужие процессы с тем же именем
+// (например, Kot.exe из другой папки) сюда не попадают: отбор идёт по пути к файлу.
+// core — это процесс ядра: utilityProcess Electron (worker/main.js), у него в командной строке
+// --utility-sub-type=node.mojom.NodeService
 function processesIn(dir) {
   const script =
     'Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:PACK_DIR, [StringComparison]::OrdinalIgnoreCase) } | ' +
-    "ForEach-Object { $_.Name + '|' + $_.ProcessId + '|' + $_.ExecutablePath }"
+    "ForEach-Object { $_.Name + '|' + $_.ProcessId + '|' + $_.ExecutablePath + '|' + ($_.CommandLine -like '*node.mojom.NodeService*') }"
   const out = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
     env: { ...process.env, PACK_DIR: dir + path.sep },
     encoding: 'utf8'
@@ -36,8 +38,8 @@ function processesIn(dir) {
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
-      const [name, pid, file] = line.split('|')
-      return { name, pid: Number(pid), file }
+      const [name, pid, file, core] = line.split('|')
+      return { name, pid: Number(pid), file, core: core === 'True' }
     })
 }
 

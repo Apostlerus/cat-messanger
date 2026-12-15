@@ -422,6 +422,13 @@ class Feed {
       // Проход не удался: на диск ничего не попало, а сверку хвоста следующий проход повторит
       batch.discard()
       if (truncated) source.truncated = true
+      // База переставила хвост, пока читали, и снимок обрезался вместе с ним. Это не сбой: читаем заново,
+      // со свежего снимка. Иначе ошибку получил бы тот, кто ждал ленту, например отправка уже записанного сообщения
+      if (err.code === 'SNAPSHOT_NOT_AVAILABLE') {
+        source.truncated = true
+        this.again = true
+        return
+      }
       throw err
     } finally {
       await view.close().catch(() => {})

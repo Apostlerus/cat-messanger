@@ -1,6 +1,7 @@
 // Все проверки ядра одной командой: npm run check
 // Выборочно: npm run check -- devices feed
 // Те же проверки внутри Bare: npm run check:bare
+// И в Node, встроенном в Electron, где ядро работает в приложении: npm run check:electron
 const { isBare, exit, createReport } = require('./helpers')
 if (!isBare) require('../core/guard')
 
@@ -42,7 +43,8 @@ async function main() {
   const only = argv.filter((name) => SUITES[name])
   const names = only.length > 0 ? only : Object.keys(SUITES)
 
-  const report = createReport('Проверки ядра, ' + (isBare ? 'Bare ' + Bare.version : 'Node ' + process.version))
+  const where = isBare ? 'Bare ' + Bare.version : (process.versions.electron ? 'Electron ' + process.versions.electron + ', ' : '') + 'Node ' + process.version
+  const report = createReport('Проверки ядра, ' + where)
   let current = ''
   setTimeout(() => {
     console.error('\nПроверки не уложились в ' + LIMIT / 60000 + ' минут. Остановились на наборе «' + current + '»')

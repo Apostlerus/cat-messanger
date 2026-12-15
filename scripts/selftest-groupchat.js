@@ -180,7 +180,8 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   await a.shot('6-a-group-info')
   await a.click('invited-again')
   report.check('позвали снова — Вера согласилась', inState('ready')(await join(c)))
-  const three = await waitRows(a, 'group-person', (list) => list.length === 3)
+  // Строка Веры появляется сразу, а имя — когда её устройство получит ключ группы и запишет его туда
+  const three = await waitRows(a, 'group-person', (list) => names(list) === 'Анна,Борис,Вера')
   report.check('в группе трое, ведёт её Анна', names(three) === 'Анна,Борис,Вера' && three[0].state === 'admin', brief(three))
   await closeDialog(a)
 

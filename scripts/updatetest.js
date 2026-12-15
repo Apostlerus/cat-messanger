@@ -155,11 +155,13 @@ async function main() {
     const code = await Promise.race([again.exited, sleep(20000).then(() => 'не вышел')])
     report.check('второй щелчок по значку при открытом Kot ничего не подменяет', code === 1 && versionIn('kot') === '1.0.0' && versionIn('kot.next') === '1.0.1', 'код ' + code)
 
-    const bare = processesIn(APP).find((p) => p.name === 'bare.exe').file
+    // Путь к программе, из которой работает ядро: на него у брандмауэра правило
+    const corePath = () => (processesIn(APP).find((p) => p.core) || {}).file
+    const core = corePath()
     await restart()
     report.check('«Перезапустить»: Kot сам закрылся и открылся версией 1.0.1', (await still('1.0.1')).good && versionIn('kot.prev') === '1.0.0')
     report.check('личность та же, плашки больше нет', (await app.address()) === address && !(await app.has('update-notice')))
-    report.check('пути к Kot.exe и bare.exe не изменились: брандмауэр не спросит заново', processesIn(APP).find((p) => p.name === 'bare.exe').file === bare, path.relative(APP, bare))
+    report.check('путь к Kot.exe, из которого работает ядро, не изменился: брандмауэр не спросит заново', core !== undefined && corePath() === core, path.relative(APP, core || ''))
     report.check('новая версия признана рабочей', launcherState().trial === undefined, JSON.stringify(launcherState()))
 
     // ---------------------------------------------------------------

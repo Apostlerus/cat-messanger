@@ -1,4 +1,4 @@
-// Главный процесс Electron. Он посредник: создаёт окно, запускает фоновый процесс на Bare
+// Главный процесс Electron. Он посредник: создаёт окно, запускает фоновый процесс с ядром
 // и пересылает между ними запросы и события. Чатов, сети и диска с перепиской здесь нет.
 //
 // Кроме пересылки у него одна своя обязанность: хранить секрет личности и закрывать приложение код-паролем.
@@ -11,13 +11,11 @@
 //
 // Запуск: npm start
 // Второй экземпляр на этом же компьютере: npm start -- --name b
-const { app, BrowserWindow, ipcMain, clipboard, dialog, nativeTheme, session, powerMonitor, powerSaveBlocker } = require('electron')
+const { app, BrowserWindow, ipcMain, clipboard, dialog, nativeTheme, session, powerMonitor, powerSaveBlocker, utilityProcess } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
 const { spawn, spawnSync } = require('child_process')
-const Sidecar = require('bare-sidecar')
-const FramedStream = require('framed-stream')
 const pkg = require('../package.json')
 const secretfile = require('./secretfile')
 const { Lock } = require('./lock')
@@ -180,7 +178,6 @@ const deviceName = (args.name === 'a' ? os.hostname() : os.hostname() + ' (' + a
 
 let win = null
 let worker = null
-let pipe = null
 let nextId = 1
 const pending = new Map()
 let started = null
@@ -213,19 +210,19 @@ const toWindow = (message) => {
 
 // ------------------------------------------------------------------ фоновый процесс
 
+// Ядро работает в отдельном процессе того же Kot.exe (utilityProcess), а не в отдельной программе:
+// брандмауэр Windows спрашивает про каждую программу, и так вопрос один, с именем Kot. Подробно — docs/decisions.md
 function startWorker() {
-  worker = new Sidecar(WORKER, [coreDir, args.bootstrap, args.lateMs], {
-    stdio: ['ignore', 'pipe', 'pipe']
-  })
+  const child = utilityProcess.fork(WORKER, [coreDir, args.bootstrap, args.lateMs], { serviceName: 'Kot core', stdio: 'pipe' })
+  worker = child
   // Вывод фонового процесса идёт в общий журнал
-  worker.stdout.on('data', (data) => process.stdout.write(data))
-  worker.stderr.on('data', (data) => process.stderr.write(data))
+  child.stdout.on('data', (data) => process.stdout.write(data))
+  child.stderr.on('data', (data) => process.stderr.write(data))
 
-  pipe = new FramedStream(worker)
-  pipe.on('data', (data) => {
+  child.on('message', (data) => {
     let message = null
     try {
-      message = JSON.parse(data.toString())
+      message = JSON.parse(String(data))
     } catch {
       return
     }
@@ -245,9 +242,12 @@ function startWorker() {
     if (message.error) request.reject(new Error(message.error))
     else request.resolve(message.result)
   })
-  pipe.on('error', () => {})
+  // Ошибка, после которой процесс жить не может (например, кончилась память). Следом придёт exit
+  child.on('error', (type, location) => log('фоновый процесс упал: ' + type + ' ' + location))
 
-  worker.on('exit', (code) => {
+  child.on('exit', (code) => {
+    // Прежний процесс, который уже заменили новым (стирание данных): о нём молчим
+    if (worker !== child) return
     for (const request of pending.values()) request.reject(new Error('Фоновый процесс завершился'))
     pending.clear()
     worker = null
@@ -275,7 +275,7 @@ function call(method, params = {}) {
   if (worker === null) return Promise.reject(new Error('Фоновый процесс не запущен'))
   const id = nextId++
   const reply = new Promise((resolve, reject) => pending.set(id, { resolve, reject }))
-  pipe.write(JSON.stringify({ id, method, params }))
+  worker.postMessage(JSON.stringify({ id, method, params }))
   return reply
 }
 

@@ -13,7 +13,7 @@
 // они передают друг другу ключи баз и говорят, какие сообщения дошли: этим в группе и отличается ✓✓.
 const crypto = require('hypercore-crypto')
 
-const { openGroup, readStart, readGroup, countMessages, join, ops, MAX_PEOPLE } = require('./groupbase')
+const { openGroup, readStart, readGroup, blankGroup, countMessages, join, ops, MAX_PEOPLE } = require('./groupbase')
 const { logLength, deviceState, nameNewer, hex, unhex } = require('./base')
 const { encodeAddress } = require('./codec')
 const { Thread, Part } = require('./thread')
@@ -49,6 +49,12 @@ class GroupChat extends Thread {
 
   _connect(store, opts) {
     return openGroup(store, opts)
+  }
+
+  // База попадает в список раньше, чем её прочтёт _refresh: до этого состав у неё пустой, а не undefined
+  _openPart(part) {
+    if (part.profiles === undefined) Object.assign(part, blankGroup())
+    return super._openPart(part)
   }
 
   _start(base, opts) {
