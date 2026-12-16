@@ -3,6 +3,7 @@
 .root {
   --item-muted: var(--color-text-muted);
   --item-accent: var(--color-accent);
+  --item-mark: var(--color-accent-soft);
   --item-opacity: 1;
 
   display: flex;
@@ -27,6 +28,7 @@
 .selected:hover {
   --item-muted: var(--color-on-selected);
   --item-accent: var(--color-on-selected);
+  --item-mark: transparent;
   --item-opacity: 0.85;
   --counter-bg: var(--color-on-selected);
   --counter-text: var(--color-selected);
@@ -86,4 +88,24 @@
 .accent {
   color: var(--item-accent);
   opacity: var(--item-opacity);
+}
+
+/* Найденное поиском: подложка акцентного цвета, текст свой. В выбранной строке — подчёркивание */
+.mark {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: var(--item-mark);
+  color: inherit;
+}
+
+.selected .mark {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.heading {
+  padding: var(--space-m) var(--space-m) var(--space-xs);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
 }

@@ -84,5 +84,32 @@ export interface FeedPage {
   entries: FeedEntry[]
 }
 
+// Найденное поиском сообщение
+export interface FoundMessage {
+  chatId: string
+  // Место в ленте чата
+  pos: number
+  id: string
+  mine: boolean
+  // Только в группе: адрес автора
+  author: string | null
+  // Когда написано и время, по которому сообщение стоит в ленте
+  ts: number
+  at: number
+  // Это подпись к картинке
+  image: boolean
+  // Отрывок в одну строку вокруг найденного
+  text: string
+  // Места найденного в отрывке: [начало, конец)
+  marks: [number, number][]
+}
+
+export interface FoundPage {
+  // Сколько найдено всего
+  total: number
+  // Новые первыми, не больше запрошенного
+  results: FoundMessage[]
+}
+
 // У кого убрать сообщение: только у себя, у остальных или у всех
 export type RemoveScope = 'me' | 'others' | 'all'

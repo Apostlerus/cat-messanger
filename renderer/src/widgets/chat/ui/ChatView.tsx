@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { GroupInviteNotice } from '@/features/answer-invite'
 import { AttachPictureButton, PictureDraftBar, pictureFromClipboard, usePictureDraft } from '@/features/attach-picture'
 import { ChangeKey } from '@/features/change-key'
@@ -34,6 +34,8 @@ interface Props {
   onCall: (video: boolean) => void
   // Групповой звонок идёт без нас: его собрал собеседник или в группе позвонили. Войти в него; null — такого нет
   onJoin: (() => void) | null
+  // Перейти к сообщению на месте pos (его нашли поиском). n растёт с каждым переходом: к тому же месту можно ещё раз
+  jump?: { pos: number; n: number } | null
 }
 
 // Почему в группу сейчас нельзя писать: слова для поля ввода
@@ -54,7 +56,7 @@ const NOT_YET: Partial<Record<ChatInfo['state'], string>> = {
 
 // Открытый чат: шапка, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
 // текст, смайлики, стикеры, картинка, отправка и отметка «прочитано»
-export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoin }: Props) {
+export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoin, jump = null }: Props) {
   // Отказ ядра или подготовки картинки: одна строка над полем ввода на всё, что в чате может не получиться
   const [error, setError] = useState<string | null>(null)
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
@@ -111,13 +113,28 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       return
     }
     scroll.stick.current = false
-    requestAnimationFrame(() => {
+    // Подгруженное раньше рисуется не сразу: ищем сообщение несколько кадров подряд
+    let frames = 0
+    const find = () => {
       const el = scroll.scroller.current?.querySelector('[data-pos="' + pos + '"]')
-      if (el instanceof HTMLElement) el.scrollIntoView({ block: 'center' })
+      if (!(el instanceof HTMLElement)) {
+        if (++frames < 30) requestAnimationFrame(find)
+        return
+      }
+      el.scrollIntoView({ block: 'center' })
       setFlash(null)
       requestAnimationFrame(() => setFlash(pos))
-    })
+    }
+    requestAnimationFrame(find)
   }
+  // Переход к найденному поиском
+  const jumpTo = useRef(show)
+  jumpTo.current = show
+  const jumpN = jump === null ? null : jump.n
+  useEffect(() => {
+    // Зависит только от номера перехода: show новая при каждой отрисовке
+    if (jump !== null) jumpTo.current(jump.pos)
+  }, [jumpN])
   const showQuoted = async (entry: FeedEntry) => {
     if (entry.reply === null) return
     try {

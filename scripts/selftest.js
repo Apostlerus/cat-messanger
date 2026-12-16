@@ -1630,6 +1630,103 @@ async function main() {
     }
 
     // ---------------------------------------------------------------
+    report.step('8г2. Поиск по переписке')
+    {
+      await a.clickSel(chatItem(profileB.address))
+      await b.clickSel(chatItem(profileA.address))
+      const pairOnB = await b.eval(`${q('chat')}.dataset.chatId`)
+      const pairOnA = await a.eval(`${q('chat')}.dataset.chatId`)
+      await b.send('Манул ждёт у ёлки')
+      await a.waitMessage('Манул ждёт у ёлки')
+      // Сотня сообщений после искомого: чтобы перейти к нему, ленту придётся подгрузить
+      await a.eval(`(async () => { for (let i = 1; i <= 110; i++) await window.bridge.request('msg.send', { id: '${pairOnA}', text: 'Заполнение ' + i, reply: null }) })()`)
+      await b.waitMessage('Заполнение 110', {}, 60000)
+      // Б уходит в другой чат: найденное откроет нужный
+      await b.clickSel(chatItem(unknown))
+      await b.waitFor(`(${q('chat')} || { dataset: {} }).dataset.chatId !== '${pairOnB}'`, 'открыт другой чат')
+
+      const rows = (app) =>
+        app.eval(`[...document.querySelectorAll('[data-testid="found-message"]')].map((el) => ({
+          chat: el.dataset.chatId,
+          pos: Number(el.dataset.pos),
+          text: el.querySelector('[data-testid="found-snippet"]').textContent,
+          author: (el.querySelector('[data-testid="found-author"]') || {}).textContent || null,
+          marks: [...el.querySelectorAll('[data-testid="found-mark"]')].map((m) => m.textContent),
+          active: el.dataset.active === 'true'
+        }))`)
+      const search = async (app, text) => {
+        await app.type('chat-search', text)
+        await app.waitFor(`(${q('chat-list')} || { dataset: {} }).dataset.foundFor === ${JSON.stringify(text)} || ${JSON.stringify(text.replace(/\s/g, ''))}.length < 2`, 'поиск', 10000).catch(() => {})
+        await sleep(300)
+        return rows(app)
+      }
+      const fir = await search(b, 'елки')
+      report.check(
+        'поиск по «елки» находит «ёлки» в переписке: своё подписано «Вы», найденное выделено',
+        fir.length === 1 && fir[0].chat === pairOnB && fir[0].text === 'Манул ждёт у ёлки' && fir[0].author === 'Вы: ' && fir[0].marks.join() === 'ёлки',
+        JSON.stringify(fir)
+      )
+      report.check(
+        'над найденным заголовок «Сообщения», чатов с таким названием нет и «Ничего не найдено» не пишется',
+        (await b.text('found-messages-heading')) === 'Сообщения' && !(await b.has('found-chats-heading')) && !(await b.has('chat-search-empty')) && (await b.chats()).length === 0
+      )
+      await b.shot('2-b-search')
+      const single = await search(b, 'м')
+      report.check('по одной букве сообщения не ищутся', single.length === 0 && (await b.eval(`${q('chat-list')}.dataset.found`)) === 'none')
+
+      const manul = await search(b, 'МАНУЛ')
+      await b.clickSel(`[data-testid="found-message"][data-pos="${manul[0].pos}"]`)
+      await b.waitFor(`(${q('chat')} || { dataset: {} }).dataset.chatId === '${pairOnB}'`, 'открылся чат с найденным')
+      const flashed = await b.waitMessageBy('Манул ждёт у ёлки', (m) => m !== null && m.flash, 15000)
+      const inView = await b.eval(`(() => {
+        const el = document.querySelector('[data-testid="message"][data-pos="${manul[0].pos}"]')
+        const box = ${q('feed')}
+        if (!el || !box) return false
+        const r = el.getBoundingClientRect()
+        const f = box.getBoundingClientRect()
+        return r.top >= f.top - 1 && r.bottom <= f.bottom + 1
+      })()`)
+      report.check(
+        'щелчок по найденному открывает чат, подгружает раннюю переписку и подсвечивает сообщение на виду',
+        flashed !== null && inView === true && (await rows(b)).some((r) => r.active),
+        JSON.stringify({ flashed: flashed !== null, inView })
+      )
+      await b.shot('2-b-search-jump')
+      report.check('поле поиска не очистилось: можно открыть другое найденное', (await b.eval(`${q('chat-search')}.value`)) === 'МАНУЛ')
+
+      // Найденное обновляется само, пока поиск открыт
+      await a.send('Второй манул пришёл')
+      const live = await b.waitFor(`document.querySelectorAll('[data-testid="found-message"]').length === 2`, 'новое найденное', 20000).catch(() => false)
+      const both = await rows(b)
+      report.check('новое сообщение появляется в найденном само, новые первыми', live === true && both[0].text === 'Второй манул пришёл', JSON.stringify(both.map((r) => r.text)))
+      const second = await a.eval(`window.bridge.request('feed.read', { id: '${pairOnA}', limit: 1, before: null }).then((r) => r.result.entries[0])`)
+      await a.eval(`window.bridge.request('msg.remove', { id: '${pairOnA}', pos: ${second.pos}, scope: 'all' })`)
+      const gone = await b.waitFor(`document.querySelectorAll('[data-testid="found-message"]').length === 1`, 'убранное пропало', 20000).catch(() => false)
+      report.check('убранное у всех пропадает из найденного', gone === true)
+      await b.eval(`window.bridge.request('msg.edit', { id: '${pairOnB}', pos: ${manul[0].pos}, text: 'Манул ушёл спать' })`)
+      await b.waitMessage('Манул ушёл спать', {}, 20000)
+      const edited = await search(b, 'спать')
+      const old = await search(b, 'ждёт')
+      report.check('исправленное находится по новому тексту, по прежнему — нет', edited.length === 1 && edited[0].text === 'Манул ушёл спать' && !old.some((r) => r.text.includes('Манул')), JSON.stringify([edited, old]))
+
+      // Название чата встречается и в переписке: два раздела, «Чаты» сверху
+      const title = (await b.eval(`${q('chat-title')}.textContent`)) || ''
+      await a.send('Меня зовут ' + title)
+      await b.waitMessage('Меня зовут ' + title)
+      await search(b, title)
+      await b.waitFor(`!!${q('found-messages-heading')}`, 'раздел сообщений', 10000).catch(() => {})
+      const order = await b.eval(`[...${q('chat-list')}.querySelectorAll('[role="heading"]')].map((el) => el.textContent)`)
+      report.check(
+        'совпало и название чата, и сообщение: разделы «Чаты» и «Сообщения», чаты сверху',
+        title !== '' && order.join() === 'Чаты,Сообщения' && (await b.chats()).length > 0 && (await rows(b)).some((r) => r.text === 'Меня зовут ' + title),
+        title + ' / ' + JSON.stringify(order)
+      )
+      await b.click('chat-search-clear')
+      await sleep(300)
+      report.check('крестик очищает поиск: снова все чаты, найденного нет', (await rows(b)).length === 0 && !(await b.has('found-messages-heading')) && (await b.chats()).length === 2)
+    }
+
+    // ---------------------------------------------------------------
     report.step('8д. Ночной режим и меню')
     const themeOf = (app) => app.eval(`document.documentElement.dataset.theme`)
     const bodyColor = (app) => app.eval(`getComputedStyle(document.body).backgroundColor`)

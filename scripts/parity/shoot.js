@@ -74,6 +74,8 @@ function rpc(state, method, params) {
     const upto = params.before === null || params.before === undefined ? all : all.filter((entry) => entry.pos < params.before)
     return { size: all.length, earlier: upto.length > params.limit, entries: upto.slice(-params.limit) }
   }
+  // Поиск по переписке: найденное задаёт сцена, иначе ничего не найдено
+  if (method === 'search.messages') return state.found || { total: 0, results: [] }
   if (method === 'picture.read') {
     const entry = (state.feeds[params.id] || []).find((item) => item.pos === params.pos)
     if (!entry || !entry.image || entry.image.state !== 'ready') return null

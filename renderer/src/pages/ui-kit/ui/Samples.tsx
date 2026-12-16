@@ -47,7 +47,9 @@ import {
   Label,
   Lightbox,
   ListItem,
+  ListHeading,
   ListItemAccent,
+  ListItemMark,
   ListItemNote,
   LiveVideo,
   LockIcon,
@@ -379,6 +381,24 @@ export function Samples() {
             title="yr8f4k…3j5k"
             aside=""
             subtitle="Собеседник ещё не вошёл"
+          />
+        </div>
+      </Sample>
+
+      <Sample name="ListHeading, ListItemMark">
+        <div className={s.list}>
+          <ListHeading>Сообщения</ListHeading>
+          <ListItem
+            selected={selected === 'found'}
+            onClick={() => setSelected('found')}
+            leading={<Avatar seed="alice" name="Алиса Кузнецова" />}
+            title="Алиса Кузнецова"
+            aside="5 декабря"
+            subtitle={
+              <>
+                <ListItemAccent>Вы: </ListItemAccent>…встретимся у <ListItemMark>Павлик</ListItemMark>а в субботу
+              </>
+            }
           />
         </div>
       </Sample>

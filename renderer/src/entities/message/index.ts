@@ -1,7 +1,17 @@
 // Сообщение в ленте чата: каким оно приходит от ядра, как лента раскладывается по дням и пачкам,
 // как сообщение, картинка и стикер в нём выглядят
-export { type FeedEntry, type FeedPage, type PictureDraft, type PictureInfo, type ReactionInfo, type RemoveScope, type ReplyInfo } from './model/types'
-export { editMessage, locateMessage, markFeedSeen, reactTo, readFeed, removeMessage, sendPicture, sendText } from './api/messageApi'
+export {
+  type FeedEntry,
+  type FeedPage,
+  type FoundMessage,
+  type FoundPage,
+  type PictureDraft,
+  type PictureInfo,
+  type ReactionInfo,
+  type RemoveScope,
+  type ReplyInfo
+} from './model/types'
+export { editMessage, locateMessage, markFeedSeen, reactTo, readFeed, removeMessage, searchMessages, sendPicture, sendText } from './api/messageApi'
 export { layoutFeed, type FeedRow } from './lib/feed'
 export { STICKERS, type Sticker } from './config/stickers'
 export { stickerOf, stickerText } from './lib/sticker'

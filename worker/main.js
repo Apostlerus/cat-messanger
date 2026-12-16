@@ -141,6 +141,8 @@ const api = {
   'msg.react': ({ id, pos, cat = null }) => core().react(id, pos, cat),
   // Место в ленте сообщения с этим именем: туда окно прокручивает, когда нажали на цитату в ответе
   'feed.locate': ({ id, msg }) => core().locate(id, msg),
+  // Поиск по переписке всех чатов
+  'search.messages': ({ query, limit }) => core().searchMessages(query, { limit }),
   // Картинка идёт по каналу строкой base64: в JSON байты иначе не положить. Хранится она байтами
   'picture.send': ({ id, data, mime, width, height, text, reply = null }) =>
     core().sendPicture(id, { bytes: b4a.from(String(data || ''), 'base64'), mime, width, height, text, reply }),

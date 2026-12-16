@@ -19,6 +19,12 @@ export function formatDay(ms: number, now = Date.now()): string {
   return date.getFullYear() === today.getFullYear() ? day.format(date) : dayWithYear.format(date)
 }
 
+// Когда: время, если сегодня, иначе день. Так подписаны чаты и найденные сообщения в списке слева
+export function formatWhen(ms: number, now = Date.now()): string {
+  const shown = formatDay(ms, now)
+  return shown === 'сегодня' ? formatTime(ms) : shown
+}
+
 // Время написания опоздавшего сообщения: с днём, если оно написано не в день прихода
 export function formatWritten(ts: number, at: number): string {
   if (sameDay(new Date(ts), new Date(at))) return formatTime(ts)

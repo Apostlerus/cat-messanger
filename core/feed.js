@@ -583,6 +583,23 @@ class Feed {
     return { entries, earlier }
   }
 
+  // Все записи после места after, какими их видит человек me, по порядку; убранные пропущены.
+  // Места считаются с нуля: after = -1 — с самого начала.
+  // Для поиска (core/search.js): читает ленту кусками, не держа её всю в одном запросе к базе
+  async visible({ after = -1, me = null } = {}) {
+    const out = []
+    let gte = this.prefix + 'e/' + posKey(after + 1)
+    while (true) {
+      const rows = await this.db.range({ gte, lt: this.prefix + 'e0', limit: 500 })
+      for (const { key, value } of rows) {
+        const entry = await this.dress({ pos: Number(key.slice(this.prefix.length + 2)), ...value }, me)
+        if (entry !== null) out.push(entry)
+      }
+      if (rows.length < 500) return out
+      gte = this.prefix + 'e/' + posKey(Number(rows[rows.length - 1].key.slice(this.prefix.length + 2)) + 1)
+    }
+  }
+
   // Запись ленты такой, какой её видит человек me (core/notes.js, apply); null — ему её не показывают:
   // она убрана, или это заметка, которую ещё ждут из сети
   async dress(entry, me) {

@@ -440,6 +440,22 @@ const groupInfo = [openChat(0), click('chat-info')]
 const groupNew = [menu, click('new-group-button'), `await t.wait('group-candidate')`]
 const groupInvite = [...groupInfo, click('group-invite-open'), `await t.wait('group-candidate')`]
 
+// Поиск по переписке: что ядро нашло. word — слово запроса, его места в тексте выделяются
+const hit = (chatId, pos, text, word, more = {}) => {
+  const marks = []
+  const low = text.toLowerCase().replace(/ё/g, 'е')
+  for (let at = low.indexOf(word); at !== -1; at = low.indexOf(word, at + 1)) marks.push([at, at + word.length])
+  return { chatId, pos, id: 'log' + (pos - 1), mine: false, author: null, ts: NOON, at: NOON, image: false, text, marks, ...more }
+}
+const found = (results, total = results.length) => (s) => (s.found = { total, results })
+const FOUND = [
+  hit('c2', 130, 'Сообщение № 130', 'сообщ', { mine: true, at: NOON - 2 * HOUR }),
+  hit('c1', 1, 'Привет! Это сообщение из истории', 'сообщ', { at: NOON - 2 * DAY - 3 * HOUR }),
+  hit('c3', 2, 'Подпись к картинке и сообщение', 'сообщ', { image: true, at: NOON - 3 * DAY }),
+  hit('c2', 5, '…в котором искомое сообщение стоит далеко от начала, а дальше текст не помещается в строку', 'сообщ', { at: NOON - 6 * DAY })
+]
+const findMessages = (word = 'сообщ') => [type('chat-search', word), `await t.wait('found-message')`]
+
 const SCENES = [
   { name: 'setup-choose', state: (s) => (s.setup = { stage: 'choose' }) },
   { name: 'setup-pairing', state: (s) => (s.setup = { stage: 'pairing', request: PAIR_REQUEST }) },
@@ -488,6 +504,14 @@ const SCENES = [
   { name: 'search', steps: [type('chat-search', 'али')] },
   { name: 'search-empty', steps: [type('chat-search', 'нет такого')] },
   { name: 'search-dark', steps: [...dark, type('chat-search', 'бор')] },
+  // Поиск по переписке: найденные сообщения под найденными чатами
+  { name: 'search-messages', state: found(FOUND), steps: findMessages() },
+  { name: 'search-messages-dark', state: found(FOUND), steps: [...dark, ...findMessages()] },
+  { name: 'search-messages-min-size', size: [720, 480], state: found(FOUND), steps: findMessages() },
+  { name: 'search-messages-many', state: found(FOUND, 240), steps: findMessages() },
+  { name: 'search-messages-and-chats', state: found([hit('c1', 1, 'Алиса, привет! Это сообщение из истории', 'али', { at: NOON - 2 * DAY - 3 * HOUR })]), steps: findMessages('али') },
+  // Щелчок по найденному: чат открывается, лента подгружает раннее и подсвечивает сообщение
+  { name: 'search-messages-open', state: found(FOUND), steps: [...findMessages(), click('found-message', 3), `await t.wait('chat')`, `await new Promise((r) => setTimeout(r, 1500))`] },
 
   { name: 'menu', steps: [menu] },
   { name: 'menu-dark', steps: [...dark, menu] },
@@ -827,6 +851,11 @@ const SCENES = [
   { name: 'groupchat-list', state: group() },
   { name: 'groupchat-list-event', state: (s) => (group()(s), Object.assign(s.chats[0].last, { text: '', event: { kind: 'added', who: ZOYA, title: null } })) },
   { name: 'groupchat-search', state: group(), steps: [type('chat-search', 'дача')] },
+  {
+    name: 'groupchat-search-messages',
+    state: (s) => (group()(s), found([hit('g1', 17, 'Жду всех на даче в субботу', 'дач', { author: ALICE }), hit('g1', 3, 'Я привезу на дачу самовар', 'дач', { mine: true, author: ME })])(s)),
+    steps: findMessages('дач')
+  },
   { name: 'groupchat-feed', state: group(), steps: [openChat(0), drawn] },
   { name: 'groupchat-feed-dark', state: group(), steps: [...dark, openChat(0), drawn] },
   { name: 'groupchat-feed-top', state: group(), steps: [openChat(0), drawn, feedTop] },

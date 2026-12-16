@@ -1,10 +1,9 @@
-import { shortAddress } from '@/shared/lib'
-import { Counter, GroupIcon, ListItem, ListItemAccent, ListItemNote } from '@/shared/ui'
+import { Counter, ListItem, ListItemAccent } from '@/shared/ui'
 import { chatTitle } from '../lib/name'
 import { chatPreview, chatWhen, unreadLabel } from '../lib/summary'
 import { type ChatInfo } from '../model/types'
 import { ChatAvatar } from './ChatAvatar'
-import s from './ChatRow.module.css'
+import { ChatListTitle } from './ChatListTitle'
 
 interface Props {
   chat: ChatInfo
@@ -31,17 +30,7 @@ export function ChatRow({ chat, selected, twin, onSelect }: Props) {
       data-unread={chat.unread}
       onClick={() => onSelect(chat.id)}
       leading={<ChatAvatar chat={chat} />}
-      title={
-        <span data-testid="chat-item-title">
-          {chat.group !== null && (
-            <span className={s.group} title="Группа">
-              <GroupIcon size={16} />
-            </span>
-          )}
-          {title}
-          {chat.peer !== null && twin && <ListItemNote data-testid="chat-twin"> · {shortAddress(chat.peer)}</ListItemNote>}
-        </span>
-      }
+      title={<ChatListTitle chat={chat} twin={twin} testId="chat-item-title" twinTestId="chat-twin" />}
       aside={chatWhen(chat)}
       subtitle={
         <span data-testid="chat-preview">

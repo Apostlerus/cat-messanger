@@ -41,6 +41,16 @@ export function ListItemNote({ className, ...rest }: HTMLAttributes<HTMLSpanElem
   return <span className={cx(s.note, className)} {...rest} />
 }
 
+// Найденное поиском место внутри пояснения строки
+export function ListItemMark({ className, ...rest }: HTMLAttributes<HTMLElement>) {
+  return <mark className={cx(s.mark, className)} {...rest} />
+}
+
+// Заголовок раздела списка: «Чаты», «Сообщения»
+export function ListHeading({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  return <div role="heading" aria-level={2} className={cx(s.heading, className)} {...rest} />
+}
+
 // Выделенное слово внутри пояснения строки («Вы: »)
 export function ListItemAccent({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
   return <span className={cx(s.accent, className)} {...rest} />

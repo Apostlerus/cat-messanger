@@ -1,4 +1,4 @@
-import { formatDay, formatPeople, formatTime } from '@/shared/lib'
+import { formatDay, formatPeople, formatTime, formatWhen } from '@/shared/lib'
 import { type ChatInfo, type GroupInfo } from '../model/types'
 import { eventText, personName, personOf } from './person'
 
@@ -33,8 +33,7 @@ export function chatWhen(chat: ChatInfo): string {
   if (chat.last === null && asked === null) return ''
   // История (написано до входа этого устройства) показана по времени написания, остальное — по приходу
   const moment = asked ?? (chat.last!.history ? chat.last!.ts : chat.last!.at)
-  const day = formatDay(moment)
-  return day === 'сегодня' ? formatTime(moment) : day
+  return formatWhen(moment)
 }
 
 // Число в кружке непрочитанных. Ядро дальше тысячи не считает

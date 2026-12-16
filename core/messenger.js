@@ -34,6 +34,7 @@ const { sniff } = require('./pictures')
 const notes = require('./notes')
 const { openVault } = require('./vault')
 const { Calls } = require('./calls')
+const { Search } = require('./search')
 const { Updates } = require('./updates')
 const { openSecret, attestPairing } = require('./identity')
 const { encodeAddress, decodeAddress, encodeInvite, decodeInvite } = require('./codec')
@@ -129,6 +130,7 @@ class Messenger extends EventEmitter {
     })
     this.groups = new Groups(this) // группы человека: приглашения и свои устройства
     this.calls = new Calls(this, call) // звонки: состояние и обмен с собеседником
+    this.search = new Search(this) // поиск по переписке: указатель только в памяти
     this.updateOptions = update
     this.updates = null
     this.links = new Map() // открытые соединения и что о каждом знает сеть
@@ -995,6 +997,29 @@ class Messenger extends EventEmitter {
     }
   }
 
+  // Поиск по переписке всех чатов: сообщения со всеми словами запроса, новые первыми (core/search.js).
+  // total — сколько найдено всего, results — не больше limit. text — отрывок в одну строку,
+  // marks — места найденного в нём: [[начало, конец], …]
+  async searchMessages(query, { limit } = {}) {
+    const { total, results } = await this.search.find(query, { limit })
+    return {
+      total,
+      results: results.map(({ chat, item, snippet }) => ({
+        chatId: chat.id,
+        pos: item.pos,
+        id: item.id,
+        mine: item.identity === this.identity,
+        // Только в группе: кто написал (адрес)
+        author: chat.group ? encodeAddress(unhex(item.identity)) : null,
+        ts: item.ts,
+        at: item.moment,
+        image: item.image,
+        text: snippet.text,
+        marks: snippet.marks
+      }))
+    }
+  }
+
   // Человек видел ленту чата до места pos включительно: счётчик непрочитанных это учитывает.
   // Отметка лежит на этом устройстве и на другие не передаётся
   async markRead(id, pos) {
@@ -1010,6 +1035,7 @@ class Messenger extends EventEmitter {
   async _close() {
     this.closed = true
     if (this.timer !== null) clearInterval(this.timer)
+    this.search.close()
     if (this.updates !== null) await this.updates.close()
     await this.calls.close()
     this.handover.close()

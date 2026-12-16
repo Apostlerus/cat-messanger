@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { readFeed, type FeedEntry } from '@/entities/message'
 import { onCoreEvent } from '@/shared/api'
 
@@ -11,10 +11,15 @@ export function useFeed(chatId: string, onError: (message: string) => void) {
   const [entries, setEntries] = useState<FeedEntry[]>([])
   const [earlier, setEarlier] = useState(false)
   const [count, setCount] = useState(PAGE)
+  // Номер последнего чтения. Ответ на более раннее чтение уже не показываем: оно могло начаться до перехода
+  // к сообщению (reveal) и вернуть кусок без него
+  const latest = useRef(0)
 
   const reload = useCallback(async () => {
+    const mine = ++latest.current
     try {
       const page = await readFeed(chatId, count)
+      if (mine !== latest.current) return
       setEntries(page.entries)
       setEarlier(page.earlier)
     } catch (err) {
@@ -31,6 +36,8 @@ export function useFeed(chatId: string, onError: (message: string) => void) {
         for (let step = 0; step < 100; step++) {
           const page = await readFeed(chatId, want)
           if (page.entries.some((entry) => entry.pos === pos)) {
+            // Переход к сообщению важнее: чтения, начатые раньше, свой кусок уже не покажут
+            latest.current++
             setEntries(page.entries)
             setEarlier(page.earlier)
             setCount(want)

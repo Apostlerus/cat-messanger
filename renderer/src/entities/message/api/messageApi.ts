@@ -1,5 +1,5 @@
 import { request } from '@/shared/api'
-import { type FeedPage, type PictureDraft, type RemoveScope } from '../model/types'
+import { type FeedPage, type FoundPage, type PictureDraft, type RemoveScope } from '../model/types'
 
 // Последние limit записей ленты чата; before — место, раньше которого читать
 export const readFeed = (id: string, limit: number, before: number | null = null) => request<FeedPage>('feed.read', { id, limit, before })
@@ -26,6 +26,9 @@ export const reactTo = (id: string, pos: number, cat: string | null) => request<
 
 // Место в ленте сообщения с этим именем; null — его нет или оно убрано
 export const locateMessage = (id: string, msg: string) => request<number | null>('feed.locate', { id, msg })
+
+// Поиск по переписке всех чатов: сообщения со всеми словами запроса, новые первыми
+export const searchMessages = (query: string, limit?: number) => request<FoundPage>('search.messages', { query, limit })
 
 // Картинка сообщения, стоящего в ленте на месте pos. null — на этом устройстве её пока нет
 export const readPicture = (id: string, pos: number) => request<{ mime: string; data: string } | null>('picture.read', { id, pos })

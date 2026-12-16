@@ -153,6 +153,7 @@ const WINDOW_METHODS = new Set([
   'feed.read',
   'feed.seen',
   'feed.locate',
+  'search.messages',
   'msg.send',
   'msg.edit',
   'msg.remove',

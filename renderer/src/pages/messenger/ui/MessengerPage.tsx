@@ -34,6 +34,8 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
   const [dialog, setDialog] = useState<DialogName>(null)
+  // Переход к найденному поиском сообщению: в каком чате и к какому месту ленты
+  const [jump, setJump] = useState<{ chatId: string; pos: number; n: number } | null>(null)
 
   // Открыть чат после создания или входа: список мог ещё не обновиться
   const openChat = useCallback(
@@ -105,6 +107,11 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           session.collapse()
           setActiveId(id)
         }}
+        onOpenMessage={(chatId, pos) => {
+          session.collapse()
+          setActiveId(chatId)
+          setJump((last) => ({ chatId, pos, n: last === null ? 1 : last.n + 1 }))
+        }}
         onMenu={() => setMenu(true)}
         onDevices={() => open('devices')}
         onLock={lock.enabled ? lock.lock : null}
@@ -130,6 +137,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
               covered={covered}
               onCall={(video) => callIn(active, video)}
               onJoin={going === undefined ? null : () => session.join(going)}
+              jump={jump !== null && jump.chatId === active.id ? jump : null}
             />
           ) : (
             <div className={s.empty} data-testid="empty">
