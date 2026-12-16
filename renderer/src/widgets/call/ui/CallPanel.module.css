@@ -20,12 +20,22 @@
 }
 
 .video {
+  position: relative;
   flex: none;
+  margin-bottom: var(--space-m);
+}
+
+.view {
   display: block;
   width: 100%;
-  margin-bottom: var(--space-m);
   border-radius: var(--radius-s);
   overflow: hidden;
+}
+
+.expand {
+  position: absolute;
+  top: var(--space-s);
+  right: var(--space-s);
 }
 
 .picture {

@@ -19,13 +19,15 @@ interface Props {
   behind: boolean
   // Позвать в разговор ещё людей
   onAdd: () => void
+  // Выбрать, какой экран или окно показать
+  onScreen: () => void
 }
 
 // Плашка звонка поверх окна: кто, что происходит и кнопки. Окно под ней работает: во время разговора
 // можно читать и писать. Если включена чья-то камера, картинка стоит здесь же, маленькой; крупно её
 // показывает CallStage. У группового звонка здесь же список людей
-export function CallPanel({ chat, chats, state, session, behind, onAdd }: Props) {
-  const { call, opening, line, since, error, mic, camera, picture, canVideo } = state
+export function CallPanel({ chat, chats, state, session, behind, onAdd, onScreen }: Props) {
+  const { call, opening, line, since, error, mic, camera, screen, picture, pictureScreen, canVideo } = state
   const stage = call === null ? (opening ? 'opening' : 'refused') : call.stage
   const over = stage === 'ended' || stage === 'refused'
   // Собеседник, а пока его камера выключена — своя картинка: видно, что камера работает
@@ -58,9 +60,15 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd }: Props)
       data-reason={call === null || call.reason === null ? 'none' : call.reason}
     >
       {shown !== null && (
-        <Clickable className={s.video} title="Показать крупно" data-testid="call-small-video" onClick={session.expand}>
-          <LiveVideo className={s.picture} stream={shown} mirrored={picture === null} fit="cover" data-testid="call-picture" />
-        </Clickable>
+        // «Показать крупно» — в углу видео, а не в ряду кнопок: с кнопкой показа экрана шестая в ряд не помещается
+        <div className={s.video}>
+          <Clickable className={s.view} title="Показать крупно" data-testid="call-small-video" onClick={session.expand}>
+            <LiveVideo className={s.picture} stream={shown} mirrored={picture === null} fit={picture !== null && pictureScreen ? 'contain' : 'cover'} data-testid="call-picture" />
+          </Clickable>
+          <IconButton className={s.expand} label="Показать крупно" tone="scrim" data-testid="call-expand" onClick={session.expand}>
+            <ExpandIcon />
+          </IconButton>
+        </div>
       )}
 
       <div className={s.head}>
@@ -92,6 +100,18 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd }: Props)
         </Text>
       )}
 
+      {picture !== null && pictureScreen && !over && (
+        <Text as="div" tone="muted" className={s.part} data-testid="call-screen-note">
+          Собеседник показывает экран
+        </Text>
+      )}
+
+      {screen.on && (
+        <Text as="div" tone="muted" truncate className={s.part} data-testid="call-sharing">
+          Вы показываете: {screen.name}
+        </Text>
+      )}
+
       {state.videoDropped && stage === 'active' && (
         <Text as="div" tone="muted" className={s.part} data-testid="call-video-dropped">
           Камеры выключились: в групповом звонке пока только голос
@@ -104,13 +124,7 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd }: Props)
       {micPicker && <MicrophonePicker className={s.part} mic={mic} level={session.micLevel} onChoose={session.chooseMic} />}
 
       {!over && (
-        <CallControls className={s.part} state={state} session={session} onAdd={onAdd}>
-          {shown !== null && (
-            <IconButton label="Показать крупно" filled size="l" data-testid="call-expand" onClick={session.expand}>
-              <ExpandIcon />
-            </IconButton>
-          )}
-        </CallControls>
+        <CallControls className={s.part} state={state} session={session} onAdd={onAdd} onScreen={onScreen} />
       )}
 
       {back !== undefined && (

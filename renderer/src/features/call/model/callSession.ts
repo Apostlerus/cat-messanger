@@ -18,6 +18,7 @@ import {
 } from '@/entities/call'
 import { onCoreEvent } from '@/shared/api'
 import { CallCamera, type CameraView } from '../lib/callCamera'
+import { CallScreen, type ScreenView } from '../lib/callScreen'
 import { CallMicrophone, type MicrophoneView } from '../lib/callMicrophone'
 import { GroupHub, type MemberLine } from '../lib/groupHub'
 import { MediaLine } from '../lib/mediaLine'
@@ -45,8 +46,12 @@ export interface CallSessionState {
   mic: MicrophoneView
   // То же о камере, и картинка с неё
   camera: CameraView
+  // Свой показ экрана. Камера и экран по очереди: пока показываем экран, камера выключена
+  screen: ScreenView
   // Картинка собеседника; null — его камера выключена
   picture: MediaStream | null
+  // На картинке собеседника его экран, а не камера
+  pictureScreen: boolean
   // Умеет ли собеседник видео; null — ещё не известно
   canVideo: boolean | null
   // Показывать видео крупно, на месте переписки. Нет — маленьким, на плашке
@@ -64,10 +69,10 @@ export interface CallSessionState {
 }
 
 // Есть ли что показать
-export const hasVideo = ({ camera, picture }: CallSessionState) => camera.on || picture !== null
+export const hasVideo = ({ camera, screen, picture }: CallSessionState) => camera.on || screen.on || picture !== null
 
 // Всё, что кончается вместе со звонком. Списки микрофонов и камер остаются, а чужие звонки от нашего не зависят
-const IDLE: Omit<CallSessionState, 'mic' | 'camera' | 'going' | 'offer'> = {
+const IDLE: Omit<CallSessionState, 'mic' | 'camera' | 'screen' | 'going' | 'offer'> = {
   chatId: null,
   hosting: false,
   call: null,
@@ -78,6 +83,7 @@ const IDLE: Omit<CallSessionState, 'mic' | 'camera' | 'going' | 'offer'> = {
   muted: false,
   error: null,
   picture: null,
+  pictureScreen: false,
   canVideo: null,
   wide: false,
   voices: { speaking: [], muted: [] },
@@ -89,6 +95,7 @@ const IDLE: Omit<CallSessionState, 'mic' | 'camera' | 'going' | 'offer'> = {
 const CONNECT_TIME = 30000
 const LOST_MIC = 'Микрофон отключился: вас не слышно'
 const LOST_CAMERA = 'Камера отключилась: собеседник вас не видит'
+const SCREEN_ENDED = 'Показ экрана закончился: этого окна или экрана больше нет'
 // Звук с держащим звонка из группы пропал: браузер замечает это секунд через пять тишины и потом долго ищет путь
 // заново. Держащий мог пропасть совсем, и тогда звонок возьмёт на себя другой; ждём ещё немного и спрашиваем ядро
 const ADRIFT_TIME = 3000
@@ -123,7 +130,8 @@ export class CallSession {
     going: [],
     offer: null,
     mic: { devices: [], current: '', on: false, silent: false },
-    camera: { devices: [], current: '', on: false, opening: false, failed: false, stream: null }
+    camera: { devices: [], current: '', on: false, opening: false, failed: false, stream: null },
+    screen: { on: false, opening: false, name: '', stream: null }
   }
   private readonly listeners = new Set<() => void>()
   private readonly mic = new CallMicrophone({
@@ -139,10 +147,13 @@ export class CallSession {
   })
   private readonly camera = new CallCamera({
     onView: (camera) => this.set({ camera }),
-    onTrack: (track) => {
-      if (this.line !== null) this.line.setCamera(track)
-    },
+    onTrack: () => this.sendVideo(),
     onLost: () => this.set({ error: LOST_CAMERA })
+  })
+  private readonly screen = new CallScreen({
+    onView: (screen) => this.set({ screen }),
+    onTrack: () => this.sendVideo(),
+    onEnded: () => this.set({ error: SCREEN_ENDED })
   })
   private line: MediaLine | null = null
   private hub: GroupHub | null = null
@@ -297,9 +308,28 @@ export class CallSession {
     if (call === null || call.stage === 'incoming' || call.stage === 'ended' || camera.opening || canVideo === false) return
     if (call.group !== null) return
     this.attemptTo(async () => {
-      if (await this.camera.open()) this.set({ wide: true })
+      if (!(await this.camera.open())) return
+      // Камера и экран по очереди: включили камеру — показ экрана кончился
+      this.screen.close()
+      this.set({ wide: true })
     })
   }
+
+  // Можно ли сейчас показать экран: только в разговоре вдвоём и если собеседник умеет видео
+  readonly canShowScreen = () => {
+    const { call, canVideo } = this.state
+    return call !== null && call.stage === 'active' && call.group === null && canVideo === true
+  }
+
+  // Показать экран или окно, которое человек выбрал, или показывать теперь другое. Камера при этом выключается.
+  // Где человек был, там и остаётся: показывающему смотреть на свой экран незачем
+  readonly showScreen = (id: string) =>
+    this.attemptTo(async () => {
+      if (!this.canShowScreen()) return
+      if (await this.screen.open(id)) this.camera.close()
+    })
+
+  readonly stopScreen = () => this.screen.close()
 
   // Видео крупно, на месте переписки, или маленьким, на плашке
   readonly expand = () => this.set({ wide: true })
@@ -437,9 +467,22 @@ export class CallSession {
 
   // В групповом звонке пока только голос: если разговор шёл с видео, камеры выключаются, и окно это объясняет
   private dropVideo() {
-    const seen = hasVideo(this.state) || this.state.camera.opening
+    const seen = hasVideo(this.state) || this.state.camera.opening || this.state.screen.opening
     this.camera.close()
-    this.set({ picture: null, wide: false, videoDropped: seen })
+    this.screen.close()
+    this.set({ picture: null, pictureScreen: false, wide: false, videoDropped: seen })
+  }
+
+  // Своя картинка собеседнику: показ экрана, если он идёт, иначе камера
+  private outgoing() {
+    const screen = this.screen.track
+    return { track: screen ?? this.camera.track, screen: screen !== null }
+  }
+
+  private sendVideo() {
+    if (this.line === null) return
+    const { track, screen } = this.outgoing()
+    this.line.setVideo(track, screen)
   }
 
   // Участник говорит организатору, включён ли у него микрофон: по звуку это от тишины не отличить
@@ -462,7 +505,8 @@ export class CallSession {
       endCall(call.id, 'failed').catch(this.dismiss)
       return
     }
-    const line = new MediaLine(this.mic.stream, this.camera.track, {
+    const video = this.outgoing()
+    const line = new MediaLine(this.mic.stream, video.track, video.screen, {
       onSignal: (data) => sendSignal(call.id, data).catch(() => {}),
       onState: (state) => {
         if (line === this.line) this.onLine(call, state)
@@ -470,10 +514,12 @@ export class CallSession {
       onVideo: (canVideo) => {
         if (line !== this.line || this.grouped()) return
         this.set({ canVideo })
-        if (!canVideo) this.camera.close()
+        if (canVideo) return
+        this.camera.close()
+        this.screen.close()
       },
-      onPicture: (picture) => {
-        if (line === this.line && !this.grouped()) this.set({ picture })
+      onPicture: (picture, pictureScreen) => {
+        if (line === this.line && !this.grouped()) this.set({ picture, pictureScreen })
       },
       onVoice: () => {}
     })
@@ -523,6 +569,7 @@ export class CallSession {
   private fail(err: Error) {
     this.mic.close()
     if (this.state.camera.on) this.camera.close()
+    this.screen.close()
     this.set({ opening: false, error: err.message })
   }
 
@@ -538,6 +585,7 @@ export class CallSession {
     this.hub = null
     this.mic.close()
     this.camera.close()
+    this.screen.close()
   }
 
   private set(change: Partial<CallSessionState>) {

@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react'
 import { type CallSession, type CallSessionState } from '@/features/call'
-import { AddPersonIcon, CameraIcon, CameraOffIcon, cx, HangUpIcon, IconButton, MicIcon, MicOffIcon, PhoneIcon } from '@/shared/ui'
+import { AddPersonIcon, CameraIcon, CameraOffIcon, cx, HangUpIcon, IconButton, MicIcon, MicOffIcon, PhoneIcon, ScreenShareIcon, ScreenStopIcon } from '@/shared/ui'
 import s from './CallControls.module.css'
 
 interface Props {
@@ -10,17 +10,20 @@ interface Props {
   onVideo?: boolean
   // Позвать в разговор ещё людей
   onAdd: () => void
+  // Выбрать, какой экран или окно показать
+  onScreen: () => void
   // Ещё кнопки, перед «Завершить»
   children?: ReactNode
   className?: string
 }
 
-// Кнопки идущего звонка: микрофон, камера, завершить; у входящего — отклонить и ответить.
+// Кнопки идущего звонка: микрофон, камера, показ экрана, завершить; у входящего — отклонить и ответить.
 // Отвечают голосом или, если звонят с видео, с видео: сама камера не включается никогда.
+// Экран показывают только в разговоре вдвоём, на месте камеры: включили одно — другое выключилось.
 // В групповом звонке камеры нет, а людей добавляет только тот, кто его держит. Звонок из группы с уходом
 // держащего не кончается: он переходит к другому
-export function CallControls({ state, session, onVideo = false, onAdd, children, className }: Props) {
-  const { call, opening, muted, camera, canVideo } = state
+export function CallControls({ state, session, onVideo = false, onAdd, onScreen, children, className }: Props) {
+  const { call, opening, muted, camera, screen, canVideo } = state
   const stage = call === null ? null : call.stage
   const incoming = stage === 'incoming'
   const withVideo = call !== null && call.video
@@ -56,6 +59,20 @@ export function CallControls({ state, session, onVideo = false, onAdd, children,
           onClick={session.toggleCamera}
         >
           {camera.on ? <CameraIcon /> : <CameraOffIcon />}
+        </IconButton>
+      )}
+      {stage === 'active' && group === null && (
+        <IconButton
+          label={canVideo === false ? 'У собеседника старая версия Kot, видео она не умеет' : screen.on ? 'Остановить показ экрана' : 'Показать экран'}
+          tone={screen.on ? 'accent' : idle}
+          filled
+          size="l"
+          aria-pressed={screen.on}
+          data-testid="call-screen"
+          disabled={screen.opening || canVideo !== true}
+          onClick={screen.on ? session.stopScreen : onScreen}
+        >
+          {screen.on ? <ScreenStopIcon /> : <ScreenShareIcon />}
         </IconButton>
       )}
       {call !== null && (hosting || (stage === 'active' && group === null)) && (

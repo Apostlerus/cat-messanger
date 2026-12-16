@@ -1,5 +1,5 @@
-import { request } from '@/shared/api'
-import { type CallInfo, type CallSignal, type GoingCall, type Reach, type RoomReach } from '../model/types'
+import { request, screenRequest } from '@/shared/api'
+import { type CallInfo, type CallSignal, type GoingCall, type Reach, type RoomReach, type ScreenSource } from '../model/types'
 
 // Нынешний звонок. null — никто не звонит
 export const fetchCall = () => request<CallInfo | null>('call.state')
@@ -40,3 +40,9 @@ export const fetchReach = () => request<Reach[]>('call.reach')
 // latest — важно только последнее такое сообщение: без связи прежние копиться не будут
 export const sendSignal = (call: string, data: CallSignal, { member = 0, latest = false } = {}) =>
   request<null>('call.signal', { call, data, member, latest })
+
+// Экраны и окна, которые можно показать собеседнику. Только во время звонка
+export const fetchScreenSources = () => screenRequest<ScreenSource[]>('sources')
+
+// Человек выбрал, что показать. Сразу после этого и только один раз странице дадут снять этот экран или окно
+export const chooseScreenSource = (id: string) => screenRequest<{ name: string }>('choose', { id })

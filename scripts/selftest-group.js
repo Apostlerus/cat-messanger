@@ -286,7 +286,10 @@ module.exports = async function groupPass({ report, launch, create, stop, spy, q
   const small = [await a.waitPanel((panel) => panel !== null && !panel.large), await b.waitPanel((panel) => panel !== null && !panel.large)]
   const dark = [await a.waitVideo((v) => v.live.length === 0), await b.waitVideo((v) => v.live.length === 0)]
   report.check('камеры выключились у обоих, и окно говорит почему', small.every(talking) && dark.every((v) => v.live.length === 0) && (await a.has('call-video-dropped')) && (await b.has('call-video-dropped')), small.map(brief).join('; '))
-  report.check('кнопки камеры в групповом звонке нет, а людей добавляет только Анна', !(await b.has('call-camera')) && !(await a.has('call-camera')) && (await a.has('call-add')) && !(await b.has('call-add')))
+  report.check(
+    'кнопок камеры и показа экрана в групповом звонке нет, а людей добавляет только Анна',
+    !(await b.has('call-camera')) && !(await a.has('call-camera')) && !(await b.has('call-screen')) && !(await a.has('call-screen')) && (await a.has('call-add')) && !(await b.has('call-add'))
+  )
   await c.waitPanel(asks)
   await c.click('call-accept')
   await c.waitPanel(talking)

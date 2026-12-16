@@ -65,6 +65,10 @@ import {
   SettingsIcon,
   GroupIcon,
   AddPersonIcon,
+  ScreenShareIcon,
+  ScreenStopIcon,
+  FullscreenIcon,
+  FullscreenExitIcon,
   SmileIcon,
   Stage,
   Switch,
@@ -113,7 +117,11 @@ const ICONS: [string, ReactNode][] = [
   ['CameraOffIcon', <CameraOffIcon />],
   ['ExpandIcon', <ExpandIcon />],
   ['CollapseIcon', <CollapseIcon />],
-  ['SettingsIcon', <SettingsIcon />]
+  ['SettingsIcon', <SettingsIcon />],
+  ['ScreenShareIcon', <ScreenShareIcon />],
+  ['ScreenStopIcon', <ScreenStopIcon />],
+  ['FullscreenIcon', <FullscreenIcon />],
+  ['FullscreenExitIcon', <FullscreenExitIcon />]
 ]
 
 // Видео для образцов: картинка, нарисованная здесь же. Камера не включается

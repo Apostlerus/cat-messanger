@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { CameraPicker, MicrophonePicker, type CallSession, type CallSessionState } from '@/features/call'
 import { ChatAvatar, chatTitle, type ChatInfo } from '@/entities/chat'
-import { CollapseIcon, IconButton, LiveVideo, Pill, Popover, SettingsIcon, Stage } from '@/shared/ui'
+import { CollapseIcon, FullscreenExitIcon, FullscreenIcon, IconButton, LiveVideo, Pill, Popover, SettingsIcon, Stage } from '@/shared/ui'
 import { callStatus } from '../lib/status'
+import { useFullscreen } from '../lib/useFullscreen'
 import { useNow } from '../lib/useNow'
 import { useScreenAwake } from '../lib/useScreenAwake'
 import { CallControls } from './CallControls'
@@ -13,13 +14,17 @@ interface Props {
   state: CallSessionState
   session: CallSession
   onAdd: () => void
+  onScreen: () => void
 }
 
 // Видео звонка крупно, на месте переписки: собеседник во всё место, своя картинка в углу. Список чатов слева
-// работает; чтобы читать и писать, видео сворачивают в плашку (CallPanel)
-export function CallStage({ chat, state, session, onAdd }: Props) {
-  const { call, line, since, error, mic, camera, picture } = state
+// работает; чтобы читать и писать, видео сворачивают в плашку (CallPanel). Картинку собеседника можно открыть
+// во весь монитор: так читают мелкий текст, когда он показывает экран
+export function CallStage({ chat, state, session, onAdd, onScreen }: Props) {
+  const { call, line, since, error, mic, camera, screen, picture, pictureScreen } = state
   const [settings, setSettings] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const fullscreen = useFullscreen(root)
   const now = useNow(since)
   useScreenAwake(true)
 
@@ -32,6 +37,7 @@ export function CallStage({ chat, state, session, onAdd }: Props) {
 
   return (
     <Stage
+      ref={root}
       className={s.root}
       role="region"
       aria-label="Видеозвонок"
@@ -64,10 +70,33 @@ export function CallStage({ chat, state, session, onAdd }: Props) {
             </Pill>
           )}
           {mic.on && mic.silent && !settings && <Pill weight="normal">Микрофон молчит: вас не слышно</Pill>}
+          {picture !== null && pictureScreen && (
+            <Pill weight="normal" data-testid="call-screen-note">
+              Собеседник показывает экран
+            </Pill>
+          )}
+          {screen.on && (
+            <Pill weight="normal" data-testid="call-sharing">
+              Вы показываете: {screen.name}
+            </Pill>
+          )}
         </div>
-        <IconButton label="Свернуть в плашку" tone="scrim" data-testid="call-collapse" onClick={session.collapse}>
-          <CollapseIcon />
-        </IconButton>
+        <div className={s.corner}>
+          {picture !== null && (
+            <IconButton
+              label={fullscreen.full ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
+              tone="scrim"
+              aria-pressed={fullscreen.full}
+              data-testid="call-fullscreen"
+              onClick={fullscreen.toggle}
+            >
+              {fullscreen.full ? <FullscreenExitIcon /> : <FullscreenIcon />}
+            </IconButton>
+          )}
+          <IconButton label="Свернуть в плашку" tone="scrim" data-testid="call-collapse" onClick={session.collapse}>
+            <CollapseIcon />
+          </IconButton>
+        </div>
       </div>
 
       {own !== null && !alone && <LiveVideo className={s.own} stream={own} mirrored fit="cover" data-testid="call-own-picture" />}
@@ -79,7 +108,7 @@ export function CallStage({ chat, state, session, onAdd }: Props) {
             {mic.devices.length > 0 && <MicrophonePicker mic={mic} level={session.micLevel} onChoose={session.chooseMic} />}
           </Popover>
         )}
-        <CallControls state={state} session={session} onVideo onAdd={onAdd}>
+        <CallControls state={state} session={session} onVideo onAdd={onAdd} onScreen={onScreen}>
           <IconButton
             label="Микрофон и камера"
             tone={settings ? 'accent' : 'scrim'}

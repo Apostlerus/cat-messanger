@@ -55,5 +55,9 @@ export {
   CollapseIcon,
   SettingsIcon,
   GroupIcon,
-  AddPersonIcon
+  AddPersonIcon,
+  ScreenShareIcon,
+  ScreenStopIcon,
+  FullscreenIcon,
+  FullscreenExitIcon
 } from './icons'

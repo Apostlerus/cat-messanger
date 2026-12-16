@@ -1,0 +1,47 @@
+.section {
+  margin-top: var(--space-m);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: var(--space-s);
+  margin: var(--space-s) calc(-1 * var(--space-xs)) 0;
+}
+
+.source {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  padding: var(--space-xs);
+  border-radius: var(--radius-s);
+}
+
+.source:hover,
+.source:focus-visible {
+  background: var(--color-hover);
+}
+
+/* Превью в рамке 16:9: окна бывают любой формы, а сетка ровная */
+.thumbnail {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-s);
+  background: var(--color-stage);
+  object-fit: contain;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}

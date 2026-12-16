@@ -5,7 +5,7 @@ import { DevicesDialog } from '@/widgets/devices'
 import { MainMenu } from '@/widgets/main-menu'
 import { Sidebar } from '@/widgets/sidebar'
 import { useUpdate } from '@/features/apply-update'
-import { GatherDialog, hasVideo, RoomCallDialog, useCallSession } from '@/features/call'
+import { GatherDialog, hasVideo, RoomCallDialog, ScreenPicker, useCallSession } from '@/features/call'
 import { CreateChatDialog } from '@/features/create-chat'
 import { CreateGroupDialog } from '@/features/create-group'
 import { JoinChatDialog } from '@/features/join-chat'
@@ -22,7 +22,7 @@ import { useMessenger } from '../model/useMessenger'
 import s from './MessengerPage.module.css'
 
 // Окна поверх приложения, которые открываются из меню
-type DialogName = 'new' | 'group' | 'join' | 'gather' | 'add' | 'room' | 'devices' | 'name' | 'passcode' | null
+type DialogName = 'new' | 'group' | 'join' | 'gather' | 'add' | 'room' | 'screen' | 'devices' | 'name' | 'passcode' | null
 
 // Основное окно: слева список чатов, справа открытый чат. Меню, диалоги и звонок открываются поверх
 export function MessengerPage({ info }: { info: AppInfo }) {
@@ -67,6 +67,8 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   // Добавлять людей можно в свой групповой и в разговор вдвоём, который уже начался
   const running = call.call !== null && call.call.stage !== 'ended'
   const canAdd = running && (hosting || (call.call!.group === null && call.call!.stage === 'active'))
+  // Показать экран можно в разговоре вдвоём, если собеседник умеет видео
+  const canShow = running && call.call!.group === null && call.call!.stage === 'active' && call.canVideo === true
   const present = !running
     ? []
     : call.call!.group === null
@@ -78,10 +80,10 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   const offerChat = call.offer === null ? null : (chats.find(({ id }) => id === call.offer!.chatId) ?? null)
   const going = active === null || calling ? undefined : call.going.find(({ chatId }) => chatId === active.id)
 
-  // Пока выбирали, кого позвать, звонок кончился или начался другой: выбирать больше не для чего
+  // Пока выбирали, кого позвать или что показать, звонок кончился или начался другой: выбирать больше не для чего
   useEffect(() => {
-    setDialog((name) => ((name === 'add' && !canAdd) || ((name === 'gather' || name === 'room') && calling) ? null : name))
-  }, [canAdd, calling])
+    setDialog((name) => ((name === 'add' && !canAdd) || (name === 'screen' && !canShow) || ((name === 'gather' || name === 'room') && calling) ? null : name))
+  }, [canAdd, canShow, calling])
 
   // Трубка в шапке. В группе: если звонок в ней уже идёт, входим в него, иначе выбираем, кого позвать
   const callIn = (chat: ChatInfo, video: boolean) => {
@@ -139,11 +141,19 @@ export function MessengerPage({ info }: { info: AppInfo }) {
             </div>
           )}
         </div>
-        {covered && <CallStage chat={callChat} state={call} session={session} onAdd={() => open('add')} />}
+        {covered && <CallStage chat={callChat} state={call} session={session} onAdd={() => open('add')} onScreen={() => open('screen')} />}
       </Wallpaper>
 
       {(callChat !== null || hosting) && !covered && (
-        <CallPanel chat={callChat} chats={chats} state={call} session={session} behind={dialog === 'add'} onAdd={() => open('add')} />
+        <CallPanel
+          chat={callChat}
+          chats={chats}
+          state={call}
+          session={session}
+          behind={dialog === 'add' || dialog === 'screen'}
+          onAdd={() => open('add')}
+          onScreen={() => open('screen')}
+        />
       )}
       {call.offer !== null && offerChat !== null && <CallOffer chat={offerChat} offer={call.offer} session={session} />}
 
@@ -205,6 +215,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           onClose={closeDialog}
         />
       )}
+      {dialog === 'screen' && <ScreenPicker onPick={session.showScreen} onClose={closeDialog} />}
       {dialog === 'name' && <RenameSelfDialog name={profile === null ? '' : profile.name} onClose={closeDialog} />}
       {dialog === 'devices' && <DevicesDialog list={devices} onClose={closeDialog} />}
       {dialog === 'passcode' && lock.settings !== null && (

@@ -94,7 +94,9 @@ export interface CallInfo {
 export type CallSignal =
   | { type: 'offer' | 'answer'; sdp: string }
   | { type: 'ice'; candidate: RTCIceCandidateInit }
-  | { type: 'camera'; on: boolean }
+  // Своя картинка включена или выключена. screen — это не камера, а показ экрана (с 0.10.0; прежние сборки
+  // поле не читают и показывают картинку как с камеры)
+  | { type: 'camera'; on: boolean; screen?: boolean }
   // Только в групповом звонке. Участник организатору: включён ли микрофон
   | { type: 'mic'; on: boolean }
   // Организатор участникам: номера тех, кто сейчас говорит, и тех, у кого микрофон выключен
@@ -103,4 +105,15 @@ export type CallSignal =
 export interface Voices {
   speaking: number[]
   muted: number[]
+}
+
+// Что можно показать в звонке: весь экран (каждый монитор отдельно) или одно окно
+export interface ScreenSource {
+  id: string
+  name: string
+  kind: 'screen' | 'window'
+  // Картинка-превью; пусто — её нет
+  thumbnail: string
+  // Значок программы окна; пусто — его нет
+  icon: string
 }

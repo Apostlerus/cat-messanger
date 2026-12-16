@@ -35,6 +35,11 @@
   min-width: 0;
 }
 
+.corner {
+  display: flex;
+  gap: var(--space-s);
+}
+
 .title {
   max-width: 100%;
   overflow: hidden;

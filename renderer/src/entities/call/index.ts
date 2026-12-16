@@ -8,16 +8,19 @@ export {
   type GoingCall,
   type Reach,
   type RoomReach,
+  type ScreenSource,
   type Voices
 } from './model/types'
 export {
   acceptCall,
   callRoom,
+  chooseScreenSource,
   endCall,
   fetchCall,
   fetchGoing,
   fetchReach,
   fetchRoomReach,
+  fetchScreenSources,
   gatherCall,
   joinCall,
   releaseMember,

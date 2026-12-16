@@ -60,7 +60,7 @@ export class GroupHub {
     for (const [n, { session }] of this.spokes) if (here.get(n) !== session) this.drop(n)
     for (const [n, session] of here) {
       if (this.spokes.has(n)) continue
-      const line = new MediaLine(this.mixer.out(n), null, this.handlers(n, session))
+      const line = new MediaLine(this.mixer.out(n), null, false, this.handlers(n, session))
       this.place(n, session, line, 'connecting')
       line.offer()
     }

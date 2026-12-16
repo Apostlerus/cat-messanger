@@ -19,6 +19,7 @@ const { spawn, spawnSync } = require('child_process')
 const pkg = require('../package.json')
 const secretfile = require('./secretfile')
 const { Lock } = require('./lock')
+const { ScreenShare } = require('./screen')
 const update = require('./update')
 
 // Установщик Windows (Squirrel) при установке, обновлении и удалении запускает приложение с особым
@@ -179,6 +180,8 @@ function log(line) {
 const deviceName = (args.name === 'a' ? os.hostname() : os.hostname() + ' (' + args.name + ')').slice(0, 64)
 
 let win = null
+// Показ экрана в звонке: что можно показать и что человек выбрал. В самопроверке вместо экрана — подставные окна
+const screenShare = new ScreenShare({ test: args.selftest && !app.isPackaged, own: () => (win && !win.isDestroyed() ? win.getMediaSourceId() : null) })
 let worker = null
 let nextId = 1
 const pending = new Map()
@@ -306,23 +309,45 @@ function onCall(call) {
     powerSaveBlocker.stop(awake)
     awake = null
   }
+  if (call.stage === 'ended') screenShare.forget()
   if (win && !win.isDestroyed() && !args.hidden) win.flashFrame(call.stage === 'incoming' && !win.isFocused())
 }
 
 // Странице разрешено то, без чего нет звонка: микрофон, камера и просьба не гасить экран, пока на нём видео.
-// Снимать экран, показывать уведомления, узнавать место и остальное — нет: без этих обработчиков Electron
-// разрешает всё. Снимок экрана Electron спрашивает отдельно, под именем display-capture
+// Показывать уведомления, узнавать место и остальное — нет: без этих обработчиков Electron разрешает всё.
+// Снимать экран Electron спрашивает отдельно, под именем display-capture. Это можно, только пока идёт звонок
+// и человек только что выбрал в окне Kot, что показать (electron/screen.js); что именно снимать, решает
+// главный процесс, а не страница. Во весь монитор — только окну Kot: так смотрят чужой экран с мелким текстом
 const CALL_MEDIA = ['audio', 'video']
 
 function allowCallsOnly() {
+  const ours = (contents) => win !== null && !win.isDestroyed() && contents === win.webContents
   session.defaultSession.setPermissionRequestHandler((contents, permission, done, details) => {
     const types = (details && details.mediaTypes) || []
+    if (permission === 'display-capture') return done(ours(contents) && calling() && screenShare.pending())
+    if (permission === 'fullscreen') return done(ours(contents))
     done(permission === 'screen-wake-lock' || (permission === 'media' && types.length > 0 && types.every((type) => CALL_MEDIA.includes(type))))
   })
   session.defaultSession.setPermissionCheckHandler(
     (contents, permission, origin, details) => permission === 'screen-wake-lock' || (permission === 'media' && CALL_MEDIA.includes(details.mediaType))
   )
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => callback(calling() ? screenShare.take() : null))
 }
+
+// Показ экрана. action: sources — что можно показать, choose — человек выбрал. Ответ { ok, result } или { ok: false, error }
+async function screenAction(action, payload) {
+  if (lock.locked) throw new Error('Приложение заблокировано')
+  if (!calling()) throw new Error('Показать экран можно только во время звонка')
+  if (action === 'sources') return screenShare.sources()
+  if (action === 'choose') return screenShare.choose(String(payload.id || ''))
+  throw new Error('Неизвестная команда: ' + action)
+}
+ipcMain.handle('screen', (evt, action, payload) =>
+  screenAction(String(action), payload || {}).then(
+    (result) => ({ ok: true, result }),
+    (err) => ({ ok: false, error: err.message })
+  )
+)
 
 // ------------------------------------------------------------------ запуск ядра
 
@@ -579,6 +604,8 @@ async function createWindow() {
     }
   })
   win.setMenuBarVisibility(false)
+  // Подставные окна самопроверки иначе не дали бы приложению закрыться вместе с окном
+  win.on('closed', () => screenShare.close())
 
   // Окно показывает только свою страницу: никаких переходов и новых окон
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))

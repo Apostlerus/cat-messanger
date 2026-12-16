@@ -29,6 +29,7 @@ interface Bridge {
   request(method: string, params?: unknown): Promise<Reply>
   onEvent(listener: (message: CoreEvent) => void): () => void
   copy(text: string): Promise<void>
+  screen(action: string, payload?: unknown): Promise<Reply>
 }
 
 const native = (window as unknown as { bridge: Bridge }).bridge
@@ -54,6 +55,9 @@ export const updateRequest = async <T>(action: string) => unwrap<T>(await native
 export const onCoreEvent = (listener: (message: CoreEvent) => void) => native.onEvent(listener)
 
 export const appInfo = () => native.info()
+
+// Показ экрана в звонке: что можно показать и что выбрал человек. Это знает главный процесс, не ядро
+export const screenRequest = async <T>(action: string, payload: unknown = {}) => unwrap<T>(await native.screen(action, payload))
 
 // Буфер обмена: текст кладёт главный процесс
 export const copyToClipboard = (text: string) => native.copy(text)

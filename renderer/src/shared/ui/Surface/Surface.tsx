@@ -47,7 +47,7 @@ export function Wallpaper({ as: Tag = 'div', centered = false, className, ...res
 }
 
 // Тёмное место под видео. Картинку, подписи и кнопки поверх неё расставляет тот, кто его показывает
-export function Stage({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
+export function Stage({ className, ...rest }: ComponentProps<'div'>) {
   return <div className={cx(s.stage, className)} {...rest} />
 }
 

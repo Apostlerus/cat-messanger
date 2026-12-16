@@ -20,5 +20,7 @@ contextBridge.exposeInMainWorld('bridge', {
     ipcRenderer.on('event', wrap)
     return () => ipcRenderer.removeListener('event', wrap)
   },
-  copy: (text) => ipcRenderer.invoke('copy', text)
+  copy: (text) => ipcRenderer.invoke('copy', text),
+  // Показ экрана в звонке. action: sources, choose. Ответ такой же
+  screen: (action, payload) => ipcRenderer.invoke('screen', action, payload)
 })

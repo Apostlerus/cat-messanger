@@ -64,11 +64,11 @@ const ACTIVE_PREVIEW = '[data-testid="chat-item"][data-active="true"] [data-test
 const OTHER = '[data-testid="device-item"][data-current="false"]'
 
 // Подсматривает за звонком изнутри страницы, ничего в нём не меняя: запоминает соединения WebRTC, включённые
-// микрофоны (mics) и камеры (cams). deny и denyCamera — имя ошибки, с которой микрофон или камера «не включится»; dead — вместо микрофона ровная тишина, как от
+// микрофоны (mics), камеры (cams) и показы экрана (screens). deny и denyCamera — имя ошибки, с которой микрофон или камера «не включится»; dead — вместо микрофона ровная тишина, как от
 // выключенного кнопкой; plug — что «подключено» к компьютеру: меняет список микрофонов и сообщает об этом странице
 const SPY = `(() => {
   if (window.callSpy) return true
-  const spy = (window.callSpy = { lines: [], mics: [], cams: [], deny: null, denyCamera: null, dead: false })
+  const spy = (window.callSpy = { lines: [], mics: [], cams: [], screens: [], deny: null, denyCamera: null, dead: false })
   const Real = window.RTCPeerConnection
   window.RTCPeerConnection = class extends Real {
     constructor(...args) {
@@ -89,6 +89,12 @@ const SPY = `(() => {
     const stream = spy.dead ? new AudioContext().createMediaStreamDestination().stream : await spy.real(want)
     spy.mics.push(stream)
     return stream
+  }
+  const display = media.getDisplayMedia.bind(media)
+  media.getDisplayMedia = async (want) => {
+    const screen = await display(want)
+    spy.screens.push(screen)
+    return screen
   }
   const list = media.enumerateDevices.bind(media)
   spy.plug = (change) => {
@@ -470,6 +476,7 @@ class Instance {
     return this.eval(`({
       mics: window.callSpy.mics.flatMap((stream) => stream.getTracks()).filter((track) => track.readyState === 'live').length,
       cams: window.callSpy.cams.flatMap((stream) => stream.getTracks()).filter((track) => track.readyState === 'live').length,
+      screens: window.callSpy.screens.flatMap((stream) => stream.getTracks()).filter((track) => track.readyState === 'live').length,
       lines: window.callSpy.lines.filter((line) => line.connectionState !== 'closed').length,
       calls: window.callSpy.lines.length
     })`)
@@ -1886,8 +1893,182 @@ async function main() {
       await ask(`navigator.mediaDevices.getDisplayMedia({ video: true })`)
     ]
     const notices = await a.eval(`Notification.requestPermission()`)
-    report.check('кроме микрофона и камеры странице ничего не разрешено: ни снимать экран, ни уведомлений', screen.every((answer) => answer === 'NotAllowedError') && notices === 'denied', [...screen, notices].join(', '))
+    report.check('без выбора в окне Kot странице не разрешено снимать экран, и уведомлений тоже нет', screen.every((answer) => answer === 'NotAllowedError') && notices === 'denied', [...screen, notices].join(', '))
     await stop(a)
+
+    // ---------------------------------------------------------------
+    report.step('8е3. Показ экрана')
+    // Настоящий экран здесь не снимается: вместо экранов и окон главный процесс даёт скрытые окна с картинкой,
+    // у каждого свой цвет фона (electron/screen.js). По цвету видно, что именно дошло собеседнику
+    a = launch('a')
+    b = launch('b')
+    await Promise.all([a.ready, b.ready])
+    await a.eval(SPY)
+    await b.eval(SPY)
+    await a.clickSel(chatItem(profileB.address))
+    await b.clickSel(chatItem(profileA.address))
+    const SOURCE = '[data-testid="screen-source"]'
+    const colorOf = (app) =>
+      app.eval(`(() => {
+        const el = ${q('call-picture')}
+        if (!el || el.videoWidth === 0) return 'нет картинки'
+        const canvas = document.createElement('canvas')
+        canvas.width = 32
+        canvas.height = 18
+        const g = canvas.getContext('2d')
+        g.drawImage(el, 0, 0, 32, 18)
+        const [r, gr, bl] = g.getImageData(2, 2, 1, 1).data
+        return bl > r + 60 && bl > gr + 40 ? 'синий' : gr > r + 40 && gr > bl + 40 ? 'зелёный' : 'rgb(' + [r, gr, bl].join(',') + ')'
+      })()`)
+    const waitColor = async (app, color, timeout = 15000) => {
+      const started = Date.now()
+      let last = ''
+      while (Date.now() - started < timeout) {
+        last = await colorOf(app)
+        if (last === color) return last
+        await sleep(200)
+      }
+      return last
+    }
+    // Что уходит собеседнику на место видео и что об этом написано в окне
+    const sharing = (app) =>
+      app.eval(`(() => {
+        const line = window.callSpy.lines[window.callSpy.lines.length - 1]
+        const place = line && line.connectionState !== 'closed' ? line.getTransceivers().find((one) => one.receiver.track.kind === 'video') : null
+        const track = place ? place.sender.track : null
+        const screens = window.callSpy.screens.flatMap((stream) => stream.getTracks()).filter((one) => one.readyState === 'live')
+        return {
+          screens: screens.length,
+          sending: track === null ? 'ничего' : screens.includes(track) ? 'экран' : 'камеру',
+          hint: track === null ? '' : track.contentHint,
+          scale: place ? (place.sender.getParameters().encodings[0] || {}).scaleResolutionDownBy || 1 : 0,
+          width: track === null ? 0 : track.getSettings().width || 0,
+          text: (${q('call-sharing')} || {}).textContent || '',
+          note: !!${q('call-screen-note')}
+        }
+      })()`)
+    const shareText = (v) => 'шлёт ' + v.sending + ', показов ' + v.screens + (v.text ? ', «' + v.text + '»' : '') + (v.note ? ', «Собеседник показывает экран»' : '')
+    const pick = async (kind) => {
+      await a.click('call-screen')
+      await a.waitFor(`[...document.querySelectorAll('${SOURCE} img')].filter((img) => img.complete && img.naturalWidth > 0).length === 2`, 'список экранов и окон')
+      await a.clickSel(`${SOURCE}[data-kind="${kind}"]`)
+    }
+
+    await a.click('call-button')
+    await b.waitPanel((p) => p !== null && p.stage === 'incoming')
+    report.check('пока собеседник не ответил, показать экран нельзя: кнопки нет', !(await a.has('call-screen')))
+    await b.click('call-accept')
+    await a.waitPanel(talking)
+    await b.waitPanel(talking)
+    await a.click('call-screen')
+    await a.waitFor(`[...document.querySelectorAll('${SOURCE} img')].filter((img) => img.complete && img.naturalWidth > 0).length === 2`, 'список экранов и окон')
+    const sources = await a.eval(`[...document.querySelectorAll('${SOURCE}')].map((el) => ({ kind: el.dataset.kind, name: el.textContent }))`)
+    report.check(
+      'А нажал «Показать экран»: можно выбрать весь экран или окно, у каждого картинка-превью',
+      sources.length === 2 && sources[0].kind === 'screen' && sources[0].name === 'Весь экран' && sources[1].kind === 'window' && sources[1].name === 'Окно для проверки',
+      sources.map(({ kind, name }) => kind + ' «' + name + '»').join(', ')
+    )
+    // Окно выбора с картинками скрытое окно дорисовывает не сразу: без паузы на снимок попадал прежний кадр
+    await a.eval(`Promise.all([...document.querySelectorAll('${SOURCE} img')].map((img) => img.decode()))`)
+    await sleep(1000)
+    await a.shot('2-a-screen-picker')
+    const [screenGap, screenFrom] = [await b.sound(), Date.now()]
+    await a.clickSel(`${SOURCE}[data-kind="window"]`)
+    // Первая ступень — 960 точек от того, что снято. Размер снимка Chromium меняет сам, и окно сверяет
+    // уменьшение с ним раз в секунду: ждём, пока они сойдутся. До роста есть не меньше трёх секунд
+    const startWidth = (v) => (v.sending === 'экран' && v.scale > 0 ? Math.round(v.width / v.scale) : 0)
+    let firstScale = await sharing(a)
+    for (const started = Date.now(); startWidth(firstScale) !== 960 && Date.now() - started < 10000; firstScale = await sharing(a)) await sleep(100)
+    const seenWindow = await b.waitVideo((v) => v.peer && v.frames > 10 && v.width > 0)
+    const windowColor = await waitColor(b, 'синий')
+    const [sharingA, watchingB] = [await sharing(a), await sharing(b)]
+    const panelB = await b.panel()
+    report.check(
+      'А показывает окно: Б видит именно его, на плашке, с надписью «Собеседник показывает экран»; переписка у Б на месте',
+      seenWindow.peer && windowColor === 'синий' && watchingB.note && panelB !== null && !panelB.large && (await chatShown(b)),
+      windowColor + '; ' + shareText(watchingB)
+    )
+    report.check(
+      'у А написано, что он показывает, сам он остался на плашке, камера не включалась',
+      sharingA.text === 'Вы показываете: Окно для проверки' && sharingA.sending === 'экран' && !(await a.panel()).large && (await a.video()).live.length === 0,
+      shareText(sharingA)
+    )
+    const grownScale = await a.waitFor(`(() => { const line = window.callSpy.lines[window.callSpy.lines.length - 1]; const place = line.getTransceivers().find((one) => one.receiver.track.kind === 'video'); const by = (place.sender.getParameters().encodings[0] || {}).scaleResolutionDownBy || 1; return by === 1 && 'да' })()`, 'полный размер', 20000).catch(() => 'нет')
+    report.check(
+      'экран начинается с картинки шириной 960 точек и вырастает до полной, когда канал позволяет; сжатие с подсказкой «мелкие детали»',
+      startWidth(firstScale) === 960 && firstScale.scale > 1 && grownScale === 'да' && sharingA.hint === 'detail',
+      'снято ' + firstScale.width + ' точек, сначала уменьшено в ' + firstScale.scale.toFixed(2) + ' раза, полный размер: ' + grownScale
+    )
+    await a.shot('2-a-screen-sharing')
+    await b.shot('2-b-screen-small')
+
+    await b.click('call-expand')
+    await b.waitPanel(large)
+    const largeColor = await waitColor(b, 'синий')
+    const largeNote = (await sharing(b)).note
+    report.check('Б открыл показ крупно: картинка на месте переписки, надпись на месте', largeNote && largeColor === 'синий', largeColor + (largeNote ? ', надпись есть' : ', надписи нет'))
+    await b.click('call-fullscreen')
+    const fullOn = await b.waitFor(`document.fullscreenElement === ${q('call-stage')} && ${q('call-fullscreen')}.getAttribute('aria-pressed') === 'true'`, 'во весь экран', 5000).catch(() => false)
+    await b.shot('2-b-screen-full')
+    await b.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    const fullOff = await b.waitFor(`document.fullscreenElement === null && ${q('call-fullscreen')}.getAttribute('aria-pressed') === 'false'`, 'обратно в окно', 5000).catch(() => false)
+    report.check('Б открыл показ во весь экран и вернулся клавишей Esc', fullOn === true && fullOff === true, 'во весь экран: ' + (fullOn === true ? 'да' : 'нет') + ', обратно: ' + (fullOff === true ? 'да' : 'нет'))
+
+    // Камера и экран по очереди
+    await a.click('call-camera')
+    await b.waitFor(`!${q('call-screen-note')}`, 'надпись о показе ушла')
+    const cameraA = await sharing(a)
+    const seenCamera = await b.waitVideo((v) => v.peer && v.width > 0)
+    report.check(
+      'А включил камеру: показ экрана кончился, Б видит камеру А, надписи о показе нет',
+      cameraA.sending === 'камеру' && cameraA.screens === 0 && (await a.video()).live.length === 1 && seenCamera.peer && !(await sharing(b)).note,
+      shareText(cameraA)
+    )
+    await pick('screen')
+    const screenColor = await waitColor(b, 'зелёный')
+    const screenA = await sharing(a)
+    report.check(
+      'А снова показывает, теперь весь экран: камера выключилась, Б видит экран',
+      screenColor === 'зелёный' && screenA.sending === 'экран' && screenA.text === 'Вы показываете: Весь экран' && (await a.video()).live.length === 0 && (await sharing(b)).note,
+      screenColor + '; ' + shareText(screenA)
+    )
+    await sleep(2000)
+    const screenRate = Math.round((((await b.sound()).packets - screenGap.packets) * 1000) / (Date.now() - screenFrom))
+    report.check('пока А начинал показ, переходил на камеру и обратно, звук не прерывался', screenRate > 85 && screenRate < 115 && heard(await a.sound()), screenRate + ' пакетов в секунду')
+
+    await a.click('call-screen')
+    await b.waitFor(`!${q('call-screen-note')}`, 'надпись о показе ушла')
+    const stoppedA = await sharing(a)
+    report.check('А нажал «Остановить показ экрана»: съёмка выключена, у Б картинки нет', stoppedA.screens === 0 && stoppedA.sending === 'ничего' && !(await b.waitVideo((v) => !v.peer)).peer, shareText(stoppedA))
+
+    // Показываемое окно закрыли
+    await pick('window')
+    await waitColor(b, 'синий')
+    await a.eval(`(() => { for (const track of window.callSpy.screens.flatMap((stream) => stream.getTracks())) if (track.readyState === 'live') track.dispatchEvent(new Event('ended')); return true })()`)
+    const closedWindow = await a.waitPanel((p) => p !== null && /Показ экрана закончился/.test(p.error), 8000)
+    const afterClosed = await b.waitVideo((v) => !v.peer)
+    report.check('окно, которое показывал А, закрыли: показ кончился, окно говорит об этом, разговор идёт', closedWindow !== null && (await sharing(a)).screens === 0 && !afterClosed.peer && talking(await b.panel()), brief(closedWindow))
+
+    // Снимать экран странице можно только сразу после выбора человека и только один раз
+    const askScreen = `navigator.mediaDevices.getDisplayMedia({ video: true }).then((got) => { for (const track of got.getTracks()) track.stop(); return 'дали' }, (err) => err.name)`
+    const unasked = await a.eval(askScreen)
+    const once = await a.eval(`(async () => {
+      await window.bridge.screen('sources')
+      const chosen = await window.bridge.screen('choose', { id: 'test:screen' })
+      return [chosen.ok, await ${askScreen}, await ${askScreen}].join(', ')
+    })()`)
+    report.check('без выбора в окне Kot снять экран странице нельзя, а выбор действует один раз', unasked === 'NotAllowedError' && once === 'true, дали, NotAllowedError', unasked + '; ' + once)
+    const foreign = await a.eval(`window.bridge.screen('choose', { id: 'screen:0:0' }).then((reply) => (reply.ok ? 'выбрано' : reply.error))`)
+    report.check('выбрать можно только то, что было в списке', /уже нет/.test(foreign), foreign)
+
+    await a.click('call-end')
+    await a.waitPanel(noPanel, 10000)
+    await b.waitPanel(noPanel, 10000)
+    const outside = await a.eval(`window.bridge.screen('sources').then((reply) => (reply.ok ? 'дали' : reply.error))`)
+    const [shareOffA, shareOffB] = [await a.leftovers(), await b.leftovers()]
+    report.check('звонок окончен: показ, камеры и микрофоны выключены, а список экранов вне звонка не даётся', /только во время звонка/.test(outside) && shareOffA.screens + shareOffA.cams + shareOffA.mics + shareOffB.screens + shareOffB.cams + shareOffB.mics === 0, outside + '; ' + JSON.stringify([shareOffA, shareOffB]))
+    await stop(a)
+    await stop(b)
 
     // ---------------------------------------------------------------
     report.step('8ж. Код-пароль и блокировка')
