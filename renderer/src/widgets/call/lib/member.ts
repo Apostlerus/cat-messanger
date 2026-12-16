@@ -1,6 +1,6 @@
 import { type CallSessionState } from '@/features/call'
 import { type CallMember } from '@/entities/call'
-import { chatTitle, personName, type ChatInfo, type GroupPerson } from '@/entities/chat'
+import { chatTitle, personName, personOf, type ChatInfo, type GroupPerson } from '@/entities/chat'
 
 // Как назвать человека в групповом звонке. В звонке из группы — так же, как в самой группе. Знакомого — так же,
 // как в списке чатов; незнакомого — как он назвал себя сам: адреса его мы не знаем
@@ -8,6 +8,34 @@ export function memberTitle({ me, name }: CallMember, chat: ChatInfo | null, per
   if (me) return 'Вы'
   if (person !== null) return personName(person)
   return chat !== null ? chatTitle(chat) : name || 'Без имени'
+}
+
+// Кто этот участник группового звонка для нас: свой чат с ним, человек из группы и как его назвать
+export interface MemberLook {
+  chat: ChatInfo | null
+  person: GroupPerson | null
+  title: string
+}
+
+// Как узнавать людей группового звонка. В звонке из группы — по самой группе, иначе по своим чатам
+export function memberLooks({ call }: CallSessionState, chats: ChatInfo[]): (member: CallMember) => MemberLook {
+  const room = call !== null && call.group !== null && call.group.room ? (chats.find(({ id }) => id === call.chatId) ?? null) : null
+  const people = room !== null && room.group !== null ? room.group.people : []
+  return (member) => {
+    const chat = chats.find(({ id }) => id === member.chatId) ?? null
+    const person = member.me ? null : personOf(people, member.address)
+    return { chat, person, title: memberTitle(member, chat, person) }
+  }
+}
+
+// Чья картинка стоит крупно в групповом звонке, словами: «Вера» или «Вера показывает экран». Пустая строка — не групповой
+// звонок или картинки нет
+export function shownTitle(state: CallSessionState, chats: ChatInfo[]): string {
+  const { call, picture, pictureFrom, pictureScreen } = state
+  if (call === null || call.group === null || picture === null || pictureFrom === null) return ''
+  const member = call.group.members.find(({ n }) => n === pictureFrom)
+  const title = member === undefined ? 'Участник' : memberLooks(state, chats)(member).title
+  return pictureScreen ? title + ' показывает экран' : title
 }
 
 // Почему человека в звонке нет

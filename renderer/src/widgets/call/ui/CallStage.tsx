@@ -1,16 +1,21 @@
 import { useRef, useState } from 'react'
 import { CameraPicker, MicrophonePicker, type CallSession, type CallSessionState } from '@/features/call'
 import { ChatAvatar, chatTitle, type ChatInfo } from '@/entities/chat'
-import { CollapseIcon, FullscreenExitIcon, FullscreenIcon, IconButton, LiveVideo, Pill, Popover, SettingsIcon, Stage } from '@/shared/ui'
+import { CollapseIcon, FullscreenExitIcon, FullscreenIcon, GroupIcon, IconButton, LiveVideo, Pill, Popover, SettingsIcon, Stage } from '@/shared/ui'
+import { shownTitle } from '../lib/member'
 import { callStatus } from '../lib/status'
 import { useFullscreen } from '../lib/useFullscreen'
 import { useNow } from '../lib/useNow'
 import { useScreenAwake } from '../lib/useScreenAwake'
 import { CallControls } from './CallControls'
+import { CallFaces } from './CallFaces'
 import s from './CallStage.module.css'
 
 interface Props {
-  chat: ChatInfo
+  // Чат, в котором звонят; null — групповой звонок, который собрали мы
+  chat: ChatInfo | null
+  // Свои чаты: по ним узнаём людей в групповом звонке
+  chats: ChatInfo[]
   state: CallSessionState
   session: CallSession
   onAdd: () => void
@@ -19,8 +24,10 @@ interface Props {
 
 // Видео звонка крупно, на месте переписки: собеседник во всё место, своя картинка в углу. Список чатов слева
 // работает; чтобы читать и писать, видео сворачивают в плашку (CallPanel). Картинку собеседника можно открыть
-// во весь монитор: так читают мелкий текст, когда он показывает экран
-export function CallStage({ chat, state, session, onAdd, onScreen }: Props) {
+// во весь монитор: так читают мелкий текст, когда он показывает экран.
+// В групповом звонке крупно чей-то показ экрана или камера того, кто говорил последним; подписано, чья это
+// картинка. Люди звонка — кружками над кнопками
+export function CallStage({ chat, chats, state, session, onAdd, onScreen }: Props) {
   const { call, line, since, error, mic, camera, screen, picture, pictureScreen } = state
   const [settings, setSettings] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -34,6 +41,11 @@ export function CallStage({ chat, state, session, onAdd, onScreen }: Props) {
   // до этого ничего не известно
   const alone = picture === null && since === null && own !== null
   const large = alone ? own : picture
+  const grouped = call !== null && call.group !== null
+  // Звонок из группы называется, как она сама, а у звонка вдвоём — как чат
+  const named = chat !== null && (!grouped || call!.group!.room)
+  // Чья картинка стоит крупно в группе
+  const shown = grouped ? shownTitle(state, chats) : ''
 
   return (
     <Stage
@@ -42,7 +54,8 @@ export function CallStage({ chat, state, session, onAdd, onScreen }: Props) {
       role="region"
       aria-label="Видеозвонок"
       data-testid="call-stage"
-      data-chat-id={chat.id}
+      data-chat-id={chat === null ? '' : chat.id}
+      data-group={grouped}
       data-stage={stage}
       data-line={line}
       data-reason="none"
@@ -51,15 +64,15 @@ export function CallStage({ chat, state, session, onAdd, onScreen }: Props) {
         <LiveVideo className={s.large} stream={large} mirrored={alone} data-testid="call-picture" />
       ) : (
         <div className={s.hidden}>
-          <ChatAvatar chat={chat} size={96} />
-          <Pill data-testid="call-picture-off">Камера собеседника выключена</Pill>
+          {named ? <ChatAvatar chat={chat!} size={96} /> : <GroupIcon size={72} />}
+          <Pill data-testid="call-picture-off">{grouped ? 'Камеры остальных выключены' : 'Камера собеседника выключена'}</Pill>
         </div>
       )}
 
       <div className={s.top}>
         <div className={s.about}>
           <Pill size="m" className={s.title} data-testid="call-title">
-            {chatTitle(chat)}
+            {named ? chatTitle(chat) : 'Групповой звонок'}
           </Pill>
           <Pill weight="normal" data-testid="call-status">
             {callStatus(state, now)}
@@ -70,9 +83,14 @@ export function CallStage({ chat, state, session, onAdd, onScreen }: Props) {
             </Pill>
           )}
           {mic.on && mic.silent && !settings && <Pill weight="normal">Микрофон молчит: вас не слышно</Pill>}
-          {picture !== null && pictureScreen && (
+          {picture !== null && pictureScreen && !grouped && (
             <Pill weight="normal" data-testid="call-screen-note">
               Собеседник показывает экран
+            </Pill>
+          )}
+          {shown !== '' && (
+            <Pill weight="normal" data-testid="call-shown">
+              {shown}
             </Pill>
           )}
           {screen.on && (
@@ -108,6 +126,7 @@ export function CallStage({ chat, state, session, onAdd, onScreen }: Props) {
             {mic.devices.length > 0 && <MicrophonePicker mic={mic} level={session.micLevel} onChoose={session.chooseMic} />}
           </Popover>
         )}
+        {grouped && <CallFaces state={state} chats={chats} />}
         <CallControls state={state} session={session} onVideo onAdd={onAdd} onScreen={onScreen}>
           <IconButton
             label="Микрофон и камера"

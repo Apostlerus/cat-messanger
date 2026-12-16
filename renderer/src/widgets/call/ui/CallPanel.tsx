@@ -1,6 +1,7 @@
 import { CameraPicker, hasVideo, MicrophonePicker, type CallSession, type CallSessionState } from '@/features/call'
 import { ChatAvatar, chatTitle, type ChatInfo } from '@/entities/chat'
 import { Button, Clickable, CloseIcon, cx, ErrorText, ExpandIcon, GroupIcon, IconButton, LiveVideo, Popover, Text } from '@/shared/ui'
+import { shownTitle } from '../lib/member'
 import { callStatus } from '../lib/status'
 import { useNow } from '../lib/useNow'
 import { useScreenAwake } from '../lib/useScreenAwake'
@@ -100,9 +101,15 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd, onScreen
         </Text>
       )}
 
-      {picture !== null && pictureScreen && !over && (
+      {picture !== null && pictureScreen && !over && !grouped && (
         <Text as="div" tone="muted" className={s.part} data-testid="call-screen-note">
           Собеседник показывает экран
+        </Text>
+      )}
+
+      {grouped && picture !== null && !over && shownTitle(state, chats) !== '' && (
+        <Text as="div" tone="muted" truncate className={s.part} data-testid="call-shown">
+          На видео: {shownTitle(state, chats)}
         </Text>
       )}
 
@@ -114,7 +121,7 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd, onScreen
 
       {state.videoDropped && stage === 'active' && (
         <Text as="div" tone="muted" className={s.part} data-testid="call-video-dropped">
-          Камеры выключились: в групповом звонке пока только голос
+          Камеры выключились: у того, кто держит звонок, старая версия Kot, и видео в группе она не умеет
         </Text>
       )}
 

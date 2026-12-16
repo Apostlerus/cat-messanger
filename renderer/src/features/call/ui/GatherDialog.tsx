@@ -19,14 +19,12 @@ interface Props {
   present: string[]
   // Звонок уже идёт: в него добавляют
   adding: boolean
-  // Разговор идёт с видео, а в групповом его пока нет
-  losesVideo: boolean
   onGather: (chatIds: string[]) => Promise<void>
   onClose: () => void
 }
 
 // Кого позвать в групповой звонок: люди из своих чатов. С групповой перепиской он не связан, его собирают каждый раз
-export function GatherDialog({ chats, present, adding, losesVideo, onGather, onClose }: Props) {
+export function GatherDialog({ chats, present, adding, onGather, onClose }: Props) {
   const reach = useReach(fetchReach)
   const [picked, setPicked] = useState<string[]>([])
   const { busy, error, run } = useAction()
@@ -48,13 +46,8 @@ export function GatherDialog({ chats, present, adding, losesVideo, onGather, onC
       <Text tone="muted" data-testid="gather-hint">
         {people.length === 0 && reach !== null
           ? 'Звать пока некого. Позвать можно тех, с кем у вас есть чат и кто в него уже вошёл.'
-          : 'До ' + MAX_PEOPLE + ' человек вместе с вами, пока только голосом. Звонок держится на вашем компьютере: выйдете вы — он закончится у всех.'}
+          : 'До ' + MAX_PEOPLE + ' человек вместе с вами. Камеру и показ экрана видят все: крупно — тот, кто говорит. Звонок держится на вашем компьютере: выйдете вы — он закончится у всех.'}
       </Text>
-      {losesVideo && (
-        <Text tone="warning" data-testid="gather-video">
-          Камеры выключатся: видео в групповом звонке пока нет.
-        </Text>
-      )}
       <PeoplePicker
         data-testid="gather-person"
         chats={chats}

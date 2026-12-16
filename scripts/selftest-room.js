@@ -6,7 +6,7 @@
 // и слияния проверены в ядре (test/room.js), здесь — то, что видит, слышит и нажимает человек, и сколько длится
 // пауза, когда звонок переходит к другому.
 const { sleep } = require('../test/helpers')
-const { voice } = require('./selftest-group')
+const { voice, colorOf, waitColor } = require('./selftest-group')
 
 const PEOPLE = [
   { id: 'r1', name: 'Анна', tone: 500 },
@@ -146,7 +146,10 @@ module.exports = async function roomPass({ report, launch, create, stop, spy, q,
   await d.shot('7-d-room-going')
   await a.shot('7-a-room-incoming')
 
+  // Звонок перейдёт к тому, кто вошёл раньше всех. Нажатые разом ответы доходят до держащего в любом порядке:
+  // Вера отвечает, когда Анна уже разговаривает
   await a.click('call-accept')
+  await a.waitPanel(talking)
   await c.click('call-accept')
   for (const app of [a, b, c]) await app.waitPanel(talking)
   const panelB = await b.panel()
@@ -167,6 +170,11 @@ module.exports = async function roomPass({ report, launch, create, stop, spy, q,
   const heardD = await hears(a, others('r2', 'r3', 'r4'))
   report.check('и его слышат', heardD === others('r2', 'r3', 'r4'), heardD + ' Гц')
   await b.shot('7-b-room-talk')
+  // Камера Веры — сплошной пурпурный: так видно, чью картинку показывают
+  await c.eval('window.callSpy.paint = [200, 40, 200]')
+  await c.click('call-camera')
+  const veraSeen = [await waitColor(d, 'пурпурный'), await waitColor(a, 'пурпурный')]
+  report.check('Вера включила камеру: её видят Глеб и Анна', veraSeen.join() === 'пурпурный,пурпурный', veraSeen.join(', '))
 
   // ---------------------------------------------------------------
   report.step('32. Борис ушёл: звонок перешёл к Анне, остальные ничего не нажимали')
@@ -207,6 +215,8 @@ module.exports = async function roomPass({ report, launch, create, stop, spy, q,
   const gap = await c.eval('(window.callGap.live = false, window.callGap.worst)')
   report.check('переход: ' + handed + ' мс до списка у Анны, самый долгий перерыв в звуке у Веры ' + Math.round(gap) + ' мс', gap < 5000, Math.round(gap) + ' мс')
   report.check('у Веры звонок тот же: плашка не мигала и время не сбросилось', talking(await c.panel()) && /\d+:\d\d/.test((await c.panel()).status), brief(await c.panel()))
+  const afterMove = await waitColor(d, 'пурпурный')
+  report.check('камера Веры осталась включённой, и Глеб снова её видит — теперь через Анну', afterMove === 'пурпурный' && (await c.video()).live.length === 1 && !(await c.has('call-video-dropped')), afterMove)
   await a.shot('7-a-room-took')
   // Итог на плашке через четыре секунды уходит сам, полоса в группе остаётся, пока звонок идёт
   await b.waitFor(`!!${q('going-notice')}`, 'полоса у Бориса')
@@ -240,10 +250,14 @@ module.exports = async function roomPass({ report, launch, create, stop, spy, q,
   for (const app of rest) if (await app.has('call-add')) holder = app
   const name = (app) => (app === null ? 'никто' : PEOPLE[NAMES.indexOf(ids[rest.indexOf(app)])].name)
   report.check('звонок взяла на себя Вера: Борис вернулся позже, а из оставшихся она вошла раньше всех', holder === c, name(holder))
+  // У Веры камера, видео крупно, а список людей с причинами — на плашке
+  await c.click('call-collapse')
   const gone = await waitMembers(c, (list) => (list.find((one) => one.title === 'Анна') || {}).stage === 'ended')
   report.check('у неё в списке Анна выбыла: связь оборвалась', here('Вы', 'Борис', 'Глеб')(gone) && /оборвалась|соединиться/.test((gone.find((one) => one.title === 'Анна') || {}).status || ''), line(gone))
   report.note('окна заметили обрыв через ' + noticed.map((ms) => (ms === undefined ? '?' : (ms / 1000).toFixed(1))).join(', ') + ' с')
   report.check('трое снова слышат друг друга через ' + (rescued / 1000).toFixed(1) + ' с после падения', ok.every(Boolean), ok.map((ms) => (ms ? (ms / 1000).toFixed(1) + ' с' : 'нет')).join(', '))
+  const fromHolder = [await waitColor(b, 'пурпурный'), await waitColor(d, 'пурпурный')]
+  report.check('звонок держит Вера, и её камеру по-прежнему видят Борис и Глеб', fromHolder.join() === 'пурпурный,пурпурный', fromHolder.join(', '))
   await c.shot('7-c-room-rescued')
 
   // ---------------------------------------------------------------
@@ -257,7 +271,7 @@ module.exports = async function roomPass({ report, launch, create, stop, spy, q,
   await sleep(300)
   const leftovers = []
   for (const app of rest) leftovers.push(await app.leftovers())
-  report.check('микрофоны выключены, соединения закрыты', leftovers.every((one) => one.mics === 0 && one.lines === 0), leftovers.map((one) => one.mics + '/' + one.lines).join(', '))
+  report.check('микрофоны и камеры выключены, соединения закрыты', leftovers.every((one) => one.mics === 0 && one.cams === 0 && one.lines === 0), leftovers.map((one) => one.mics + '/' + one.cams + '/' + one.lines).join(', '))
   for (const app of rest) await stop(app)
 }
 

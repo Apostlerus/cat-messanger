@@ -62,7 +62,7 @@ export function RoomCallDialog({ chat, present, adding, onCall, onClose }: Props
       <Text tone="muted" data-testid="room-hint">
         {people.length === 0
           ? 'Звать некого: все участники группы уже в звонке.'
-          : 'До ' + MAX_PEOPLE + ' человек вместе с вами, пока только голосом. Отмеченным позвоним, остальные увидят в группе, что идёт звонок, и смогут войти сами.'}
+          : 'До ' + MAX_PEOPLE + ' человек вместе с вами, с камерами и показом экрана. Отмеченным позвоним, остальные увидят в группе, что идёт звонок, и смогут войти сами.'}
       </Text>
       <div className={s.list}>
         {people.map((person) => {

@@ -20,9 +20,15 @@ export const withShortFrames = (sdp: string) =>
 // она уже не может: в опыте осталась 180p на свободном канале
 const VIDEO_RATE = 2_500_000
 
-async function limitRate(video: RTCRtpSender) {
+// Пределы скорости картинки, бит/с: с камеры и с экрана
+export interface VideoRates {
+  camera: number
+  screen: number
+}
+
+async function limitRate(video: RTCRtpSender, rate: number) {
   const parameters = video.getParameters()
-  for (const encoding of parameters.encodings) encoding.maxBitrate = VIDEO_RATE
+  for (const encoding of parameters.encodings) encoding.maxBitrate = rate
   // Откажет — видео будет мельче, а разговору это не мешает
   await video.setParameters(parameters).catch(() => {})
 }
@@ -46,8 +52,9 @@ async function scale(video: RTCRtpSender, step: number | null, track: MediaStrea
   const width = track === null ? 0 : (track.getSettings().width ?? 0)
   const by = step === null || width === 0 ? 1 : Math.max(1, width / SCREEN_STEPS[step].width)
   const parameters = video.getParameters()
-  // Камере, которую экран не уменьшал, ничего не ставим: всё как до показа экрана
-  const same = (encoding: RTCRtpEncodingParameters) => (encoding.scaleResolutionDownBy ?? 1) === by && (by !== 1 || step === null)
+  // Камере, которую экран не уменьшал, ничего не ставим: всё как до показа экрана. Размер чужой картинки, которую
+  // пересылает организатор группового звонка, неизвестен: её не уменьшаем
+  const same = (encoding: RTCRtpEncodingParameters) => (encoding.scaleResolutionDownBy ?? 1) === by && (by !== 1 || step === null || width === 0)
   if (parameters.encodings.every(same)) return
   for (const encoding of parameters.encodings) encoding.scaleResolutionDownBy = by
   await video.setParameters(parameters).catch(() => {})
@@ -91,6 +98,13 @@ export class MediaLine {
   // Место под видео; null — ещё не договорились или собеседник видео не умеет
   private video: RTCRtpSender | null = null
   private picture: MediaStream | null = null
+  // Что собеседник сейчас показывает: последнее его сообщение о картинке
+  private seen: { picture: MediaStream | null; screen: boolean } = { picture: null, screen: false }
+  // Пределы скорости картинки с камеры и экрана. В групповом звонке ниже: организатор шлёт картинку каждому участнику
+  private rates: VideoRates = { camera: VIDEO_RATE, screen: VIDEO_RATE }
+  // Сказано ли собеседнику, что на месте видео экран. У организатора группового звонка одна и та же чужая картинка
+  // бывает то камерой, то экраном: сама дорожка при этом не меняется
+  private sentScreen = false
   // Что слать на место видео: картинку с камеры, экран или ничего. Последнее желание; ставится по очереди
   private shown: { track: MediaStreamTrack | null; screen: boolean }
   private showing: Promise<void> = Promise.resolve()
@@ -153,7 +167,10 @@ export class MediaLine {
       if (data.type === 'ice') {
         // Адрес без описания мог остаться только от прошлого входа в групповой звонок
         if (this.connection.remoteDescription !== null) await this.connection.addIceCandidate(data.candidate)
-      } else if (data.type === 'camera') this.options.onPicture(data.on === true ? this.picture : null, data.on === true && data.screen === true)
+      } else if (data.type === 'camera') {
+        this.seen = { picture: data.on === true ? this.picture : null, screen: data.on === true && data.screen === true }
+        this.options.onPicture(this.seen.picture, this.seen.screen)
+      }
       else if (data.type === 'offer') await this.answer(data.sdp)
       else if (data.type === 'answer') {
         await this.connection.setRemoteDescription({ type: 'answer', sdp: withShortFrames(data.sdp) })
@@ -174,6 +191,18 @@ export class MediaLine {
   setVideo(track: MediaStreamTrack | null, screen = false) {
     this.shown = { track, screen: track !== null && screen }
     return this.show()
+  }
+
+  // Что собеседник показывает сейчас: тому, кто перенимает соединение, о прежнем никто не скажет
+  get remote() {
+    return this.seen
+  }
+
+  // Другие пределы скорости картинки
+  limit(rates: VideoRates) {
+    this.rates = rates
+    const { video } = this
+    if (video !== null && !this.closed) void limitRate(video, this.shown.screen ? rates.screen : rates.camera)
   }
 
   close() {
@@ -201,7 +230,7 @@ export class MediaLine {
   private async agreed(video: RTCRtpSender | null) {
     this.video = video
     this.options.onVideo(video !== null)
-    if (video !== null && this.shown.track === null) await limitRate(video)
+    if (video !== null && this.shown.track === null) await limitRate(video, this.rates.camera)
     if (this.shown.track !== null) await this.show()
   }
 
@@ -212,13 +241,14 @@ export class MediaLine {
       const { video } = this
       if (video === null || this.closed) return
       const { track, screen } = this.shown
-      if (video.track === track) return
+      if (video.track === track && this.sentScreen === screen) return
       window.clearInterval(this.fitting)
       // Экран начинается с маленькой картинки, камера всегда в своём размере
       await scale(video, screen ? SCREEN_STEPS.length - 1 : null, track)
       await video.replaceTrack(track).catch(() => {})
-      await limitRate(video)
+      await limitRate(video, screen ? this.rates.screen : this.rates.camera)
       if (screen) this.fitScreen(video, track!)
+      this.sentScreen = screen
       if (!this.closed) this.options.onSignal({ type: 'camera', on: track !== null, ...(screen ? { screen: true } : {}) })
     })
     return this.showing

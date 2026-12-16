@@ -60,15 +60,15 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   // Чат, в котором звонят. Он может быть и не открыт
   const callChat = chats.find((chat) => chat.id === call.chatId) ?? null
   const calling = call.opening || (call.call !== null && call.call.stage !== 'ended')
-  // Видео звонка стоит на месте переписки. Сама она остаётся под ним: набранное и место в ленте не теряются
-  const covered = callChat !== null && call.wide && hasVideo(call)
   // Групповой звонок, который собираем мы: своего чата у него нет
   const hosting = call.hosting || (call.call !== null && call.call.group !== null && call.call.group.host)
+  // Видео звонка стоит на месте переписки. Сама она остаётся под ним: набранное и место в ленте не теряются
+  const covered = (callChat !== null || hosting) && call.wide && hasVideo(call)
   // Добавлять людей можно в свой групповой и в разговор вдвоём, который уже начался
   const running = call.call !== null && call.call.stage !== 'ended'
   const canAdd = running && (hosting || (call.call!.group === null && call.call!.stage === 'active'))
-  // Показать экран можно в разговоре вдвоём, если собеседник умеет видео
-  const canShow = running && call.call!.group === null && call.call!.stage === 'active' && call.canVideo === true
+  // Показать экран можно в идущем разговоре, если собеседник (в группе — тот, кто держит звонок) умеет видео
+  const canShow = running && call.call!.stage === 'active' && call.canVideo === true
   const present = !running
     ? []
     : call.call!.group === null
@@ -141,7 +141,9 @@ export function MessengerPage({ info }: { info: AppInfo }) {
             </div>
           )}
         </div>
-        {covered && <CallStage chat={callChat} state={call} session={session} onAdd={() => open('add')} onScreen={() => open('screen')} />}
+        {covered && (
+          <CallStage chat={callChat} chats={chats} state={call} session={session} onAdd={() => open('add')} onScreen={() => open('screen')} />
+        )}
       </Wallpaper>
 
       {(callChat !== null || hosting) && !covered && (
@@ -210,7 +212,6 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           chats={chats}
           present={present}
           adding={dialog === 'add'}
-          losesVideo={hasVideo(call)}
           onGather={session.gather}
           onClose={closeDialog}
         />

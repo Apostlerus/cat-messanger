@@ -19,8 +19,8 @@ interface Props {
 
 // Кнопки идущего звонка: микрофон, камера, показ экрана, завершить; у входящего — отклонить и ответить.
 // Отвечают голосом или, если звонят с видео, с видео: сама камера не включается никогда.
-// Экран показывают только в разговоре вдвоём, на месте камеры: включили одно — другое выключилось.
-// В групповом звонке камеры нет, а людей добавляет только тот, кто его держит. Звонок из группы с уходом
+// Экран показывают на месте камеры: включили одно — другое выключилось. В групповом звонке камера и экран есть,
+// когда начался разговор и держащий умеет видео в группе; людей добавляет только он. Звонок из группы с уходом
 // держащего не кончается: он переходит к другому
 export function CallControls({ state, session, onVideo = false, onAdd, onScreen, children, className }: Props) {
   const { call, opening, muted, camera, screen, canVideo } = state
@@ -32,6 +32,10 @@ export function CallControls({ state, session, onVideo = false, onAdd, onScreen,
   const hosting = group !== null && group.host
   // Держащий звонок из меню, уходя, кончает его для всех
   const ending = hosting && !group.room
+  // Кто не умеет видео: собеседник или, в группе, тот, кто держит звонок
+  const old = group === null ? 'У собеседника старая версия Kot, видео она не умеет' : 'У того, кто держит звонок, старая версия Kot: видео в группе она не умеет'
+  // В группе камера и экран — только в идущем разговоре: до ответа неизвестно, умеет ли держащий видео
+  const cameraHere = stage !== null && !incoming && (group === null || stage === 'active')
   return (
     <div className={cx(s.root, className)}>
       {stage === 'active' && (
@@ -47,23 +51,23 @@ export function CallControls({ state, session, onVideo = false, onAdd, onScreen,
           {muted ? <MicOffIcon /> : <MicIcon />}
         </IconButton>
       )}
-      {stage !== null && !incoming && group === null && (
+      {cameraHere && (
         <IconButton
-          label={canVideo === false ? 'У собеседника старая версия Kot, видео она не умеет' : camera.on ? 'Выключить камеру' : 'Включить камеру'}
+          label={canVideo === false ? old : camera.on ? 'Выключить камеру' : 'Включить камеру'}
           tone={camera.on ? 'accent' : idle}
           filled
           size="l"
           aria-pressed={camera.on}
           data-testid="call-camera"
-          disabled={camera.opening || canVideo === false}
+          disabled={camera.opening || canVideo === false || (group !== null && canVideo !== true)}
           onClick={session.toggleCamera}
         >
           {camera.on ? <CameraIcon /> : <CameraOffIcon />}
         </IconButton>
       )}
-      {stage === 'active' && group === null && (
+      {stage === 'active' && (
         <IconButton
-          label={canVideo === false ? 'У собеседника старая версия Kot, видео она не умеет' : screen.on ? 'Остановить показ экрана' : 'Показать экран'}
+          label={canVideo === false ? old : screen.on ? 'Остановить показ экрана' : 'Показать экран'}
           tone={screen.on ? 'accent' : idle}
           filled
           size="l"

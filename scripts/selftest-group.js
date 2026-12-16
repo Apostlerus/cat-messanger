@@ -14,15 +14,42 @@ const PEOPLE = [
   { id: 'g4', name: 'Глеб', tone: 1790 }
 ]
 const NAMES = PEOPLE.map(({ id }) => id)
+// Камера каждого — сплошной цвет: так видно, чью картинку человеку показывают
+const PAINT = { g1: [220, 40, 40], g2: [230, 200, 30], g3: [200, 40, 200], g4: [30, 200, 220] }
+// Цвета, которые различает проверка: камеры людей и подставные экран с окном (electron/screen.js)
+const COLORS = { красный: PAINT.g1, жёлтый: PAINT.g2, пурпурный: PAINT.g3, голубой: PAINT.g4, зелёный: [46, 125, 50], синий: [21, 101, 192] }
 
 // Частоты стоят неровно: при равных промежутках искажения от сжатия звука ложатся точно на соседний тон, и кажется,
-// что человек слышит себя. Вместо микрофона — тон. Если у человека поменяли window.callSpy.tone, следующий «микрофон» даст новый
+// что человек слышит себя. Вместо микрофона — тон. Если у человека поменяли window.callSpy.tone, следующий «микрофон» даст новый.
+// Если задан window.callSpy.paint, камера — сплошной цвет
 const voice = (tone) => `(() => {
   const media = navigator.mediaDevices
   const before = media.getUserMedia
   window.callSpy.tone = ${tone}
   media.getUserMedia = async (want) => {
     const stream = await before(want)
+    if (want.video && window.callSpy.paint) {
+      for (const track of stream.getTracks()) track.stop()
+      const canvas = document.createElement('canvas')
+      canvas.width = 640
+      canvas.height = 360
+      const g = canvas.getContext('2d')
+      const painted = canvas.captureStream(15)
+      const [track] = painted.getVideoTracks()
+      let tick = 0
+      // Кадр уходит, только когда холст перерисован: меняем одну точку в углу
+      const draw = () => {
+        if (track.readyState === 'ended') return clearInterval(timer)
+        g.fillStyle = 'rgb(' + window.callSpy.paint.join(',') + ')'
+        g.fillRect(0, 0, 640, 360)
+        g.fillStyle = tick++ % 2 ? '#000' : '#222'
+        g.fillRect(636, 356, 4, 4)
+      }
+      const timer = setInterval(draw, 66)
+      draw()
+      window.callSpy.cams.push(painted)
+      return painted
+    }
     if (!want.audio) return stream
     for (const track of stream.getTracks()) track.stop()
     const context = new AudioContext()
@@ -55,6 +82,36 @@ const voice = (tone) => `(() => {
   }
   return true
 })()`
+
+// Чья картинка у человека на месте видео: по цвету
+const colorOf = (app) =>
+  app.eval(`(() => {
+    const el = document.querySelector('[data-testid="call-picture"]')
+    if (!el || el.videoWidth === 0) return 'нет картинки'
+    const canvas = document.createElement('canvas')
+    canvas.width = 32
+    canvas.height = 18
+    const g = canvas.getContext('2d')
+    g.drawImage(el, 0, 0, 32, 18)
+    const pixel = [...g.getImageData(8, 8, 1, 1).data].slice(0, 3)
+    let best = 'rgb(' + pixel.join(',') + ')'
+    let near = 90
+    for (const [name, color] of Object.entries(${JSON.stringify(COLORS)})) {
+      const far = Math.hypot(...color.map((value, i) => value - pixel[i]))
+      if (far < near) [best, near] = [name, far]
+    }
+    return best
+  })()`)
+const waitColor = async (app, color, timeout = 20000) => {
+  const started = Date.now()
+  let last = ''
+  while (Date.now() - started < timeout) {
+    last = await colorOf(app)
+    if (last === color) return last
+    await sleep(200)
+  }
+  return last
+}
 
 module.exports = async function groupPass({ report, launch, create, stop, spy, q, chatItem }) {
   const apps = {}
@@ -254,7 +311,20 @@ module.exports = async function groupPass({ report, launch, create, stop, spy, q
   for (const app of [a, b, c, d]) await app.waitPanel((panel) => panel === null, 8000)
 
   // ---------------------------------------------------------------
-  report.step('23. Разговор вдвоём с видео становится групповым')
+  report.step('23. Видео в групповом звонке: разговор вдвоём с видео становится групповым')
+  const shownText = (app) => app.eval(`(document.querySelector('[data-testid="call-shown"]') || {}).textContent || ''`)
+  const waitShown = async (app, text, timeout = 10000) => {
+    const started = Date.now()
+    let last = ''
+    while (Date.now() - started < timeout) {
+      last = await shownText(app)
+      if (last.endsWith(text)) return last
+      await sleep(100)
+    }
+    return last
+  }
+  for (const id of NAMES) await apps[id].eval(`window.callSpy.paint = ${JSON.stringify(PAINT[id])}`)
+
   await b.clickSel(chatItem(address.g1))
   await b.click('video-call-button')
   await a.waitPanel((panel) => panel !== null && panel.stage === 'incoming')
@@ -263,7 +333,7 @@ module.exports = async function groupPass({ report, launch, create, stop, spy, q
   await a.waitVideo((v) => v.peer && v.frames > 10)
   report.check('звонил Борис, видео у обоих', talking(await a.waitPanel(talking)) && (await a.panel()).large && (await b.panel()).large)
   await a.click('call-add')
-  report.check('Анна добавляет людей: окно предупреждает, что камеры выключатся', await a.waitFor(`!!${q('gather-video')}`, 'предупреждение').catch(() => false))
+  report.check('Анна добавляет людей: предупреждения, что камеры выключатся, больше нет', (await a.waitFor(`!!${q('gather-hint')}`, 'окно выбора').catch(() => false)) && !(await a.has('gather-video')))
   await pick(a, 'g3')
   await a.shot('3-a-add')
   // Идёт ли звук к Борису без перерыва: самый долгий промежуток между приходами
@@ -283,13 +353,6 @@ module.exports = async function groupPass({ report, launch, create, stop, spy, q
   })()`)
   const before = [(await a.leftovers()).calls, (await b.leftovers()).calls]
   await a.click('gather-submit')
-  const small = [await a.waitPanel((panel) => panel !== null && !panel.large), await b.waitPanel((panel) => panel !== null && !panel.large)]
-  const dark = [await a.waitVideo((v) => v.live.length === 0), await b.waitVideo((v) => v.live.length === 0)]
-  report.check('камеры выключились у обоих, и окно говорит почему', small.every(talking) && dark.every((v) => v.live.length === 0) && (await a.has('call-video-dropped')) && (await b.has('call-video-dropped')), small.map(brief).join('; '))
-  report.check(
-    'кнопок камеры и показа экрана в групповом звонке нет, а людей добавляет только Анна',
-    !(await b.has('call-camera')) && !(await a.has('call-camera')) && !(await b.has('call-screen')) && !(await a.has('call-screen')) && (await a.has('call-add')) && !(await b.has('call-add'))
-  )
   await c.waitPanel(asks)
   await c.click('call-accept')
   await c.waitPanel(talking)
@@ -299,15 +362,66 @@ module.exports = async function groupPass({ report, launch, create, stop, spy, q
   const gap = await b.eval('window.callGap.worst')
   const after = [(await a.leftovers()).calls, (await b.leftovers()).calls]
   report.check('соединение Анны с Борисом прежнее, звук не прерывался', after[0] === before[0] + 1 && after[1] === before[1] && gap < 200, 'самый долгий промежуток ' + Math.round(gap) + ' мс')
-  await b.shot('3-b-video-dropped')
+  const kept = [await a.video(), await b.video()]
+  report.check(
+    'камеры Анны и Бориса не выключились, и окно не пишет, что выключатся',
+    kept.every((v) => v.live.length === 1) && !(await a.has('call-video-dropped')) && !(await b.has('call-video-dropped')),
+    kept.map((v) => v.live.length).join(', ')
+  )
+  const seen = [await waitColor(a, 'жёлтый'), await waitColor(b, 'красный'), await waitColor(c, 'красный')]
+  report.check('Анна видит Бориса, Борис — Анну, и Вера, у которой камера выключена, — Анну', seen.join() === 'жёлтый,красный,красный', seen.join(', '))
+  report.check('подписано, чья картинка', (await waitShown(c, 'Анна')) === 'На видео: Анна' && (await waitShown(a, 'Борис')) === 'Борис', (await shownText(c)) + ' / ' + (await shownText(a)))
+  const faces = await a.eval(`[...document.querySelectorAll('[data-testid="call-face"]')].length`)
+  report.check('у Анны под видео кружки всех троих', faces === 3, String(faces))
+  report.check(
+    'у Веры есть кнопки камеры и показа экрана, а людей добавляет только Анна',
+    (await c.eval(`!!${q('call-camera')} && !${q('call-camera')}.disabled && !!${q('call-screen')} && !${q('call-screen')}.disabled`)) && (await a.has('call-add')) && !(await b.has('call-add')) && !(await c.has('call-add'))
+  )
+  await a.shot('3-a-group-video')
+  await c.shot('3-c-group-video')
+
+  // Тоны звучат без перерыва, и говорят все сразу: крупно остаётся тот, кто стоял, пока он не замолчит
+  await a.click('call-mute')
+  const toBoris = await waitColor(c, 'жёлтый')
+  report.check('Анна выключила микрофон: у Веры крупно Борис, он говорит', toBoris === 'жёлтый' && (await waitShown(c, 'Борис')) === 'На видео: Борис', toBoris + ' / ' + (await shownText(c)))
+  report.check('а Борису себя не показывают: он видит Анну', (await waitColor(b, 'красный')) === 'красный', await colorOf(b))
+
+  await c.click('call-camera')
+  await c.waitVideo((v) => v.live.length === 1)
+  await b.click('call-mute')
+  const toVera = [await waitColor(a, 'пурпурный'), await waitColor(b, 'пурпурный'), await waitColor(c, 'жёлтый')]
+  report.check('Вера включила камеру, Борис замолчал: у Анны и Бориса крупно Вера, сама Вера видит Бориса', toVera.join() === 'пурпурный,пурпурный,жёлтый', toVera.join(', '))
+  await c.shot('3-c-group-own')
+
+  const SOURCE = '[data-testid="screen-source"]'
+  await b.click('call-screen')
+  await b.waitFor(`[...document.querySelectorAll('${SOURCE} img')].filter((img) => img.complete && img.naturalWidth > 0).length === 2`, 'список экранов и окон')
+  await b.clickSel(`${SOURCE}[data-kind="window"]`)
+  const toWindow = [await waitColor(a, 'синий'), await waitColor(c, 'синий'), await waitColor(b, 'пурпурный')]
+  const screenNote = await waitShown(c, 'Борис показывает экран')
+  report.check('Борис показывает окно: его видят Анна и Вера, а сам он — Веру', toWindow.join() === 'синий,синий,пурпурный', toWindow.join(', '))
+  // Вера с камерой, у неё видео крупно: подпись без «На видео»
+  report.check('подписано, кто показывает', screenNote === 'Борис показывает экран' && (await waitShown(a, 'Борис показывает экран')) === 'Борис показывает экран', screenNote)
+  const shareCamera = await b.video()
+  report.check('камера Бориса на время показа выключилась', shareCamera.live.length === 0, String(shareCamera.live.length))
+  await a.shot('3-a-group-screen')
+  await b.click('call-screen')
+  const back = [await waitColor(a, 'пурпурный'), await waitColor(c, 'красный')]
+  report.check('Борис остановил показ: у Анны снова Вера, у Веры — Анна', back.join() === 'пурпурный,красный', back.join(', '))
 
   const grown = await packets(b)
+  await b.click('call-collapse')
   await b.send('пишу во время группового')
+  await a.click('call-collapse')
   await a.clickSel(chatItem(address.g2))
   report.check('писать во время звонка можно', (await a.waitMessage('пишу во время группового')) !== null && (await packets(b)) > grown)
   await b.click('call-end')
   await c.click('call-end')
   report.check('вышли все: звонок Анны окончен сам', over('hangup')(await a.waitPanel(over('hangup'), 10000)))
+  await sleep(300)
+  const camsLeft = [await a.leftovers(), await b.leftovers(), await c.leftovers()]
+  report.check('камеры и показ экрана выключены у всех', camsLeft.every((one) => one.cams === 0 && one.screens === 0), camsLeft.map((one) => one.cams + '/' + one.screens).join(', '))
+  for (const id of NAMES) await apps[id].eval('window.callSpy.paint = null')
 
   // ---------------------------------------------------------------
   report.step('24. Никто не ответил, микрофон не включился')
@@ -335,3 +449,6 @@ module.exports = async function groupPass({ report, launch, create, stop, spy, q
 
 module.exports.NAMES = NAMES
 module.exports.voice = voice
+module.exports.PAINT = PAINT
+module.exports.colorOf = colorOf
+module.exports.waitColor = waitColor
