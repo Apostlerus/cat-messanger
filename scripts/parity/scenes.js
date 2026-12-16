@@ -64,6 +64,10 @@ function feed(items) {
     fixed: true,
     author: null,
     event: null,
+    reply: null,
+    edited: null,
+    removed: null,
+    reactions: [],
     at: item.ts,
     ...item
   }))
@@ -354,8 +358,31 @@ const withStickers = (s) => {
   s.chats[0].last = last(sticker('Лайк'), NOON - 10 * MIN, true)
 }
 const stickers = [openChat(0), click('emoji-button'), click('sticker-tab')]
+
+// Ответы, правка, удаление и реакции в чате с Алисой
+const reacted = (cat, people) => ({ cat, count: people.length, mine: people.includes(ME), people })
+const quoted = (id, author, text, image = false) => ({ id, mine: author === ME, author, text, image })
+const withNotes = (s) => {
+  s.feeds.c1 = feed([
+    { text: 'Во сколько встречаемся?', ts: NOON - 60 * MIN, reactions: [reacted('like', [ME])] },
+    { mine: true, text: 'В шесть, у входа', ts: NOON - 50 * MIN, reply: quoted('log0', ALICE, 'Во сколько встречаемся?'), edited: NOON - 45 * MIN, reactions: [reacted('love', [ALICE])] },
+    { mine: true, text: 'Это сообщение я убрал у Алисы', ts: NOON - 40 * MIN, removed: 'others' },
+    { mine: true, ts: NOON - 30 * MIN, image: picture(320, 200), reactions: [reacted('wow', [ALICE])] },
+    { text: 'Красиво!', ts: NOON - 20 * MIN, reply: quoted('log3', ME, '', true), reactions: [reacted('laugh', [ME, ALICE]), reacted('pray', [ALICE])] },
+    { mine: true, text: sticker('Лайк'), ts: NOON - 10 * MIN, reactions: [reacted('sad', [ALICE])] }
+  ])
+  s.chats[0].last = last(sticker('Лайк'), NOON - 10 * MIN, true)
+}
+// Меню у n-го сообщения ленты, как от правой кнопки мыши
+const messageMenu = (n) => `{
+  const el = document.querySelectorAll('[data-testid="message"]')[${n}]
+  const box = el.getBoundingClientRect()
+  el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 40, clientY: box.top + 10 }))
+  await t.wait('message-menu')
+}`
 // Рисунки страница грузит сама; снимок делаем, когда открылись все
 const drawn = `await Promise.all([...document.querySelectorAll('img')].map((img) => img.decode().catch(() => {})))`
+const notes = [openChat(0), drawn]
 
 // Ключ чата с Алисой сменили сегодня в 11:30
 const keys = (change) => (s) => Object.assign(s.chats[0], { changedAt: NOON - 30 * MIN, ...change })
@@ -448,6 +475,15 @@ const SCENES = [
   { name: 'chat-contact-noname', steps: [openChat(3), click('chat-info')] },
   { name: 'chat-contact-joining', steps: [openChat(5), click('chat-info')] },
   { name: 'chat-contact-dark', steps: [...dark, openChat(1), click('chat-info')] },
+
+  { name: 'chat-notes', state: withNotes, steps: notes },
+  { name: 'chat-notes-dark', state: withNotes, steps: [...dark, ...notes] },
+  { name: 'chat-notes-menu', state: withNotes, steps: [...notes, messageMenu(0)] },
+  { name: 'chat-notes-menu-dark', state: withNotes, steps: [...dark, ...notes, messageMenu(1)] },
+  { name: 'chat-notes-reply', state: withNotes, steps: [...notes, messageMenu(0), click('menu-reply')] },
+  { name: 'chat-notes-edit', state: withNotes, steps: [...notes, type('composer-input', 'черновик'), messageMenu(1), click('menu-edit')] },
+  { name: 'chat-notes-remove-mine', state: withNotes, steps: [...notes, messageMenu(1), click('menu-remove')] },
+  { name: 'chat-notes-remove-other', state: withNotes, steps: [...notes, messageMenu(0), click('menu-remove')] },
 
   { name: 'search', steps: [type('chat-search', 'али')] },
   { name: 'search-empty', steps: [type('chat-search', 'нет такого')] },

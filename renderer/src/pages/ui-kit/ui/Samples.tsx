@@ -8,8 +8,16 @@ import {
   Bubble,
   BubbleAuthor,
   BubbleMeta,
+  BubbleReactions,
   BubbleText,
   Button,
+  ContextMenu,
+  CopyIcon,
+  MenuTiles,
+  Quote,
+  Reaction,
+  ReplyIcon,
+  TrashIcon,
   CameraIcon,
   CameraOffIcon,
   Card,
@@ -121,7 +129,10 @@ const ICONS: [string, ReactNode][] = [
   ['ScreenShareIcon', <ScreenShareIcon />],
   ['ScreenStopIcon', <ScreenStopIcon />],
   ['FullscreenIcon', <FullscreenIcon />],
-  ['FullscreenExitIcon', <FullscreenExitIcon />]
+  ['FullscreenExitIcon', <FullscreenExitIcon />],
+  ['ReplyIcon', <ReplyIcon />],
+  ['CopyIcon', <CopyIcon />],
+  ['TrashIcon', <TrashIcon />]
 ]
 
 // Видео для образцов: картинка, нарисованная здесь же. Камера не включается
@@ -162,7 +173,9 @@ export function Samples() {
   const [dialog, setDialog] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [lightbox, setLightbox] = useState(false)
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const stream = useSampleStream()
+  const closeMenu = useCallback(() => setMenu(null), [])
   const closeDialog = useCallback(() => setDialog(false), [])
   const closeDrawer = useCallback(() => setDrawer(false), [])
   const closeLightbox = useCallback(() => setLightbox(false), [])
@@ -441,6 +454,33 @@ export function Samples() {
             <BubbleText>Картинки ещё нет</BubbleText>
             <BubbleMeta>14:08</BubbleMeta>
           </Bubble>
+          <Bubble
+            side="in"
+            tail
+            action={
+              <IconButton size="s" label="Кнопка при наведении (action)">
+                <SmileIcon size={18} />
+              </IconButton>
+            }
+            footer={
+              <BubbleReactions>
+                <Reaction src={PICTURE} count={2} active title="Своя среди них (active)" />
+                <Reaction src={PICTURE} count={1} title="Реакция" />
+              </BubbleReactions>
+            }
+          >
+            <Quote seed="Алиса" title="Алиса" text="Quote: начало сообщения, на которое ответ, в одну строку" />
+            <BubbleText>Ответ с цитатой, реакции под пузырём (footer), рядом кнопка — видна при наведении</BubbleText>
+            <BubbleMeta>изменено 14:09</BubbleMeta>
+          </Bubble>
+          <Bubble side="out" tail flash footer={<BubbleReactions><Reaction src={PICTURE} count={1} active /></BubbleReactions>}>
+            <Quote seed={null} title="Вы" text="Цитата своего сообщения" />
+            <BubbleText>Своё, подсвечено (flash): к нему перешли по цитате</BubbleText>
+            <BubbleMeta>
+              14:10
+              <DoubleCheckIcon />
+            </BubbleMeta>
+          </Bubble>
         </Wallpaper>
       </Sample>
 
@@ -519,6 +559,26 @@ export function Samples() {
           <MenuItem icon={<MoonIcon />} label="С переключателем" trailing={<Switch checked />} />
           <MenuItem icon={<InviteIcon />} label="Выключенный" disabled />
         </div>
+      </Sample>
+
+      <Sample name="ContextMenu, MenuTiles">
+        <Button variant="soft" onClick={(evt) => setMenu({ x: evt.clientX, y: evt.clientY })}>
+          Открыть меню у места нажатия
+        </Button>
+        {menu !== null && (
+          <ContextMenu x={menu.x} y={menu.y} onClose={closeMenu}>
+            <MenuTiles>
+              {['👍', '❤️', '😂'].map((icon) => (
+                <TileButton key={icon} size="s" onClick={closeMenu}>
+                  {icon}
+                </TileButton>
+              ))}
+            </MenuTiles>
+            <MenuItem icon={<ReplyIcon />} label="Ответить" onClick={closeMenu} />
+            <MenuItem icon={<CopyIcon />} label="Копировать текст" onClick={closeMenu} />
+            <MenuItem icon={<TrashIcon />} label="Удалить" onClick={closeMenu} />
+          </ContextMenu>
+        )}
       </Sample>
 
       <Sample name="Dialog, Drawer, Lightbox">

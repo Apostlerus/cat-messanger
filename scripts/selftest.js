@@ -298,8 +298,42 @@ class Instance {
       emojiOnly: el.dataset.emojiOnly === 'true',
       picture: el.dataset.picture === 'true',
       size: getComputedStyle(el.querySelector('[data-testid="message-text"]') || el).fontSize,
-      note: (el.querySelector('[data-testid="message-late"]') || {}).textContent || null
+      note: (el.querySelector('[data-testid="message-late"]') || {}).textContent || null,
+      pos: Number(el.dataset.pos),
+      quote: (el.querySelector('[data-testid="message-quote"]') || {}).textContent || null,
+      edited: !!el.querySelector('[data-testid="message-edited"]'),
+      removed: (el.querySelector('[data-testid="message-removed"]') || {}).textContent || null,
+      flash: el.dataset.flash === 'true',
+      // Реакции строкой: «like:2* love:1», звёздочка — среди них своя
+      reactions: [...el.querySelectorAll('[data-testid="reaction"]')].map((r) => r.dataset.cat + ':' + r.dataset.count + (r.dataset.mine === 'true' ? '*' : '')).join(' ')
     }))`)
+  }
+
+  // Ждёт, пока сообщение с таким текстом не окажется в нужном виде. Возвращает его или последнее увиденное
+  async waitMessageBy(text, test, timeout = 30000) {
+    const started = Date.now()
+    let last = null
+    while (Date.now() - started < timeout) {
+      last = (await this.messages()).find((m) => m.text === text) || null
+      if (test(last)) return last
+      await sleep(150)
+    }
+    return last
+  }
+
+  // Меню сообщения с таким текстом: правой кнопкой мыши, как человек
+  async messageMenu(text) {
+    await this.waitFor(
+      `(() => {
+      const el = [...document.querySelectorAll('[data-testid="message"]')].find((m) => (m.querySelector('[data-testid="message-text"]') || {}).textContent === ${JSON.stringify(text)})
+      if (!el) return false
+      const box = el.getBoundingClientRect()
+      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }))
+      return true
+    })()`,
+      'сообщение «' + text + '»'
+    )
+    await this.waitFor(`!!${q('message-menu')}`, 'меню сообщения')
   }
 
   // Ждёт, пока в ленте будет нарисовано сообщение с таким текстом
@@ -1443,6 +1477,157 @@ async function main() {
     await b.clickSel(chatItem(profileA.address))
     const cleared8 = await waitChat(b, profileA.address, (c) => c.unread === 0, 10000)
     report.check('открыли чат в рабочем окне: прочитано', cleared8 !== null && cleared8.unread === 0)
+
+    // ---------------------------------------------------------------
+    report.step('8г1. Ответы, правка, удаление и реакции')
+    {
+      await a.clickSel(chatItem(profileB.address))
+      await b.clickSel(chatItem(profileA.address))
+      await b.focus(true)
+      await b.send('Вопрос от Б')
+      await a.waitMessage('Вопрос от Б')
+      const menuHas = (app) =>
+        app.eval(`({
+        cats: document.querySelectorAll('[data-testid="menu-reaction"]').length,
+        reply: !!${q('menu-reply')}, edit: !!${q('menu-edit')}, copy: !!${q('menu-copy')}, remove: !!${q('menu-remove')}
+      })`)
+      const closeMessageMenu = async (app) => {
+        await app.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+        await app.waitFor(`!${q('message-menu')}`, 'меню закрыто')
+      }
+      await a.messageMenu('Вопрос от Б')
+      const othersMenu = await menuHas(a)
+      await a.shot('2-a-message-menu')
+      report.check('меню не закрывается само', await a.has('message-menu'))
+      report.check(
+        'меню чужого сообщения: шесть котов, «Ответить», «Копировать», «Удалить», а «Изменить» нет',
+        othersMenu.cats === 6 && othersMenu.reply && othersMenu.copy && othersMenu.remove && !othersMenu.edit,
+        JSON.stringify(othersMenu)
+      )
+      await closeMessageMenu(a)
+      report.check('Esc закрывает меню', !(await a.has('message-menu')))
+      await a.messageMenu('Вопрос от Б')
+      await a.clickSel('[data-testid="menu-reaction"][data-cat="like"]')
+      const likedA = await a.waitMessageBy('Вопрос от Б', (m) => m !== null && m.reactions === 'like:1*')
+      const likedB = await b.waitMessageBy('Вопрос от Б', (m) => m !== null && m.reactions === 'like:1')
+      report.check('реакция из меню видна у обоих, своя отмечена', likedA.reactions === 'like:1*' && likedB.reactions === 'like:1', likedA.reactions + ' / ' + likedB.reactions)
+      await b.clickSel('[data-testid="message"] [data-testid="reaction"][data-cat="like"]')
+      const bothA = await a.waitMessageBy('Вопрос от Б', (m) => m !== null && m.reactions === 'like:2*')
+      report.check('нажатие на чужую реакцию ставит такую же: их две', bothA.reactions === 'like:2*', bothA.reactions)
+      await a.messageMenu('Вопрос от Б')
+      await a.clickSel('[data-testid="menu-reaction"][data-cat="love"]')
+      const swappedB = await b.waitMessageBy('Вопрос от Б', (m) => m !== null && m.reactions === 'like:1* love:1')
+      report.check('другая реакция из меню сменяет свою прежнюю', swappedB.reactions === 'like:1* love:1', swappedB.reactions)
+      await a.clickSel('[data-testid="message"] [data-testid="reaction"][data-cat="love"]')
+      const droppedB = await b.waitMessageBy('Вопрос от Б', (m) => m !== null && m.reactions === 'like:1*')
+      report.check('нажатие на свою реакцию снимает её', droppedB.reactions === 'like:1*', droppedB.reactions)
+
+      // Ответ
+      await a.messageMenu('Вопрос от Б')
+      await a.click('menu-reply')
+      const replyBar = await a.waitFor(`(${q('compose-target')} || { dataset: {} }).dataset.kind`, 'полоска ответа')
+      await a.shot('2-a-reply-bar')
+      await a.send('Ответ А')
+      const replyA = await a.waitMessageBy('Ответ А', (m) => m !== null && m.quote !== null)
+      const replyB = await b.waitMessageBy('Ответ А', (m) => m !== null && m.quote !== null)
+      report.check(
+        'ответ уходит с цитатой: у обоих над текстом автор и начало сообщения',
+        replyBar === 'reply' && /Вопрос от Б/.test(replyA.quote || '') && /Вопрос от Б/.test(replyB.quote || '') && /Вы/.test(replyB.quote || ''),
+        (replyA.quote || '') + ' / ' + (replyB.quote || '')
+      )
+      report.check('после отправки полоски ответа нет', !(await a.has('compose-target')))
+      // Правка: набранное до неё возвращается в поле
+      await a.type('composer-input', 'черновик')
+      await a.messageMenu('Ответ А')
+      const ownMenu = await menuHas(a)
+      report.check('в меню своего сообщения есть «Изменить»', ownMenu.edit)
+      await a.click('menu-edit')
+      const editField = await a.eval(`${q('composer-input')}.value`)
+      const editBar = await a.eval(`(${q('compose-target')} || { dataset: {} }).dataset.kind`)
+      report.check('«Изменить» ставит текст сообщения в поле', editField === 'Ответ А' && editBar === 'edit', editField + ' / ' + editBar)
+      await a.shot('2-a-edit-bar')
+      await a.send('Ответ А, поправлено')
+      const editedB = await b.waitMessageBy('Ответ А, поправлено', (m) => m !== null && m.edited)
+      const editedA = await a.waitMessageBy('Ответ А, поправлено', (m) => m !== null && m.edited)
+      report.check(
+        'исправленное видят оба, с пометкой «изменено» и прежней цитатой',
+        editedB !== null && editedB.edited && editedA !== null && editedA.edited && /Вопрос от Б/.test(editedB.quote || '') && (await b.waitMessage('Ответ А', {}, 1000)) === null
+      )
+      const restored = await a.waitFor(`${q('composer-input')}.value`, 'поле после правки')
+      report.check('после правки в поле вернулось набранное до неё', restored === 'черновик', restored)
+      const previewOf = `(document.querySelector('${chatItem(profileA.address)} [data-testid="chat-preview"]') || {}).textContent`
+      await b.waitFor(`/поправлено/.test(${previewOf})`, 'исправленное в списке чатов', 10000).catch(() => false)
+      const previewB = await b.eval(previewOf)
+      report.check('в списке чатов под названием — исправленный текст', /поправлено/.test(previewB), previewB)
+
+      // Стрелка вверх в пустом поле — правка своего последнего; Esc — отмена
+      await a.type('composer-input', '')
+      await a.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))`)
+      await sleep(200)
+      const upField = await a.eval(`${q('composer-input')}.value`)
+      await a.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+      await sleep(200)
+      report.check(
+        'стрелка вверх в пустом поле берёт на правку своё последнее сообщение, Esc отменяет',
+        upField === 'Ответ А, поправлено' && !(await a.has('compose-target')) && (await a.eval(`${q('composer-input')}.value`)) === '',
+        upField
+      )
+
+      for (let i = 0; i < 4; i++) await b.send('Отвлечённое ' + (i + 1))
+      await a.waitMessage('Отвлечённое 4')
+      await b.clickSel(`[data-testid="message"][data-reply] [data-testid="message-quote"]`)
+      const flashed = await b.waitMessageBy('Вопрос от Б', (m) => m !== null && m.flash, 10000)
+      report.check('нажатие на цитату показывает сообщение и подсвечивает его', flashed !== null && flashed.flash)
+      await a.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))`)
+      await sleep(200)
+      const upLater = await a.eval(`${q('composer-input')}.value`)
+      await a.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+      await sleep(200)
+      report.check('после чужих сообщений стрелка вверх берёт всё равно своё последнее', upLater === 'Ответ А, поправлено' && (await a.eval(`${q('composer-input')}.value`)) === '', upLater)
+
+      // Реакции не считаются новыми сообщениями
+      await b.focus(false)
+      await a.messageMenu('Отвлечённое 4')
+      await a.clickSel('[data-testid="menu-reaction"][data-cat="laugh"]')
+      await b.waitMessageBy('Отвлечённое 4', (m) => m !== null && m.reactions === 'laugh:1')
+      await sleep(600)
+      const calm = await chatOf(b, profileA.address)
+      report.check('реакция не делает чат непрочитанным', calm !== null && calm.unread === 0, calm ? 'непрочитанных ' + calm.unread : '')
+      await b.focus(true)
+
+      // Удаление
+      await a.send('Убрать у собеседника')
+      await a.send('Убрать у всех')
+      await b.waitMessage('Убрать у всех')
+      await a.messageMenu('Убрать у собеседника')
+      await a.click('menu-remove')
+      await a.waitFor(`!!${q('remove-dialog')}`, 'окно удаления')
+      const ownChoices = await a.eval(`({ all: !!${q('remove-all')}, others: !!${q('remove-others')}, me: !!${q('remove-me')}, label: (${q('remove-others')} || {}).textContent })`)
+      await a.shot('2-a-remove')
+      report.check('своё сообщение можно удалить у себя, у собеседника или у всех', ownChoices.all && ownChoices.others && ownChoices.me && ownChoices.label === 'Удалить у собеседника', JSON.stringify(ownChoices))
+      await a.click('remove-others')
+      const keptA = await a.waitMessageBy('Убрать у собеседника', (m) => m !== null && m.removed !== null)
+      const goneB = await b.waitFor(`![...document.querySelectorAll('[data-testid="message-text"]')].some((el) => el.textContent === 'Убрать у собеседника')`, 'пропало у Б', 30000).catch(() => false)
+      report.check('«у собеседника»: у Б пропало, у А осталось с пометкой', goneB === true && keptA !== null && keptA.removed === 'Убрано у собеседника', keptA ? keptA.removed : '')
+      await a.messageMenu('Убрать у всех')
+      await a.click('menu-remove')
+      await a.click('remove-all')
+      const goneAllB = await b.waitFor(`![...document.querySelectorAll('[data-testid="message-text"]')].some((el) => el.textContent === 'Убрать у всех')`, 'пропало у Б', 30000).catch(() => false)
+      const goneAllA = await a.waitFor(`![...document.querySelectorAll('[data-testid="message-text"]')].some((el) => el.textContent === 'Убрать у всех')`, 'пропало у А', 10000).catch(() => false)
+      report.check('«у всех»: пропало у обоих', goneAllA === true && goneAllB === true)
+      await b.messageMenu('Ответ А, поправлено')
+      await b.click('menu-remove')
+      await b.waitFor(`!!${q('remove-dialog')}`, 'окно удаления')
+      const othersChoices = await b.eval(`({ all: !!${q('remove-all')}, others: !!${q('remove-others')}, me: !!${q('remove-me')} })`)
+      report.check('чужое сообщение можно удалить только у себя', !othersChoices.all && !othersChoices.others && othersChoices.me, JSON.stringify(othersChoices))
+      await b.click('remove-me')
+      const goneMeB = await b.waitFor(`![...document.querySelectorAll('[data-testid="message-text"]')].some((el) => el.textContent === 'Ответ А, поправлено')`, 'пропало у Б', 10000).catch(() => false)
+      await sleep(1500)
+      report.check('«у себя»: пропало только у Б, у А на месте', goneMeB === true && (await a.waitMessage('Ответ А, поправлено', {}, 1000)) !== null)
+      await a.shot('2-a-notes')
+      const shotNotes = await b.shot('2-b-notes')
+      report.check('снимок окна Б с реакциями и ответами не пустой', shotNotes.colors > 8, 'цветов ' + shotNotes.colors)
+    }
 
     // ---------------------------------------------------------------
     report.step('8д. Ночной режим и меню')

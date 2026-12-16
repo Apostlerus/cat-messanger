@@ -333,7 +333,7 @@ class GroupChat extends Thread {
   }
 
   async info() {
-    const [last] = await this.feed.read({ limit: 1 })
+    const [last] = await this.feed.read({ limit: 1, me: this.messenger.identity })
     const record = this.messenger.groups.get(this.gid)
     const everyone = new Set(this.attached.flatMap((part) => [...part.people, ...part.profiles].map(({ key }) => key)))
     for (const part of this.attached) for (const out of part.outs) everyone.add(out.identity)

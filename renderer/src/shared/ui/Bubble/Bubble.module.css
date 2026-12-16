@@ -39,9 +39,25 @@
   color: var(--color-on-dark);
 }
 
+/* Пузырь и то, что под ним */
+.column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: min(72%, 560px);
+}
+
+.out .column {
+  align-items: flex-end;
+}
+
+.in .column {
+  align-items: flex-start;
+}
+
 .bubble {
   position: relative;
-  max-width: min(72%, 560px);
+  max-width: 100%;
   padding: 6px 10px 7px;
   border-radius: var(--radius-bubble);
   background: var(--bubble-bg);
@@ -130,4 +146,117 @@
 .plain .metaOverlay {
   right: 0;
   bottom: 0;
+}
+
+/* ---------------------------------------------------------------- рядом с пузырём */
+
+.action {
+  flex: none;
+  align-self: center;
+  margin: 0 var(--space-xs);
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+
+.row:hover .action,
+.action:focus-within {
+  opacity: 1;
+}
+
+/* К сообщению только что перешли по цитате */
+.flash .bubble {
+  animation: flash 1.4s ease-out;
+}
+
+@keyframes flash {
+  0%,
+  35% {
+    box-shadow:
+      0 0 0 3px var(--color-accent),
+      var(--shadow-s);
+  }
+
+  100% {
+    box-shadow: var(--shadow-s);
+  }
+}
+
+/* ---------------------------------------------------------------- цитата */
+
+.quote {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  margin: 2px 0 4px;
+  padding: 3px 8px 4px 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--quote-color) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--quote-color);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.quote:hover {
+  background: color-mix(in srgb, var(--quote-color) 20%, transparent);
+}
+
+.quoteTitle {
+  overflow: hidden;
+  color: var(--quote-color);
+  font-size: var(--font-size-s);
+  font-weight: var(--font-weight-bold);
+  line-height: 18px;
+  text-overflow: ellipsis;
+}
+
+.quoteText {
+  overflow: hidden;
+  font-size: var(--font-size-s);
+  line-height: 18px;
+  text-overflow: ellipsis;
+}
+
+/* ---------------------------------------------------------------- реакции */
+
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px 0 3px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--bubble-bg);
+  box-shadow: var(--shadow-s);
+  color: var(--bubble-meta);
+  font: inherit;
+  font-size: var(--font-size-s);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+.reaction:hover {
+  filter: brightness(0.97);
+}
+
+.reactionActive {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.reactionImage {
+  width: 24px;
+  height: 24px;
 }

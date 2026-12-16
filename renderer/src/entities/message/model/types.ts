@@ -20,6 +20,30 @@ export interface PictureDraft {
   height: number
 }
 
+// На какое сообщение ответ: каким оно было, когда отвечали
+export interface ReplyInfo {
+  // Постоянное имя того сообщения: по нему окно находит его в ленте
+  id: string
+  // Его написал сам человек
+  mine: boolean
+  // Адрес его автора
+  author: string
+  // Начало его текста; у стикера — текст стикера
+  text: string
+  // В нём была картинка
+  image: boolean
+}
+
+// Реакция на сообщение: какой кот и кто его поставил
+export interface ReactionInfo {
+  cat: string
+  count: number
+  // Среди поставивших — сам человек
+  mine: boolean
+  // Адреса поставивших
+  people: string[]
+}
+
 export interface FeedEntry {
   // Место в ленте этого устройства
   pos: number
@@ -42,10 +66,23 @@ export interface FeedEntry {
   late: boolean
   // В чате на двоих — порядок закреплён большинством устройств; в группе — сообщение есть хотя бы у одного участника
   fixed: boolean
+  // Ответ: на какое сообщение; null — не ответ
+  reply: ReplyInfo | null
+  // Когда исправлено, по часам автора; null — не исправлялось
+  edited: number | null
+  // 'others' — своё сообщение, убранное у собеседника или у участников группы: его видит только сам человек
+  removed: 'others' | null
+  // Реакции в порядке котов; пустой список — реакций нет
+  reactions: ReactionInfo[]
 }
 
 export interface FeedPage {
-  // Сколько всего записей в ленте
+  // Сколько всего записей в ленте, вместе с убранными
   size: number
+  // Есть ли раньше показанных ещё записи для показа
+  earlier: boolean
   entries: FeedEntry[]
 }
+
+// У кого убрать сообщение: только у себя, у остальных или у всех
+export type RemoveScope = 'me' | 'others' | 'all'

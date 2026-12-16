@@ -31,6 +31,7 @@ const { Chat } = require('./conversation')
 const { Groups } = require('./groups')
 const { Handover } = require('./handover')
 const { sniff } = require('./pictures')
+const notes = require('./notes')
 const { openVault } = require('./vault')
 const { Calls } = require('./calls')
 const { Updates } = require('./updates')
@@ -826,13 +827,75 @@ class Messenger extends EventEmitter {
     if (chat.refusal !== null) throw new Error(chat.refusal)
   }
 
-  async send(id, text) {
+  // reply — место в ленте сообщения, на которое это ответ; null — не ответ
+  async send(id, text, { reply = null } = {}) {
     const chat = this._chat(id)
     const clean = String(text || '').trim()
     if (clean.length === 0) throw new Error('Пустое сообщение')
     if (clean.length > MAX_TEXT) throw new Error('Сообщение длиннее ' + MAX_TEXT + ' знаков')
     this.refuse(chat)
-    await chat.send(clean, Date.now())
+    const note = reply === null ? null : notes.reply(await this._message(chat, reply), clean)
+    if (note === null) await chat.send(clean, Date.now())
+    else await chat.send(note.text, Date.now(), null, note.fields)
+  }
+
+  // Сообщение ленты, к которому относится ответ или заметка: каким его видит этот человек.
+  // Событие группы, убранное и отсутствующее — отказ
+  async _message(chat, pos) {
+    const raw = Number.isSafeInteger(pos) ? await chat.feed.entry(pos) : null
+    const entry = raw === null ? null : await chat.feed.dress(raw, this.identity)
+    if (entry === null || entry.event !== undefined) throw new Error('Такого сообщения в ленте нет')
+    if (entry.pending !== undefined) throw new Error('Это сообщение ещё не загрузилось')
+    return entry
+  }
+
+  // Исправляет своё сообщение на месте pos. У картинки текст — подпись, её можно и убрать
+  async edit(id, pos, text) {
+    const chat = this._chat(id)
+    const clean = String(text || '').trim()
+    if (clean.length > MAX_TEXT) throw new Error('Сообщение длиннее ' + MAX_TEXT + ' знаков')
+    this.refuse(chat)
+    const entry = await this._message(chat, pos)
+    if (entry.identity !== this.identity) throw new Error('Исправить можно только своё сообщение')
+    if (clean.length === 0 && entry.image === undefined) throw new Error('Пустое сообщение')
+    if (clean === entry.text) return
+    const note = notes.edit(entry, clean)
+    await chat.send(note.text, Date.now(), null, note.fields)
+  }
+
+  // Убирает сообщение на месте pos. scope:
+  //   me      только у себя, на этом устройстве. Так можно убрать и чужое сообщение
+  //   others  у собеседника или у участников группы; у себя остаётся с пометкой
+  //   all     у всех, и у себя тоже
+  // У кого сборка до 0.12.0, у того сообщение остаётся: вместо него ниже появляется строчка об удалении
+  async remove(id, pos, scope) {
+    const chat = this._chat(id)
+    if (!['me', 'others', 'all'].includes(scope)) throw new Error('Неизвестно, у кого убирать сообщение')
+    if (scope !== 'me') this.refuse(chat)
+    const entry = await this._message(chat, pos)
+    if (scope === 'me') return chat.feed.hide(entry.id)
+    if (entry.identity !== this.identity) throw new Error('У других можно убрать только своё сообщение')
+    if (scope === 'others' && entry.removed === 'others') return
+    const note = notes.drop(entry, scope)
+    await chat.send(note.text, Date.now(), null, note.fields)
+  }
+
+  // Реакция на сообщение на месте pos: один из котов notes.CATS; null — снять свою реакцию
+  async react(id, pos, cat) {
+    const chat = this._chat(id)
+    if (cat !== null && !notes.CATS.includes(cat)) throw new Error('Такой реакции нет')
+    this.refuse(chat)
+    const entry = await this._message(chat, pos)
+    const mine = (entry.reactions || []).find(({ who }) => who.includes(this.identity))
+    if ((mine === undefined ? null : mine.cat) === cat) return
+    const note = notes.react(entry, cat)
+    await chat.send(note.text, Date.now(), null, note.fields)
+  }
+
+  // Место в ленте сообщения с этим именем, если оно есть и его видно: так окно находит то, на что ответили
+  async locate(id, msgId) {
+    const chat = this._chat(id)
+    return chat.feed.locate(String(msgId), this.identity)
   }
 
   // Отправляет картинку. Её байты уходят в журнал картинок этого устройства (core/pictures.js),
@@ -841,7 +904,8 @@ class Messenger extends EventEmitter {
   //   mime           вид картинки; сверяется с первыми байтами
   //   width, height  размеры в точках. Ядро картинки не разбирает: размеры сообщает тот, кто её открывал
   //   text           подпись, может быть пустой
-  async sendPicture(id, { bytes, mime, width, height, text = '' } = {}) {
+  //   reply          место в ленте сообщения, на которое это ответ; null — не ответ
+  async sendPicture(id, { bytes, mime, width, height, text = '', reply = null } = {}) {
     const chat = this._chat(id)
     const clean = String(text || '').trim()
     if (clean.length > MAX_TEXT) throw new Error('Подпись длиннее ' + MAX_TEXT + ' знаков')
@@ -855,12 +919,18 @@ class Messenger extends EventEmitter {
       if (!Number.isSafeInteger(side) || side < 1 || side > MAX_IMAGE_SIDE) throw new Error('Неверные размеры картинки')
     }
     this.refuse(chat)
+    const note = reply === null ? null : notes.reply(await this._message(chat, reply), clean)
 
-    await chat.send(clean, Date.now(), async (pictures) => {
-      const image = imageRef({ ...(await pictures.put(bytes)), mime, width, height })
-      if (image === null) throw new Error('Картинку не удалось записать')
-      return image
-    })
+    await chat.send(
+      note === null ? clean : note.text,
+      Date.now(),
+      async (pictures) => {
+        const image = imageRef({ ...(await pictures.put(bytes)), mime, width, height })
+        if (image === null) throw new Error('Картинку не удалось записать')
+        return image
+      },
+      note === null ? null : note.fields
+    )
     // К возврату сообщение стоит в ленте, а картинка в нём отмечена как лежащая на диске
     await chat.syncPictures()
   }
@@ -878,11 +948,14 @@ class Messenger extends EventEmitter {
   // Лента чата для показа: последние limit записей или limit записей перед местом before
   async readFeed(id, { limit = 100, before = null } = {}) {
     // Приглашение в группу: ленты ещё нет
-    if (this.groups.waiting().some((chat) => chat.id === id)) return { size: 0, entries: [] }
+    if (this.groups.waiting().some((chat) => chat.id === id)) return { size: 0, earlier: false, entries: [] }
     const chat = this._chat(id)
-    const entries = await chat.feed.read({ limit, before })
+    const { entries, earlier } = await chat.feed.page({ limit, before, me: this.identity })
+    const address = (identity) => encodeAddress(unhex(identity))
     return {
       size: chat.feed.size,
+      // Есть ли раньше показанных ещё записи. По size этого не понять: убранные сообщения в нём тоже есть
+      earlier,
       entries: entries.map((m) => ({
         pos: m.pos,
         id: m.id,
@@ -901,7 +974,23 @@ class Messenger extends EventEmitter {
         at: m.at,
         history: m.history === true,
         late: m.late,
-        fixed: chat.fixed(m)
+        fixed: chat.fixed(m),
+        // Ответ: на что. author — адрес автора того сообщения, text — начало его текста, image — была ли картинка
+        reply:
+          m.reply === undefined
+            ? null
+            : { id: m.reply.id, mine: m.reply.identity === this.identity, author: address(m.reply.identity), text: m.reply.text, image: m.reply.image },
+        // Когда исправлено, по часам автора; null — не исправлялось
+        edited: m.edited === undefined ? null : m.edited,
+        // 'others' — своё сообщение, убранное у остальных
+        removed: m.removed === undefined ? null : m.removed,
+        // Реакции: кот, сколько их, есть ли среди них своя и чьи они (адреса)
+        reactions: (m.reactions || []).map(({ cat, who }) => ({
+          cat,
+          count: who.length,
+          mine: who.includes(this.identity),
+          people: who.map(address)
+        }))
       }))
     }
   }

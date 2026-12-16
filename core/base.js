@@ -398,15 +398,20 @@ async function readAll(base, prefix) {
 const devices = (base) => readAll(base, 'device')
 const members = (base) => readAll(base, 'member')
 
-// Открывает журнал устройства (writer — его ключ, hex) мимо вида базы, только для чтения
-async function readLog(base, writer, fn) {
-  const core = base.store.get({
+// Журнал устройства (writer — его ключ, hex) мимо вида базы, только для чтения. Закрывает тот, кто открыл
+function openLog(base, writer) {
+  return base.store.get({
     key: unhex(writer),
     writable: false,
     compat: false,
     active: false,
     encryption: base.getWriterEncryption()
   })
+}
+
+// Открывает журнал устройства, отдаёт его fn и закрывает
+async function readLog(base, writer, fn) {
+  const core = openLog(base, writer)
   try {
     await core.ready()
     return await fn(core)
@@ -415,13 +420,46 @@ async function readLog(base, writer, fn) {
   }
 }
 
+// Запись журнала с номером number, считая с единицы, как в имени сообщения (журнал:номер, см. putEntry
+// в core/chat.js). Подписей не сверяет. null — на этом диске её ещё нет. wait — ждать её из сети
+async function nodeAt(core, number, { wait = false } = {}) {
+  const block = await core.get(number - 1, { wait })
+  return block === null ? null : JSON.parse(b4a.toString(await Autobase.decodeValue(block)))
+}
+
 // Первая запись журнала: с ней устройство вошло в базу или создало её. Подписей не сверяет.
 // null — на этом диске её ещё нет. wait — ждать её из сети, сколько понадобится
-function readFirst(base, writer, { wait = false } = {}) {
-  return readLog(base, writer, async (core) => {
-    const block = await core.get(0, { wait })
-    return block === null ? null : JSON.parse(b4a.toString(await Autobase.decodeValue(block)))
-  })
+const readFirst = (base, writer, opts) => readLog(base, writer, (core) => nodeAt(core, 1, opts))
+
+// Запись журнала устройства с номером number, если она уже на этом диске; иначе null
+const readNode = (base, writer, number) => readLog(base, writer, (core) => nodeAt(core, number))
+
+// То же, но запись, которой на диске нет, ждёт из сети: пока не получит или пока не вызовут stop().
+// done — обещание записи; null — ожидание остановили или журнал не открылся
+function fetchNode(base, writer, number) {
+  const core = openLog(base, writer)
+  let range = null
+  let stopped = false
+  const done = (async () => {
+    try {
+      await core.ready()
+      if (stopped) return null
+      range = core.download({ start: number - 1, end: number })
+      await range.done()
+      return stopped ? null : await nodeAt(core, number)
+    } catch {
+      return null
+    } finally {
+      await core.close().catch(() => {})
+    }
+  })()
+  return {
+    done,
+    stop() {
+      stopped = true
+      if (range !== null) range.destroy()
+    }
+  }
 }
 
 // Сколько записей в журнале устройства, по сведениям этого диска
@@ -471,6 +509,10 @@ module.exports = {
   members,
   deviceState,
   readFirst,
+  readNode,
+  fetchNode,
+  openLog,
+  nodeAt,
   logLength,
   readChains,
   verifyProof,

@@ -14,7 +14,7 @@
 const crypto = require('hypercore-crypto')
 
 const { ops, hex, unhex } = require('./chat')
-const { readChains } = require('./base')
+const { readChains, readNode, fetchNode } = require('./base')
 const { Feed } = require('./feed')
 const { Pictures } = require('./pictures')
 const account = require('./account')
@@ -90,6 +90,9 @@ class Thread {
     this.fetching = new Set() // места ленты, картинки которых сейчас скачиваются
     this.picturesRun = null
     this.picturesAgain = false
+    this.awaiting = new Map() // место ленты -> ожидание записи из журнала автора (fetchNode)
+    this.notesRun = null
+    this.notesAgain = false
   }
 
 
@@ -152,6 +155,7 @@ class Thread {
         m.emit('feed', { id: this.id, ...changes })
         m.emit('chats') // в списке чатов меняется последнее сообщение
         this.syncPictures().catch(() => {}) // в новых сообщениях могут быть картинки
+        this.syncNotes().catch(() => {}) // и ответы с заметками, записей которых на диске ещё нет
         this._fedMore()
       }
     })
@@ -159,8 +163,9 @@ class Thread {
     if (first.origin === null) first.origin = await this._origin(first)
     // Чат был здесь и раньше: ленту не держим, даже если первой записи базы на диске нет
     if (this.since !== null) await this._feed(first)
-    // Картинки, не скачанные до прошлого выключения, ставятся на загрузку снова
+    // Картинки, не скачанные до прошлого выключения, ставятся на загрузку снова. Записи ответов и заметок тоже
     await this.syncPictures()
+    await this.syncNotes()
 
     this.opened = true
     await this.refresh()
@@ -309,11 +314,12 @@ class Thread {
     return key ? this.parts.get(key) : this.parts.get(this.record.key)
   }
 
-  // attach — (журналы картинок базы) => ссылка на картинку: картинка лежит рядом со своим сообщением
-  async send(text, ts, attach = null) {
+  // attach — (журналы картинок базы) => ссылка на картинку: картинка лежит рядом со своим сообщением.
+  // extra — лишние поля ответа или заметки (core/notes.js)
+  async send(text, ts, attach = null, extra = null) {
     const part = await this.target()
     const image = attach === null ? null : await attach(part.pictures)
-    await part.base.append(ops.msg(text, ts, image))
+    await part.base.append(ops.msg(text, ts, image, extra))
     // К возврату сообщение уже стоит в ленте: окну не нужно гадать, когда её перечитывать
     this.feed.release(part.base)
     await this.feed.update()
@@ -366,6 +372,57 @@ class Thread {
     } while (this.picturesAgain)
   }
 
+  // ------------------------------------------------------------------ ответы и заметки
+
+  // Ответы и заметки (core/notes.js), записей которых из журнала автора на диске ещё нет. Так бывает, когда
+  // переписка пришла разом, видом базы, без журналов. Что уже на диске, вносит в ленту сразу; остального ждёт
+  // из сети и вносит, когда придёт. Вызовы идут по очереди
+  syncNotes() {
+    if (this.notesRun !== null) {
+      this.notesAgain = true
+      return this.notesRun
+    }
+    this.notesRun = this._notesLoop().finally(() => {
+      this.notesRun = null
+    })
+    return this.notesRun
+  }
+
+  async _notesLoop() {
+    do {
+      this.notesAgain = false
+      if (this.closed) return
+      let resolved = 0
+      for (const { pos, writer, number, base } of await this.feed.pending()) {
+        if (this.closed) return
+        const part = this.partOf(base)
+        if (part === undefined || this.awaiting.has(pos)) continue
+        const op = await readNode(part.base, writer, number).catch(() => null)
+        if (op !== null) {
+          if (await this.feed.resolve(pos, op)) resolved++
+          continue
+        }
+        // Ждать можно долго: пока в сети нет никого, у кого журнал автора есть
+        const wait = fetchNode(part.base, writer, number)
+        this.awaiting.set(pos, wait)
+        wait.done
+          .then(async (found) => {
+            this.awaiting.delete(pos)
+            if (found === null || this.closed) return
+            if (await this.feed.resolve(pos, found)) this._noted()
+          })
+          .catch(() => this.awaiting.delete(pos))
+      }
+      if (resolved > 0) this._noted()
+    } while (this.notesAgain)
+  }
+
+  // Ответ или заметка встали на место: окну пора перечитать ленту, а списку чатов — последнее сообщение
+  _noted() {
+    this.messenger.emit('feed', { id: this.id, added: 0, removed: 0, fixed: 0, noted: 1 })
+    this.messenger.emit('chats')
+  }
+
   // Картинка скачалась (или оказалась негодной): окну пора перечитать ленту
   _pictureChanged() {
     this.messenger.emit('feed', { id: this.id, added: 0, removed: 0, fixed: 0, pictures: 1 })
@@ -378,6 +435,9 @@ class Thread {
     if (this.running !== null) await this.running.catch(() => {})
     await this.queue
     if (this.picturesRun !== null) await this.picturesRun.catch(() => {})
+    for (const wait of this.awaiting.values()) wait.stop()
+    if (this.notesRun !== null) await this.notesRun.catch(() => {})
+    for (const wait of [...this.awaiting.values()]) await wait.done.catch(() => {})
     if (this.feed !== null) await this.feed.close().catch(() => {})
     for (const part of this.parts.values()) await part.close()
   }

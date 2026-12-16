@@ -135,8 +135,13 @@ const ops = {
   // Первая запись базы, которая продолжает прежние (см. readOrigin)
   next: (chat, device, { after, from, gone, at }) => ({ ...base.ops.init(chat, device), after, from, gone, at }),
   addMember: (identityPublicKey) => ({ type: 'add-member', identity: hex(identityPublicKey) }),
-  // image — ссылка на картинку (см. imageRef); без картинки поля в записи нет
-  msg: (text, ts = Date.now(), image = null) => (image === null ? { type: 'msg', text, ts } : { type: 'msg', text, ts, image }),
+  // image — ссылка на картинку (см. imageRef); без картинки поля в записи нет.
+  // extra — лишние поля ответа или заметки (core/notes.js). apply их не читает: в вид базы они не попадают
+  msg: (text, ts = Date.now(), image = null, extra = null) => {
+    const op = { ...extra, type: 'msg', text, ts }
+    if (image !== null) op.image = image
+    return op
+  },
   // ts — когда человек задал это имя (см. putName в core/base.js); name = '' снимает имя
   profile: (name, ts) => ({ type: 'profile', name, ts })
 }

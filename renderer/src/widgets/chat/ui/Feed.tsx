@@ -1,7 +1,7 @@
 import { type RefObject } from 'react'
 import { eventText, personName, personOf, type GroupPerson } from '@/entities/chat'
 import { layoutFeed, MessageBubble, type FeedEntry } from '@/entities/message'
-import { Button, Pill } from '@/shared/ui'
+import { Button, IconButton, Pill, SmileIcon } from '@/shared/ui'
 import s from './Feed.module.css'
 
 interface Props {
@@ -19,11 +19,21 @@ interface Props {
   onScroll: () => void
   // Нажали на картинку в сообщении
   onOpenPicture: (url: string) => void
+  // Как назвать человека по адресу: «Вы», имя собеседника, имя в группе
+  nameOf: (address: string) => string
+  // Меню сообщения: открыть у точки (x, y)
+  onMenu: (entry: FeedEntry, x: number, y: number) => void
+  // Нажали на цитату в ответе
+  onQuote: (entry: FeedEntry) => void
+  // Нажали на реакцию под сообщением
+  onReact: (entry: FeedEntry, cat: string, mine: boolean) => void
+  // Место сообщения, к которому только что перешли: оно подсвечено. null — такого нет
+  flash: number | null
 }
 
 // Лента сообщений: разделители дней, пачки сообщений одного человека и кнопка «Показать более ранние».
 // В группе у чужих сообщений ещё имя и кружок автора, а между ними — события: кто вступил, кто вышел
-export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, scroller, onScroll, onOpenPicture }: Props) {
+export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, scroller, onScroll, onOpenPicture, nameOf, onMenu, onQuote, onReact, flash }: Props) {
   // Своё сообщение и чат на двоих подписи не требуют: там и так видно, чьё оно
   const authorOf = (entry: FeedEntry) => {
     if (entry.author === null || entry.mine) return null
@@ -54,7 +64,32 @@ export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, sc
               <Pill weight="normal">{eventText(entry.event, entry.author, people)}</Pill>
             </div>
           ) : (
-            <MessageBubble entry={entry} chatId={chatId} head={head} tail={tail} author={authorOf(entry)} onOpenPicture={onOpenPicture} />
+            <MessageBubble
+              entry={entry}
+              chatId={chatId}
+              head={head}
+              tail={tail}
+              author={authorOf(entry)}
+              onOpenPicture={onOpenPicture}
+              nameOf={nameOf}
+              onQuote={() => onQuote(entry)}
+              onReact={(cat, mine) => onReact(entry, cat, mine)}
+              onMenu={(x, y) => onMenu(entry, x, y)}
+              flash={flash === entry.pos}
+              action={
+                <IconButton
+                  size="s"
+                  label="Реакция, ответ и другое"
+                  data-testid="message-action"
+                  onClick={(evt) => {
+                    const box = evt.currentTarget.getBoundingClientRect()
+                    onMenu(entry, box.left, box.bottom)
+                  }}
+                >
+                  <SmileIcon size={18} />
+                </IconButton>
+              }
+            />
           )}
         </div>
       ))}

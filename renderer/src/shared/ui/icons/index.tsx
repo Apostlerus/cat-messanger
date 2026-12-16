@@ -258,3 +258,28 @@ export const FullscreenExitIcon = ({ size }: Props) => (
     <path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" />
   </Icon>
 )
+
+// Стрелка назад и вниз: ответить на сообщение
+export const ReplyIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M9.5 6.5 4.5 11.5l5 5" />
+    <path d="M4.5 11.5h9a6 6 0 0 1 6 6v1" />
+  </Icon>
+)
+
+// Два листка: скопировать
+export const CopyIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
+    <path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+  </Icon>
+)
+
+// Корзина: удалить
+export const TrashIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4.5 6.5h15M9.5 6.5v-2h5v2" />
+    <path d="M6.5 6.5l1 13h9l1-13" />
+    <path d="M10.3 10.5v5.5M13.7 10.5v5.5" />
+  </Icon>
+)

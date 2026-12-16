@@ -1,5 +1,8 @@
+import { type ReactNode } from 'react'
 import { emojiOnly, formatTime, formatWritten } from '@/shared/lib'
-import { Avatar, Bubble, BubbleAuthor, BubbleMeta, BubbleText, CheckIcon, DoubleCheckIcon, Text } from '@/shared/ui'
+import { Avatar, Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, CheckIcon, DoubleCheckIcon, Quote, Reaction, Text } from '@/shared/ui'
+import { reactionOf } from '../config/reactions'
+import { quoteText } from '../lib/quote'
 import { stickerOf } from '../lib/sticker'
 import { type FeedEntry } from '../model/types'
 import { MessagePicture } from './MessagePicture'
@@ -29,10 +32,23 @@ interface Props {
   author: { address: string; name: string; short: string } | null
   // Нажали на картинку в сообщении
   onOpenPicture: (url: string) => void
+  // Как назвать человека по адресу: «Вы», имя в контактах, имя в группе
+  nameOf: (address: string) => string
+  // Нажали на цитату: показать сообщение, на которое ответ
+  onQuote: () => void
+  // Нажали на реакцию под сообщением
+  onReact: (cat: string, mine: boolean) => void
+  // Меню сообщения: открыть у точки (x, y)
+  onMenu: (x: number, y: number) => void
+  // Кнопка рядом с пузырём, видна при наведении
+  action: ReactNode
+  // Подсветить: к сообщению только что перешли
+  flash: boolean
 }
 
-// Одно сообщение в ленте: текст, стикер или картинка с подписью, время и отметка доставки
-export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture }: Props) {
+// Одно сообщение в ленте: цитата, если это ответ, текст, стикер или картинка с подписью, время, отметка
+// доставки и реакции
+export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture, nameOf, onQuote, onReact, onMenu, action, flash }: Props) {
   // Сообщение из одних смайликов (до трёх) рисуется крупно. К подписи под картинкой это не относится
   const big = entry.image === null && emojiOnly(entry.text)
   // У картинки без подписи время стоит поверх неё
@@ -41,14 +57,49 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
   const sticker = entry.image === null ? stickerOf(entry.text) : null
   const plain = sticker !== null && !entry.late
   const ticks = TICKS[entry.author === null ? 'pair' : 'group']
+  const group = entry.author !== null
+  const { reply } = entry
+  const reactions = entry.reactions.flatMap((one) => {
+    const known = reactionOf(one.cat)
+    return known === null ? [] : [{ ...one, ...known }]
+  })
   return (
     <Bubble
       side={entry.mine ? 'out' : 'in'}
       tail={tail}
       marked={entry.late}
       plain={plain}
+      flash={flash}
+      action={action}
       leading={author === null ? undefined : tail ? <Avatar seed={author.address} name={author.short} size={34} /> : null}
+      footer={
+        reactions.length === 0 ? undefined : (
+          <BubbleReactions data-testid="reactions">
+            {reactions.map((one) => (
+              <Reaction
+                key={one.cat}
+                src={one.url}
+                count={one.count}
+                active={one.mine}
+                title={one.title + ': ' + one.people.map(nameOf).join(', ')}
+                aria-label={one.title + ', ' + one.count}
+                data-testid="reaction"
+                data-cat={one.cat}
+                data-count={one.count}
+                data-mine={one.mine}
+                onClick={() => onReact(one.cat, one.mine)}
+              />
+            ))}
+          </BubbleReactions>
+        )
+      }
+      onContextMenu={(evt) => {
+        evt.preventDefault()
+        onMenu(evt.clientX, evt.clientY)
+      }}
       data-testid="message"
+      data-pos={entry.pos}
+      data-flash={flash || undefined}
       data-mine={entry.mine}
       data-late={entry.late}
       data-history={entry.history}
@@ -57,16 +108,33 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
       data-picture={entry.image !== null}
       data-sticker={sticker?.id}
       data-author={author?.name}
+      data-reply={reply?.id}
+      data-edited={entry.edited !== null}
+      data-removed={entry.removed ?? undefined}
     >
       {author !== null && head && (
         <BubbleAuthor seed={author.address} overlay={plain} data-testid="message-author">
           {author.name}
         </BubbleAuthor>
       )}
+      {entry.removed === 'others' && (
+        <Text as="div" tone="muted" size="xs" data-testid="message-removed">
+          {group ? 'Убрано у участников группы' : 'Убрано у собеседника'}
+        </Text>
+      )}
       {entry.late && (
         <Text as="div" tone="warning" size="xs" data-testid="message-late">
           написано {formatWritten(entry.ts, entry.at)}, пришло позже
         </Text>
+      )}
+      {reply !== null && (
+        <Quote
+          seed={group ? reply.author : null}
+          title={nameOf(reply.author)}
+          text={quoteText(reply.text, reply.image)}
+          data-testid="message-quote"
+          onClick={onQuote}
+        />
       )}
       {entry.image !== null && <MessagePicture chatId={chatId} entry={entry} flush={bare} onOpen={onOpenPicture} />}
       {sticker !== null ? (
@@ -77,6 +145,11 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
         </BubbleText>
       )}
       <BubbleMeta overlay={bare || plain}>
+        {entry.edited !== null && (
+          <span data-testid="message-edited" title={'Исправлено в ' + formatTime(entry.edited)}>
+            изменено
+          </span>
+        )}
         {formatTime(entry.ts)}
         {entry.mine && (
           <span

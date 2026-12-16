@@ -5,9 +5,12 @@ import { ChangeKey } from '@/features/change-key'
 import { ContactDialog } from '@/features/edit-contact'
 import { GroupDialog } from '@/features/manage-group'
 import { useMarkRead } from '@/features/mark-read'
+import { MessageMenu, RemoveDialog, useToggleReaction } from '@/features/message-actions'
 import { EmojiButton, useInsertAtCaret } from '@/features/pick-emoji'
-import { MessageField, SendButton, useSendMessage } from '@/features/send-message'
-import { membersOf, type ChatInfo } from '@/entities/chat'
+import { ComposeTargetBar, MessageField, SendButton, useSendMessage } from '@/features/send-message'
+import { chatTitle, membersOf, personName, personOf, type ChatInfo } from '@/entities/chat'
+import { editable, locateMessage, type FeedEntry } from '@/entities/message'
+import { shortAddress } from '@/shared/lib'
 import { Bar, Lightbox, Text } from '@/shared/ui'
 import { useFeed } from '../model/useFeed'
 import { useStickToBottom } from '../model/useStickToBottom'
@@ -57,6 +60,9 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
   const [zoom, setZoom] = useState<string | null>(null) // картинка, открытая во всё окно
   const [contact, setContact] = useState(false) // открыто ли окно сведений о собеседнике или о группе
+  const [menu, setMenu] = useState<{ entry: FeedEntry; x: number; y: number } | null>(null) // меню сообщения
+  const [removing, setRemoving] = useState<FeedEntry | null>(null) // сообщение, которое убирают
+  const [flash, setFlash] = useState<number | null>(null) // к этому месту ленты только что перешли
   const input = useRef<HTMLTextAreaElement>(null)
 
   const feed = useFeed(chat.id, setError)
@@ -84,6 +90,53 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   })
   // Смайлик встаёт туда, где в поле стоит курсор, и заменяет выделенное
   const insertEmoji = useInsertAtCaret(input, message.text, message.setText)
+  const toggleReaction = useToggleReaction(chat.id, setError)
+
+  // Как назвать человека в цитате, в подсказке у реакции и над полем ввода
+  const people = chat.group === null ? [] : chat.group.people
+  const nameOf = useCallback(
+    (address: string) => {
+      if (chat.group === null) return address === chat.peer ? chatTitle(chat) : 'Вы'
+      const person = personOf(people, address)
+      if (person === null) return shortAddress(address)
+      return person.me ? 'Вы' : personName(person)
+    },
+    [chat, people]
+  )
+
+  // Показать сообщение: прокрутить к нему ленту, подгрузив раннее, и подсветить
+  const show = async (pos: number) => {
+    if (!(await feed.reveal(pos))) {
+      setError('Этого сообщения в ленте уже нет')
+      return
+    }
+    scroll.stick.current = false
+    requestAnimationFrame(() => {
+      const el = scroll.scroller.current?.querySelector('[data-pos="' + pos + '"]')
+      if (el instanceof HTMLElement) el.scrollIntoView({ block: 'center' })
+      setFlash(null)
+      requestAnimationFrame(() => setFlash(pos))
+    })
+  }
+  const showQuoted = async (entry: FeedEntry) => {
+    if (entry.reply === null) return
+    try {
+      const pos = await locateMessage(chat.id, entry.reply.id)
+      if (pos === null) setError('Этого сообщения в ленте нет: его убрали или оно ещё не пришло')
+      else await show(pos)
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+  const startReply = (entry: FeedEntry) => {
+    message.replyTo(entry)
+    input.current?.focus()
+  }
+  const startEdit = (entry: FeedEntry) => {
+    picture.setDraft(null)
+    message.edit(entry)
+    input.current?.focus()
+  }
 
   const onScroll = () => {
     if (scroll.update()) markSeen()
@@ -99,17 +152,28 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
 
   const onKeyDown = (evt: KeyboardEvent<HTMLTextAreaElement>) => {
     if (evt.key === 'Escape' && picker) setPicker(false)
+    else if (evt.key === 'Escape' && message.target !== null) message.cancel()
+    // Стрелка вверх в пустом поле — исправить своё последнее сообщение
+    if (evt.key === 'ArrowUp' && message.text === '' && message.target === null && picture.draft === null && canWrite) {
+      const last = [...feed.entries].reverse().find((entry) => entry.event === null && entry.mine && entry.removed === null)
+      if (last !== undefined && editable(last.text, last.image !== null)) {
+        evt.preventDefault()
+        startEdit(last)
+      }
+    }
   }
 
   const closeZoom = useCallback(() => setZoom(null), [])
   const closeContact = useCallback(() => setContact(false), [])
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const closeRemoving = useCallback(() => setRemoving(null), [])
 
   const { group } = chat
   const canWrite = chat.state === 'ready' && !revoked && (group === null || !group.outdated)
   // Звонить есть кому: собеседник вошёл в чат, а в группе есть кто-то кроме нас
   const someone = group === null ? chat.peerJoined : membersOf(chat).some(({ me }) => !me)
   const placeholder = canWrite
-    ? picture.draft !== null
+    ? picture.draft !== null || (message.target?.kind === 'edit' && message.target.entry.image !== null)
       ? 'Подпись к картинке'
       : 'Написать сообщение…'
     : revoked || chat.state === 'revoked'
@@ -138,6 +202,13 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         scroller={scroll.scroller}
         onScroll={onScroll}
         onOpenPicture={setZoom}
+        nameOf={nameOf}
+        onMenu={(entry, x, y) => setMenu({ entry, x, y })}
+        onQuote={showQuoted}
+        onReact={(entry, cat, mine) => {
+          if (canWrite) toggleReaction(entry.pos, cat, mine)
+        }}
+        flash={flash}
       />
 
       {error !== null && (
@@ -148,10 +219,19 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         </Bar>
       )}
 
+      {message.target !== null && canWrite && (
+        <ComposeTargetBar
+          target={message.target}
+          seed={message.target.entry.author}
+          name={message.target.entry.mine ? 'Вы' : message.target.entry.author !== null ? nameOf(message.target.entry.author) : chatTitle(chat)}
+          onShow={() => message.target !== null && show(message.target.entry.pos)}
+          onCancel={message.cancel}
+        />
+      )}
       {picture.draft !== null && <PictureDraftBar draft={picture.draft} onRemove={() => picture.setDraft(null)} />}
 
       <Bar as="footer" edge="top" align="end" className={s.composer}>
-        <AttachPictureButton disabled={!canWrite || picture.preparing} onPick={picture.attach} />
+        <AttachPictureButton disabled={!canWrite || picture.preparing || message.target?.kind === 'edit'} onPick={picture.attach} />
         <MessageField
           ref={input}
           value={message.text}
@@ -166,6 +246,22 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         <SendButton disabled={!canWrite || message.busy || picture.preparing || message.empty} onClick={message.send} />
       </Bar>
 
+      {menu !== null && (
+        <MessageMenu
+          entry={menu.entry}
+          x={menu.x}
+          y={menu.y}
+          canWrite={canWrite}
+          onReact={(cat, mine) => toggleReaction(menu.entry.pos, cat, mine)}
+          onReply={() => startReply(menu.entry)}
+          onEdit={() => startEdit(menu.entry)}
+          onRemove={() => setRemoving(menu.entry)}
+          onClose={closeMenu}
+        />
+      )}
+      {removing !== null && (
+        <RemoveDialog chatId={chat.id} entry={removing} group={group !== null} canWrite={canWrite} onClose={closeRemoving} onError={setError} />
+      )}
       {zoom !== null && <Lightbox src={zoom} alt="Картинка" onClose={closeZoom} data-testid="lightbox" />}
       {contact && group !== null && <GroupDialog chat={chat} group={group} chats={chats} canWrite={canWrite} onClose={closeContact} />}
       {contact && group === null && (

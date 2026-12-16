@@ -9,18 +9,43 @@ const PAGE = 100
 // onError получает отказ ядра текстом для человека
 export function useFeed(chatId: string, onError: (message: string) => void) {
   const [entries, setEntries] = useState<FeedEntry[]>([])
-  const [size, setSize] = useState(0)
+  const [earlier, setEarlier] = useState(false)
   const [count, setCount] = useState(PAGE)
 
   const reload = useCallback(async () => {
     try {
       const page = await readFeed(chatId, count)
       setEntries(page.entries)
-      setSize(page.size)
+      setEarlier(page.earlier)
     } catch (err) {
       onError((err as Error).message)
     }
   }, [chatId, count, onError])
+
+  // Показывает ленту от места pos: читает раньше, пока это место не окажется среди показанных.
+  // Отвечает, получилось ли
+  const reveal = useCallback(
+    async (pos: number) => {
+      let want = count
+      try {
+        for (let step = 0; step < 100; step++) {
+          const page = await readFeed(chatId, want)
+          if (page.entries.some((entry) => entry.pos === pos)) {
+            setEntries(page.entries)
+            setEarlier(page.earlier)
+            setCount(want)
+            return true
+          }
+          if (!page.earlier) return false
+          want += PAGE
+        }
+      } catch (err) {
+        onError((err as Error).message)
+      }
+      return false
+    },
+    [chatId, count, onError]
+  )
 
   useEffect(() => {
     // Ядро сообщает, что лента этого чата изменилась; окно перечитывает показанный кусок.
@@ -36,7 +61,8 @@ export function useFeed(chatId: string, onError: (message: string) => void) {
     entries,
     reload,
     // В ленте есть записи раньше показанных
-    hasEarlier: entries.length < size,
-    showEarlier: () => setCount(count + PAGE)
+    hasEarlier: earlier,
+    showEarlier: () => setCount(count + PAGE),
+    reveal
   }
 }

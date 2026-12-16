@@ -211,6 +211,67 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   await b.clickSel(GROUP)
   report.check('открыл — прочитано', (await waitItem(b, (it) => it !== null && it.unread === 0)).unread === 0)
 
+  // Ответ, реакции и удаление в группе
+  const bubble = (text) =>
+    `[...document.querySelectorAll('[data-testid="message"]')].find((m) => (m.querySelector('[data-testid="message-text"]') || {}).textContent === ${JSON.stringify(text)})`
+  const look = (app, text) =>
+    app.eval(`(() => {
+      const el = ${bubble(text)}
+      if (!el) return null
+      return {
+        quote: (el.querySelector('[data-testid="message-quote"]') || {}).textContent || null,
+        removed: (el.querySelector('[data-testid="message-removed"]') || {}).textContent || null,
+        reactions: [...el.querySelectorAll('[data-testid="reaction"]')].map((r) => r.dataset.cat + ':' + r.dataset.count + ' ' + r.title).join('; ')
+      }
+    })()`)
+  const waitLook = async (app, text, test, timeout = 30000) => {
+    const started = Date.now()
+    let last = null
+    while (Date.now() - started < timeout) {
+      last = await look(app, text)
+      if (test(last)) return last
+      await sleep(150)
+    }
+    return last
+  }
+  const menuOn = async (app, text) => {
+    await app.waitFor(
+      `(() => { const el = ${bubble(text)}; if (!el) return false; el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 })); return true })()`,
+      'сообщение ' + text
+    )
+    await app.waitFor(`!!${q('message-menu')}`, 'меню сообщения')
+  }
+  await menuOn(c, 'Борис, ты тут?')
+  await c.click('menu-reply')
+  await c.send('Вера отвечает Анне')
+  const quoted = await waitLook(b, 'Вера отвечает Анне', (one) => one !== null && one.quote !== null)
+  const quotedA = await waitLook(a, 'Вера отвечает Анне', (one) => one !== null && one.quote !== null)
+  report.check(
+    'ответ в группе: в цитате имя автора, у самой Анны — «Вы»',
+    quoted !== null && /^Анна/.test(quoted.quote) && /ты тут/.test(quoted.quote) && quotedA !== null && /^Вы/.test(quotedA.quote),
+    (quoted && quoted.quote) + ' / ' + (quotedA && quotedA.quote)
+  )
+  for (const app of [b, c]) {
+    await menuOn(app, 'Борис, ты тут?')
+    await app.clickSel('[data-testid="menu-reaction"][data-cat="laugh"]')
+  }
+  const laughed = await waitLook(a, 'Борис, ты тут?', (one) => one !== null && /^laugh:2 /.test(one.reactions))
+  report.check('две реакции в группе, в подсказке — кто их поставил', laughed !== null && /Борис/.test(laughed.reactions) && /Вера/.test(laughed.reactions), laughed && laughed.reactions)
+  await a.shot('6-a-group-notes')
+  await menuOn(a, 'Борис, ты тут?')
+  await a.click('menu-remove')
+  const othersLabel = await a.text('remove-others')
+  await a.click('remove-others')
+  const marked = await waitLook(a, 'Борис, ты тут?', (one) => one !== null && one.removed !== null)
+  const goneC = await c.waitFor(`!(${bubble('Борис, ты тут?')})`, 'пропало у Веры', 30000).catch(() => false)
+  const goneB = await b.waitFor(`!(${bubble('Борис, ты тут?')})`, 'пропало у Бориса', 30000).catch(() => false)
+  const quoteKept = await look(c, 'Вера отвечает Анне')
+  report.check(
+    '«у участников»: пропало у Бориса и Веры, у Анны с пометкой, цитата в ответе Веры осталась',
+    othersLabel === 'Удалить у участников' && goneB === true && goneC === true && marked !== null && marked.removed === 'Убрано у участников группы' && quoteKept !== null && /ты тут/.test(quoteKept.quote || ''),
+    othersLabel + '; ' + (marked && marked.removed)
+  )
+
   await a.click('chat-head')
   await a.click('group-rename')
   await a.type('group-rename-input', 'Дача и сад')

@@ -352,7 +352,7 @@ class Chat extends Thread {
   }
 
   async info() {
-    const [last] = await this.feed.read({ limit: 1 })
+    const [last] = await this.feed.read({ limit: 1, me: this.messenger.identity })
     return {
       id: this.id,
       group: null,

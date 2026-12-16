@@ -1,8 +1,11 @@
-// Рисует стикеры с манулом: npm run stickers
+// Рисует стикеры с манулом и котов для реакций: npm run stickers
 //
-// Все шестнадцать собраны из одних частей (голова, глаза, рот, лапы, хвост), поэтому поправить манула можно
-// в одном месте, здесь, и выполнить команду ещё раз. Готовые SVG лежат в renderer/src/entities/message/config/stickers
+// Все шестнадцать стикеров собраны из одних частей (голова, глаза, рот, лапы, хвост), поэтому поправить манула
+// можно в одном месте, здесь, и выполнить команду ещё раз. Готовые SVG лежат в renderer/src/entities/message/config/stickers
 // и в git; названия и тексты, которые уходят собеседнику, — рядом, в stickers.ts.
+//
+// Шесть реакций — та же голова манула, крупно и без тела: их показывают маленькими, под сообщением.
+// Они лежат рядом, в config/reactions; имена, которые уходят по сети, — в core/notes.js и reactions.ts.
 //
 // По чему узнают манула: широкая плоская голова, уши низко и по бокам, круглые зрачки, пышные щёки с двумя
 // полосками, тёмные пятнышки на лбу, толстый хвост кольцами — и недовольный вид.
@@ -12,6 +15,7 @@ const fs = require('fs')
 const path = require('path')
 
 const OUT = path.join(__dirname, '..', 'renderer', 'src', 'entities', 'message', 'config', 'stickers')
+const REACTIONS_OUT = path.join(__dirname, '..', 'renderer', 'src', 'entities', 'message', 'config', 'reactions')
 
 const FUR = '#b9ab97'
 const DARK = '#6f6254' // полоски и пятна
@@ -179,6 +183,26 @@ const STICKERS = {
   bye: move(10, -8, tailRight + body + feet + head('wink', 'w', { blush: true }) + limb('M352 408C402 404 440 372 452 322') + palm(456, 296, 14) + suitcase + paw(122, 384, 30))
 }
 
+// ------------------------------------------------------------------ шесть реакций
+
+// Лапки, сложенные вместе под подбородком: «спасибо», «пожалуйста»
+const joined =
+  move(226, 398, paw(0, 0, 40), 'rotate(-24)') +
+  move(286, 398, paw(0, 0, 40), 'rotate(24)') +
+  both(line('M168 360L140 344', 9, '#ffd54a') + line('M162 404L132 410', 9, '#ffd54a'))
+// Кольца хвоста и тело реакциям не нужны: только голова и то, что держит смысл
+const REACTIONS = {
+  like: head('wink', 'w', { blush: true }) + move(-6, 56, thumb),
+  love: head('heart', 'w', { blush: true }) + heart(84, 96, 0.8, 8) + heart(430, 80, 1, 7),
+  laugh: head('squeezed', 'laugh', { blush: true }) + drop(98, 222, 0.9, 40) + drop(414, 222, 0.9, -40),
+  wow: head('wide', 'o') + line('M150 84L136 56', 10, '#ffd54a') + line('M256 78V44', 10, '#ffd54a') + line('M362 84L376 56', 10, '#ffd54a'),
+  sad: head('sad', 'wail') + streams,
+  pray: head('closed', 'w', { blush: true }) + joined
+}
+
+// Реакция: голова во весь квадрат, без каймы — она стоит на подложке
+const wrapReaction = (inner) =>
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 46 432 432" width="128" height="128">' + inner + '</svg>\n'
 // Белая кайма вокруг всего рисунка: на любом фоне чата и в обеих темах стикер читается одинаково
 const wrap = (inner) =>
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">' +
@@ -196,6 +220,16 @@ for (const [id, inner] of Object.entries(STICKERS)) {
   fs.writeFileSync(path.join(OUT, id + '.svg'), svg)
 }
 console.log('Стикеров: ' + Object.keys(STICKERS).length + ', всего ' + Math.round(bytes / 1024) + ' КБ, папка ' + path.relative(process.cwd(), OUT))
+
+fs.mkdirSync(REACTIONS_OUT, { recursive: true })
+for (const file of fs.readdirSync(REACTIONS_OUT)) if (file.endsWith('.svg') && !(file.slice(0, -4) in REACTIONS)) fs.rmSync(path.join(REACTIONS_OUT, file))
+bytes = 0
+for (const [id, inner] of Object.entries(REACTIONS)) {
+  const svg = wrapReaction(inner)
+  bytes += svg.length
+  fs.writeFileSync(path.join(REACTIONS_OUT, id + '.svg'), svg)
+}
+console.log('Реакций: ' + Object.keys(REACTIONS).length + ', всего ' + Math.round(bytes / 1024) + ' КБ, папка ' + path.relative(process.cwd(), REACTIONS_OUT))
 
 const sheet = process.argv.indexOf('--sheet')
 if (sheet !== -1) {

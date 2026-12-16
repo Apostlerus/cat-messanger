@@ -1,0 +1,19 @@
+.menu {
+  position: fixed;
+  z-index: var(--z-menu);
+  min-width: 200px;
+  padding: var(--space-xs) 0;
+  border-radius: var(--radius-l);
+  background: var(--color-bg);
+  box-shadow:
+    var(--shadow-m),
+    0 0 0 1px var(--color-border);
+}
+
+.tiles {
+  display: flex;
+  gap: 2px;
+  padding: 2px var(--space-s) var(--space-xs);
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: var(--space-xs);
+}

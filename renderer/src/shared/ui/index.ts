@@ -10,7 +10,7 @@ export { cx } from './lib/cx'
 
 export { Avatar } from './Avatar/Avatar'
 export { Badge, Counter } from './Badge/Badge'
-export { Bubble, BubbleAuthor, BubbleMeta, BubbleText } from './Bubble/Bubble'
+export { Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, Quote, Reaction } from './Bubble/Bubble'
 export { Button, Choice, type ButtonProps } from './Button/Button'
 export { CheckItem } from './CheckItem/CheckItem'
 export { Clickable, TileButton } from './Clickable/Clickable'
@@ -20,6 +20,7 @@ export { Field } from './Field/Field'
 export { IconButton, type IconButtonProps } from './IconButton/IconButton'
 export { Input, Select, TextArea, type InputProps, type SelectProps, type TextAreaProps } from './Input/Input'
 export { Lightbox } from './Lightbox/Lightbox'
+export { ContextMenu, MenuTiles } from './Menu/ContextMenu'
 export { ImageFrame, ImageFrameNote, LiveVideo, Thumbnail } from './Media/Media'
 export { ListItem, ListItemAccent, ListItemNote } from './ListItem/ListItem'
 export { Meter } from './Meter/Meter'
@@ -59,5 +60,8 @@ export {
   ScreenShareIcon,
   ScreenStopIcon,
   FullscreenIcon,
-  FullscreenExitIcon
+  FullscreenExitIcon,
+  ReplyIcon,
+  CopyIcon,
+  TrashIcon
 } from './icons'

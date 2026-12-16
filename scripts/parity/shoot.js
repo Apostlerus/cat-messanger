@@ -72,7 +72,7 @@ function rpc(state, method, params) {
   if (method === 'feed.read') {
     const all = state.feeds[params.id] || []
     const upto = params.before === null || params.before === undefined ? all : all.filter((entry) => entry.pos < params.before)
-    return { size: all.length, entries: upto.slice(-params.limit) }
+    return { size: all.length, earlier: upto.length > params.limit, entries: upto.slice(-params.limit) }
   }
   if (method === 'picture.read') {
     const entry = (state.feeds[params.id] || []).find((item) => item.pos === params.pos)

@@ -28,10 +28,19 @@
 //                  Записи нет — картинка лежит на диске. Сами картинки хранит core/pictures.js
 //   cuts           [[журнал, число]]: сколько записей отозванных устройств считается (cut)
 //   read           первое место ленты, которое человек на этом устройстве ещё не видел
+// Ответы, правка, удаление и реакции (core/notes.js):
+//   a/<место>      заметка о другом сообщении: { of, base? }. Своего места в показе у неё нет, но место
+//                  в ленте она занимает: по нему её находят, когда база её отвергает или закрепляет
+//   x/<имя>/<место>  заметка о сообщении с этим именем: { id, identity, ts, kind, body | scope | cat, base? }
+//   h/<имя>        сообщение убрано человеком только у себя, на этом устройстве
+//   q/<место>      у сообщения с меткой заметки записи из журнала автора на диске ещё нет: её ждут из сети.
+//                  Пока ждут, ответ показан текстом для старых сборок, а заметка не показана совсем
 // Только в группе, где «дошло» считается не по закреплению, а по ответам других устройств (receipts):
 //   d/<имя>        место своего сообщения, которого ещё никто не подтвердил
 //   w/<журнал>     до какой записи чужого журнала лента дошла: это и есть ответ его хозяину
 const { msgKey, hex } = require('./chat')
+const { openLog, nodeAt } = require('./base')
+const notes = require('./notes')
 
 // На столько часы собеседников могут расходиться, чтобы сообщение не считалось опоздавшим
 const LATE_TOLERANCE = 60 * 1000
@@ -47,6 +56,18 @@ const posKey = (pos) => String(pos).padStart(10, '0')
 
 // Сообщения общего порядка с номерами от from (включая) до to (не включая)
 const range = (view, from, to) => view.createReadStream({ gte: msgKey(from), lt: msgKey(to) })
+
+// Записывает заметку (core/notes.js) на место pos: что она такое и к какому сообщению.
+//   m     { id, identity, ts } заметки; base — ключ её базы, null — первая
+function putNote(batch, prefix, pos, m, note, base) {
+  const value = { id: m.id, identity: m.identity, ts: m.ts, kind: note.kind }
+  if (note.kind === 'edit') value.body = note.body
+  if (note.kind === 'drop') value.scope = note.scope
+  if (note.kind === 'react') value.cat = note.cat
+  const where = base === null ? {} : { base }
+  batch.put(prefix + 'a/' + posKey(pos), { of: note.of, ...where })
+  batch.put(prefix + 'x/' + note.of + '/' + posKey(pos), { ...value, ...where })
+}
 
 // Одна база чата в ленте: что из неё уже просмотрено
 class Source {
@@ -104,6 +125,8 @@ class Feed {
     this.receipts = receipts
     this.heard = new Map() // чужой журнал -> до какой его записи дошла лента
     this.unheard = new Map() // своё сообщение, которого ещё никто не подтвердил -> его место
+    this.noted = new Set() // имена сообщений, о которых есть заметки
+    this.hidden = new Set() // имена сообщений, убранных только у себя
 
     this.state = null
     this.sources = []
@@ -124,6 +147,12 @@ class Feed {
       maxTs: 0 // самое позднее время написания среди записей ленты
     }
     this.cuts = new Map((await this.db.get(this.prefix + 'cuts')) || [])
+    for (const { key } of await this.db.range({ gte: this.prefix + 'x/', lt: this.prefix + 'x0' })) {
+      this.noted.add(key.slice(this.prefix.length + 2, key.lastIndexOf('/')))
+    }
+    for (const { key } of await this.db.range({ gte: this.prefix + 'h/', lt: this.prefix + 'h0' })) {
+      this.hidden.add(key.slice(this.prefix.length + 2))
+    }
     if (this.receipts === null) return
     for (const { key, value } of await this.db.range({ gte: this.prefix + 'w/', lt: this.prefix + 'w0' })) {
       this.heard.set(key.slice(this.prefix.length + 2), value)
@@ -270,7 +299,7 @@ class Feed {
     // Снимок вида: пока читаем, база может переставить хвост
     const view = source.base.view.snapshot()
     const batch = this.db.batch()
-    const changes = { added: 0, removed: 0, fixed: 0 }
+    const changes = { added: 0, removed: 0, fixed: 0, noted: 0 }
     const heard = new Map()
     const unheard = new Map()
     const lost = []
@@ -301,15 +330,49 @@ class Feed {
       return !out
     }
 
+    // Журналы авторов, открытые за этот проход: из них читаются ответы и заметки (core/notes.js)
+    const logs = new Map()
+    const nodeOf = async (m) => {
+      let core = logs.get(m.writer)
+      if (core === undefined) {
+        core = openLog(source.base, m.writer)
+        logs.set(m.writer, core)
+      }
+      try {
+        await core.ready()
+        return await nodeAt(core, Number(m.id.slice(m.writer.length + 1)))
+      } catch {
+        return null
+      }
+    }
+    const noted = new Set()
+
     const append = async (entry, isFixed) => {
       const m = entry.value
       // Написано отозванным устройством после того, как при его отзыве сменили ключ
       if (this.cuts.has(m.writer) && Number(m.id.slice(m.writer.length + 1)) > this.cuts.get(m.writer)) return
+      // Ответ или заметка: что в них, лежит в журнале автора, а не в виде базы.
+      // op = null — записи на диске ещё нет, note = null — это обычное сообщение
+      const mark = m.event === undefined && notes.marked(m.text)
+      const op = mark ? await nodeOf(m) : null
+      const note = op === null ? null : notes.read(op)
       const history = await isHistory(entry)
       const at = this.now()
       // Раньше, чем пришло, сообщение написано быть не могло: чужие часы могут спешить
       const ts = Math.min(m.ts, at)
       const pos = total.next++
+      const own = this.receipts !== null && m.identity === this.receipts
+      if (this.receipts !== null && !own) {
+        const number = Number(m.id.slice(m.writer.length + 1))
+        heard.set(m.writer, Math.max(number, heard.get(m.writer) || this.heard.get(m.writer) || 0))
+      }
+      if (!isFixed) batch.put(source.prefix + 't/' + m.id, pos)
+      if (note !== null && note.kind !== 'reply') {
+        putNote(batch, this.prefix, pos, { id: m.id, identity: m.identity, ts }, note, source.first ? null : source.key)
+        noted.add(note.of)
+        changes.noted++
+        return
+      }
       const record = {
         id: m.id,
         identity: m.identity,
@@ -326,11 +389,16 @@ class Feed {
       }
       if (!source.first) record.base = source.key
       if (m.event !== undefined) record.event = m.event
-      if (this.receipts !== null) {
-        const number = Number(m.id.slice(m.writer.length + 1))
-        if (m.identity !== this.receipts) {
-          heard.set(m.writer, Math.max(number, heard.get(m.writer) || this.heard.get(m.writer) || 0))
-        } else if (history) {
+      if (note !== null) {
+        record.text = note.body
+        record.reply = note.reply
+      } else if (mark && op === null) {
+        // Записи из журнала на диске нет: её ждут из сети (pending и resolve)
+        record.pending = notes.markOf(m.text)
+        batch.put(this.prefix + 'q/' + posKey(pos), true)
+      }
+      if (own) {
+        if (history) {
           record.got = true // своё, полученное от других: значит, оно у кого-то есть
         } else {
           batch.put(this.prefix + 'd/' + m.id, pos)
@@ -343,7 +411,6 @@ class Feed {
         batch.put(this.prefix + 'p/' + posKey(pos), 'wanted')
       }
       batch.put(this.prefix + 'e/' + posKey(pos), record)
-      if (!isFixed) batch.put(source.prefix + 't/' + m.id, pos)
       if (ts > total.maxTs) total.maxTs = ts
       total.size++
       changes.added++
@@ -374,7 +441,9 @@ class Feed {
           const key = pos === null ? null : this.prefix + 'e/' + posKey(pos)
           const old = key === null ? null : await this.db.get(key)
           if (old === null) {
-            await append(entry, true) // пришло уже закреплённым
+            // Заметка стоит не среди записей ленты, а отдельно
+            const aside = pos === null ? null : await this.db.get(this.prefix + 'a/' + posKey(pos))
+            if (aside === null) await append(entry, true) // пришло уже закреплённым
           } else if (await delivered(m)) {
             batch.put(key, { ...old, fixed: true })
             changes.fixed++
@@ -400,9 +469,17 @@ class Feed {
         }
         // База приняла сообщение, а после перестановки отвергла: из ленты оно пропадает
         for (const [id, pos] of known) {
-          batch.del(this.prefix + 'e/' + posKey(pos))
           batch.del(source.prefix + 't/' + id)
+          const note = await this.db.get(this.prefix + 'a/' + posKey(pos))
+          if (note !== null) {
+            batch.del(this.prefix + 'a/' + posKey(pos))
+            batch.del(this.prefix + 'x/' + note.of + '/' + posKey(pos))
+            changes.noted++
+            continue
+          }
+          batch.del(this.prefix + 'e/' + posKey(pos))
           batch.del(this.prefix + 'p/' + posKey(pos))
+          batch.del(this.prefix + 'q/' + posKey(pos))
           if (this.receipts !== null) batch.del(this.prefix + 'd/' + id)
           lost.push(id)
           total.size--
@@ -432,6 +509,7 @@ class Feed {
       throw err
     } finally {
       await view.close().catch(() => {})
+      for (const core of logs.values()) await core.close().catch(() => {})
     }
 
     // Пока читали, вид мог обрезаться: тогда прочитанное могло не сойтись с прежним.
@@ -459,33 +537,140 @@ class Feed {
     for (const [writer, number] of heard) this.heard.set(writer, number)
     for (const [id, pos] of unheard) this.unheard.set(id, pos)
     for (const id of lost) this.unheard.delete(id)
+    for (const id of noted) this.noted.add(id)
     source.state = state
     source.fork = fork
     source.checked = true
 
-    if (this.onchange !== null && changes.added + changes.removed + changes.fixed > 0) {
+    if (this.onchange !== null && changes.added + changes.removed + changes.fixed + changes.noted > 0) {
       this.onchange(changes)
     }
   }
 
-  // Записи ленты для показа, от старых к новым. Без before — последние limit записей,
-  // с before — limit записей перед этим местом (для подгрузки вверх)
-  async read({ limit = 100, before = null } = {}) {
-    const rows = await this.db.range({
-      gte: this.prefix + 'e/',
-      lt: before === null ? this.prefix + 'e0' : this.prefix + 'e/' + posKey(before),
-      reverse: true,
-      limit
-    })
-    const entries = rows.reverse().map(({ key, value }) => ({
-      pos: Number(key.slice(this.prefix.length + 2)),
-      ...value
-    }))
+  // Записи ленты для показа, от старых к новым, такими, какими их видит человек me (личность): с правками
+  // и реакциями, без убранных (dress). Без before — последние limit записей, с before — limit записей перед
+  // этим местом (для подгрузки вверх)
+  async read({ limit = 100, before = null, me = null } = {}) {
+    return (await this.page({ limit, before, me })).entries
+  }
+
+  // То же, и есть ли раньше прочитанного ещё записи для показа: { entries, earlier }
+  async page({ limit = 100, before = null, me = null } = {}) {
+    const entries = []
+    let lt = before === null ? this.prefix + 'e0' : this.prefix + 'e/' + posKey(before)
+    let earlier = false
+    // Убранные записи не в счёт: читаем дальше, пока не наберётся limit видимых
+    while (true) {
+      const rows = await this.db.range({ gte: this.prefix + 'e/', lt, reverse: true, limit: Math.max(limit - entries.length, 1) })
+      if (rows.length === 0) break
+      lt = rows[rows.length - 1].key
+      for (const { key, value } of rows) {
+        const entry = await this.dress({ pos: Number(key.slice(this.prefix.length + 2)), ...value }, me)
+        if (entry === null) continue
+        if (entries.length === limit) {
+          earlier = true
+          break
+        }
+        entries.push(entry)
+      }
+      if (earlier) break
+    }
+    entries.reverse()
     // У сообщения с картинкой — что с ней на этом устройстве: ready, wanted или bad
     for (const entry of entries) {
       if (entry.image !== undefined) entry.picture = (await this.db.get(this.prefix + 'p/' + posKey(entry.pos))) || 'ready'
     }
-    return entries
+    return { entries, earlier }
+  }
+
+  // Запись ленты такой, какой её видит человек me (core/notes.js, apply); null — ему её не показывают:
+  // она убрана, или это заметка, которую ещё ждут из сети
+  async dress(entry, me) {
+    if (entry.event !== undefined) return entry
+    if (this.hidden.has(entry.id)) return null
+    if (entry.pending !== undefined && entry.pending !== 'reply') return null
+    if (!this.noted.has(entry.id)) return entry
+    const rows = await this.db.range({ gte: this.prefix + 'x/' + entry.id + '/', lt: this.prefix + 'x/' + entry.id + '0' })
+    const list = rows.map(({ key, value }) => ({ pos: Number(key.slice(key.lastIndexOf('/') + 1)), ...value }))
+    return notes.apply(entry, list, me)
+  }
+
+  // Место видимого сообщения с этим именем; null — его нет или человек me его не видит
+  async locate(id, me) {
+    for (const { key, value } of await this.db.range({ gte: this.prefix + 'e/', lt: this.prefix + 'e0', reverse: true })) {
+      if (value.id !== id) continue
+      const pos = Number(key.slice(this.prefix.length + 2))
+      return (await this.dress({ pos, ...value }, me)) === null ? null : pos
+    }
+    return null
+  }
+
+  // Убирает сообщение только у себя, на этом устройстве. На другие устройства это не передаётся
+  async hide(id) {
+    if (this.hidden.has(id)) return
+    const batch = this.db.batch()
+    batch.put(this.prefix + 'h/' + id, true)
+    await batch.flush()
+    this.hidden.add(id)
+    if (this.onchange !== null) this.onchange({ added: 0, removed: 0, fixed: 0, noted: 1 })
+  }
+
+  // Сообщения с меткой заметки, записи которых из журнала автора на диске ещё нет:
+  // [{ pos, writer, number, base }]; base — ключ базы, null — первая
+  async pending() {
+    const out = []
+    for (const { key } of await this.db.range({ gte: this.prefix + 'q/', lt: this.prefix + 'q0' })) {
+      const entry = await this.entry(Number(key.slice(this.prefix.length + 2)))
+      if (entry === null || entry.pending === undefined) continue
+      out.push({ pos: entry.pos, writer: entry.writer, number: Number(entry.id.slice(entry.writer.length + 1)), base: entry.base || null })
+    }
+    return out
+  }
+
+  // Запись из журнала автора для сообщения на месте pos пришла (op). Ответ становится ответом, заметка уходит
+  // из ленты и меняет то сообщение, о котором написана, а остальное остаётся обычным сообщением.
+  // Возвращает, изменилась ли лента
+  async resolve(pos, op) {
+    while (this.running !== null) await this.running.catch(() => {})
+    if (this.closed) return false
+    const run = this._resolve(pos, op)
+    this.running = run
+      .catch(() => {})
+      .finally(() => {
+        this.running = null
+        if (this.again && !this.closed) this.update().catch(() => {})
+      })
+    return run
+  }
+
+  async _resolve(pos, op) {
+    const key = this.prefix + 'e/' + posKey(pos)
+    const entry = await this.db.get(key)
+    const batch = this.db.batch()
+    batch.del(this.prefix + 'q/' + posKey(pos))
+    if (entry === null || entry.pending === undefined) {
+      await batch.flush()
+      return false
+    }
+    const note = notes.read(op)
+    const { pending, ...rest } = entry
+    let of = null
+    if (note === null) {
+      batch.put(key, rest)
+    } else if (note.kind === 'reply') {
+      batch.put(key, { ...rest, text: note.body, reply: note.reply })
+    } else {
+      // Заметка: из записей ленты она уходит, место за ней остаётся
+      batch.del(key)
+      batch.del(this.prefix + 'p/' + posKey(pos))
+      putNote(batch, this.prefix, pos, entry, note, entry.base || null)
+      of = note.of
+      this.state = { ...this.state, size: this.state.size - 1 }
+      batch.put(this.prefix + 'state', this.state)
+    }
+    await batch.flush()
+    if (of !== null) this.noted.add(of)
+    return true
   }
 
   // Одна запись ленты по её месту; null, если такой нет
@@ -528,9 +713,10 @@ class Feed {
       limit
     })
     let count = 0
-    for (const { value } of rows) {
+    for (const { key, value } of rows) {
       if (value.identity === identity) break
       if (value.event !== undefined) continue // событие группы — не сообщение
+      if ((await this.dress({ pos: Number(key.slice(this.prefix.length + 2)), ...value }, identity)) === null) continue
       if (history || !value.history) count++
     }
     return count
@@ -568,6 +754,8 @@ class Feed {
     const at = this.prefix
     const total = { next: shift + other.state.next, size: this.state.size, maxTs: Math.max(this.state.maxTs, other.state.maxTs) }
     const end = other.prefix.slice(0, -1) + '0' // знак «0» идёт сразу после «/»
+    const noted = []
+    const hidden = []
     for (const { key, value } of await this.db.range({ gte: other.prefix, lt: end })) {
       batch.del(key)
       const [kind, ...rest] = key.slice(other.prefix.length).split('/')
@@ -575,9 +763,17 @@ class Feed {
       if (kind === 'e' && !skip.has(value.base || first)) {
         batch.put(at + 'e/' + pos(), { ...value, base: value.base || first })
         total.size++
-      } else if (kind === 'p') {
+      } else if (kind === 'p' || kind === 'q') {
         const entry = await other.entry(Number(rest[0]))
-        if (entry !== null && !skip.has(entry.base || first)) batch.put(at + 'p/' + pos(), value)
+        if (entry !== null && !skip.has(entry.base || first)) batch.put(at + kind + '/' + pos(), value)
+      } else if (kind === 'a' && !skip.has(value.base || first)) {
+        batch.put(at + 'a/' + pos(), { ...value, base: value.base || first })
+      } else if (kind === 'x' && !skip.has(value.base || first)) {
+        batch.put(at + 'x/' + rest[0] + '/' + posKey(Number(rest[1]) + shift), { ...value, base: value.base || first })
+        noted.push(rest[0])
+      } else if (kind === 'h') {
+        batch.put(at + 'h/' + rest[0], value)
+        hidden.push(rest[0])
       } else if (kind === 't' && !skip.has(first)) {
         batch.put(at + 'b/' + first + '/t/' + rest.join('/'), value + shift)
       } else if (kind === 'b' && !skip.has(rest[0])) {
@@ -596,6 +792,8 @@ class Feed {
     extra(batch)
     await batch.flush()
     this.state = state
+    for (const id of noted) this.noted.add(id)
+    for (const id of hidden) this.hidden.add(id)
   }
 
   get size() {

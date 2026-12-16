@@ -131,10 +131,19 @@ const api = {
   'feed.read': ({ id, limit, before }) => core().readFeed(id, { limit, before }),
   // Человек видел ленту до места pos: для счётчика непрочитанных
   'feed.seen': ({ id, pos }) => core().markRead(id, pos),
-  'msg.send': ({ id, text }) => core().send(id, text),
+  // reply — место в ленте сообщения, на которое это ответ; null — не ответ
+  'msg.send': ({ id, text, reply = null }) => core().send(id, text, { reply }),
+  // Ответы, правка, удаление и реакции (core/notes.js). pos — место сообщения в ленте
+  'msg.edit': ({ id, pos, text }) => core().edit(id, pos, text),
+  // scope: me — у себя, others — у остальных, all — у всех
+  'msg.remove': ({ id, pos, scope }) => core().remove(id, pos, scope),
+  // cat — кот из шести; null снимает свою реакцию
+  'msg.react': ({ id, pos, cat = null }) => core().react(id, pos, cat),
+  // Место в ленте сообщения с этим именем: туда окно прокручивает, когда нажали на цитату в ответе
+  'feed.locate': ({ id, msg }) => core().locate(id, msg),
   // Картинка идёт по каналу строкой base64: в JSON байты иначе не положить. Хранится она байтами
-  'picture.send': ({ id, data, mime, width, height, text }) =>
-    core().sendPicture(id, { bytes: b4a.from(String(data || ''), 'base64'), mime, width, height, text }),
+  'picture.send': ({ id, data, mime, width, height, text, reply = null }) =>
+    core().sendPicture(id, { bytes: b4a.from(String(data || ''), 'base64'), mime, width, height, text, reply }),
   async 'picture.read'({ id, pos }) {
     const picture = await core().readPicture(id, pos)
     return picture === null ? null : { mime: picture.mime, data: b4a.toString(picture.bytes, 'base64') }
