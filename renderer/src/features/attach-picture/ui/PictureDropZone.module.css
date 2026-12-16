@@ -1,0 +1,29 @@
+/* Подсказка поверх всего чата, пока над ним держат файл. Сама она бросок и ловит,
+   поэтому её содержимое мышь не замечает: иначе подсказка мигала бы, когда курсор проходит над текстом */
+.root {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-drop);
+  place-items: center;
+  padding: var(--space-l);
+  background: var(--color-overlay-drop);
+  outline: 2px dashed var(--color-border);
+  outline-offset: -10px;
+  border-radius: var(--radius-l);
+}
+
+.shown {
+  display: grid;
+}
+
+.ready {
+  outline-color: var(--color-accent);
+  background: var(--color-overlay-drop-ready);
+}
+
+.text {
+  pointer-events: none;
+  text-align: center;
+  max-width: 420px;
+}

@@ -1184,6 +1184,86 @@ async function main() {
     await a.click('picture-remove')
     await noDraft(a)
 
+    // Бросок мышью на чат. Над чатом тащат то картинку, то другой файл, то выделенный текст
+    const drag = (app, kinds, type, where) =>
+      app.eval(`(async () => {
+        ${FILES}
+        const transfer = new DataTransfer()
+        for (const kind of ${JSON.stringify(kinds)}) {
+          if (kind === 'words') transfer.setData('text/plain', 'выделенный текст')
+          else transfer.items.add(await make[kind]())
+        }
+        const evt = new DragEvent('${type}', { dataTransfer: transfer, bubbles: true, cancelable: true })
+        ${where === 'zone' ? q('picture-drop') : q('feed')}.dispatchEvent(evt)
+        return evt.defaultPrevented
+      })()`)
+    const dropState = (app) =>
+      app.eval(`(() => {
+        const el = ${q('picture-drop')}
+        if (!el) return null
+        return { shown: getComputedStyle(el).display !== 'none', dragged: el.dataset.dragged || null, blocked: el.dataset.blocked === 'true', text: (${q('picture-drop-text')} || {}).textContent || '' }
+      })()`)
+    const dropShown = (app, dragged) =>
+      app.waitFor(`(() => { const el = ${q('picture-drop')}; return !!el && el.dataset.dragged === '${dragged}' && getComputedStyle(el).display !== 'none' })()`, 'подсказка над чатом', 5000).catch(() => false)
+    const dropHidden = (app) =>
+      app.waitFor(`(() => { const el = ${q('picture-drop')}; return !!el && getComputedStyle(el).display === 'none' })()`, 'подсказка убрана', 5000).catch(() => false)
+
+    const wordsTaken = await drag(a, ['words'], 'dragenter', 'feed')
+    await sleep(300)
+    const wordsState = await dropState(a)
+    report.check('выделенный текст над чатом подсказку не вызывает', wordsTaken === false && wordsState !== null && !wordsState.shown, JSON.stringify(wordsState))
+
+    await drag(a, ['flat'], 'dragenter', 'feed')
+    const overShown = await dropShown(a, 'picture')
+    const overState = await dropState(a)
+    const shotDrop = await a.shot('2-a-picture-drop')
+    await drag(a, ['flat'], 'dragleave', 'zone')
+    report.check(
+      'картинка над лентой: чат накрывает подсказка, уходит вместе с курсором',
+      overShown && /Отпустите/.test(overState.text) && !overState.blocked && (await dropHidden(a)),
+      JSON.stringify(overState)
+    )
+    report.check('снимок окна А с подсказкой не пустой', shotDrop.colors > 8, 'цветов ' + shotDrop.colors)
+
+    await drag(a, ['flat'], 'dragenter', 'feed')
+    await dropShown(a, 'picture')
+    const dropTaken = await drag(a, ['text', 'flat'], 'drop', 'zone')
+    const droppedDraft = await waitDraft(a)
+    report.check(
+      'брошенная картинка встаёт над полем так же, как выбранная; из нескольких файлов берётся картинка',
+      dropTaken === true && droppedDraft !== null && droppedDraft.width === 800 && (await dropHidden(a)),
+      JSON.stringify(droppedDraft)
+    )
+    await a.click('picture-remove')
+    await noDraft(a)
+
+    await drag(a, ['text'], 'dragenter', 'feed')
+    const fileShown = await dropShown(a, 'file')
+    const fileState = await dropState(a)
+    await drag(a, ['text'], 'drop', 'zone')
+    const fileError = await a.waitFor(`/не картинка/.test((${q('chat-error')} || {}).textContent || '') && ${q('chat-error')}.textContent`, 'сообщение об ошибке', 10000).catch(() => '')
+    report.check(
+      'не картинку окно отличает ещё над чатом, а после броска объясняет',
+      fileShown && /не картинка/.test(fileState.text) && /не картинка/.test(fileError) && !(await a.has('picture-draft')),
+      fileState.text + ' | ' + fileError
+    )
+
+    // Пока правят сообщение, картинку не приложить ни скрепкой, ни броском
+    await a.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))`)
+    const editing = await a.waitFor(`(${q('compose-target')} || { dataset: {} }).dataset.kind === 'edit'`, 'правка своего сообщения', 5000).catch(() => false)
+    await drag(a, ['flat'], 'dragenter', 'feed')
+    await dropShown(a, 'picture')
+    const blockedState = await dropState(a)
+    await drag(a, ['flat'], 'drop', 'zone')
+    await sleep(500)
+    report.check(
+      'во время правки подсказка объясняет, почему нельзя, и бросок ничего не прикладывает',
+      editing === true && blockedState.blocked && /правите/.test(blockedState.text) && !(await a.has('picture-draft')) && (await dropHidden(a)),
+      JSON.stringify(blockedState)
+    )
+    await a.click('compose-target-cancel')
+    await a.waitFor(`!${q('compose-target')}`, 'правка отменена', 5000).catch(() => false)
+
     // Крупный вид
     const openZoom = `[...document.querySelectorAll('[data-testid="message-picture"] img')][0].click()`
     await b.eval(openZoom)

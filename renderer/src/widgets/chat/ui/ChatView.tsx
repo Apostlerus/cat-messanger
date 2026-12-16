@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { GroupInviteNotice } from '@/features/answer-invite'
-import { AttachPictureButton, PictureDraftBar, pictureFromClipboard, usePictureDraft } from '@/features/attach-picture'
+import { AttachPictureButton, PictureDraftBar, PictureDropZone, pictureFromClipboard, usePictureDraft } from '@/features/attach-picture'
 import { ChangeKey } from '@/features/change-key'
 import { ContactDialog } from '@/features/edit-contact'
 import { GroupDialog } from '@/features/manage-group'
@@ -55,7 +55,7 @@ const NOT_YET: Partial<Record<ChatInfo['state'], string>> = {
 }
 
 // Открытый чат: шапка, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
-// текст, смайлики, стикеры, картинка, отправка и отметка «прочитано»
+// текст, смайлики, стикеры, картинка (скрепкой, из буфера обмена или броском на чат), отправка и отметка «прочитано»
 export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoin, jump = null }: Props) {
   // Отказ ядра или подготовки картинки: одна строка над полем ввода на всё, что в чате может не получиться
   const [error, setError] = useState<string | null>(null)
@@ -198,6 +198,14 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       : group === null
         ? 'Писать можно будет после входа в чат'
         : (CLOSED[chat.state] ?? 'Нужно обновить Kot')
+  // Почему картинку сейчас не бросить на чат; null — можно. Те же запреты, что у скрепки
+  const dropBlocked = !canWrite
+    ? placeholder
+    : message.target?.kind === 'edit'
+      ? 'Пока правите сообщение, картинку не приложить'
+      : picture.preparing
+        ? 'Предыдущая картинка ещё готовится'
+        : null
 
   return (
     <section className={s.root} data-testid="chat" data-chat-id={chat.id}>
@@ -279,6 +287,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       {removing !== null && (
         <RemoveDialog chatId={chat.id} entry={removing} group={group !== null} canWrite={canWrite} onClose={closeRemoving} onError={setError} />
       )}
+      <PictureDropZone blocked={dropBlocked} onPick={picture.attach} />
       {zoom !== null && <Lightbox src={zoom} alt="Картинка" onClose={closeZoom} data-testid="lightbox" />}
       {contact && group !== null && <GroupDialog chat={chat} group={group} chats={chats} canWrite={canWrite} onClose={closeContact} />}
       {contact && group === null && (

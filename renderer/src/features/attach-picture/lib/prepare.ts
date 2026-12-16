@@ -110,3 +110,21 @@ export async function preparePicture(file: File): Promise<PreparedPicture> {
 export function pictureFromClipboard(data: DataTransfer): File | null {
   return Array.from(data.files).find((item) => item.type.startsWith('image/')) ?? null
 }
+
+// Что тащат над окном: картинку, другой файл или вовсе не файл (например, выделенный текст — его поле ввода примет само).
+// Пока файл не отпустили, окно видит только его тип, и то не всегда: файл неизвестного типа считается картинкой,
+// а разберётся с ним подготовка после броска
+export type Dragged = 'picture' | 'file' | null
+export function draggedKind(data: DataTransfer): Dragged {
+  if (!Array.from(data.types).includes('Files')) return null
+  const files = Array.from(data.items).filter((item) => item.kind === 'file')
+  if (files.length === 0 || files.some((item) => item.type === '' || TYPES.includes(item.type))) return 'picture'
+  return 'file'
+}
+
+// Какой из брошенных файлов приложить: первую подходящую картинку. Если картинки среди них нет — первый файл,
+// чтобы подготовка объяснила, почему он не подходит
+export function pictureFromDrop(data: DataTransfer): File | null {
+  const files = Array.from(data.files)
+  return files.find((file) => TYPES.includes(file.type)) ?? files[0] ?? null
+}

@@ -53,6 +53,9 @@
   --color-overlay-drawer: rgb(0 0 0 / 40%);
   --color-overlay-dialog: rgb(0 0 0 / 45%);
   --color-overlay-lightbox: rgb(0 0 0 / 88%);
+  /* Подсказка поверх чата, пока над ним держат файл; ready — когда файл можно бросить */
+  --color-overlay-drop: rgb(255 255 255 / 86%);
+  --color-overlay-drop-ready: rgb(236 245 253 / 90%);
 
   --color-scroll: rgb(0 0 0 / 20%);
   --color-shadow: rgb(16 35 47 / 16%);
@@ -132,6 +135,8 @@
   --motion: 0.16s;
 
   --z-popover: 5;
+  /* Подсказка, пока над чатом держат файл: над лентой и панелью смайликов, под выезжающей панелью */
+  --z-drop: 20;
   --z-drawer: 30;
   /* Меню у места нажатия: над лентой и выезжающей панелью, под диалогами */
   --z-menu: 35;
@@ -169,6 +174,9 @@
   --color-warning: #e2b45c;
 
   --color-service: rgb(22 33 44 / 88%);
+
+  --color-overlay-drop: rgb(23 33 43 / 88%);
+  --color-overlay-drop-ready: rgb(27 45 63 / 92%);
 
   --color-scroll: rgb(255 255 255 / 18%);
   --color-shadow: rgb(0 0 0 / 35%);
