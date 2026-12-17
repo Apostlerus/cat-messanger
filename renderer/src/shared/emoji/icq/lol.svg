@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="f" cx="0.38" cy="0.3" r="0.75"><stop offset="0" stop-color="#fff3a6"/><stop offset="0.55" stop-color="#ffd43b"/><stop offset="1" stop-color="#f5a800"/></radialGradient></defs>
+<circle cx="32" cy="34" r="27" fill="url(#f)" stroke="#b97800" stroke-width="2"/>
+<ellipse cx="22.5" cy="21" rx="8" ry="4.2" fill="#fff" opacity="0.45" transform="rotate(-28 22.5 21)"/><path d="M19.5 24.5 L28 29.5 L19.5 34.5" fill="none" stroke="#4a2a00" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M44.5 24.5 L36 29.5 L44.5 34.5" fill="none" stroke="#4a2a00" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><clipPath id="m"><path d="M20 39 Q32 39 44 39 Q43 54 32 54 Q21 54 20 39 Z"/></clipPath>
+<path d="M20 39 Q32 39 44 39 Q43 54 32 54 Q21 54 20 39 Z" fill="#4a2a00"/>
+<g clip-path="url(#m)"><rect x="18" y="39" width="28" height="4.6" fill="#fff"/><ellipse cx="32" cy="53" rx="8" ry="4.5" fill="#ff6b6b"/></g>
+<path d="M20 39 Q32 39 44 39 Q43 54 32 54 Q21 54 20 39 Z" fill="none" stroke="#4a2a00" stroke-width="2" stroke-linejoin="round"/><path d="M12.5 30 Q8.9 36 12.5 38.5 Q16.1 36 12.5 30 Z" fill="#4fc3f7" stroke="#1e88c7" stroke-width="1"/><path d="M51.5 30 Q47.9 36 51.5 38.5 Q55.1 36 51.5 30 Z" fill="#4fc3f7" stroke="#1e88c7" stroke-width="1"/></svg>

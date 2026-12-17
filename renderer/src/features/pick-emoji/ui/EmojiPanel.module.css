@@ -38,6 +38,14 @@
   margin: 0 auto;
 }
 
+/* «Аськин» смайлик на плитке: как картинка Fluent, чуть выше строки */
+.icq {
+  display: block;
+  width: 28px;
+  height: 28px;
+  margin: 0 auto;
+}
+
 /* Четыре в ряд: на плитке должно быть видно, что манул делает */
 .stickers {
   display: grid;

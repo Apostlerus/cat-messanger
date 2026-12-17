@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react'
 import { type AvatarRef, usePhoto } from '@/shared/api'
-import { emojiOnly, formatTime, formatWritten } from '@/shared/lib'
+import { bigEmoji, EmojiText } from '@/shared/emoji'
+import { formatTime, formatWritten } from '@/shared/lib'
 import { Avatar, Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, CheckIcon, DoubleCheckIcon, Quote, Reaction, Text } from '@/shared/ui'
 import { reactionOf } from '../config/reactions'
 import { quoteText } from '../lib/quote'
@@ -60,8 +61,8 @@ interface Props {
 export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture, nameOf, onQuote, onReact, onMenu, action, flash }: Props) {
   // Есть вложение: картинка, файл или голосовое. Текст тогда — подпись к нему
   const attached = entry.image !== null || entry.file !== null || entry.voice !== null
-  // Сообщение из одних смайликов (до трёх) рисуется крупно. К подписи под вложением это не относится
-  const big = !attached && emojiOnly(entry.text)
+  // Сообщение из одних смайликов (до трёх, «:)» тоже считается) рисуется крупно. К подписи под вложением это не относится
+  const big = !attached && bigEmoji(entry.text)
   // У картинки без подписи время стоит поверх неё
   const bare = entry.image !== null && entry.text === ''
   // Стикер стоит без пузыря. У пришедшего позже пузырь остаётся: на фоне чата его пометку не прочесть
@@ -144,7 +145,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
         <Quote
           seed={group ? reply.author : null}
           title={nameOf(reply.author)}
-          text={quoteText(reply.text, reply.image)}
+          text={<EmojiText text={quoteText(reply.text, reply.image)} />}
           data-testid="message-quote"
           onClick={onQuote}
         />
@@ -156,7 +157,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
         <StickerImage sticker={sticker} size="chat" />
       ) : (
         <BubbleText jumbo={big} data-testid="message-text">
-          {entry.text}
+          <EmojiText text={entry.text} />
         </BubbleText>
       )}
       <BubbleMeta overlay={bare || plain}>

@@ -937,7 +937,7 @@ async function main() {
     await a.waitFor(`!!${q('emoji-panel')}`, 'панель смайликов')
     const emojiTabs = await a.eval(`document.querySelectorAll('[data-testid="emoji-tab"]').length`)
     const emojiShown = await a.eval(`document.querySelectorAll('[data-testid="emoji-item"]').length`)
-    report.check('в панели семь разделов, открыт первый', emojiTabs === 7 && emojiShown > 40, 'разделов ' + emojiTabs + ', смайликов в первом ' + emojiShown)
+    report.check('в панели восемь разделов (с 0.20.0 — и «Как в аське»), открыт первый', emojiTabs === 8 && emojiShown > 40, 'разделов ' + emojiTabs + ', смайликов в первом ' + emojiShown)
 
     // Живую мышь проверка не двигает. Смотрим то, от чего зависит фокус: кнопка панели отменяет нажатие мышью,
     // поэтому поле ввода остаётся в работе и курсор в нём не сбивается
@@ -1008,6 +1008,99 @@ async function main() {
     const blackAtA = await a.waitMessage(black)
     report.check('есть раздел с котами, чёрный кот дошёл до А целым', cats.length > 20 && blackAtA !== null && blackAtA.emojiOnly, cats.slice(0, 13).join(''))
     await a.shot('2-a-emoji-feed')
+
+    // ---------------------------------------------------------------
+    report.step('8а2. Смайлики картинками: объёмные Fluent и «аськины» коды вроде :)')
+    // Смайлики сообщения картинками: какой знак, какая картинка и загрузилась ли она
+    const pictured = (app, text) =>
+      app.eval(`(async () => {
+        const el = [...document.querySelectorAll('[data-testid="message"]')].find((m) => (m.querySelector('[data-testid="message-text"]') || {}).textContent === ${JSON.stringify(text)})
+        if (!el) return null
+        const spans = [...el.querySelectorAll('[data-testid="message-text"] [data-testid="emoji"]')]
+        const loaded = await Promise.all(spans.map(async (span) => {
+          const url = (/url\\("?([^")]+)"?\\)/.exec(span.style.backgroundImage) || [])[1]
+          if (!url) return false
+          const img = new Image()
+          img.src = url
+          return img.decode().then(() => img.naturalWidth > 0, () => false)
+        }))
+        return {
+          emojis: spans.map((span) => span.dataset.emoji),
+          kinds: spans.map((span) => (/\\.(webp|svg)/.exec(span.style.backgroundImage) || [])[1] || ''),
+          loaded: loaded.every(Boolean),
+          big: el.dataset.emojiOnly === 'true'
+        }
+      })()`)
+    const tileFluent = await a.eval(`(() => {
+      ${q('emoji-button')}.click()
+      return new Promise((done) => setTimeout(() => {
+        const tile = document.querySelector('[data-testid="emoji-item"][data-emoji="😀"] [data-testid="emoji"]')
+        done(!!tile && /\\.webp/.test(tile.style.backgroundImage))
+      }, 300))
+    })()`)
+    const tabCount = await a.eval(`document.querySelectorAll('[data-testid="emoji-tab"]').length`)
+    report.check('на плитках панели объёмные смайлики Fluent; разделов теперь восемь, восьмой — «Как в аське»', tileFluent === true && tabCount === 8 && (await a.has('emoji-panel')), 'разделов ' + tabCount)
+    const mixedPic = await pictured(b, '👍Договорились😀')
+    report.check(
+      'у Б смайлики в тексте нарисованы картинками Fluent, сам текст тот же',
+      mixedPic !== null && mixedPic.emojis.join(' ') === '👍 😀' && mixedPic.kinds.join(' ') === 'webp webp' && mixedPic.loaded,
+      JSON.stringify(mixedPic)
+    )
+    const copied = await b.eval(`(() => {
+      const el = [...document.querySelectorAll('[data-testid="message-text"]')].find((m) => m.textContent === '👍Договорились😀')
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const pick = getSelection()
+      pick.removeAllRanges()
+      pick.addRange(range)
+      const text = pick.toString()
+      pick.removeAllRanges()
+      return text
+    })()`)
+    report.check('выделенный текст со смайликами-картинками копируется теми же знаками', copied === '👍Договорились😀', copied)
+    const previewPic = await b.eval(`(() => {
+      const spans = [...document.querySelectorAll('${ACTIVE_PREVIEW} [data-testid="emoji"]')]
+      return spans.length > 0 && spans.every((span) => /\\.(webp|svg)/.test(span.style.backgroundImage))
+    })()`)
+    report.check('в списке чатов у Б последнее сообщение тоже со смайликами-картинками', previewPic === true)
+
+    // «Аськины»: вкладка панели вставляет код, отделяя его пробелами
+    await a.clickSel(emojiTab('icq'))
+    const icqTiles = await a.eval(`[...document.querySelectorAll('[data-testid="emoji-item"]')].map((el) => el.dataset.emoji)`)
+    await a.shot('2-a-emoji-icq')
+    await a.type('composer-input', 'Привет')
+    await a.clickSel(emojiItem(':)'))
+    report.check(
+      'во вкладке «Как в аське» 24 смайлика; выбранный встаёт кодом «:)» через пробел от слова',
+      icqTiles.length === 24 && icqTiles[0] === ':)' && (await composed(a)) === 'Привет :) ',
+      (await composed(a)) + ' / ' + icqTiles.length
+    )
+    await a.click('composer-send')
+    await b.waitMessage('Привет :)')
+    const icqPic = await pictured(b, 'Привет :)')
+    report.check(
+      'у Б код «:)» нарисован «аськиным» смайликом, текст сообщения тот же',
+      icqPic !== null && icqPic.emojis.join(' ') === ':)' && icqPic.kinds.join(' ') === 'svg' && icqPic.loaded,
+      JSON.stringify(icqPic)
+    )
+    const TYPED = 'Ок :D и ;-) *drink* но http://kot.example и 10:30 — текст'
+    await b.send(TYPED)
+    await a.waitMessage(TYPED)
+    const typedPic = await pictured(a, TYPED)
+    report.check(
+      'набранные руками коды тоже становятся смайликами, а «http://» и «10:30» остаются текстом',
+      typedPic !== null && typedPic.emojis.join(' ') === ':D ;-) *drink*' && typedPic.loaded,
+      typedPic ? typedPic.emojis.join(' ') : ''
+    )
+    await b.send(':) :(')
+    await a.waitMessage(':) :(')
+    const bigIcq = await pictured(a, ':) :(')
+    report.check('сообщение из одних «аськиных» смайликов, до трёх, тоже крупное', bigIcq !== null && bigIcq.big && bigIcq.emojis.length === 2, JSON.stringify(bigIcq))
+    await b.send('Тает 🫠')
+    await a.waitMessage('Тает 🫠')
+    const notInSet = await pictured(a, 'Тает 🫠')
+    report.check('смайлик, которого нет в наборе, рисует Windows: картинкой он не подменяется', notInSet !== null && notInSet.emojis.length === 0)
+    await a.shot('2-a-emoji-pictures')
 
     // Стикеры: вкладка той же панели. Нажатие отправляет сразу, набранное в поле остаётся
     const STICKER = '\u{1F431} Стикер: '

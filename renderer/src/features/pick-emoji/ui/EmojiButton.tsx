@@ -8,7 +8,8 @@ interface Props {
   // Открыта ли панель. Этим владеет тот, кто ставит кнопку: панель закрывают и отправка, и Esc в поле ввода
   open: boolean
   onOpenChange: (open: boolean) => void
-  onPick: (emoji: string) => void
+  // spaced — код «:)» отделяется пробелами, иначе он не узнается
+  onPick: (emoji: string, spaced?: boolean) => void
   onSticker: (sticker: Sticker) => void
   disabled?: boolean
 }

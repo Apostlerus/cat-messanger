@@ -1,0 +1,17 @@
+/* Смайлик картинкой: квадрат чуть выше строки, сам знак внутри невидим, но выделяется и копируется */
+.emoji {
+  display: inline-block;
+  width: 1.3em;
+  height: 1.3em;
+  margin: 0 0.04em;
+  overflow: hidden;
+  vertical-align: -0.3em;
+  white-space: nowrap;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+
+.text {
+  opacity: 0;
+}

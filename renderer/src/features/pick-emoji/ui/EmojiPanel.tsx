@@ -1,5 +1,6 @@
 import { useState, type MouseEvent } from 'react'
 import { STICKER_SETS, STICKERS, StickerImage, type Sticker, type StickerSet } from '@/entities/message'
+import { EmojiImage, ICQ_SMILEYS } from '@/shared/emoji'
 import { Popover, Text, TileButton } from '@/shared/ui'
 import { EMOJI } from '../config/emoji'
 import s from './EmojiPanel.module.css'
@@ -11,8 +12,13 @@ const keepFocus = (evt: MouseEvent) => evt.preventDefault()
 const tabOf = (set: StickerSet) => 'stickers-' + set
 const setOf = (tab: string) => STICKER_SETS.find((item) => tabOf(item.id) === tab) ?? null
 
+// Вкладка «аськиных» смайликов стоит после разделов Юникода, перед стикерами
+const ICQ = 'icq'
+const ICQ_TITLE = 'Как в аське: уходят текстом, например :) — его можно набрать и руками'
+
 interface Props {
-  onPick: (emoji: string) => void
+  // spaced — код «:)» отделяется пробелами, иначе он не узнается
+  onPick: (emoji: string, spaced?: boolean) => void
   onSticker: (sticker: Sticker) => void
 }
 
@@ -23,6 +29,7 @@ export function EmojiPanel({ onPick, onSticker }: Props) {
   const group = EMOJI.find((item) => item.id === groupId) ?? EMOJI[0]
   const stickerSet = setOf(groupId)
   const stickers = stickerSet !== null
+  const icq = groupId === ICQ
   return (
     <Popover className={s.root} data-testid="emoji-panel" data-group={stickers ? 'stickers' : groupId} data-set={stickerSet?.id}>
       <div className={s.tabs} role="tablist">
@@ -40,9 +47,23 @@ export function EmojiPanel({ onPick, onSticker }: Props) {
             onMouseDown={keepFocus}
             onClick={() => setGroupId(item.id)}
           >
-            {item.icon}
+            <EmojiImage emoji={item.icon} />
           </TileButton>
         ))}
+        <TileButton
+          size="s"
+          selected={icq}
+          role="tab"
+          aria-selected={icq}
+          className={s.tab}
+          data-testid="emoji-tab"
+          data-group={ICQ}
+          title="Как в аське"
+          onMouseDown={keepFocus}
+          onClick={() => setGroupId(ICQ)}
+        >
+          <img className={s.tabImage} src={ICQ_SMILEYS[0].url} alt="Как в аське" draggable={false} />
+        </TileButton>
         {STICKER_SETS.map((set) => {
           const first = STICKERS.find((sticker) => sticker.set === set.id)
           const selected = stickerSet?.id === set.id
@@ -66,9 +87,24 @@ export function EmojiPanel({ onPick, onSticker }: Props) {
         })}
       </div>
       <Text as="div" tone="muted" className={s.title}>
-        {stickerSet !== null ? 'Стикеры, ' + stickerSet.title + ': нажатие сразу отправляет' : group.title}
+        {stickerSet !== null ? 'Стикеры, ' + stickerSet.title + ': нажатие сразу отправляет' : icq ? ICQ_TITLE : group.title}
       </Text>
-      {stickers ? (
+      {icq ? (
+        <div className={s.grid}>
+          {ICQ_SMILEYS.map((smiley) => (
+            <TileButton
+              key={smiley.id}
+              data-testid="emoji-item"
+              data-emoji={smiley.code}
+              title={smiley.title + '  ' + smiley.code}
+              onMouseDown={keepFocus}
+              onClick={() => onPick(smiley.code, true)}
+            >
+              <img className={s.icq} src={smiley.url} alt={smiley.code} draggable={false} />
+            </TileButton>
+          ))}
+        </div>
+      ) : stickers ? (
         <div className={s.stickers}>
           {STICKERS.filter((sticker) => sticker.set === stickerSet?.id).map((sticker) => (
             <TileButton
@@ -88,7 +124,7 @@ export function EmojiPanel({ onPick, onSticker }: Props) {
         <div className={s.grid}>
           {group.items.map((emoji) => (
             <TileButton key={emoji} data-testid="emoji-item" data-emoji={emoji} onMouseDown={keepFocus} onClick={() => onPick(emoji)}>
-              {emoji}
+              <EmojiImage emoji={emoji} />
             </TileButton>
           ))}
         </div>

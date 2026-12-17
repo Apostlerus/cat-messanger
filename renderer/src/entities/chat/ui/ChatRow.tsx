@@ -1,3 +1,4 @@
+import { EmojiText } from '@/shared/emoji'
 import { Counter, ListItem, ListItemAccent } from '@/shared/ui'
 import { chatTitle } from '../lib/name'
 import { chatPreview, chatWhen, unreadLabel } from '../lib/summary'
@@ -35,7 +36,7 @@ export function ChatRow({ chat, selected, twin, onSelect }: Props) {
       subtitle={
         <span data-testid="chat-preview">
           {line.author !== null && <ListItemAccent>{line.author}: </ListItemAccent>}
-          {line.text}
+          <EmojiText text={line.text} />
         </span>
       }
       trailing={
