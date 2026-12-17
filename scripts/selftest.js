@@ -933,8 +933,8 @@ async function main() {
       'стикеры Буси в панели'
     )
     report.check(
-      'вторая вкладка стикеров — Буся: шестнадцать своих рисунков, все открылись',
-      busya.count === 16 && busya.loaded && busya.ids && busya.titles === 16 && busya.tabs === 'manul,busya',
+      'вторая вкладка стикеров — Буся: тридцать два своих рисунка, все открылись',
+      busya.count === 32 && busya.loaded && busya.ids && busya.titles === 32 && busya.tabs === 'manul,busya',
       JSON.stringify(busya)
     )
     await b.shot('2-b-stickers-busya')

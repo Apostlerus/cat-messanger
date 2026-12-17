@@ -61,5 +61,22 @@ export const STICKERS: Sticker[] = [
   busya('sink', 'Буся в раковине'),
   busya('belly', 'Буся показывает пузо'),
   busya('paw', 'Буся даёт лапу'),
-  busya('loaf', 'Буся-буханка')
+  busya('loaf', 'Буся-буханка'),
+  // 0.14.1: ещё шестнадцать, по новым фото
+  busya('shy', 'Буся стесняется'),
+  busya('peek', 'Буся подглядывает'),
+  busya('listen', 'Буся слушает'),
+  busya('night', 'Буся не спит'),
+  busya('blanket', 'Буся под одеялом'),
+  busya('tree', 'Буся и ёлка'),
+  busya('box', 'Буся в коробке'),
+  busya('beans', 'Буся показывает подушечки'),
+  busya('kitten', 'Буся-малыш'),
+  busya('sneak', 'Буся крадётся'),
+  busya('dream', 'Буся мечтает'),
+  busya('bliss', 'Буся блаженствует'),
+  busya('washer', 'Буся в стиралке'),
+  busya('blep', 'Буся показывает язык'),
+  busya('offended', 'Буся обиделась'),
+  busya('suspect', 'Буся подозревает')
 ]
