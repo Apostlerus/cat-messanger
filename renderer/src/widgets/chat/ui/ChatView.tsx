@@ -122,6 +122,9 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         return
       }
       el.scrollIntoView({ block: 'center' })
+      // Пока ранние сообщения подгружались, лента стояла внизу, и запоздалое событие прокрутки могло снова
+      // включить «держаться низа». Тогда новое сообщение или выросшее поле унесли бы ленту от найденного
+      scroll.stick.current = false
       setFlash(null)
       requestAnimationFrame(() => setFlash(pos))
     }

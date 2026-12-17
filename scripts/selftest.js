@@ -782,6 +782,51 @@ async function main() {
     report.check('снимок окна Б с опоздавшим сообщением не пустой', shotLate.colors > 8, 'цветов ' + shotLate.colors)
 
     // ---------------------------------------------------------------
+    report.step('8а0. Поле ввода растёт с текстом до десяти строк, дальше прокрутка в самом поле')
+    // Высота поля, его текста и сколько ленты осталось под краем, в точках
+    const fieldBox = async (text) => {
+      await a.type('composer-input', text)
+      await sleep(150)
+      return a.eval(`(() => {
+        const el = ${q('composer-input')}
+        const feed = ${q('feed')}
+        return {
+          h: el.getBoundingClientRect().height,
+          sh: el.scrollHeight,
+          ch: el.clientHeight,
+          below: feed.scrollHeight - feed.scrollTop - feed.clientHeight,
+          feedScrolls: feed.scrollHeight > feed.clientHeight
+        }
+      })()`)
+    }
+    const lines = (n) => Array.from({ length: n }, (_, i) => 'строка ' + (i + 1)).join('\n')
+    const fieldEmpty = await fieldBox('')
+    const fieldOne = await fieldBox('одна строка')
+    const fieldTwo = await fieldBox(lines(2))
+    const fieldThree = await fieldBox(lines(3))
+    const lineH = fieldThree.h - fieldTwo.h
+    report.check(
+      'одна строка — поле той же высоты, что пустое; каждая следующая строка добавляет высоту строки',
+      Math.abs(fieldOne.h - fieldEmpty.h) < 1 && lineH >= 14 && lineH <= 32 && Math.abs(fieldTwo.h - fieldOne.h - lineH) < 1.5 && fieldThree.sh <= fieldThree.ch + 1,
+      'пустое ' + fieldEmpty.h + ', 1 — ' + fieldOne.h + ', 2 — ' + fieldTwo.h + ', 3 — ' + fieldThree.h
+    )
+    const fieldTen = await fieldBox(lines(10))
+    const fieldMany = await fieldBox(lines(30))
+    const shotField = await a.shot('2-a-field-long')
+    report.check(
+      'десять строк видны целиком, тридцать — поле не выше десяти строк, остальное прокручивается в нём',
+      Math.abs(fieldTen.h - (fieldTwo.h + 8 * lineH)) < 2 && fieldTen.sh <= fieldTen.ch + 1 && Math.abs(fieldMany.h - fieldTen.h) < 1 && fieldMany.sh > fieldMany.ch + 10 * lineH,
+      '10 строк — ' + fieldTen.h + ', 30 строк — ' + fieldMany.h + ', текст ' + fieldMany.sh
+    )
+    report.check(
+      'лента над выросшим полем осталась внизу, последнее сообщение не ушло под поле',
+      fieldMany.below < 4 && shotField.colors > 8,
+      'под краем ' + fieldMany.below + ' точек, лента ' + (fieldMany.feedScrolls ? 'прокручивается' : 'короче окна')
+    )
+    const fieldCleared = await fieldBox('')
+    report.check('поле очистили — снова в одну строку', Math.abs(fieldCleared.h - fieldEmpty.h) < 1, String(fieldCleared.h))
+
+    // ---------------------------------------------------------------
     report.step('8а. Смайлики: панель у поля ввода, вставка в место курсора, крупный вид')
     const composed = (app) => app.eval(`${q('composer-input')}.value`)
     const emojiItem = (emoji) => `[data-testid="emoji-item"][data-emoji="${emoji}"]`
@@ -1826,6 +1871,22 @@ async function main() {
       )
       await b.shot('2-b-search-jump')
       report.check('поле поиска не очистилось: можно открыть другое найденное', (await b.eval(`${q('chat-search')}.value`)) === 'МАНУЛ')
+
+      // Длинная лента: стоявшая внизу остаётся внизу, когда поле ввода вырастает до десяти строк
+      await b.eval(`(() => { const f = ${q('feed')}; f.scrollTop = f.scrollHeight; return true })()`)
+      await sleep(400)
+      await b.type('composer-input', Array.from({ length: 30 }, (_, i) => 'строка ' + (i + 1)).join('\n'))
+      await sleep(400)
+      const pinned = await b.eval(`(() => {
+        const f = ${q('feed')}
+        return { below: Math.round(f.scrollHeight - f.scrollTop - f.clientHeight), scrolls: f.scrollHeight > f.clientHeight * 2, field: ${q('composer-input')}.getBoundingClientRect().height }
+      })()`)
+      await b.type('composer-input', '')
+      report.check(
+        'длинная лента, стоявшая внизу, осталась внизу, когда поле выросло до десяти строк',
+        pinned.scrolls === true && pinned.below < 4 && pinned.field > 150,
+        'под краем ' + pinned.below + ' точек, поле ' + pinned.field
+      )
 
       // Найденное обновляется само, пока поиск открыт
       await a.send('Второй манул пришёл')
