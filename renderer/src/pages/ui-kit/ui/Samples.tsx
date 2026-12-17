@@ -103,6 +103,7 @@ import {
   FillIcon,
   UndoIcon,
   RedoIcon,
+  QrIcon,
   ColorSwatch,
   ColorPick
 } from '@/shared/ui'
@@ -160,7 +161,8 @@ const ICONS: [string, ReactNode][] = [
   ['EraserIcon', <EraserIcon />],
   ['FillIcon', <FillIcon />],
   ['UndoIcon', <UndoIcon />],
-  ['RedoIcon', <RedoIcon />]
+  ['RedoIcon', <RedoIcon />],
+  ['QrIcon', <QrIcon />]
 ]
 
 // Цвета для образца ColorSwatch: это то, из чего выбирают, а не оформление

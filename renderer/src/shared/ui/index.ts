@@ -93,5 +93,6 @@ export {
   EraserIcon,
   FillIcon,
   UndoIcon,
-  RedoIcon
+  RedoIcon,
+  QrIcon
 } from './icons'

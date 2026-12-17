@@ -1,0 +1,69 @@
+/* Кнопки «QR-код» и «Сканировать QR»: значок и подпись в строку, кнопка не сжимается — рядом с другой кнопкой она переносится целиком */
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* Окно с кодом: код посередине, пояснение под ним */
+.show {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-m);
+}
+
+.hint {
+  max-width: 340px;
+  text-align: center;
+}
+
+/* Окно чтения: камера сверху, ниже пояснение и кнопка */
+.scan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-m);
+  margin: calc(var(--space-s) * -1);
+  padding: var(--space-s);
+  border: 2px dashed transparent;
+  border-radius: var(--radius-m);
+}
+
+/* Картинку держат над окном: рамка подсказывает, что её можно бросить */
+.over {
+  border-color: var(--color-accent);
+}
+
+.view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+  background: var(--color-stage);
+}
+
+.video {
+  width: 100%;
+  height: 100%;
+}
+
+.placeholder {
+  max-width: 320px;
+  padding: var(--space-m);
+  text-align: center;
+}
+
+/* Квадрат посередине кадра: куда навести код */
+.frame {
+  position: absolute;
+  width: 55%;
+  aspect-ratio: 1;
+  border: 3px solid var(--color-on-accent);
+  border-radius: var(--radius-m);
+  box-shadow: 0 0 0 9999px var(--color-scrim);
+  opacity: 0.8;
+}

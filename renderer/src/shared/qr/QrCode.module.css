@@ -1,0 +1,12 @@
+.code {
+  display: block;
+  border-radius: var(--radius-s);
+}
+
+.paper {
+  fill: var(--color-qr-paper);
+}
+
+.ink {
+  fill: var(--color-qr-ink);
+}

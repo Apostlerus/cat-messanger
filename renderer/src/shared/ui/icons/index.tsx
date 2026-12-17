@@ -325,6 +325,16 @@ export const ImageIcon = ({ size }: Props) => (
   </Icon>
 )
 
+// QR-код: три угловых квадрата и точки
+export const QrIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="4" y="4" width="6" height="6" rx="1" />
+    <rect x="14" y="4" width="6" height="6" rx="1" />
+    <rect x="4" y="14" width="6" height="6" rx="1" />
+    <path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 19.5h1M19.5 14v1" />
+  </Icon>
+)
+
 // Две черты: пауза
 export const PauseIcon = ({ size }: Props) => (
   <Icon size={size}>

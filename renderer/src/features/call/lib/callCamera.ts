@@ -1,4 +1,4 @@
-import { closeCamera, listCameras, openCamera, saveCamera, savedCamera, type CameraInfo } from './camera'
+import { closeCamera, listCameras, openCamera, saveCamera, savedCamera, type CameraInfo } from '@/shared/lib'
 
 // Что показать о камере
 export interface CameraView {

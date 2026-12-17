@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { attestDevice } from '@/entities/device'
 import { CopyButton } from '@/shared/clipboard'
 import { useAction } from '@/shared/lib'
+import { ScanQrButton, ShowQrButton } from '@/shared/qr'
 import { Button, Code, ErrorText, Row, Text, TextArea } from '@/shared/ui'
 import s from './AttestDevice.module.css'
 
@@ -43,6 +44,9 @@ export function AttestDevice() {
             placeholder="53 знака"
             onChange={(evt) => setRequest(evt.target.value)}
           />
+          <Row>
+            <ScanQrButton testId="attest-scan" onRead={setRequest} />
+          </Row>
           <Text tone="warning" size="s" className={s.warning} data-testid="attest-warning">
             Вставляйте только запрос, который сами видите на экране своего нового устройства. Запрос, который вам прислали,
             вставлять нельзя: устройство, показавшее запрос, получит все ваши чаты и сможет писать от вашего имени.
@@ -58,6 +62,12 @@ export function AttestDevice() {
           <Code data-testid="attest-response">{response}</Code>
           <Row>
             <CopyButton text={response} label="Скопировать ответ" />
+            <ShowQrButton
+              text={response}
+              title="Ответ на подключение"
+              hint="На новом устройстве: под полем для ответа — «Сканировать QR». Открыть ответ может только устройство, показавшее запрос."
+              testId="attest-response-qr"
+            />
             <Text as="span" tone="muted">
               Открыть ответ может только устройство, показавшее этот запрос.
             </Text>

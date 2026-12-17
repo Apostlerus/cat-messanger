@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { joinChat } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
+import { ScanQrButton } from '@/shared/qr'
 import { Button, Dialog, DialogActions, ErrorText, Field, TextArea } from '@/shared/ui'
+import s from './JoinChatDialog.module.css'
 
 interface Props {
   onClose: () => void
@@ -41,6 +43,9 @@ export function JoinChatDialog({ onClose, onJoined }: Props) {
             onChange={(evt) => setInvite(evt.target.value)}
           />
         </Field>
+        <div className={s.scan}>
+          <ScanQrButton testId="join-scan" onRead={setInvite} />
+        </div>
         {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
         <DialogActions>
           <Button type="submit" data-testid="join-submit" disabled={busy || invite.trim() === ''}>

@@ -602,6 +602,59 @@ class Instance {
     return { file, ...info }
   }
 
+  // QR-код, который окно показывает по кнопке, — картинкой PNG 480×480 и строкой, что в нём.
+  // Цвета у кода в окне — из темы (CSS), а у картинки их нет: на время снимка они прописаны прямо в SVG
+  async qrImage(button) {
+    await this.click(button)
+    await this.waitFor(`!!${q('qr-code')}`, 'QR-код')
+    const shown = await this.eval(`(async () => {
+      const code = ${q('qr-code')}
+      const svg = code.cloneNode(true)
+      svg.setAttribute('width', '400')
+      svg.setAttribute('height', '400')
+      svg.querySelector('rect').setAttribute('fill', '#ffffff')
+      svg.querySelector('path').setAttribute('fill', '#000000')
+      const img = new Image()
+      img.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(svg))
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = 480
+      canvas.height = 480
+      const g = canvas.getContext('2d')
+      g.fillStyle = '#ffffff'
+      g.fillRect(0, 0, 480, 480)
+      g.drawImage(img, 40, 40)
+      return { text: code.dataset.text, modules: Number(code.dataset.modules), png: canvas.toDataURL('image/png') }
+    })()`)
+    await this.click('qr-show-done')
+    await this.waitFor(`!${q('qr-show')}`, 'окно QR-кода закрыто')
+    return shown
+  }
+
+  // Картинку — в окно «Сканировать QR»: файлом (how = 'file') или вставкой из буфера ('paste').
+  // Возвращает, закрылось ли окно (код прочитан)
+  async scanImage(button, png, how = 'file') {
+    await this.click(button)
+    await this.waitFor(`!!${q('qr-scan')}`, 'окно «Сканировать QR»')
+    await this.eval(`(() => {
+      const png = ${JSON.stringify(png)}
+      const bytes = Uint8Array.from(atob(png.split(',')[1]), (c) => c.charCodeAt(0))
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([bytes], 'qr.png', { type: 'image/png' }))
+      if (${JSON.stringify(how)} === 'paste') {
+        document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true }))
+      } else {
+        const input = ${q('qr-file')}
+        input.files = transfer.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+    })()`)
+    return this.waitFor(`!${q('qr-scan')}`, 'код прочитан', 10000).then(
+      () => true,
+      () => false
+    )
+  }
+
   async quit() {
     if (this.child.exitCode !== null) return
     this.command({ cmd: 'quit' }).catch(() => {})
@@ -714,15 +767,34 @@ async function main() {
     await b.click('new-chat-submit')
     const invite = await b.text('invite-text')
     report.check('окно Б показало приглашение из 104 знаков', invite.length === 104)
+    // QR-код приглашения (с 0.19.0): окно поверх окна, Esc закрывает только верхнее
+    await b.click('invite-qr')
+    await b.waitFor(`!!${q('qr-code')}`, 'QR-код приглашения')
+    await b.shot('1-b-invite-qr')
+    await b.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    const qrEscaped = await b.waitFor(`!${q('qr-show')}`, 'окно QR закрыто', 5000).catch(() => false)
+    report.check('Esc закрывает только окно с QR-кодом, окно «Новый чат» с приглашением остаётся', qrEscaped === true && (await b.has('invite-text')))
+    const inviteQr = await b.qrImage('invite-qr')
+    report.check(
+      'у приглашения кнопка «QR-код»: в коде то же приглашение, буквенно-цифровым режимом — 37 клеток, а не 41 байтами',
+      inviteQr.text === invite && inviteQr.modules === 37,
+      inviteQr.modules + ' клеток'
+    )
     await b.click('dialog-close')
     const stateB = await b.waitFor(`(${q('chat-state')} || { dataset: {} }).dataset.state`, 'состояние чата у Б')
     report.check('чат у Б открыт, писать можно сразу', stateB === 'ready')
     report.check('пока А не вошёл, Б видит приглашение в чате', (await b.text('chat-invite')) === invite)
+    const bannerQr = await b.qrImage('chat-invite-qr')
+    report.check('у приглашения в чате тоже есть «QR-код» с тем же приглашением', bannerQr.text === invite)
 
     // ---------------------------------------------------------------
     report.step('5. А вставляет приглашение и входит в чат')
     await a.menu('join-button')
-    await a.type('join-invite', invite)
+    // Приглашение А берёт с QR-кода картинкой (с 0.19.0). Не прочиталось — вставляет текстом, чтобы проверка шла дальше
+    const inviteScanned = await a.scanImage('join-scan', inviteQr.png)
+    const inviteRead = await a.eval(`${q('join-invite')}.value`)
+    report.check('«Сканировать QR» с картинкой кода ставит приглашение в поле, окно сканирования закрывается', inviteScanned && inviteRead === invite, inviteRead.slice(0, 16))
+    if (inviteRead !== invite) await a.type('join-invite', invite)
     await a.click('join-submit')
     const joined = await a
       .waitFor(`(${q('chat-state')} || { dataset: {} }).dataset.state === 'ready'`, 'вход А в чат', 60000)
@@ -1743,6 +1815,94 @@ async function main() {
       overDraftB !== null && overDraftB.width === 800 && overDraftB.height === 600 && backAtA !== null && backAtA.size === '800x600' && backAtA.points.join('|') === [INK, '30,136,229', '255,179,0'].join('|'),
       JSON.stringify(overDraftB) + ' ' + JSON.stringify(backAtA)
     )
+
+    // ---------------------------------------------------------------
+    report.step('8б3. QR-код: свой адрес, чтение файлом, вставкой из буфера и камерой')
+    await a.openMenu()
+    await a.click('my-address-qr')
+    await a.waitFor(`!!${q('qr-code')}`, 'QR-код адреса')
+    await a.shot('2-a-qr-address')
+    await a.click('qr-show-done')
+    const addressQr = await a.qrImage('my-address-qr')
+    await a.closeMenu()
+    report.check('у «Моего адреса» в меню кнопка «QR-код»: в коде адрес, 29 клеток', addressQr.text === profileA.address && addressQr.modules === 29, addressQr.modules + ' клеток')
+    // Какие камеры включало окно Б: все должны погаснуть, как только код прочитан или окно закрыли
+    await b.eval(`(() => {
+      window.qrSaved = navigator.mediaDevices.getUserMedia
+      const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+      window.qrCams = []
+      navigator.mediaDevices.getUserMedia = async (want) => {
+        const stream = await real(want)
+        if (want.video) window.qrCams.push(stream)
+        return stream
+      }
+    })()`)
+    const camsOff = `window.qrCams.length > 0 && window.qrCams.every((s) => s.getTracks().every((t) => t.readyState === 'ended'))`
+    await b.menu('new-chat-button')
+    const byFile = await b.scanImage('new-chat-scan', addressQr.png)
+    const fileRead = await b.eval(`${q('new-chat-address')}.value`)
+    const fileCamOff = await b.waitFor(camsOff, 'камера погасла', 5000).catch(() => false)
+    report.check('«Сканировать QR» включает камеру; файл с кодом ставит адрес в поле, окно закрывается, камера гаснет', byFile && fileRead === profileA.address && fileCamOff === true, fileRead.slice(0, 12))
+    await b.type('new-chat-address', '')
+    const noCodePng = await b.eval(`(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 200
+      canvas.height = 200
+      const g = canvas.getContext('2d')
+      g.fillStyle = '#e53935'
+      g.fillRect(0, 0, 200, 200)
+      return canvas.toDataURL('image/png')
+    })()`)
+    const noCodeClosed = await b.scanImage('new-chat-scan', noCodePng)
+    const noCode = await b.waitFor(`(${q('qr-error')} || {}).textContent`, 'ответ «кода нет»', 10000).catch(() => '')
+    await b.shot('2-b-qr-scan')
+    await a.openMenu()
+    await a.shot('2-a-menu-qr')
+    await a.closeMenu()
+    report.check('картинка без кода: окно остаётся открытым и объясняет, что кода не нашлось', !noCodeClosed && /не нашлось QR-кода/.test(noCode), noCode)
+    await b.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    const scanEscaped = await b.waitFor(`!${q('qr-scan')}`, 'окно сканирования закрыто', 5000).catch(() => false)
+    const escCamOff = await b.waitFor(camsOff, 'камера погасла', 5000).catch(() => false)
+    report.check('Esc закрывает только окно сканирования, «Новый чат» остаётся; камера гаснет', scanEscaped === true && (await b.has('new-chat-address')) && escCamOff === true)
+    const byPaste = await b.scanImage('new-chat-scan', addressQr.png, 'paste')
+    const pasteRead = await b.eval(`${q('new-chat-address')}.value`)
+    report.check('снимок экрана с кодом из буфера (Ctrl+V) тоже читается', byPaste && pasteRead === profileA.address, pasteRead.slice(0, 12))
+    await b.click('dialog-close')
+    await b.waitFor(`!${q('dialog')}`, '«Новый чат» закрыт')
+    // Камера, перед которой держат QR-код: подставная, рисует код адреса на сером фоне
+    await b.eval(`(async () => {
+      const img = new Image()
+      img.src = ${JSON.stringify(addressQr.png)}
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = 640
+      canvas.height = 480
+      const g = canvas.getContext('2d')
+      const draw = () => {
+        g.fillStyle = '#808080'
+        g.fillRect(0, 0, 640, 480)
+        g.drawImage(img, 180, 100, 280, 280)
+      }
+      draw()
+      window.qrDraw = setInterval(draw, 100)
+      window.qrCams = []
+      navigator.mediaDevices.getUserMedia = async (want) => {
+        const stream = canvas.captureStream(10)
+        window.qrCams.push(stream)
+        return stream
+      }
+    })()`)
+    await b.menu('join-button')
+    await b.click('join-scan')
+    const byCamera = await b.waitFor(`(() => { const v = (${q('join-invite')} || {}).value; return !${q('qr-scan')} && v })()`, 'код с камеры', 20000).catch(() => '')
+    const cameraOff = await b.waitFor(camsOff, 'камера погасла', 5000).catch(() => false)
+    report.check('камерой: код в кадре читается сам, строка встаёт в поле, окно закрывается, камера гаснет', byCamera === profileA.address && cameraOff === true, String(byCamera).slice(0, 12))
+    await b.click('dialog-close')
+    await b.waitFor(`!${q('dialog')}`, '«Войти по приглашению» закрыто')
+    await b.eval(`(() => {
+      clearInterval(window.qrDraw)
+      navigator.mediaDevices.getUserMedia = window.qrSaved
+    })()`)
 
     await stop(a)
     await stop(b)
@@ -3664,7 +3824,13 @@ async function main() {
     await a1.click('attest-submit')
     const notRequest = await a1.text('attest-error').catch(() => '')
     report.check('адрес вместо запроса первое устройство не принимает', notRequest.length > 0, notRequest)
-    await a1.type('attest-request', request)
+    // Запрос первое устройство берёт с QR-кода нового (с 0.19.0). Не прочиталось — вставляет текстом
+    const requestQr = await a2.qrImage('pair-request-qr')
+    await a1.type('attest-request', '')
+    const requestScanned = await a1.scanImage('attest-scan', requestQr.png)
+    const requestRead = await a1.eval(`${q('attest-request')}.value`)
+    report.check('QR-код запроса нового устройства читается на первом: запрос встаёт в поле', requestQr.text === request && requestScanned && requestRead === request, requestRead)
+    if (requestRead !== request) await a1.type('attest-request', request)
     await a1.click('attest-submit')
     const response = await a1.text('attest-response')
     report.check('первое устройство выдало ответ', response.length > 500, response.length + ' знаков')
@@ -3675,7 +3841,17 @@ async function main() {
     const wrong = await a2.text('setup-error').catch(() => '')
     report.check('на неверный ответ окно отвечает ошибкой и ждёт дальше', wrong.length > 0 && !fs.existsSync(dataOf('a2', 'identity.secret')), wrong)
 
-    await a2.type('pair-response', response)
+    // Ответ — самая длинная строка Kot, около 560 знаков: QR-код у него самый плотный
+    const responseQr = await a1.qrImage('attest-response-qr')
+    await a2.type('pair-response', '')
+    const responseScanned = await a2.scanImage('pair-scan', responseQr.png)
+    const responseRead = await a2.eval(`${q('pair-response')}.value`)
+    report.check(
+      'QR-код ответа (около 560 знаков) читается на новом устройстве: ответ встаёт в поле',
+      responseQr.text === response && responseScanned && responseRead === response,
+      responseQr.modules + ' клеток, прочитано ' + responseRead.length + ' знаков'
+    )
+    if (responseRead !== response) await a2.type('pair-response', response)
     const shotPairing = await a2.shot('3-a2-pairing')
     report.check('снимок экрана подключения не пустой', shotPairing.colors > 8, 'цветов ' + shotPairing.colors)
     // Первое устройство закрывают сразу после выдачи ответа: при проверке руками так чаще всего и бывает

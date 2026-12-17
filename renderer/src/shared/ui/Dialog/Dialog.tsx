@@ -1,7 +1,8 @@
-import { useEffect, type HTMLAttributes, type ReactNode } from 'react'
+import { type HTMLAttributes, type ReactNode } from 'react'
 import { CloseIcon } from '../icons'
 import { IconButton } from '../IconButton/IconButton'
 import { cx } from '../lib/cx'
+import { useEscape } from '../lib/layers'
 import s from './Dialog.module.css'
 
 interface DialogProps {
@@ -13,15 +14,10 @@ interface DialogProps {
   closeLabel?: string
 }
 
-// Окно поверх приложения. Закрывается крестиком, нажатием мимо него и клавишей Esc
+// Окно поверх приложения. Закрывается крестиком, нажатием мимо него и клавишей Esc.
+// Окно можно открыть поверх другого окна: Esc закрывает только верхнее
 export function Dialog({ title, onClose, children, size = 'm', closeLabel = 'Закрыть' }: DialogProps) {
-  useEffect(() => {
-    const onKey = (evt: KeyboardEvent) => {
-      if (evt.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+  useEscape(onClose)
 
   return (
     <div className={s.overlay} onMouseDown={(evt) => evt.target === evt.currentTarget && onClose()}>

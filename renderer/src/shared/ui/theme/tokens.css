@@ -60,6 +60,9 @@
   /* Подсказка поверх чата, пока над ним держат файл; ready — когда файл можно бросить */
   --color-overlay-drop: rgb(255 255 255 / 86%);
   --color-overlay-drop-ready: rgb(236 245 253 / 90%);
+  /* QR-код в любой теме чёрный на белом: так его читает любая камера */
+  --color-qr-ink: #000000;
+  --color-qr-paper: #ffffff;
 
   --color-scroll: rgb(0 0 0 / 20%);
   --color-shadow: rgb(16 35 47 / 16%);

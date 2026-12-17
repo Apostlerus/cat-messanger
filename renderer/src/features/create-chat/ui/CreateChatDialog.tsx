@@ -2,7 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { createChat, renameContact } from '@/entities/chat'
 import { CopyButton } from '@/shared/clipboard'
 import { useAction } from '@/shared/lib'
+import { ScanQrButton, ShowQrButton } from '@/shared/qr'
 import { Button, Code, Dialog, DialogActions, ErrorText, Field, Input, Text, TextArea } from '@/shared/ui'
+import s from './CreateChatDialog.module.css'
 
 interface Props {
   onClose: () => void
@@ -51,6 +53,9 @@ export function CreateChatDialog({ onClose, onCreated }: Props) {
               onChange={(evt) => setAddress(evt.target.value)}
             />
           </Field>
+          <div className={s.scan}>
+            <ScanQrButton testId="new-chat-scan" onRead={setAddress} />
+          </div>
           <Field label="Как его подписать" htmlFor="new-chat-name">
             <Input
               block
@@ -79,6 +84,7 @@ export function CreateChatDialog({ onClose, onCreated }: Props) {
           </Text>
           <DialogActions>
             <CopyButton text={invite} label="Скопировать приглашение" />
+            <ShowQrButton text={invite} title="Приглашение в чат" hint={'На другом компьютере: «Войти по приглашению» → «Сканировать QR». Приглашение — секрет чата: показывайте код только тому, кого приглашаете.'} testId="invite-qr" />
             <Button onClick={onClose}>Готово</Button>
           </DialogActions>
         </div>

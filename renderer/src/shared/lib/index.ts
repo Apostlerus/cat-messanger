@@ -2,5 +2,6 @@
 // как выполнить действие с отказом
 export { dayKey, formatDay, formatDevices, formatDuration, formatPeople, formatSeen, formatSize, formatSpan, formatTime, formatWhen, formatWritten, shortAddress } from './format'
 export { emojiOnly } from './emoji'
+export { closeCamera, listCameras, openCamera, saveCamera, savedCamera, type CameraInfo } from './camera'
 export { cleanName, closeMicrophone, listMicrophones, openMicrophone, saveMicrophone, savedMicrophone, SYSTEM, type MicrophoneInfo } from './microphone'
 export { useAction, type RunAction } from './useAction'

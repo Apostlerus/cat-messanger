@@ -3,7 +3,8 @@ import { AvatarButton, PresenceButton } from '@/features/edit-profile'
 import { ThemeMenuItem } from '@/features/switch-theme'
 import { ViewerCard, type Profile } from '@/entities/viewer'
 import { CopyButton } from '@/shared/clipboard'
-import { Code, Drawer, GroupIcon, InviteIcon, Label, MenuItem, MenuMark, NewChatIcon, PhoneIcon, SettingsIcon, Text, type ThemeChoice } from '@/shared/ui'
+import { ShowQrButton } from '@/shared/qr'
+import { Code, Drawer, GroupIcon, InviteIcon, Label, MenuItem, MenuMark, NewChatIcon, PhoneIcon, Row, SettingsIcon, Text, type ThemeChoice } from '@/shared/ui'
 import s from './MainMenu.module.css'
 
 interface Props {
@@ -62,7 +63,17 @@ export function MainMenu({
       <div className={s.address}>
         <Label>Мой адрес</Label>
         <Code data-testid="my-address">{profile === null ? '…' : profile.address}</Code>
-        {profile !== null && <CopyButton text={profile.address} label="Скопировать адрес" testId="my-address-copy" />}
+        {profile !== null && (
+          <Row>
+            <CopyButton text={profile.address} label="Скопировать" testId="my-address-copy" />
+            <ShowQrButton
+              text={profile.address}
+              title="Мой адрес"
+              hint="На другом компьютере: «Новый чат» → «Сканировать QR». Адрес не секрет: по нему вам только напишут."
+              testId="my-address-qr"
+            />
+          </Row>
+        )}
         <Text tone="muted" className={s.hint}>
           Чтобы вам написали, передайте адрес собеседнику.
         </Text>

@@ -1,4 +1,4 @@
-import { cleanName } from '@/shared/lib'
+import { cleanName } from './microphone'
 
 // Камера, которую можно выбрать
 export interface CameraInfo {

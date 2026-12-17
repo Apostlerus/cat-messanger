@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { cancelPairing, finishPairing, type SetupState } from '@/entities/identity'
 import { CopyButton } from '@/shared/clipboard'
 import { type RunAction } from '@/shared/lib'
+import { ScanQrButton, ShowQrButton } from '@/shared/qr'
 import { Button, Code, Row, Text, TextArea } from '@/shared/ui'
 import s from './PairingForm.module.css'
 
@@ -31,6 +32,12 @@ export function PairingForm({ request, busy, run, onState }: Props) {
       <Code data-testid="pair-request">{request}</Code>
       <Row>
         <CopyButton text={request} label="Скопировать запрос" />
+        <ShowQrButton
+          text={request}
+          title="Запрос на подключение"
+          hint="На устройстве, где Kot уже работает: «Настройки» → «Мои устройства» → «Подключить ещё одно устройство» → «Сканировать QR»."
+          testId="pair-request-qr"
+        />
         <Text as="span" tone="muted" className={s.hint}>
           Запрос не секрет: в нём только открытый ключ этого устройства.
         </Text>
@@ -47,6 +54,9 @@ export function PairingForm({ request, busy, run, onState }: Props) {
         placeholder="Длинная строка, около 560 знаков"
         onChange={(evt) => setResponse(evt.target.value)}
       />
+      <Row>
+        <ScanQrButton testId="pair-scan" onRead={setResponse} />
+      </Row>
       <Text tone="muted" className={s.hint}>
         Оба устройства должны побыть в сети одновременно, пока это устройство получает чаты и входит в них. Потом оно
         работает само.

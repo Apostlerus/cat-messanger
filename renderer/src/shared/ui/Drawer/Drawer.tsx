@@ -1,5 +1,6 @@
-import { useEffect, type ComponentProps, type HTMLAttributes, type ReactNode } from 'react'
+import { type ComponentProps, type HTMLAttributes, type ReactNode } from 'react'
 import { cx } from '../lib/cx'
+import { useEscape } from '../lib/layers'
 import s from './Drawer.module.css'
 
 interface DrawerProps extends HTMLAttributes<HTMLDivElement> {
@@ -12,13 +13,7 @@ interface DrawerProps extends HTMLAttributes<HTMLDivElement> {
 // Панель, выезжающая слева поверх окна. Закрывается нажатием мимо неё и клавишей Esc.
 // Остальные свойства (например, data-testid) уходят на подложку
 export function Drawer({ label, onClose, children, className, ...rest }: DrawerProps) {
-  useEffect(() => {
-    const onKey = (evt: KeyboardEvent) => {
-      if (evt.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+  useEscape(onClose)
 
   return (
     <div className={cx(s.overlay, className)} onMouseDown={(evt) => evt.target === evt.currentTarget && onClose()} {...rest}>
