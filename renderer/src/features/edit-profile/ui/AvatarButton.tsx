@@ -8,12 +8,18 @@ import s from './AvatarButton.module.css'
 interface Props {
   profile: Profile
   size: number
-  // Выбран файл картинки: дальше его обрезают кругом в отдельном окне
+  // Выбран файл картинки: дальше его обрезают кругом
   onFile: (file: File) => void
+  // Показать на кружке точку состояния: в меню она есть, в настройках состояние выбирают рядом
+  presence?: boolean
+  disabled?: boolean
+  // Имена для проверок: кружок и скрытое поле выбора файла
+  testId?: string
+  fileTestId?: string
 }
 
 // Свой кружок, по которому можно щёлкнуть, чтобы сменить аватарку. При наведении на нём появляется фотоаппарат
-export function AvatarButton({ profile, size, onFile }: Props) {
+export function AvatarButton({ profile, size, onFile, presence = true, disabled = false, testId = 'menu-avatar', fileTestId = 'menu-avatar-file' }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const photo = usePhoto(profile.avatar)
   return (
@@ -24,10 +30,11 @@ export function AvatarButton({ profile, size, onFile }: Props) {
         style={{ width: size, height: size }}
         title="Сменить аватарку"
         aria-label="Сменить аватарку"
-        data-testid="menu-avatar"
+        data-testid={testId}
+        disabled={disabled}
         onClick={() => input.current?.click()}
       >
-        <Avatar seed={profile.address} name={profile.name} size={size} photo={photo} state={profile.state} />
+        <Avatar seed={profile.address} name={profile.name} size={size} photo={photo} state={presence ? profile.state : undefined} />
         <span className={s.hover}>
           <CameraIcon size={Math.round(size * 0.4)} />
         </span>
@@ -37,7 +44,7 @@ export function AvatarButton({ profile, size, onFile }: Props) {
         type="file"
         accept={ACCEPT}
         hidden
-        data-testid="menu-avatar-file"
+        data-testid={fileTestId}
         onChange={(evt) => {
           const file = evt.target.files?.[0]
           evt.target.value = ''

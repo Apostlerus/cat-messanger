@@ -38,12 +38,18 @@
   margin: 0 auto;
 }
 
-/* «Аськин» смайлик на плитке: как картинка Fluent, чуть выше строки */
+/* «Аськин» смайлик на плитке: пиксельный, своим размером, точка в точку */
 .icq {
   display: block;
-  width: 28px;
-  height: 28px;
+  max-width: 100%;
   margin: 0 auto;
+}
+
+.icqTab {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 3px auto;
 }
 
 /* Четыре в ряд: на плитке должно быть видно, что манул делает */

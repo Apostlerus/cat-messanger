@@ -303,13 +303,33 @@ class Instance {
     throw new Error(this.name + ': не дождались — ' + what + ' (' + JSON.stringify(last) + ')')
   }
 
-  // Вводит текст в поле так, чтобы React это заметил: через родной сеттер и событие input
+  // Вводит текст в поле так, чтобы React это заметил: через родной сеттер и событие input.
+  // Поле сообщения (с 0.20.1) — редактируемый блок со смайликами-картинками: в него текст вставляется,
+  // как вставил бы человек из буфера обмена, вместо всего, что там было. Пустая строка — стереть всё.
+  // Пока такое поле недоступно (чат ещё не готов), текст оно не принимает: сначала ждём, когда откроется
   async type(testId, text) {
     await this.waitFor(`!!${q(testId)}`, 'поле ' + testId)
+    const rich = await this.eval(`!(${q(testId)} instanceof HTMLInputElement || ${q(testId)} instanceof HTMLTextAreaElement)`)
+    if (rich) await this.waitFor(`${q(testId)}.isContentEditable`, 'поле ' + testId + ' открыто для ввода')
     await this.eval(`(() => {
       const el = ${q(testId)}
+      const text = ${JSON.stringify(text)}
+      if (el.isContentEditable) {
+        el.focus()
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        getSelection().removeAllRanges()
+        getSelection().addRange(range)
+        if (text === '') document.execCommand('delete')
+        else {
+          const transfer = new DataTransfer()
+          transfer.setData('text/plain', text)
+          el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+        }
+        return
+      }
       const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(text)})
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text)
       el.dispatchEvent(new Event('input', { bubbles: true }))
     })()`)
   }
@@ -925,7 +945,19 @@ async function main() {
 
     // ---------------------------------------------------------------
     report.step('8а. Смайлики: панель у поля ввода, вставка в место курсора, крупный вид')
-    const composed = (app) => app.eval(`${q('composer-input')}.value`)
+    const composed = (app) => app.eval(`${q('composer-input')}.dataset.value`)
+    // Где курсор в значении поля: текст до него, картинка считается своим кодом
+    const caretIn = (app) =>
+      app.eval(`(() => {
+        const el = ${q('composer-input')}
+        const pick = getSelection()
+        const range = document.createRange()
+        range.setStart(el, 0)
+        range.setEnd(pick.focusNode, pick.focusOffset)
+        const box = document.createElement('div')
+        box.append(range.cloneContents())
+        return [...box.childNodes].map((node) => (node.nodeType === 3 ? node.data : (node.dataset && node.dataset.code) || '')).join('').length
+      })()`)
     const emojiItem = (emoji) => `[data-testid="emoji-item"][data-emoji="${emoji}"]`
     const emojiTab = (group) => `[data-testid="emoji-tab"][data-group="${group}"]`
     const panelOpen = (app) => app.has('emoji-panel')
@@ -951,10 +983,16 @@ async function main() {
     await a.type('composer-input', 'Договорились')
     await a.clickSel(emojiItem('😀'))
     report.check('смайлик встал в конец набранного, панель осталась открытой', (await composed(a)) === 'Договорились😀' && (await panelOpen(a)), await composed(a))
-    await a.eval(`${q('composer-input')}.setSelectionRange(0, 0)`)
+    await a.eval(`(() => {
+      const el = ${q('composer-input')}
+      const range = document.createRange()
+      range.setStart(el, 0)
+      getSelection().removeAllRanges()
+      getSelection().addRange(range)
+    })()`)
     await a.clickSel(emojiTab('people'))
     await a.clickSel(emojiItem('👍'))
-    const caretAt = await a.eval(`${q('composer-input')}.selectionStart`)
+    const caretAt = await caretIn(a)
     report.check(
       'смайлик из другого раздела встал туда, где стоял курсор, курсор теперь сразу за ним',
       (await composed(a)) === '👍Договорились😀' && caretAt === '👍'.length,
@@ -1064,17 +1102,46 @@ async function main() {
     })()`)
     report.check('в списке чатов у Б последнее сообщение тоже со смайликами-картинками', previewPic === true)
 
-    // «Аськины»: вкладка панели вставляет код, отделяя его пробелами
+    // «Аськины» (с 0.20.1 — пиксельные): вкладка панели ставит смайлик в поле сразу картинкой, отделяя пробелами;
+    // в значении поля и в сообщении — код
+    const fieldState = (app) =>
+      app.eval(`({ value: ${q('composer-input')}.dataset.value, pics: [...${q('composer-input')}.querySelectorAll('img')].map((img) => img.dataset.code) })`)
     await a.clickSel(emojiTab('icq'))
     const icqTiles = await a.eval(`[...document.querySelectorAll('[data-testid="emoji-item"]')].map((el) => el.dataset.emoji)`)
     await a.shot('2-a-emoji-icq')
     await a.type('composer-input', 'Привет')
     await a.clickSel(emojiItem(':)'))
+    const pickedIcq = await fieldState(a)
     report.check(
-      'во вкладке «Как в аське» 24 смайлика; выбранный встаёт кодом «:)» через пробел от слова',
-      icqTiles.length === 24 && icqTiles[0] === ':)' && (await composed(a)) === 'Привет :) ',
-      (await composed(a)) + ' / ' + icqTiles.length
+      'во вкладке «Как в аське» 33 пиксельных смайлика; выбранный встаёт в поле картинкой через пробел, в значении — «:)»',
+      icqTiles.length === 33 && icqTiles[0] === ':)' && icqTiles.includes('*WALL*') && pickedIcq.value === 'Привет :) ' && pickedIcq.pics.join() === ':)',
+      JSON.stringify(pickedIcq) + ' / ' + icqTiles.length
     )
+    // Набор по буквам: «:D» в поле сразу картинка. Ctrl+Z возвращает его текстом, и картинкой он уже не станет
+    await a.type('composer-input', '')
+    await a.eval(`(async () => {
+      ${q('composer-input')}.focus()
+      for (const ch of 'Ура :D') {
+        document.execCommand('insertText', false, ch)
+        await new Promise((done) => setTimeout(done, 15))
+      }
+    })()`)
+    await sleep(150)
+    const typedInField = await fieldState(a)
+    await a.shot('2-a-field-icq')
+    await a.eval(`document.execCommand('undo')`)
+    await sleep(150)
+    const undoneInField = await fieldState(a)
+    await a.eval(`document.execCommand('insertText', false, '!')`)
+    await sleep(150)
+    const afterUndo = await fieldState(a)
+    report.check(
+      'набранное «:D» в поле сразу картинка; Ctrl+Z возвращает «:D» текстом, курсор за ним, и дальше он текстом и остаётся',
+      typedInField.value === 'Ура :D' && typedInField.pics.join() === ':D' && undoneInField.value === 'Ура :D' && undoneInField.pics.length === 0 &&
+        afterUndo.value === 'Ура :D!' && afterUndo.pics.length === 0,
+      JSON.stringify([typedInField, undoneInField, afterUndo])
+    )
+    await a.type('composer-input', 'Привет :) ')
     await a.click('composer-send')
     await b.waitMessage('Привет :)')
     const icqPic = await pictured(b, 'Привет :)')
@@ -1083,14 +1150,28 @@ async function main() {
       icqPic !== null && icqPic.emojis.join(' ') === ':)' && icqPic.kinds.join(' ') === 'svg' && icqPic.loaded,
       JSON.stringify(icqPic)
     )
-    const TYPED = 'Ок :D и ;-) *drink* но http://kot.example и 10:30 — текст'
+    const TYPED = 'Ок :D и ;-) *drink* *wall* но http://kot.example и 10:30 — текст'
     await b.send(TYPED)
     await a.waitMessage(TYPED)
     const typedPic = await pictured(a, TYPED)
     report.check(
       'набранные руками коды тоже становятся смайликами, а «http://» и «10:30» остаются текстом',
-      typedPic !== null && typedPic.emojis.join(' ') === ':D ;-) *drink*' && typedPic.loaded,
+      typedPic !== null && typedPic.emojis.join(' ') === ':D ;-) *drink* *wall*' && typedPic.loaded,
       typedPic ? typedPic.emojis.join(' ') : ''
+    )
+    // Пиксельный смайлик двигается: кадры сменяют друг друга внутри SVG, и он ровно 20 точек в высоту при обычном шрифте
+    const wallPic = await a.eval(`(async () => {
+      const span = [...document.querySelectorAll('[data-testid="message-text"] [data-testid="emoji"]')].find((el) => el.dataset.emoji === '*wall*')
+      if (!span) return null
+      const url = (/url\\("?([^")]+)"?\\)/.exec(span.style.backgroundImage) || [])[1]
+      const svg = await fetch(url).then((r) => r.text())
+      const box = span.getBoundingClientRect()
+      return { frames: (svg.match(/<animate /g) || []).length, width: Math.round(box.width), height: Math.round(box.height) }
+    })()`)
+    report.check(
+      '«*WALL*» — пиксельный, бьётся головой о стену (шесть кадров), 30×20 точек',
+      wallPic !== null && wallPic.frames === 6 && wallPic.width === 30 && wallPic.height === 20,
+      JSON.stringify(wallPic)
     )
     await b.send(':) :(')
     await a.waitMessage(':) :(')
@@ -1131,7 +1212,7 @@ async function main() {
     )
     report.check(
       'панель закрылась, а набранный текст остался в поле',
-      (await panelClosed(a)) === true && (await a.eval(`${q('composer-input')}.value`)) === 'недописанное' && (await a.waitSticker('hello')) !== null
+      (await panelClosed(a)) === true && (await composed(a)) === 'недописанное' && (await a.waitSticker('hello')) !== null
     )
     const wire = await b.eval(`window.bridge.request('feed.read', { id: ${q('chat')}.dataset.chatId, limit: 1, before: null }).then((r) => r.result.entries[0])`)
     const previewSticker = await b.waitFor(`(${sel(ACTIVE_PREVIEW)} || {}).textContent === ${JSON.stringify(STICKER + 'Привет')}`, 'стикер в списке чатов', 10000).catch(() => false)
@@ -2186,14 +2267,18 @@ async function main() {
       ${q('composer-send')}.click()
       setTimeout(() => {
         const el = ${q('composer-input')}
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, 'непрочитанное два')
-        el.dispatchEvent(new Event('input', { bubbles: true }))
+        el.focus()
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        getSelection().removeAllRanges()
+        getSelection().addRange(range)
+        document.execCommand('insertText', false, 'непрочитанное два')
       }, 0)
       return true
     })()`)
     await a.waitMessage('непрочитанное раз')
     await sleep(400)
-    const keptTyped = await a.eval(`${q('composer-input')}.value`)
+    const keptTyped = await a.eval(`${q('composer-input')}.dataset.value`)
     report.check('текст, набранный, пока уходит предыдущее сообщение, остался в поле', keptTyped === 'непрочитанное два', '«' + keptTyped + '»')
     await a.click('composer-send')
     // Отправка не удалась: поле очищено заранее, поэтому набранное должно в него вернуться
@@ -2203,7 +2288,7 @@ async function main() {
     const refusedLong = await a
       .waitFor(`/длиннее/.test((${q('chat-error')} || {}).textContent || '') && ${q('chat-error')}.textContent`, 'отказ длинному сообщению', 10000)
       .catch(() => '')
-    const keptLong = await a.eval(`${q('composer-input')}.value.length`)
+    const keptLong = await a.eval(`${q('composer-input')}.dataset.value.length`)
     report.check(
       'слишком длинное сообщение не уходит, окно объясняет почему, набранное остаётся в поле',
       /длиннее 16384/.test(refusedLong) && keptLong === 16385,
@@ -2326,7 +2411,7 @@ async function main() {
       const ownMenu = await menuHas(a)
       report.check('в меню своего сообщения есть «Изменить»', ownMenu.edit)
       await a.click('menu-edit')
-      const editField = await a.eval(`${q('composer-input')}.value`)
+      const editField = await a.eval(`${q('composer-input')}.dataset.value`)
       const editBar = await a.eval(`(${q('compose-target')} || { dataset: {} }).dataset.kind`)
       report.check('«Изменить» ставит текст сообщения в поле', editField === 'Ответ А' && editBar === 'edit', editField + ' / ' + editBar)
       await a.shot('2-a-edit-bar')
@@ -2337,7 +2422,7 @@ async function main() {
         'исправленное видят оба, с пометкой «изменено» и прежней цитатой',
         editedB !== null && editedB.edited && editedA !== null && editedA.edited && /Вопрос от Б/.test(editedB.quote || '') && (await b.waitMessage('Ответ А', {}, 1000)) === null
       )
-      const restored = await a.waitFor(`${q('composer-input')}.value`, 'поле после правки')
+      const restored = await a.waitFor(`${q('composer-input')}.dataset.value`, 'поле после правки')
       report.check('после правки в поле вернулось набранное до неё', restored === 'черновик', restored)
       const previewOf = `(document.querySelector('${chatItem(profileA.address)} [data-testid="chat-preview"]') || {}).textContent`
       await b.waitFor(`/поправлено/.test(${previewOf})`, 'исправленное в списке чатов', 10000).catch(() => false)
@@ -2348,12 +2433,12 @@ async function main() {
       await a.type('composer-input', '')
       await a.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))`)
       await sleep(200)
-      const upField = await a.eval(`${q('composer-input')}.value`)
+      const upField = await a.eval(`${q('composer-input')}.dataset.value`)
       await a.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
       await sleep(200)
       report.check(
         'стрелка вверх в пустом поле берёт на правку своё последнее сообщение, Esc отменяет',
-        upField === 'Ответ А, поправлено' && !(await a.has('compose-target')) && (await a.eval(`${q('composer-input')}.value`)) === '',
+        upField === 'Ответ А, поправлено' && !(await a.has('compose-target')) && (await a.eval(`${q('composer-input')}.dataset.value`)) === '',
         upField
       )
 
@@ -2364,10 +2449,10 @@ async function main() {
       report.check('нажатие на цитату показывает сообщение и подсвечивает его', flashed !== null && flashed.flash)
       await a.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))`)
       await sleep(200)
-      const upLater = await a.eval(`${q('composer-input')}.value`)
+      const upLater = await a.eval(`${q('composer-input')}.dataset.value`)
       await a.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
       await sleep(200)
-      report.check('после чужих сообщений стрелка вверх берёт всё равно своё последнее', upLater === 'Ответ А, поправлено' && (await a.eval(`${q('composer-input')}.value`)) === '', upLater)
+      report.check('после чужих сообщений стрелка вверх берёт всё равно своё последнее', upLater === 'Ответ А, поправлено' && (await a.eval(`${q('composer-input')}.dataset.value`)) === '', upLater)
 
       // Реакции не считаются новыми сообщениями
       await b.focus(false)
@@ -4232,7 +4317,7 @@ async function main() {
     report.check('у него самого это сообщение пропало или стоит без ✓✓', leftover === undefined || !leftover.fixed, leftover === undefined ? 'пропало' : 'без ✓✓')
     const feedP = (await p.messages()).map((m) => m.text)
     report.check('у собеседника сообщение отозванного устройства не появилось', feedP.length > 0 && !feedP.includes('Второе: пишу, не зная об отзыве'), feedP.join('  /  '))
-    const composerOff = await a2.waitFor(`(${q('composer-input')} || {}).disabled === true`, 'поле ввода выключено', 20000).catch(() => false)
+    const composerOff = await a2.waitFor(`(${q('composer-input')} || { getAttribute: () => null }).getAttribute('aria-disabled') === 'true'`, 'поле ввода выключено', 20000).catch(() => false)
     report.check('писать с него больше нельзя: поле ввода выключено', composerOff === true)
     const emojiOff = await a2.eval(`(${q('emoji-button')} || {}).disabled === true && !${q('emoji-panel')}`)
     report.check('и кнопка смайликов выключена вместе с ним', emojiOff === true)

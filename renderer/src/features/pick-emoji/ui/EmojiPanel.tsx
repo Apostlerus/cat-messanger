@@ -14,7 +14,7 @@ const setOf = (tab: string) => STICKER_SETS.find((item) => tabOf(item.id) === ta
 
 // Вкладка «аськиных» смайликов стоит после разделов Юникода, перед стикерами
 const ICQ = 'icq'
-const ICQ_TITLE = 'Как в аське: уходят текстом, например :) — его можно набрать и руками'
+const ICQ_TITLE = 'Как в аське: «:)» можно набрать и руками — в поле он сразу станет смайликом'
 
 interface Props {
   // spaced — код «:)» отделяется пробелами, иначе он не узнается
@@ -62,7 +62,7 @@ export function EmojiPanel({ onPick, onSticker }: Props) {
           onMouseDown={keepFocus}
           onClick={() => setGroupId(ICQ)}
         >
-          <img className={s.tabImage} src={ICQ_SMILEYS[0].url} alt="Как в аське" draggable={false} />
+          <img className={s.icqTab} src={ICQ_SMILEYS[0].url} alt="Как в аське" draggable={false} />
         </TileButton>
         {STICKER_SETS.map((set) => {
           const first = STICKERS.find((sticker) => sticker.set === set.id)
@@ -100,7 +100,7 @@ export function EmojiPanel({ onPick, onSticker }: Props) {
               onMouseDown={keepFocus}
               onClick={() => onPick(smiley.code, true)}
             >
-              <img className={s.icq} src={smiley.url} alt={smiley.code} draggable={false} />
+              <img className={s.icq} src={smiley.url} alt={smiley.code} width={smiley.width} height={smiley.height} draggable={false} />
             </TileButton>
           ))}
         </div>

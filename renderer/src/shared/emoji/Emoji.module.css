@@ -12,6 +12,20 @@
   background-repeat: no-repeat;
 }
 
+/* Пиксельный «аськин»: размер по рисунку. При шрифте 14 точек одна точка рисунка — одна точка экрана */
+.pixel {
+  display: inline-block;
+  width: calc(var(--w) * 1em / 14);
+  height: calc(var(--h) * 1em / 14);
+  margin: 0 0.04em;
+  overflow: hidden;
+  vertical-align: -0.4em;
+  white-space: nowrap;
+  background-position: center;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
 .text {
   opacity: 0;
 }

@@ -1,0 +1,36 @@
+/* Поле со смайликами-картинками. Переводы строк — текстом, поэтому pre-wrap; длинное слово переносится */
+.root {
+  position: relative;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.root[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* Подсказка в пустом поле. Стоит поверх, чтобы курсор оставался в начале строки */
+.root[data-empty]::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+/* Смайлик Fluent: квадрат чуть выше строки, как в ленте */
+.picture {
+  width: 1.3em;
+  height: 1.3em;
+  margin: 0 0.04em;
+  vertical-align: -0.3em;
+}
+
+/* Пиксельный «аськин»: размер по рисунку, при шрифте 14 точек — точка в точку */
+.pixel {
+  width: calc(var(--w) * 1em / 14);
+  height: calc(var(--h) * 1em / 14);
+  margin: 0 0.04em;
+  vertical-align: -0.4em;
+}

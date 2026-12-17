@@ -7,11 +7,12 @@ import { ContactDialog } from '@/features/edit-contact'
 import { GroupDialog } from '@/features/manage-group'
 import { useMarkRead } from '@/features/mark-read'
 import { MessageMenu, useToggleReaction } from '@/features/message-actions'
-import { EmojiButton, useInsertAtCaret } from '@/features/pick-emoji'
+import { EmojiButton } from '@/features/pick-emoji'
 import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-voice'
 import { ComposeTargetBar, MessageField, SendButton, useSendMessage } from '@/features/send-message'
 import { chatTitle, membersOf, personName, personOf, type ChatInfo } from '@/entities/chat'
 import { editable, loadPicture, locateMessage, removeMessage, type FeedEntry } from '@/entities/message'
+import { type EmojiFieldHandle } from '@/shared/emoji'
 import { formatSize, shortAddress } from '@/shared/lib'
 import { Bar, Lightbox, Meter, Text } from '@/shared/ui'
 import { useFeed } from '../model/useFeed'
@@ -69,7 +70,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const [flash, setFlash] = useState<number | null>(null) // к этому месту ленты только что перешли
   // Открыто окно рисования: base — картинка под рисунком или null — чистый лист
   const [drawing, setDrawing] = useState<{ base: string | null } | null>(null)
-  const input = useRef<HTMLTextAreaElement>(null)
+  const input = useRef<EmojiFieldHandle>(null)
 
   const feed = useFeed(chat.id, setError)
   const scroll = useStickToBottom(feed.entries)
@@ -106,8 +107,8 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
     },
     onError: setError
   })
-  // Смайлик встаёт туда, где в поле стоит курсор, и заменяет выделенное
-  const insertEmoji = useInsertAtCaret(input, message.text, message.setText)
+  // Смайлик из панели встаёт туда, где стоял курсор, и заменяет выделенное — сразу картинкой
+  const insertEmoji = (piece: string, spaced?: boolean) => input.current?.insert(piece, spaced)
   const toggleReaction = useToggleReaction(chat.id, setError)
 
   // Как назвать человека в цитате, в подсказке у реакции и над полем ввода
@@ -179,7 +180,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   }
 
   // Картинку или файл можно вставить из буфера обмена: снимок экрана или файл, скопированный в Проводнике
-  const onPaste = (evt: ClipboardEvent<HTMLTextAreaElement>) => {
+  const onPaste = (evt: ClipboardEvent<HTMLDivElement>) => {
     const picked = fileFromClipboard(evt.clipboardData)
     if (picked === null) return
     evt.preventDefault()
@@ -187,7 +188,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
     attach.attach(picked)
   }
 
-  const onKeyDown = (evt: KeyboardEvent<HTMLTextAreaElement>) => {
+  const onKeyDown = (evt: KeyboardEvent<HTMLDivElement>) => {
     if (evt.key === 'Escape' && picker) setPicker(false)
     else if (evt.key === 'Escape' && message.target !== null) message.cancel()
     // Стрелка вверх в пустом поле — исправить своё последнее сообщение

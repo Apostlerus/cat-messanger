@@ -1,14 +1,31 @@
-import { useMemo } from 'react'
-import { emojiParts } from './parse'
+import { useMemo, type CSSProperties } from 'react'
+import { emojiParts, type EmojiPicture } from './parse'
 import { fluentUrl } from './fluent'
 import s from './Emoji.module.css'
 
+// Размер смайлика в стиле. Пиксельный «аськин» — по своему рисунку, в em: при обычном шрифте точка в точку,
+// в сообщении из одних смайликов вырастает вместе со шрифтом
+export function pictureStyle({ url, size }: Pick<EmojiPicture, 'url' | 'size'>): CSSProperties {
+  const style: Record<string, string> = { backgroundImage: `url("${url}")` }
+  if (size !== null) {
+    style['--w'] = String(size.width)
+    style['--h'] = String(size.height)
+  }
+  return style as CSSProperties
+}
+
 // Смайлик картинкой. Сам знак (или код «:)») остаётся в тексте, только невидимым:
 // его выделяют, копируют и ищут как обычный текст
-function EmojiSpan({ text, url, title }: { text: string; url: string; title: string }) {
+function EmojiSpan(picture: EmojiPicture) {
   return (
-    <span className={s.emoji} style={{ backgroundImage: `url("${url}")` }} title={title || undefined} data-testid="emoji" data-emoji={text}>
-      <span className={s.text}>{text}</span>
+    <span
+      className={picture.size === null ? s.emoji : s.pixel}
+      style={pictureStyle(picture)}
+      title={picture.title || undefined}
+      data-testid="emoji"
+      data-emoji={picture.text}
+    >
+      <span className={s.text}>{picture.text}</span>
     </span>
   )
 }
@@ -26,5 +43,5 @@ export function EmojiText({ text }: { text: string }) {
 // Один смайлик Юникода: картинкой, если она есть, иначе так, как рисует Windows. Для плиток панели
 export function EmojiImage({ emoji }: { emoji: string }) {
   const url = fluentUrl(emoji)
-  return url === null ? <>{emoji}</> : <EmojiSpan text={emoji} url={url} title="" />
+  return url === null ? <>{emoji}</> : <EmojiSpan text={emoji} url={url} title="" size={null} />
 }

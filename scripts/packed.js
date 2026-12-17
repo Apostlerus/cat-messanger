@@ -145,13 +145,33 @@ class Packed {
     await this.eval(`${q(testId)}.click()`)
   }
 
-  // Вводит текст в поле так, чтобы React это заметил: через родной сеттер и событие input
+  // Вводит текст в поле так, чтобы React это заметил: через родной сеттер и событие input.
+  // Поле сообщения (с 0.20.1) — редактируемый блок со смайликами-картинками: в него текст вставляется,
+  // как вставил бы человек из буфера обмена, вместо всего, что там было. Пустая строка — стереть всё
   async type(testId, text) {
     await this.waitFor(`!!${q(testId)}`, 'поле ' + testId)
+    // Редактируемый блок, пока поле недоступно (чат ещё не готов), текст не принимает: ждём, когда откроется
+    const rich = await this.eval(`!(${q(testId)} instanceof HTMLInputElement || ${q(testId)} instanceof HTMLTextAreaElement)`)
+    if (rich) await this.waitFor(`${q(testId)}.isContentEditable`, 'поле ' + testId + ' открыто для ввода')
     await this.eval(`(() => {
       const el = ${q(testId)}
+      const text = ${JSON.stringify(text)}
+      if (el.isContentEditable) {
+        el.focus()
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        getSelection().removeAllRanges()
+        getSelection().addRange(range)
+        if (text === '') document.execCommand('delete')
+        else {
+          const transfer = new DataTransfer()
+          transfer.setData('text/plain', text)
+          el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+        }
+        return
+      }
       const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(text)})
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text)
       el.dispatchEvent(new Event('input', { bubbles: true }))
     })()`)
   }

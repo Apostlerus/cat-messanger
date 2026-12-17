@@ -2,9 +2,9 @@
    вверх до десяти строк, а длиннее прокручивается в самом поле. Строку ввода кнопки держат внизу */
 .root {
   flex: 1;
+  min-width: 0;
   min-height: var(--size-control);
   max-height: calc(10lh + 20px);
   padding: 10px 6px;
   overflow-y: auto;
-  field-sizing: content;
 }
