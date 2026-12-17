@@ -2,15 +2,16 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type Key
 import { GroupInviteNotice } from '@/features/answer-invite'
 import { AttachButton, AttachDraftBar, AttachDropZone, fileFromClipboard, useAttachDraft } from '@/features/attach-file'
 import { ChangeKey } from '@/features/change-key'
+import { DrawButton, DrawDialog } from '@/features/draw-picture'
 import { ContactDialog } from '@/features/edit-contact'
 import { GroupDialog } from '@/features/manage-group'
 import { useMarkRead } from '@/features/mark-read'
-import { MessageMenu, RemoveDialog, useToggleReaction } from '@/features/message-actions'
+import { MessageMenu, useToggleReaction } from '@/features/message-actions'
 import { EmojiButton, useInsertAtCaret } from '@/features/pick-emoji'
 import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-voice'
 import { ComposeTargetBar, MessageField, SendButton, useSendMessage } from '@/features/send-message'
 import { chatTitle, membersOf, personName, personOf, type ChatInfo } from '@/entities/chat'
-import { editable, locateMessage, type FeedEntry } from '@/entities/message'
+import { editable, loadPicture, locateMessage, removeMessage, type FeedEntry } from '@/entities/message'
 import { formatSize, shortAddress } from '@/shared/lib'
 import { Bar, Lightbox, Meter, Text } from '@/shared/ui'
 import { useFeed } from '../model/useFeed'
@@ -65,8 +66,9 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const [zoom, setZoom] = useState<string | null>(null) // картинка, открытая во всё окно
   const [contact, setContact] = useState(false) // открыто ли окно сведений о собеседнике или о группе
   const [menu, setMenu] = useState<{ entry: FeedEntry; x: number; y: number } | null>(null) // меню сообщения
-  const [removing, setRemoving] = useState<FeedEntry | null>(null) // сообщение, которое убирают
   const [flash, setFlash] = useState<number | null>(null) // к этому месту ленты только что перешли
+  // Открыто окно рисования: base — картинка под рисунком или null — чистый лист
+  const [drawing, setDrawing] = useState<{ base: string | null } | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
 
   const feed = useFeed(chat.id, setError)
@@ -201,7 +203,6 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const closeZoom = useCallback(() => setZoom(null), [])
   const closeContact = useCallback(() => setContact(false), [])
   const closeMenu = useCallback(() => setMenu(null), [])
-  const closeRemoving = useCallback(() => setRemoving(null), [])
 
   const { group } = chat
   const canWrite = chat.state === 'ready' && !revoked && (group === null || !group.outdated)
@@ -221,6 +222,13 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         : (CLOSED[chat.state] ?? 'Нужно обновить Kot')
   // Почему сейчас ничего не бросить на чат; null — можно. Те же запреты, что у скрепки
   const recording = voice.phase !== 'idle'
+  // Дорисовать на картинке из ленты: её байты уже на этом устройстве, окно берёт их у ядра
+  const drawOn = (entry: FeedEntry) => {
+    loadPicture(chat.id, entry).then(
+      (url) => (url === null ? setError('Картинки ещё нет на этом устройстве') : setDrawing({ base: url })),
+      (err: Error) => setError(err.message)
+    )
+  }
   const dropBlocked = !canWrite
     ? placeholder
     : message.target?.kind === 'edit'
@@ -279,7 +287,9 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           onCancel={message.cancel}
         />
       )}
-      {attach.draft !== null && <AttachDraftBar draft={attach.draft} onRemove={() => attach.setDraft(null)} />}
+      {attach.draft !== null && (
+        <AttachDraftBar draft={attach.draft} onRemove={() => attach.setDraft(null)} onDraw={canWrite ? (url) => setDrawing({ base: url }) : undefined} />
+      )}
       {message.writing !== null && (
         <Bar edge="top" className={s.writing} data-testid="file-writing">
           <Text as="span" tone="muted" size="s">
@@ -295,6 +305,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         ) : (
           <>
             <AttachButton disabled={!canWrite || attach.preparing || message.target?.kind === 'edit'} onPick={(file) => attach.attach(file)} />
+            <DrawButton disabled={!canWrite || attach.preparing || message.target?.kind === 'edit'} onClick={() => setDrawing({ base: null })} />
             <MessageField
               ref={input}
               value={message.text}
@@ -324,14 +335,23 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           onReact={(cat, mine) => toggleReaction(menu.entry.pos, cat, mine)}
           onReply={() => startReply(menu.entry)}
           onEdit={() => startEdit(menu.entry)}
-          onRemove={() => setRemoving(menu.entry)}
+          onRemove={(scope) => void removeMessage(chat.id, menu.entry.pos, scope).catch((err: Error) => setError(err.message))}
+          group={group !== null}
+          onDraw={message.target?.kind === 'edit' ? undefined : () => drawOn(menu.entry)}
           onClose={closeMenu}
         />
       )}
-      {removing !== null && (
-        <RemoveDialog chatId={chat.id} entry={removing} group={group !== null} canWrite={canWrite} onClose={closeRemoving} onError={setError} />
-      )}
       <AttachDropZone blocked={dropBlocked} onPick={(file, rest) => attach.attach(file, rest)} />
+      {drawing !== null && (
+        <DrawDialog
+          base={drawing.base}
+          onClose={() => setDrawing(null)}
+          onDone={(file) => {
+            setDrawing(null)
+            void attach.attach(file)
+          }}
+        />
+      )}
       {zoom !== null && <Lightbox src={zoom} alt="Картинка" onClose={closeZoom} data-testid="lightbox" />}
       {contact && group !== null && <GroupDialog chat={chat} group={group} chats={chats} canWrite={canWrite} onClose={closeContact} />}
       {contact && group === null && (

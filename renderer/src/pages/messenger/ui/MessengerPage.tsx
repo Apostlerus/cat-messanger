@@ -8,6 +8,7 @@ import { useUpdate } from '@/features/apply-update'
 import { GatherDialog, hasVideo, RoomCallDialog, ScreenPicker, useCallSession } from '@/features/call'
 import { CreateChatDialog } from '@/features/create-chat'
 import { CreateGroupDialog } from '@/features/create-group'
+import { AvatarDialog } from '@/features/edit-profile'
 import { JoinChatDialog } from '@/features/join-chat'
 import { useTheme } from '@/features/switch-theme'
 import { type ChatInfo } from '@/entities/chat'
@@ -32,6 +33,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   const update = useUpdate()
   const [activeId, setActiveId] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
+  const [avatarFile, setAvatarFile] = useState<File | null>(null) // новая аватарка, выбранная из меню
   const [dialog, setDialog] = useState<DialogName>(null)
   // С какого раздела открыть настройки
   const [section, setSection] = useState<SettingsSection>('profile')
@@ -191,8 +193,13 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           onJoin={() => open('join')}
           onGather={revoked || calling ? null : () => open('gather')}
           onSettings={() => openSettings(silent.length > 0 && !revoked ? 'devices' : 'profile')}
+          onAvatar={(file) => {
+            closeMenu()
+            setAvatarFile(file)
+          }}
         />
       )}
+      {avatarFile !== null && <AvatarDialog file={avatarFile} onClose={() => setAvatarFile(null)} />}
 
       {dialog === 'new' && <CreateChatDialog onClose={closeDialog} onCreated={openChat} />}
       {dialog === 'group' && (

@@ -97,7 +97,14 @@ import {
   SoundIcon,
   PlayIcon,
   StopIcon,
-  ImageIcon
+  ImageIcon,
+  BrushIcon,
+  EraserIcon,
+  FillIcon,
+  UndoIcon,
+  RedoIcon,
+  ColorSwatch,
+  ColorPick
 } from '@/shared/ui'
 import s from './Samples.module.css'
 
@@ -148,8 +155,16 @@ const ICONS: [string, ReactNode][] = [
   ['FullscreenExitIcon', <FullscreenExitIcon />],
   ['ReplyIcon', <ReplyIcon />],
   ['CopyIcon', <CopyIcon />],
-  ['TrashIcon', <TrashIcon />]
+  ['TrashIcon', <TrashIcon />],
+  ['BrushIcon', <BrushIcon />],
+  ['EraserIcon', <EraserIcon />],
+  ['FillIcon', <FillIcon />],
+  ['UndoIcon', <UndoIcon />],
+  ['RedoIcon', <RedoIcon />]
 ]
+
+// Цвета для образца ColorSwatch: это то, из чего выбирают, а не оформление
+const SWATCHES = ['#1f1f1f', '#ffffff', '#e53935', '#fdd835', '#43a047', '#1e5bd8']
 
 // Видео для образцов: картинка, нарисованная здесь же. Камера не включается
 function useSampleStream() {
@@ -335,6 +350,15 @@ export function Samples() {
             <WallpaperSwatch key={id} wallpaper={id} title={title} selected={id === 'theme'} />
           ))}
         </div>
+      </Sample>
+
+      <Sample name="ColorSwatch, ColorPick">
+        <Row>
+          {SWATCHES.map((color, index) => (
+            <ColorSwatch key={color} color={color} label={'Цвет ' + color} selected={index === 2} />
+          ))}
+          <ColorPick color="#ff4fa3" label="Свой цвет" selected={false} onPick={() => {}} />
+        </Row>
       </Sample>
 
       <Sample name="Sections, SectionTab, SectionHeading">

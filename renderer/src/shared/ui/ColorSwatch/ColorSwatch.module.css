@@ -1,0 +1,57 @@
+/* Кружок цвета. Сам цвет приходит свойством --swatch: это выбор человека, а не оформление */
+
+.root {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 0;
+  border-radius: var(--radius-round);
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.root:hover {
+  background: var(--color-hover);
+}
+
+.dot {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-round);
+  background: var(--swatch);
+}
+
+.selected .dot {
+  box-shadow:
+    0 0 0 2px var(--color-bg),
+    0 0 0 4px var(--color-accent-fill);
+}
+
+/* Свой цвет: радужная рамка вокруг кружка */
+.pick .dot {
+  border: 3px solid transparent;
+  background:
+    linear-gradient(var(--swatch), var(--swatch)) padding-box,
+    conic-gradient(#e53935, #fdd835, #43a047, #29b6f6, #1e5bd8, #8e24aa, #e53935) border-box;
+}
+
+.input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.root:focus-visible,
+.pick:focus-within {
+  outline: 2px solid var(--color-accent-fill);
+  outline-offset: 1px;
+}

@@ -1,4 +1,5 @@
 import { type UpdateInfo } from '@/features/apply-update'
+import { AvatarButton, PresenceButton } from '@/features/edit-profile'
 import { ThemeMenuItem } from '@/features/switch-theme'
 import { ViewerCard, type Profile } from '@/entities/viewer'
 import { CopyButton } from '@/shared/clipboard'
@@ -28,6 +29,8 @@ interface Props {
   // Собрать групповой звонок; null — сейчас нельзя
   onGather: (() => void) | null
   onSettings: () => void
+  // Щелчок по своему кружку: выбрана картинка для новой аватарки
+  onAvatar: (file: File) => void
 }
 
 // Меню слева: кто я, мой адрес и всё, что не относится к одному чату.
@@ -47,11 +50,14 @@ export function MainMenu({
   onNewGroup,
   onJoin,
   onGather,
-  onSettings
+  onSettings,
+  onAvatar
 }: Props) {
   return (
     <Drawer label="Меню" onClose={onClose} data-testid="menu">
-      <ViewerCard profile={profile} />
+      <ViewerCard profile={profile} avatar={profile === null ? undefined : <AvatarButton profile={profile} size={56} onFile={onAvatar} />}>
+        {profile !== null && <PresenceButton state={profile.state} />}
+      </ViewerCard>
 
       <div className={s.address}>
         <Label>Мой адрес</Label>

@@ -2,14 +2,7 @@ import { updateProfile } from '@/entities/viewer'
 import { type PresenceState } from '@/shared/api'
 import { useAction } from '@/shared/lib'
 import { CheckIcon, ErrorText, MenuItem, PresenceDot, SwitchItem, Text } from '@/shared/ui'
-
-// Названия без рода: «Отошёл» и «Занят» пришлось бы угадывать, он это или она
-const STATES: { id: PresenceState; title: string }[] = [
-  { id: 'online', title: 'В сети' },
-  { id: 'away', title: 'Нет на месте' },
-  { id: 'busy', title: 'Много дел' },
-  { id: 'dnd', title: 'Не беспокоить' }
-]
+import { STATES } from '../config/states'
 
 // Своё состояние: точка у кружка, пока вы на связи. Меняется сразу и на всех своих устройствах
 export function PresenceChooser({ state }: { state: PresenceState }) {

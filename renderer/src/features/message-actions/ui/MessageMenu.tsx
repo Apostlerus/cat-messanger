@@ -1,6 +1,7 @@
-import { editable, REACTIONS, type FeedEntry } from '@/entities/message'
+import { useState } from 'react'
+import { editable, REACTIONS, type FeedEntry, type RemoveScope } from '@/entities/message'
 import { copyToClipboard } from '@/shared/api'
-import { ContextMenu, CopyIcon, MenuItem, MenuTiles, PencilIcon, ReplyIcon, TileButton, TrashIcon } from '@/shared/ui'
+import { BrushIcon, ContextMenu, CopyIcon, MenuItem, MenuTiles, PencilIcon, ReplyIcon, Text, TileButton, TrashIcon } from '@/shared/ui'
 import s from './MessageMenu.module.css'
 
 interface Props {
@@ -13,20 +14,51 @@ interface Props {
   onReact: (cat: string, mine: boolean) => void
   onReply: () => void
   onEdit: () => void
-  onRemove: () => void
+  // Убрать сообщение: у себя, у остальных или у всех
+  onRemove: (scope: RemoveScope) => void
+  // Группа: «у участников», а не «у собеседника»
+  group: boolean
+  // Дорисовать на картинке сообщения: рисунок встанет над полем ввода. Нет — пункта нет
+  onDraw?: () => void
   onClose: () => void
 }
 
-// Меню сообщения: реакции строкой котов, ниже — ответить, исправить, скопировать, удалить
-export function MessageMenu({ entry, x, y, canWrite, onReact, onReply, onEdit, onRemove, onClose }: Props) {
+// Меню сообщения: реакции строкой котов, ниже — ответить, исправить, скопировать, удалить.
+// «Удалить» не закрывает меню, а показывает на его месте, у кого убрать
+export function MessageMenu({ entry, x, y, canWrite, onReact, onReply, onEdit, onRemove, group, onDraw, onClose }: Props) {
+  const [removing, setRemoving] = useState(false)
   // Свои реакции: их может быть несколько, каждая отмечена
   const mine = entry.reactions.filter((one) => one.mine).map((one) => one.cat)
   const act = (fn: () => void) => () => {
     onClose()
     fn()
   }
+
+  if (removing) {
+    // Своё — у всех, у остальных или у себя; чужое и своё в чате, куда писать нельзя, — только у себя
+    const own = entry.mine && canWrite
+    return (
+      <ContextMenu key="remove" x={x} y={y} onClose={onClose} data-testid="remove-menu" data-pos={entry.pos}>
+        <Text as="div" tone="muted" size="s" className={s.title}>
+          Удалить сообщение
+        </Text>
+        {own && <MenuItem icon={<TrashIcon />} tone="danger" label="Удалить у всех" data-testid="remove-all" onClick={act(() => onRemove('all'))} />}
+        {own && entry.removed === null && (
+          <MenuItem
+            icon={<TrashIcon />}
+            label={group ? 'Удалить у участников' : 'Удалить у собеседника'}
+            title="У вас останется с пометкой"
+            data-testid="remove-others"
+            onClick={act(() => onRemove('others'))}
+          />
+        )}
+        <MenuItem icon={<TrashIcon />} label="Удалить у себя" title="Только на этом устройстве" data-testid="remove-me" onClick={act(() => onRemove('me'))} />
+      </ContextMenu>
+    )
+  }
+
   return (
-    <ContextMenu x={x} y={y} onClose={onClose} data-testid="message-menu" data-pos={entry.pos}>
+    <ContextMenu key="main" x={x} y={y} onClose={onClose} data-testid="message-menu" data-pos={entry.pos}>
       {canWrite && (
         <MenuTiles>
           {REACTIONS.map((one) => (
@@ -50,10 +82,13 @@ export function MessageMenu({ entry, x, y, canWrite, onReact, onReply, onEdit, o
       {canWrite && entry.mine && editable(entry) && (
         <MenuItem icon={<PencilIcon />} label="Изменить" data-testid="menu-edit" onClick={act(onEdit)} />
       )}
+      {canWrite && onDraw !== undefined && entry.image !== null && entry.image.state === 'ready' && entry.image.mime !== 'image/gif' && (
+        <MenuItem icon={<BrushIcon />} label="Дорисовать" data-testid="menu-draw" onClick={act(onDraw)} />
+      )}
       {entry.text !== '' && editable(entry) && (
         <MenuItem icon={<CopyIcon />} label="Копировать текст" data-testid="menu-copy" onClick={act(() => void copyToClipboard(entry.text))} />
       )}
-      <MenuItem icon={<TrashIcon />} label="Удалить" data-testid="menu-remove" onClick={act(onRemove)} />
+      <MenuItem icon={<TrashIcon />} label="Удалить" data-testid="menu-remove" onClick={() => setRemoving(true)} />
     </ContextMenu>
   )
 }

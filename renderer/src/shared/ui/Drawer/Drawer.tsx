@@ -34,12 +34,14 @@ interface MenuItemProps extends Omit<ComponentProps<'button'>, 'children'> {
   label: string
   // Что стоит справа от подписи: отметка, переключатель
   trailing?: ReactNode
+  // danger — пункт, который что-то уничтожает: красный
+  tone?: 'default' | 'danger'
 }
 
 // Пункт меню: значок, подпись и, если нужно, что-то справа
-export function MenuItem({ icon, label, trailing, type = 'button', className, ...rest }: MenuItemProps) {
+export function MenuItem({ icon, label, trailing, tone = 'default', type = 'button', className, ...rest }: MenuItemProps) {
   return (
-    <button type={type} className={cx(s.item, className)} {...rest}>
+    <button type={type} className={cx(s.item, tone === 'danger' && s.danger, className)} {...rest}>
       <span className={s.itemIcon}>{icon}</span>
       <span className={s.itemLabel}>{label}</span>
       {trailing}

@@ -27,7 +27,10 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    emptyOutDir: true
+    emptyOutDir: true,
+    // Порог 500 КБ — для сайтов, которые качают код по сети при каждом открытии. Kot читает окно с диска,
+    // и один файл в 0,5–1 МБ ему не мешает. Предупреждение остаётся, если код вырастет больше 1,5 МБ
+    chunkSizeWarningLimit: 1500
   },
   logLevel: 'warn'
 })

@@ -8,8 +8,8 @@ interface DialogProps {
   title: string
   onClose: () => void
   children: ReactNode
-  // l — шире и для длинных списков; xl — окно из разделов (настройки)
-  size?: 'm' | 'l' | 'xl'
+  // l — шире и для длинных списков; xl — окно из разделов (настройки); xxl — почти во всё окно (рисование)
+  size?: 'm' | 'l' | 'xl' | 'xxl'
   closeLabel?: string
 }
 

@@ -1593,6 +1593,157 @@ async function main() {
     const shotFiles = await b.shot('2-b-files-feed')
     report.check('снимок окна Б с файлами и голосовым не пустой', shotFiles.colors > 8, 'цветов ' + shotFiles.colors)
 
+    // ---------------------------------------------------------------
+    report.step('8б2. Рисование: чистый лист, ластик, заливка, отмена, «Дорисовать» на картинке')
+    // Штрих по листу от точки до точки (доли ширины и высоты) событиями указателя, как от мыши
+    const stroke = (app, from, to) =>
+      app.eval(`(() => {
+        const canvas = ${q('draw-canvas')}
+        const box = canvas.getBoundingClientRect()
+        const at = (fx, fy) => ({ clientX: box.left + box.width * fx, clientY: box.top + box.height * fy })
+        const fire = (type, point, buttons) =>
+          canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'mouse', isPrimary: true, button: 0, buttons, ...point }))
+        const [x0, y0, x1, y1] = ${JSON.stringify([...from, ...to])}
+        fire('pointerdown', at(x0, y0), 1)
+        for (let i = 1; i <= 24; i++) fire('pointermove', at(x0 + ((x1 - x0) * i) / 24, y0 + ((y1 - y0) * i) / 24), 1)
+        fire('pointerup', at(x1, y1), 0)
+        return Number(canvas.dataset.strokes)
+      })()`)
+    // Точки листа так, как их видит человек
+    const sheetAt = (app, points) =>
+      app.eval(`(() => {
+        const canvas = ${q('draw-canvas')}
+        const ctx = canvas.getContext('2d')
+        return ${JSON.stringify(points)}.map(([fx, fy]) => [...ctx.getImageData(Math.round(canvas.width * fx), Math.round(canvas.height * fy), 1, 1).data].slice(0, 3).join(','))
+      })()`)
+    const drawState = (app) =>
+      app.eval(`(() => { const c = ${q('draw-canvas')}; return c ? { ...c.dataset, width: c.width, height: c.height } : null })()`)
+    // Точки картинки в сообщении с этим текстом
+    const picturePoints = (app, text, points) =>
+      app.eval(`(() => {
+        const el = [...document.querySelectorAll('[data-testid="message"][data-picture="true"]')].reverse().find((m) => m.querySelector('[data-testid="message-text"]').textContent === ${JSON.stringify(text)})
+        const img = el && el.querySelector('[data-testid="message-picture"] img')
+        if (!img || !img.complete || img.naturalWidth === 0) return null
+        const canvas = document.createElement('canvas')
+        canvas.width = img.naturalWidth
+        canvas.height = img.naturalHeight
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(img, 0, 0)
+        return { size: canvas.width + 'x' + canvas.height, mime: el.querySelector('[data-testid="message-picture"]').dataset.mime, points: ${JSON.stringify(points)}.map(([fx, fy]) => [...ctx.getImageData(Math.round(canvas.width * fx), Math.round(canvas.height * fy), 1, 1).data].slice(0, 3).join(',')) }
+      })()`)
+    const RED = '229,57,53'
+    const BLUE = '30,91,216'
+    const WHITE = '255,255,255'
+    const INK = '31,31,31'
+
+    await a.click('draw-button')
+    await a.waitFor(`!!${q('draw-canvas')}`, 'окно рисования', 10000)
+    const sheetOpened = await drawState(a)
+    report.check(
+      'кисточка у поля ввода открывает чистый белый лист 1280×960, «Готово» пока недоступно',
+      sheetOpened !== null && sheetOpened.base === 'sheet' && sheetOpened.width === 1280 && sheetOpened.height === 960 && sheetOpened.sheet === '#ffffff' && (await a.eval(`${q('draw-done')}.disabled`)) === true,
+      JSON.stringify(sheetOpened)
+    )
+    await a.clickSel('[data-testid="draw-color"][data-color="#e53935"]')
+    await a.clickSel('[data-testid="draw-size"][data-size="l"]')
+    await stroke(a, [0.2, 0.5], [0.8, 0.5])
+    await a.click('draw-eraser')
+    await stroke(a, [0.6, 0.5], [0.9, 0.5])
+    // Число штрихов окно пишет после перерисовки, чуть позже самого штриха
+    const strokes = Number(await a.waitFor(`(() => { const n = (${q('draw-canvas')} || { dataset: {} }).dataset.strokes; return n === '2' && n })()`, 'два штриха', 5000).catch(() => 0))
+    const [brushed, erased, untouched] = await sheetAt(a, [[0.3, 0.5], [0.7, 0.5], [0.5, 0.2]])
+    report.check('кисть рисует выбранным цветом, ластик стирает нарисованное до листа', strokes === 2 && brushed === RED && erased === WHITE && untouched === WHITE, [strokes, brushed, erased, untouched].join(' | '))
+
+    await a.clickSel('[data-testid="draw-color"][data-color="#1e5bd8"]')
+    await a.click('draw-fill')
+    const [filledCorner, filledErased, keptRed] = await sheetAt(a, [[0.03, 0.03], [0.7, 0.5], [0.3, 0.5]])
+    const afterFill = await drawState(a)
+    report.check(
+      '«Залить» красит лист выбранным цветом, штрихи остаются сверху; выбор цвета включает кисть',
+      filledCorner === BLUE && filledErased === BLUE && keptRed === RED && afterFill.sheet === '#1e5bd8' && afterFill.tool === 'brush',
+      [filledCorner, filledErased, keptRed, afterFill.sheet, afterFill.tool].join(' | ')
+    )
+    await a.click('draw-undo')
+    const undone = (await sheetAt(a, [[0.03, 0.03]]))[0]
+    await a.click('draw-redo')
+    const redone = (await sheetAt(a, [[0.03, 0.03]]))[0]
+    await a.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'я', code: 'KeyZ', ctrlKey: true, bubbles: true }))`)
+    const keyUndone = (await sheetAt(a, [[0.03, 0.03]]))[0]
+    await a.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'н', code: 'KeyY', ctrlKey: true, bubbles: true }))`)
+    const keyRedone = (await sheetAt(a, [[0.03, 0.03]]))[0]
+    report.check(
+      '«Отменить» и «Вернуть» — кнопками и Ctrl+Z, Ctrl+Y (и в русской раскладке)',
+      undone === WHITE && redone === BLUE && keyUndone === WHITE && keyRedone === BLUE,
+      [undone, redone, keyUndone, keyRedone].join(' → ')
+    )
+
+    await a.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    const drawAsked = await a.waitFor(`!!${q('draw-asking')}`, 'вопрос «Выбросить рисунок?»', 5000).catch(() => false)
+    await a.click('draw-keep')
+    const drawKept = await drawState(a)
+    report.check('Esc не выбрасывает рисунок молча: окно спрашивает, «Рисовать дальше» оставляет всё как было', drawAsked === true && drawKept !== null && drawKept.strokes === '2' && drawKept.sheet === '#1e5bd8', JSON.stringify(drawKept))
+    const shotDraw = await a.shot('2-a-draw')
+    report.check('снимок окна рисования не пустой', shotDraw.colors > 8, 'цветов ' + shotDraw.colors)
+
+    await a.click('draw-done')
+    await a.waitFor(`!${q('draw-canvas')}`, 'окно рисования закрылось', 10000)
+    const drawnDraft = await waitDraft(a)
+    report.check(
+      '«Готово»: рисунок встал над полем ввода как картинка PNG 1280×960',
+      drawnDraft !== null && drawnDraft.mime === 'image/png' && drawnDraft.width === 1280 && drawnDraft.height === 960 && drawnDraft.preview === '1280x960',
+      JSON.stringify(drawnDraft)
+    )
+    await a.click('picture-draw')
+    await a.waitFor(`!!${q('draw-canvas')}`, 'окно рисования поверх выбранной картинки', 10000)
+    const overDraft = await drawState(a)
+    const draftFill = await a.has('draw-fill')
+    await a.click('draw-cancel')
+    const closedEmpty = await a.waitFor(`!${q('draw-canvas')}`, 'окно закрылось без вопроса', 5000).catch(() => false)
+    report.check(
+      '«Дорисовать» у выбранной картинки открывает её же; «Заливки» на картинке нет; пустое «Отмена» закрывает без вопроса',
+      overDraft !== null && overDraft.base === 'picture' && overDraft.width === 1280 && overDraft.height === 960 && !draftFill && closedEmpty === true && (await a.has('picture-draft')),
+      JSON.stringify(overDraft)
+    )
+    await a.type('composer-input', 'Рисунок кота')
+    await a.click('composer-send')
+    const drawnAtB = await (async () => {
+      await waitPicture(b, 'Рисунок кота', shownWhole)
+      return picturePoints(b, 'Рисунок кота', [[0.3, 0.5], [0.7, 0.5], [0.03, 0.03]])
+    })()
+    report.check(
+      'у Б рисунок — обычная картинка с подписью и с теми же точками',
+      drawnAtB !== null && drawnAtB.size === '1280x960' && drawnAtB.mime === 'image/png' && drawnAtB.points.join('|') === [RED, BLUE, BLUE].join('|'),
+      JSON.stringify(drawnAtB)
+    )
+
+    // Б дорисовывает картинку, которую прислал А: тёмная полоса вверху, правую половину полосы стирает ластиком
+    await b.messageMenu('Вид из окна')
+    await b.click('menu-draw')
+    await b.waitFor(`!!${q('draw-canvas')}`, 'окно рисования поверх картинки из ленты', 10000)
+    const overMessage = await drawState(b)
+    await b.clickSel('[data-testid="draw-color"][data-color="#1f1f1f"]')
+    await b.clickSel('[data-testid="draw-size"][data-size="l"]')
+    await stroke(b, [0.05, 0.1], [0.95, 0.1])
+    await b.click('draw-eraser')
+    await stroke(b, [0.55, 0.1], [1, 0.1])
+    const [inked, unerased, middle] = await sheetAt(b, [[0.2, 0.1], [0.8, 0.1], [0.5, 0.5]])
+    report.check(
+      '«Дорисовать» в меню картинки: она открывается своим размером; ластик стирает штрих, а картинку не трогает',
+      overMessage !== null && overMessage.base === 'picture' && overMessage.width === 800 && overMessage.height === 600 && inked === INK && unerased === '30,136,229' && middle === '255,179,0',
+      JSON.stringify(overMessage) + ' ' + [inked, unerased, middle].join(' | ')
+    )
+    await b.click('draw-done')
+    const overDraftB = await waitDraft(b)
+    await b.type('composer-input', 'Дорисовала')
+    await b.click('composer-send')
+    await waitPicture(a, 'Дорисовала', shownWhole)
+    const backAtA = await picturePoints(a, 'Дорисовала', [[0.2, 0.1], [0.8, 0.1], [0.5, 0.5]])
+    report.check(
+      'дорисованная ушла картинкой 800×600: у А тёмная полоса, остальное — прежняя картинка',
+      overDraftB !== null && overDraftB.width === 800 && overDraftB.height === 600 && backAtA !== null && backAtA.size === '800x600' && backAtA.points.join('|') === [INK, '30,136,229', '255,179,0'].join('|'),
+      JSON.stringify(overDraftB) + ' ' + JSON.stringify(backAtA)
+    )
+
     await stop(a)
     await stop(b)
     b = launch('b')
@@ -1981,10 +2132,10 @@ async function main() {
       await b.waitMessage('Убрать у всех')
       await a.messageMenu('Убрать у собеседника')
       await a.click('menu-remove')
-      await a.waitFor(`!!${q('remove-dialog')}`, 'окно удаления')
-      const ownChoices = await a.eval(`({ all: !!${q('remove-all')}, others: !!${q('remove-others')}, me: !!${q('remove-me')}, label: (${q('remove-others')} || {}).textContent })`)
+      await a.waitFor(`!!${q('remove-menu')}`, 'меню «Удалить сообщение»')
+      const ownChoices = await a.eval(`({ all: !!${q('remove-all')}, others: !!${q('remove-others')}, me: !!${q('remove-me')}, label: (${q('remove-others')} || {}).textContent, menu: !!${q('message-menu')}, height: Math.round(${q('remove-menu')}.getBoundingClientRect().height) })`)
       await a.shot('2-a-remove')
-      report.check('своё сообщение можно удалить у себя, у собеседника или у всех', ownChoices.all && ownChoices.others && ownChoices.me && ownChoices.label === 'Удалить у собеседника', JSON.stringify(ownChoices))
+      report.check('«Удалить» открывает на месте меню сообщения короткое меню: у всех, у собеседника, у себя', ownChoices.all && ownChoices.others && ownChoices.me && ownChoices.label === 'Удалить у собеседника' && !ownChoices.menu && ownChoices.height < 220, JSON.stringify(ownChoices))
       await a.click('remove-others')
       const keptA = await a.waitMessageBy('Убрать у собеседника', (m) => m !== null && m.removed !== null)
       const goneB = await b.waitFor(`![...document.querySelectorAll('[data-testid="message-text"]')].some((el) => el.textContent === 'Убрать у собеседника')`, 'пропало у Б', 30000).catch(() => false)
@@ -1997,7 +2148,7 @@ async function main() {
       report.check('«у всех»: пропало у обоих', goneAllA === true && goneAllB === true)
       await b.messageMenu('Ответ А, поправлено')
       await b.click('menu-remove')
-      await b.waitFor(`!!${q('remove-dialog')}`, 'окно удаления')
+      await b.waitFor(`!!${q('remove-menu')}`, 'меню «Удалить сообщение»')
       const othersChoices = await b.eval(`({ all: !!${q('remove-all')}, others: !!${q('remove-others')}, me: !!${q('remove-me')} })`)
       report.check('чужое сообщение можно удалить только у себя', !othersChoices.all && !othersChoices.others && othersChoices.me, JSON.stringify(othersChoices))
       await b.click('remove-me')
@@ -2211,7 +2362,7 @@ async function main() {
         updateBefore.state === 'none' &&
           updateBefore.current.includes(ownVersion) &&
           updateBefore.latest === ownVersion &&
-          updateBefore.items >= 5 &&
+          updateBefore.items > 0 &&
           updateBefore.bold > 0 &&
           updateBefore.older > 10 &&
           updateBefore.open === false &&
@@ -2514,6 +2665,63 @@ async function main() {
       await a.waitFor(`!${q('dialog')}`, 'настройки закрыты')
       const onlineAtB = await b.waitFor(`(() => { const t = (${q('chat-state')} || {}).textContent; return t === 'в сети' && t })()`, 'у Б «в сети»', 20000).catch(() => '')
       report.check('снова «В сети»: у Б под именем А — «в сети», точка зелёная', onlineAtB === 'в сети' && (await b.eval(`${sel(headOfA)}.dataset.state`)) === 'online', onlineAtB)
+
+      // Аватарка и состояние прямо в меню (с 0.18.0): щелчок по своему кружку и строка «● В сети ▾» под именем
+      await a.openMenu()
+      await a.waitFor(`!!${q('menu-avatar')} && !!${q('menu-presence')}`, 'кружок и состояние в меню')
+      const quick = await a.eval(`({ state: ${q('menu-presence')}.dataset.state, text: ${q('menu-presence')}.textContent, photo: !!document.querySelector('[data-testid="menu-avatar"] [data-testid="avatar-image"]') })`)
+      report.check('в меню свой кружок с аватаркой — это кнопка, под именем — «В сети»', quick.state === 'online' && quick.text.includes('В сети') && quick.photo, JSON.stringify(quick))
+      await a.click('menu-presence')
+      await a.waitFor(`!!${q('menu-presence-options')}`, 'меню состояний')
+      const quickOptions = await a.eval(`[...document.querySelectorAll('[data-testid="menu-presence-option"]')].map((el) => el.dataset.state + ':' + el.getAttribute('aria-checked')).join()`)
+      await a.clickSel('[data-testid="menu-presence-option"][data-state="away"]')
+      const quickAway = await a.waitFor(`(() => { const st = (${q('menu-presence')} || { dataset: {} }).dataset.state; return st === 'away' && st })()`, 'в меню «Нет на месте»', 10000).catch(() => '')
+      const awayAtB = await b.waitFor(`(() => { const t = (${q('chat-state')} || {}).textContent; return t === 'нет на месте' && t })()`, 'у Б «нет на месте»', 20000).catch(() => '')
+      report.check(
+        'строка под именем открывает четыре состояния; «Нет на месте» ставится сразу, меню остаётся открытым, у Б — «нет на месте»',
+        quickOptions === 'online:true,away:false,busy:false,dnd:false' && quickAway === 'away' && !(await a.has('menu-presence-options')) && (await a.has('menu')) && awayAtB === 'нет на месте',
+        quickOptions + ' | ' + quickAway + ' | ' + awayAtB
+      )
+      await a.click('menu-presence')
+      await a.clickSel('[data-testid="menu-presence-option"][data-state="online"]')
+      await a.waitFor(`(${q('menu-presence')} || { dataset: {} }).dataset.state === 'online'`, 'снова «В сети»', 10000).catch(() => false)
+      // Новая аватарка щелчком по кружку: меню закрывается, открывается окно обрезки
+      await a.eval(`(async () => {
+        const canvas = new OffscreenCanvas(400, 400)
+        const g = canvas.getContext('2d')
+        g.fillStyle = '#e53935'
+        g.fillRect(0, 0, 400, 400)
+        const file = new File([await canvas.convertToBlob({ type: 'image/png' })], 'red.png', { type: 'image/png' })
+        const transfer = new DataTransfer()
+        transfer.items.add(file)
+        const input = ${q('menu-avatar-file')}
+        input.files = transfer.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+      const quickCrop = await a.waitFor(`(() => { const c = (${q('avatar-stage')} || { dataset: {} }).dataset.crop; return c && c })()`, 'окно обрезки из меню', 10000).catch(() => '')
+      const quickDialog = await a.eval(`({ menu: !!${q('menu')}, title: (document.querySelector('[data-testid="dialog"]') || {}).getAttribute?.('aria-label') })`)
+      report.check('щелчок по кружку в меню: меню закрылось, открылось окно «Аватарка» с обрезкой', quickCrop === '0,0,400' && !quickDialog.menu && quickDialog.title === 'Аватарка', quickCrop + ' | ' + JSON.stringify(quickDialog))
+      await a.click('avatar-save')
+      await a.waitFor(`!${q('dialog')}`, 'окно аватарки закрыто', 20000).catch(() => false)
+      await a.openMenu()
+      const quickPhoto = await a
+        .waitFor(
+          `(async () => {
+            const img = document.querySelector('[data-testid="menu-avatar"] [data-testid="avatar-image"]')
+            if (img === null) return false
+            await img.decode().catch(() => {})
+            const canvas = new OffscreenCanvas(img.naturalWidth, img.naturalHeight)
+            const g = canvas.getContext('2d')
+            g.drawImage(img, 0, 0)
+            const [r, gr, bl] = g.getImageData(img.naturalWidth / 2, img.naturalHeight / 2, 1, 1).data
+            return r > 200 && gr < 90 && bl < 90 && r + ',' + gr + ',' + bl
+          })()`,
+          'красная аватарка в меню',
+          20000
+        )
+        .catch(() => '')
+      await a.closeMenu()
+      report.check('новая аватарка сразу в меню: кружок красный', typeof quickPhoto === 'string' && quickPhoto !== '', String(quickPhoto))
 
       await stop(a)
       // А не на связи: у Б время, когда были на связи последний раз

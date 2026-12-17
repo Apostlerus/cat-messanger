@@ -24,6 +24,7 @@ export { Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, Quote, R
 export { Button, Choice, type ButtonProps } from './Button/Button'
 export { CheckItem } from './CheckItem/CheckItem'
 export { Clickable, TileButton } from './Clickable/Clickable'
+export { ColorPick, ColorSwatch } from './ColorSwatch/ColorSwatch'
 export { Disclosure } from './Disclosure/Disclosure'
 export { Dialog, DialogActions } from './Dialog/Dialog'
 export { Drawer, MenuItem, MenuMark } from './Drawer/Drawer'
@@ -87,5 +88,10 @@ export {
   PauseIcon,
   FileIcon,
   DownloadIcon,
-  FolderIcon
+  FolderIcon,
+  BrushIcon,
+  EraserIcon,
+  FillIcon,
+  UndoIcon,
+  RedoIcon
 } from './icons'

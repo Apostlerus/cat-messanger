@@ -1,0 +1,24 @@
+/* Строка «● В сети ▾» под именем: выглядит как текст, а по щелчку открывает меню */
+.root {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 0 -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-s);
+  cursor: pointer;
+}
+
+.root:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.more {
+  font-size: var(--font-size-xs);
+}

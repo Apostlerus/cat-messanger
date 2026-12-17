@@ -1,0 +1,27 @@
+.root {
+  position: relative;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Затемнение с фотоаппаратом поверх кружка: видно при наведении и при переходе клавишей Tab */
+.hover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-round);
+  background: var(--color-scrim);
+  color: var(--color-on-accent);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.root:hover .hover,
+.root:focus-visible .hover {
+  opacity: 1;
+}

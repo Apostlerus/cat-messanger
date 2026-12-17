@@ -353,3 +353,44 @@ export const FolderIcon = ({ size }: Props) => (
     <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
   </Icon>
 )
+
+// Кисть: нарисовать
+export const BrushIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M19.8 4.2l-8.4 8.4" />
+    <path d="M11.4 12.6c-1.3-1.3-3.4-1.2-4.5.2-.9 1.1-.7 2.4-1.3 3.5-.5.9-1.4 1.4-2.2 1.6 1.4 1.7 4 2.2 6 1.2 2.4-1.2 3.4-4.1 2-6.5z" />
+  </Icon>
+)
+
+// Ластик: стереть нарисованное
+export const EraserIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4.7 14.4l8.7-8.7a1.8 1.8 0 0 1 2.5 0l3.4 3.4a1.8 1.8 0 0 1 0 2.5l-7.6 7.6H8.6l-3.9-3.9a.9.9 0 0 1 0-1.3z" />
+    <path d="M9.1 10l5.9 5.9M12.4 19.2h7.1" />
+  </Icon>
+)
+
+// Залить: лист целиком выбранным цветом
+export const FillIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4.9 11.6l6.4-6.4 7 7-6.4 6.4a1.4 1.4 0 0 1-2 0l-5-5a1.4 1.4 0 0 1 0-2z" />
+    <path d="M8.3 3.8l3 3M4.6 12.4h13.4" />
+    <path d="M20.3 15.6c.8 1.1 1.2 1.9 1.2 2.6a1.2 1.2 0 0 1-2.4 0c0-.7.4-1.5 1.2-2.6z" />
+  </Icon>
+)
+
+// Стрелка назад: отменить
+export const UndoIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M8.5 6.5l-4 4 4 4" />
+    <path d="M4.5 10.5H14a5 5 0 0 1 0 10h-3" />
+  </Icon>
+)
+
+// Стрелка вперёд: вернуть отменённое
+export const RedoIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M15.5 6.5l4 4-4 4" />
+    <path d="M19.5 10.5H10a5 5 0 0 0 0 10h3" />
+  </Icon>
+)

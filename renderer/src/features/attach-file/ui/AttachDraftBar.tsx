@@ -6,10 +6,12 @@ import s from './AttachDraftBar.module.css'
 interface Props {
   draft: AttachDraft
   onRemove: () => void
+  // Дорисовать на картинке перед отправкой; у файла не бывает
+  onDraw?: (url: string) => void
 }
 
 // Картинка или файл, выбранные к отправке: полоска над полем ввода
-export function AttachDraftBar({ draft, onRemove }: Props) {
+export function AttachDraftBar({ draft, onRemove, onDraw }: Props) {
   if (draft.kind === 'picture') {
     const { picture } = draft
     return (
@@ -32,6 +34,12 @@ export function AttachDraftBar({ draft, onRemove }: Props) {
             {picture.reduced ? 'Уменьшена для отправки. ' : ''}Текст из поля ниже уйдёт подписью.
           </Text>
         </div>
+        {/* GIF после рисунка остался бы одним кадром: его не дорисовывают */}
+        {onDraw !== undefined && picture.mime !== 'image/gif' && (
+          <Button variant="soft" size="s" data-testid="picture-draw" onClick={() => onDraw(picture.url)}>
+            Дорисовать
+          </Button>
+        )}
         <Button variant="soft" size="s" data-testid="picture-remove" onClick={onRemove}>
           Убрать
         </Button>

@@ -1,0 +1,82 @@
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s) var(--space-l);
+  margin-bottom: var(--space-m);
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+
+.colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Кнопка толщины: квадрат, кружок в середине */
+.sizeTile {
+  display: grid;
+  place-items: center;
+  width: 36px;
+}
+
+/* Толщина кисти: кружок того же размера, цветом текста */
+.size {
+  display: block;
+  border-radius: var(--radius-round);
+  background: currentColor;
+}
+
+.size[data-size='s'] {
+  width: 4px;
+  height: 4px;
+}
+
+.size[data-size='m'] {
+  width: 8px;
+  height: 8px;
+}
+
+.size[data-size='l'] {
+  width: 14px;
+  height: 14px;
+}
+
+/* Лист на серой подложке: так видны его края, и белый лист не сливается с окном */
+.stage {
+  display: grid;
+  place-items: center;
+  min-height: 200px;
+  padding: var(--space-m);
+  border-radius: var(--radius-m);
+  background: var(--color-field);
+}
+
+.canvas {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 290px);
+  width: auto;
+  height: auto;
+  border-radius: var(--radius-s);
+  box-shadow: var(--shadow-m);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.hint {
+  margin-right: auto;
+}
+
+.asking {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+  margin-top: var(--space-l);
+}

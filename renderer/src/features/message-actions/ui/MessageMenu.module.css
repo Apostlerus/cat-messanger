@@ -2,3 +2,8 @@
   width: 30px;
   height: 30px;
 }
+
+/* Заголовок меню «Удалить сообщение»: строка над пунктами */
+.title {
+  padding: var(--space-s) 20px var(--space-xs);
+}
