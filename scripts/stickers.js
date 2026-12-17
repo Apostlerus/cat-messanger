@@ -1,14 +1,23 @@
-// Рисует стикеры с манулом и котов для реакций: npm run stickers
+// Рисует стикеры с манулом и Бусей, котов для реакций и значки приложения: npm run stickers
 //
-// Все шестнадцать стикеров собраны из одних частей (голова, глаза, рот, лапы, хвост), поэтому поправить манула
-// можно в одном месте, здесь, и выполнить команду ещё раз. Готовые SVG лежат в renderer/src/entities/message/config/stickers
-// и в git; названия и тексты, которые уходят собеседнику, — рядом, в stickers.ts.
+// Кошка задаётся палитрой и формами (уши, голова, отметины, тело, хвост), а части — голова, глаза, рот, лапы,
+// хвост — собирает из неё kit(). Поэтому поправить манула или Бусю можно в одном месте, здесь, и выполнить
+// команду ещё раз. Готовые SVG лежат в renderer/src/entities/message/config/stickers и в git; названия и тексты,
+// которые уходят собеседнику, — рядом, в stickers.ts.
 //
 // Шесть реакций — та же голова манула, крупно и без тела: их показывают маленькими, под сообщением.
 // Они лежат рядом, в config/reactions; имена, которые уходят по сети, — в core/notes.js и reactions.ts.
 //
+// Значки тоже отсюда: build/icon.svg и build/icon-small.svg (голова манула на синем квадрате, подробная
+// и упрощённая для мелких размеров), build/tray.svg (упрощённая голова
+// для области уведомлений, 16–64 точки) и build/tray-unread.svg (то же с красной точкой: есть непрочитанное).
+// Файлы .ico из них делает npm run icon.
+//
 // По чему узнают манула: широкая плоская голова, уши низко и по бокам, круглые зрачки, пышные щёки с двумя
 // полосками, тёмные пятнышки на лбу, толстый хвост кольцами — и недовольный вид.
+// По чему узнают Бусю, британскую голубую: однотонная сине-серая шерсть без пятен и полос, круглая голова
+// с полными щеками, маленькие уши широко по бокам, большие медные глаза, серо-голубой нос, коренастое тело
+// и толстый короткий хвост.
 //
 //   node scripts/stickers.js --sheet <файл.html>   ещё и лист со всеми стикерами на светлом и тёмном фоне
 const fs = require('fs')
@@ -16,6 +25,7 @@ const path = require('path')
 
 const OUT = path.join(__dirname, '..', 'renderer', 'src', 'entities', 'message', 'config', 'stickers')
 const REACTIONS_OUT = path.join(__dirname, '..', 'renderer', 'src', 'entities', 'message', 'config', 'reactions')
+const BUILD = path.join(__dirname, '..', 'build')
 
 const FUR = '#b9ab97'
 const DARK = '#6f6254' // полоски и пятна
@@ -28,6 +38,24 @@ const RED = '#f0384f'
 const BLUE = '#3390ec'
 const WATER = '#7cc4f5'
 const W = 9 // толщина обводки
+
+// Буся: однотонная сине-серая шерсть
+const B_FUR = '#8e95a1'
+const B_SHADE = '#737a87' // складки и тень
+const B_LIGHT = '#aab1bc' // подушки щёк, лапы, грудка: чуть светлее шерсти
+const B_EAR = '#cfaeb3' // ухо изнутри
+const B_IRIS = '#f1a33c' // медные глаза
+const B_NOSE = '#6c7380'
+const B_TOE = '#dea0a8' // пальцевые подушечки
+const B_PAD = '#6a6470' // пястная подушечка: тёмная, с тёплым оттенком
+
+// Вещи
+const PORCELAIN = '#f6f8fa'
+const PORCELAIN_SHADE = '#dfe5eb'
+const STEEL = '#c3ccd5'
+const STEEL_DARK = '#8f9aa6'
+const CUSHION = '#e8c36a'
+const CUSHION_DOT = '#d4a94c'
 
 // ------------------------------------------------------------------ простые фигуры
 
@@ -42,41 +70,11 @@ const both = (inner) => inner + mirror(inner)
 const HEART = 'M0 26C-30 6-34-10-26-20C-18-29-5-26 0-14C5-26 18-29 26-20C34-10 30 6 0 26Z'
 const heart = (x, y, size, w = 7) => move(x, y, `<path d="${HEART}" fill="${RED}" stroke="${LINE}" stroke-width="${w}" stroke-linejoin="round"/>`, `scale(${size})`)
 
-// ------------------------------------------------------------------ голова
+// ------------------------------------------------------------------ голова: что общее у всех кошек
 
 const EYES = [190, 322]
-// Круглый глаз. lid — насколько опущено веко: оно и даёт недовольный вид; dx, dy — куда смотрит
-function eyeball(x, { lid = 0, dx = 0, dy = 0, pupil = 13 } = {}) {
-  const s = x === EYES[0] ? 1 : -1
-  const inner = 189 + lid + 12
-  const outer = 189 + lid - 10
-  return (
-    oval(x, 222, 33, 33, IRIS, outline) +
-    oval(x + dx, 224 + dy, pupil, pupil, LINE) +
-    oval(x + dx + 5, 218 + dy, 4.5, 4.5, '#fff') +
-    (lid === 0 ? '' : `<path d="M${x - s * 40} 186L${x + s * 42} 186L${x + s * 38} ${inner}L${x - s * 38} ${outer}Z" fill="${FUR}"/>` + line(`M${x - s * 37} ${outer}L${x + s * 37} ${inner}`))
-  )
-}
-const smiling = (x) => line(`M${x - 28} 232Q${x} 196 ${x + 28} 232`)
 const each = (draw) => EYES.map(draw).join('')
-const EYE = {
-  grumpy: each((x) => eyeball(x, { lid: 20 })),
-  wide: each((x) => eyeball(x, { pupil: 10 })),
-  round: each((x) => eyeball(x, { pupil: 18 })),
-  up: each((x) => eyeball(x, { lid: 8, dx: 8, dy: -8 })),
-  down: each((x) => eyeball(x, { lid: 14, dy: 10 })),
-  happy: each(smiling),
-  wink: smiling(EYES[0]) + eyeball(EYES[1], { pupil: 16 }),
-  closed: each((x) => line(`M${x - 28} 222Q${x} 246 ${x + 28} 222`)),
-  heart: each((x) => heart(x, 226, 1.1)),
-  // Зажмурился от смеха: > <
-  squeezed: both(line('M166 200L212 224L166 248')),
-  // Грустные: веко опущено к наружному краю
-  sad: each((x) => {
-    const s = x === EYES[0] ? 1 : -1
-    return eyeball(x, { pupil: 18, dy: 4 }) + `<path d="M${x - s * 42} 184L${x + s * 40} 178L${x + s * 38} 190L${x - s * 40} 218Z" fill="${FUR}"/>` + line(`M${x - s * 39} 218L${x + s * 37} 190`)
-  })
-}
+const smiling = (x) => line(`M${x - 28} 232Q${x} 196 ${x + 28} 232`)
 const MOUTH = {
   flat: line('M256 276V286') + line('M224 300Q240 286 256 288Q272 286 288 300'),
   w: line('M256 276Q254 294 238 294Q226 294 220 284') + line('M256 276Q258 294 274 294Q286 294 292 284'),
@@ -87,41 +85,131 @@ const MOUTH = {
   sleep: line('M242 290Q256 300 270 290'),
   side: line('M256 276V286') + line('M238 298Q262 288 282 292')
 }
-const ear = shape('M86 214C58 196 48 160 64 132C92 120 130 130 148 152Z', EAR) + `<path d="M92 190C76 178 72 162 78 150C94 146 112 152 122 162Z" fill="${LIGHT}"/>`
+const NOSE = 'M236 256Q256 248 276 256Q274 272 256 278Q238 272 236 256Z'
+const nose = (fill) => `<path d="${NOSE}" fill="${fill}" stroke="${LINE}" stroke-width="6" stroke-linejoin="round"/>`
+
+// ------------------------------------------------------------------ манул
+
+const MANUL_EAR = shape('M86 214C58 196 48 160 64 132C92 120 130 130 148 152Z', EAR) + `<path d="M92 190C76 178 72 162 78 150C94 146 112 152 122 162Z" fill="${LIGHT}"/>`
 // Щёки — клочьями
 const FACE =
   'M256 104C330 104 388 128 408 176C424 190 436 206 440 222L458 240L444 254L460 280L440 290L448 318L422 320C398 356 330 372 256 372C182 372 114 356 90 320L64 318L72 290L52 280L68 254L54 240L72 222C76 206 88 190 104 176C124 128 182 104 256 104Z'
 const SPOTS = [[212, 130], [256, 124], [300, 130], [190, 152], [234, 148], [278, 148], [322, 152]]
+const MANUL_THUMB = 'M-34-6C-34-18-26-22-16-24C-10-40-8-58 4-62C20-66 26-48 20-26H34C48-26 52-12 44-4C50 4 46 16 38 18C40 28 34 36 22 36H-8C-26 36-34 24-34 10Z'
 
-const head = (eyes, mouth, { blush = false } = {}) =>
-  both(ear) +
-  shape(FACE, FUR) +
-  SPOTS.map(([x, y]) => oval(x, y, 7, 9, DARK)).join('') +
-  each((x) => oval(x, 226, 50, 48, LIGHT)) +
-  `<path d="M256 238C306 238 340 270 340 302C340 336 300 354 256 354C212 354 172 336 172 302C172 270 206 238 256 238Z" fill="${LIGHT}"/>` +
-  both(line('M136 238Q108 244 84 262', 11, DARK) + line('M140 268Q114 282 96 306', 11, DARK)) +
-  (blush ? both(oval(160, 300, 20, 12, PINK, 'opacity=".7"')) : '') +
-  EYE[eyes] +
-  MOUTH[mouth] +
-  `<path d="M236 256Q256 248 276 256Q274 272 256 278Q238 272 236 256Z" fill="#d9808a" stroke="${LINE}" stroke-width="6" stroke-linejoin="round"/>`
+const MANUL = {
+  fur: FUR,
+  dark: DARK,
+  light: LIGHT,
+  iris: IRIS,
+  pad: PINK,
+  toe: PINK,
+  ear: MANUL_EAR,
+  face: FACE,
+  // Пятнышки на лбу, светлое вокруг глаз, светлая морда и две полоски на каждой щеке
+  marks:
+    SPOTS.map(([x, y]) => oval(x, y, 7, 9, DARK)).join('') +
+    each((x) => oval(x, 226, 50, 48, LIGHT)) +
+    `<path d="M256 238C306 238 340 270 340 302C340 336 300 354 256 354C212 354 172 336 172 302C172 270 206 238 256 238Z" fill="${LIGHT}"/>` +
+    both(line('M136 238Q108 244 84 262', 11, DARK) + line('M140 268Q114 282 96 306', 11, DARK)),
+  nose: nose('#d9808a'),
+  body: 'M166 322C128 372 118 418 126 450Q130 472 156 472H356Q382 472 386 450C394 418 384 372 346 322Z',
+  chest:
+    `<path d="M256 360C298 360 316 392 316 422C316 452 290 468 256 468C222 468 196 452 196 422C196 392 214 360 256 360Z" fill="${LIGHT}"/>` +
+    both(line('M150 396Q166 400 176 410', 11, DARK) + line('M140 428Q156 430 166 438', 11, DARK)),
+  tail: 'M372 440C436 446 462 408 452 366',
+  tailWidth: 46,
+  tailRings: ['M404 420L410 460', 'M428 404L456 428', 'M432 380L474 384']
+}
 
-// ------------------------------------------------------------------ тело, лапы, хвост
+// ------------------------------------------------------------------ Буся
 
-const limb = (d, w = 50) => line(d, w + W * 2) + line(d, w, FUR)
-const paw = (x, y, r = 36) => oval(x, y, r, r * 0.8, LIGHT, outline) + line(`M${x - 10} ${y + r * 0.2}V${y + r * 0.52}`, 6) + line(`M${x + 10} ${y + r * 0.2}V${y + r * 0.52}`, 6)
-// Лапа ладонью к нам, с подушечками
-const palm = (x, y, angle = 0) =>
-  move(x, y, `<circle r="39" fill="${LIGHT}" ${outline}/>` + oval(0, 12, 16, 12, PINK) + oval(-19, -8, 7.5, 7.5, PINK) + oval(0, -18, 7.5, 7.5, PINK) + oval(19, -8, 7.5, 7.5, PINK), `rotate(${angle})`)
-const tail = (d, rings) => limb(d, 46) + rings.map((ring) => line(ring, 13, DARK)).join('')
-const tailRight = tail('M372 440C436 446 462 408 452 366', ['M404 420L410 460', 'M428 404L456 428', 'M432 380L474 384'])
-const tailLeft = mirror(tailRight)
-const body =
-  shape('M166 322C128 372 118 418 126 450Q130 472 156 472H356Q382 472 386 450C394 418 384 372 346 322Z', FUR) +
-  `<path d="M256 360C298 360 316 392 316 422C316 452 290 468 256 468C222 468 196 452 196 422C196 392 214 360 256 360Z" fill="${LIGHT}"/>` +
-  both(line('M150 396Q166 400 176 410', 11, DARK) + line('M140 428Q156 430 166 438', 11, DARK))
-const feet = paw(206, 466) + paw(306, 466)
-// Сидит: хвост, тело и лапы на земле. Голову и всё остальное кладут сверху
-const sitting = tailRight + body + feet
+// Ушко маленькое, со скруглённым кончиком, стоит широко, на краю макушки
+const BUSYA_EAR = shape('M94 204C82 172 82 138 94 114C100 104 110 102 120 106C150 118 176 130 200 148Z', B_FUR) + `<path d="M108 182C100 160 100 138 106 124C126 132 148 142 166 154Z" fill="${B_EAR}"/>`
+// Голова круглая, щёки полные и гладкие
+const BUSYA_FACE = 'M256 100C346 100 414 146 426 218C440 298 390 374 256 374C122 374 72 298 86 218C98 146 166 100 256 100Z'
+
+const BUSYA = {
+  fur: B_FUR,
+  dark: B_SHADE,
+  light: B_LIGHT,
+  iris: B_IRIS,
+  pad: B_PAD,
+  toe: B_TOE,
+  ear: BUSYA_EAR,
+  face: BUSYA_FACE,
+  // Пухлые подушечки усов, точки на них и усы. Ни пятен, ни полос: шерсть однотонная
+  marks:
+    `<path d="M256 256C228 252 198 266 196 292C194 318 226 330 256 316C286 330 318 318 316 292C314 266 284 252 256 256Z" fill="${B_LIGHT}"/>` +
+    both(oval(220, 292, 3.5, 3.5, B_SHADE) + oval(230, 306, 3.5, 3.5, B_SHADE) + oval(214, 306, 3.5, 3.5, B_SHADE)) +
+    both(line('M194 288Q150 276 108 280', 4) + line('M196 304Q152 306 114 320', 4)),
+  nose: nose(B_NOSE),
+  body: 'M160 318C110 366 98 420 108 452Q114 476 146 476H366Q398 476 404 452C414 420 402 366 352 318Z',
+  chest: `<path d="M256 352C300 352 324 388 324 422C324 456 294 472 256 472C218 472 188 456 188 422C188 388 212 352 256 352Z" fill="${B_LIGHT}"/>`,
+  tail: 'M386 446C440 452 466 422 458 384',
+  tailWidth: 58,
+  tailRings: []
+}
+
+// ------------------------------------------------------------------ части кошки
+
+function kit(C) {
+  // Круглый глаз. lid — насколько опущено веко: оно и даёт недовольный вид; dx, dy — куда смотрит
+  // slant — наклон века: 1 — к носу ниже (недовольный), меньше нуля — к виску ниже (сонный, довольный)
+  function eyeball(x, { lid = 0, dx = 0, dy = 0, pupil = 13, slant = 1 } = {}) {
+    const s = x === EYES[0] ? 1 : -1
+    const inner = 189 + lid + 12 * slant
+    const outer = 189 + lid - 10 * slant
+    return (
+      oval(x, 222, 33, 33, C.iris, outline) +
+      oval(x + dx, 224 + dy, pupil, pupil, LINE) +
+      oval(x + dx + 5, 218 + dy, 4.5, 4.5, '#fff') +
+      (lid === 0 ? '' : `<path d="M${x - s * 40} 186L${x + s * 42} 186L${x + s * 38} ${inner}L${x - s * 38} ${outer}Z" fill="${C.fur}"/>` + line(`M${x - s * 37} ${outer}L${x + s * 37} ${inner}`))
+    )
+  }
+  const EYE = {
+    grumpy: each((x) => eyeball(x, { lid: 20 })),
+    wide: each((x) => eyeball(x, { pupil: 10 })),
+    round: each((x) => eyeball(x, { pupil: 18 })),
+    // Большие круглые зрачки: смотрит во все глаза
+    big: each((x) => eyeball(x, { pupil: 22, dy: 2 })),
+    up: each((x) => eyeball(x, { lid: 8, dx: 8, dy: -8 })),
+    down: each((x) => eyeball(x, { lid: 14, dy: 10 })),
+    // Довольно прищурилась: веко опущено почти до зрачка
+    squint: each((x) => eyeball(x, { lid: 28, dy: 8, pupil: 15, slant: -0.5 })),
+    happy: each(smiling),
+    wink: smiling(EYES[0]) + eyeball(EYES[1], { pupil: 16 }),
+    closed: each((x) => line(`M${x - 28} 222Q${x} 246 ${x + 28} 222`)),
+    heart: each((x) => heart(x, 226, 1.1)),
+    // Зажмурился от смеха: > <
+    squeezed: both(line('M166 200L212 224L166 248')),
+    // Грустные: веко опущено к наружному краю
+    sad: each((x) => {
+      const s = x === EYES[0] ? 1 : -1
+      return eyeball(x, { pupil: 18, dy: 4 }) + `<path d="M${x - s * 42} 184L${x + s * 40} 178L${x + s * 38} 190L${x - s * 40} 218Z" fill="${C.fur}"/>` + line(`M${x - s * 39} 218L${x + s * 37} 190`)
+    })
+  }
+  const head = (eyes, mouth, { blush = false } = {}) =>
+    both(C.ear) + shape(C.face, C.fur) + C.marks + (blush ? both(oval(160, 300, 20, 12, PINK, 'opacity=".7"')) : '') + EYE[eyes] + MOUTH[mouth] + C.nose
+
+  const limb = (d, w = 50) => line(d, w + W * 2) + line(d, w, C.fur)
+  const paw = (x, y, r = 36) => oval(x, y, r, r * 0.8, C.light, outline) + line(`M${x - 10} ${y + r * 0.2}V${y + r * 0.52}`, 6) + line(`M${x + 10} ${y + r * 0.2}V${y + r * 0.52}`, 6)
+  // Лапа ладонью к нам, с подушечками
+  const palm = (x, y, angle = 0) =>
+    move(x, y, `<circle r="39" fill="${C.light}" ${outline}/>` + oval(0, 12, 16, 12, C.pad) + oval(-19, -8, 7.5, 7.5, C.toe) + oval(0, -18, 7.5, 7.5, C.toe) + oval(19, -8, 7.5, 7.5, C.toe), `rotate(${angle})`)
+  const tail = (d, rings) => limb(d, C.tailWidth) + rings.map((ring) => line(ring, 13, C.dark)).join('')
+  const tailRight = tail(C.tail, C.tailRings)
+  const tailLeft = mirror(tailRight)
+  const body = shape(C.body, C.fur) + C.chest
+  const feet = paw(206, 466) + paw(306, 466)
+  // Сидит: хвост, тело и лапы на земле. Голову и всё остальное кладут сверху
+  const sitting = tailRight + body + feet
+  const thumb = move(432, 330, shape(MANUL_THUMB, C.light) + line('M20-4H40', 6) + line('M18 17H36', 6), 'scale(1.12)')
+  return { EYE, head, limb, paw, palm, tail, tailRight, tailLeft, body, feet, sitting, thumb }
+}
+
+const { head, limb, paw, palm, tail, tailRight, tailLeft, body, feet, sitting, thumb } = kit(MANUL)
+const busya = kit(BUSYA)
 
 // ------------------------------------------------------------------ вещи
 
@@ -143,7 +231,6 @@ const laptop =
   oval(256, 412, 16, 12, '#c8d0da') +
   [[234, 394], [249, 385], [264, 385], [279, 394]].map(([x, y]) => oval(x, y, 6, 7, '#c8d0da')).join('')
 const phone = move(448, 250, `<rect x="-26" y="-58" width="52" height="116" rx="12" fill="#49525f" ${outline}/><rect x="-14" y="-42" width="28" height="76" rx="4" fill="#9fd0f5"/>`, 'rotate(14)')
-const thumb = move(432, 330, shape('M-34-6C-34-18-26-22-16-24C-10-40-8-58 4-62C20-66 26-48 20-26H34C48-26 52-12 44-4C50 4 46 16 38 18C40 28 34 36 22 36H-8C-26 36-34 24-34 10Z', LIGHT) + line('M20-4H40', 6) + line('M18 17H36', 6), 'scale(1.12)')
 const suitcase = line('M98 396V378Q98 366 110 366H134Q146 366 146 378V396', 22) + line('M98 396V378Q98 366 110 366H134Q146 366 146 378V396', 8, '#a4623a') +
   `<rect x="58" y="394" width="128" height="88" rx="14" fill="#c97b4a" ${outline}/>` + line('M90 398V478', 7) + line('M154 398V478', 7)
 const partyHat = shape('M212 112L262 14L300 110Q256 92 212 112Z', BLUE) + line('M232 82Q258 70 288 80', 9, '#ffd54a') + line('M246 52Q260 44 274 50', 8, '#ffd54a') + oval(262, 16, 13, 13, RED, outline)
@@ -155,8 +242,10 @@ const streams = both(`<path d="M166 246C160 282 150 316 138 344C160 358 184 360 
 const puddle = `<path d="M60 470C60 452 120 446 256 446C392 446 452 452 452 470C452 490 392 496 256 496C120 496 60 490 60 470Z" fill="${WATER}" stroke="${LINE}" stroke-width="7"/>`
 const zed = (x, y, size, w) => line(`M${x} ${y}H${x + size}L${x} ${y + size}H${x + size}`, w, BLUE)
 const anger = line('M404 62Q410 84 390 90', 10, RED) + line('M432 70Q424 90 442 98', 10, RED) + line('M398 122Q416 112 420 130', 10, RED)
+// Блёстка: четыре луча
+const sparkle = (x, y, size, color = '#ffd54a') => move(x, y, `<path d="M0-30Q4-4 30 0Q4 4 0 30Q-4 4-30 0Q-4-4 0-30Z" fill="${color}" stroke="${LINE}" stroke-width="6" stroke-linejoin="round"/>`, `scale(${size})`)
 
-// ------------------------------------------------------------------ шестнадцать стикеров
+// ------------------------------------------------------------------ шестнадцать стикеров с манулом
 
 const up = (inner, dy = -8) => move(0, dy, inner)
 const STICKERS = {
@@ -183,6 +272,112 @@ const STICKERS = {
   bye: move(10, -8, tailRight + body + feet + head('wink', 'w', { blush: true }) + limb('M352 408C402 404 440 372 452 322') + palm(456, 296, 14) + suitcase + paw(122, 384, 30))
 }
 
+// ------------------------------------------------------------------ шестнадцать стикеров с Бусей
+
+const b = busya
+// Голова Буси отдельно: середина головы (256, 238) встаёт в (x, y)
+const busyaHead = (x, y, eyes, mouth, { blush = false, angle = 0, size = 1 } = {}) =>
+  move(x, y, b.head(eyes, mouth, { blush }), `rotate(${angle}) scale(${size}) translate(-256 -238)`)
+
+// Белая раковина на ножке. Чаша — отдельно от переднего края: Бусю кладут между ними
+const sinkBack =
+  shape('M222 330H290L284 500H228Z', PORCELAIN) +
+  shape('M36 226C42 306 140 352 256 352C372 352 470 306 476 226Z', PORCELAIN) +
+  line('M84 292Q160 336 256 338', 7, PORCELAIN_SHADE) +
+  shape('M36 226A220 86 0 0 1 476 226A220 86 0 0 1 36 226Z', PORCELAIN) +
+  `<path d="M76 230A180 62 0 0 1 436 230A180 62 0 0 1 76 230Z" fill="${PORCELAIN_SHADE}" ${outline}/>` +
+  // Смеситель на заднем краю: ножка, носик к чаше и рычажок
+  oval(334, 160, 34, 12, STEEL, outline) +
+  line('M334 156V112Q334 94 316 94H288V114', 38) +
+  line('M334 156V112Q334 94 316 94H288V114', 20, STEEL) +
+  line('M342 98L388 76', 26) +
+  line('M342 98L388 76', 10, STEEL_DARK)
+const sinkFront = shape('M36 226A220 86 0 0 0 476 226L436 230A180 62 0 0 1 76 230Z', PORCELAIN)
+
+// Напольные весы: белый квадрат с закруглёнными углами, чуть сверху, две железные площадки и окошко «5.2»
+const scales =
+  shape('M40 430L52 468Q58 488 82 488H430Q454 488 460 468L472 430Z', '#d3dae1') +
+  shape('M100 322Q104 300 128 300H384Q408 300 412 322L470 422Q478 452 448 452H64Q34 452 42 422Z', PORCELAIN) +
+  oval(112, 420, 40, 18, STEEL, outline) +
+  oval(398, 326, 30, 12, STEEL, outline) +
+  `<rect x="214" y="458" width="84" height="24" rx="6" fill="#2f3a44"/>` +
+  ['M246 464H234V470H246V476H234', 'M266 464H278V470H266V476H278'].map((d) => line(d, 3.5, '#9fe0c0')).join('') + oval(256, 476, 2.5, 2.5, '#9fe0c0')
+
+// Лапа крупно: подушка ладони и четыре пальца — одним силуэтом с общей обводкой
+const TOES = [[136, 178, -26], [206, 116, -9], [306, 116, 9], [376, 178, 26]]
+const pawSilhouette = (fill, stroke) =>
+  [oval(256, 252, 152, 118, fill, stroke), ...TOES.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="56" fill="${fill}" ${stroke}/>`)].join('')
+const bigPaw =
+  pawSilhouette(LINE, `stroke="${LINE}" stroke-width="${W * 2}"`) +
+  pawSilhouette(B_LIGHT, '') +
+  TOES.map(([x, y, angle]) => move(x, y + 8, oval(0, 0, 30, 37, B_TOE, outline), `rotate(${angle})`)).join('') +
+  move(256, 268, shape('M0-64C36-64 78-34 90 6C98 34 86 56 66 56C50 56 42 44 32 44C22 44 14 58 0 58C-14 58-22 44-32 44C-42 44-50 56-66 56C-86 56-98 34-90 6C-78-34-36-64 0-64Z', B_PAD), 'scale(.86)') +
+  [[170, 132], [256, 102], [342, 132]].map(([x, y]) => line(`M${x - 6} ${y + 20}L${x - 12} ${y - 6}`, 6, B_FUR) + line(`M${x + 6} ${y + 20}L${x + 12} ${y - 6}`, 6, B_FUR)).join('')
+
+const BUSYA_STICKERS = {
+  'busya-hello': move(-20, -8, b.tailLeft + b.body + b.feet + b.head('happy', 'open', { blush: true }) + b.limb('M352 408C402 404 440 372 456 322') + b.palm(462, 296, 14) + line('M506 238Q520 260 516 288', 7)),
+  'busya-love': up(b.sitting + b.head('heart', 'w', { blush: true }) + heart(52, 150, 0.9, 8) + heart(456, 70, 1.2, 7)),
+  'busya-laugh': up(b.sitting + b.head('squeezed', 'laugh', { blush: true }) + drop(110, 214, 0.95, 40) + drop(402, 214, 0.95, -40)),
+  'busya-cry': up(puddle + b.body + b.feet + b.head('sad', 'wail') + streams, -4),
+  'busya-sleep':
+    shape('M62 410C62 328 150 292 262 292C378 292 454 330 454 412C454 460 412 476 260 476C102 476 62 460 62 410Z', B_FUR) +
+    line('M396 346Q420 368 424 396', 8, B_SHADE) +
+    move(-28, 92, b.head('closed', 'sleep', { blush: true }), 'scale(.96)') +
+    b.tail('M450 436C402 478 330 480 268 470', []) +
+    zed(400, 176, 34, 13) + zed(440, 96, 50, 17),
+  'busya-angry': up(b.sitting + b.head('grumpy', 'flat') + move(50, -40, anger)),
+  'busya-like': move(-16, -8, b.tailLeft + b.body + b.feet + b.head('wink', 'w', { blush: true }) + b.limb('M346 412C378 410 400 396 414 376') + b.thumb),
+  'busya-hug': up(b.tailRight + b.body + b.feet + b.head('happy', 'w', { blush: true }) + b.limb('M162 404C108 402 72 376 56 336') + b.limb('M350 404C404 402 440 376 456 336') + b.palm(52, 316, -24) + b.palm(460, 316, 24)),
+  'busya-think': move(-10, -8, b.sitting + b.head('up', 'side') + b.limb('M330 440C344 412 332 384 308 366') + b.paw(296, 356, 34) + line('M436 52C436 18 490 18 490 54C490 80 464 78 464 100', 15, BLUE) + oval(464, 128, 10, 10, BLUE)),
+  'busya-hooray': move(0, 4, b.sitting + b.limb('M152 400C100 384 62 340 50 286') + b.limb('M360 400C412 384 450 340 462 286') + b.head('happy', 'laugh', { blush: true }) + b.palm(48, 262, -16) + b.palm(464, 262, 16) + partyHat) + confetti,
+  'busya-shock': up(b.tailRight + b.body + b.feet + b.head('wide', 'o') + both(b.limb('M160 420C126 400 112 372 116 346', 46) + b.paw(118, 322, 35)) + line('M150 72L136 44', 8) + line('M256 74V40', 8) + line('M362 72L376 44', 8)),
+  'busya-bye': move(10, -8, b.tailRight + b.body + b.feet + b.head('wink', 'w', { blush: true }) + b.limb('M352 408C402 404 440 372 452 322') + b.palm(456, 296, 14) + suitcase + b.paw(122, 384, 30)),
+
+  // Лежит в раковине, голова свесилась через край набок
+  'busya-sink':
+    sinkBack +
+    shape('M96 238C100 180 176 150 256 150C340 150 410 180 416 238Z', B_FUR) +
+    line('M178 172Q196 196 190 224', 7, B_SHADE) +
+    b.paw(124, 220, 28) +
+    b.paw(160, 236, 28) +
+    sinkFront +
+    busyaHead(322, 296, 'big', 'w', { angle: 58, size: 0.72 }),
+  // На спине, пузом кверху, лапы вверх, довольная
+  'busya-belly':
+    shape('M30 372Q36 344 66 342H446Q476 344 482 372L494 446Q498 474 468 474H44Q14 474 18 446Z', CUSHION) +
+    [[70, 420], [130, 372], [380, 368], [452, 432], [250, 454]].map(([x, y]) => oval(x, y, 5, 5, CUSHION_DOT)).join('') +
+    b.tail('M440 352C476 372 486 410 470 440', []) +
+    b.limb('M378 246C384 200 378 164 360 140', 50) +
+    b.limb('M420 270C440 226 446 190 438 160', 46) +
+    shape('M150 306C150 238 226 214 300 214C380 214 448 248 448 314C448 374 392 404 300 404C220 404 150 374 150 306Z', B_FUR) +
+    `<path d="M214 284C218 248 270 236 316 238C368 240 410 262 408 298C406 334 362 356 306 356C250 356 210 330 214 284Z" fill="${B_LIGHT}"/>` +
+    b.palm(358, 128, -14) +
+    b.palm(436, 146, 16) +
+    b.limb('M222 256C206 214 212 182 236 164', 40) +
+    b.limb('M268 240C258 200 268 172 292 158', 40) +
+    b.paw(244, 160, 26) +
+    b.paw(300, 154, 26) +
+    busyaHead(140, 282, 'happy', 'w', { blush: true, angle: -50, size: 0.68 }) +
+    heart(200, 82, 0.6, 9) +
+    heart(120, 128, 0.42, 11),
+  // Лапа крупно, подушечками к нам
+  'busya-paw':
+    shape('M178 320C172 386 170 450 174 500H338C342 450 340 386 334 320Z', B_FUR) +
+    line('M200 392Q210 436 206 488', 7, B_SHADE) +
+    line('M312 392Q302 436 306 488', 7, B_SHADE) +
+    bigPaw +
+    sparkle(60, 300, 0.8) +
+    sparkle(456, 314, 0.65) +
+    sparkle(452, 56, 0.5),
+  // Буханкой на весах: лап не видно, глаза прищурены
+  'busya-loaf':
+    scales +
+    b.limb('M350 300C380 268 390 232 378 200', 42) +
+    shape('M110 378C110 294 178 252 256 252C334 252 402 294 402 378C402 426 346 442 256 442C166 442 110 426 110 378Z', B_FUR) +
+    line('M140 414Q196 432 256 432', 7, B_SHADE) +
+    busyaHead(256, 318, 'squint', 'w', { size: 0.74 })
+}
+
 // ------------------------------------------------------------------ шесть реакций
 
 // Лапки, сложенные вместе под подбородком: «спасибо», «пожалуйста»
@@ -200,6 +395,49 @@ const REACTIONS = {
   pray: head('closed', 'w', { blush: true }) + joined
 }
 
+// ------------------------------------------------------------------ значки
+
+// Значок в области уведомлений: та же голова, но для 16–64 точек. Мелкого нет: ни пятнышек, ни полосок, ни
+// клочьев на щеках; обводка втрое толще, глаза крупнее. Светлая голова в тёмной обводке видна и на светлой,
+// и на тёмной панели задач
+const T = 26 // обводка значка в трее
+const trayLine = `stroke="${LINE}" stroke-width="${T}" stroke-linecap="round" stroke-linejoin="round"`
+const trayHead =
+  both(`<path d="M100 212C70 194 60 156 74 116C108 108 148 122 174 150Z" fill="${EAR}" ${trayLine}/>`) +
+  `<path d="M256 104C340 104 398 132 416 180C440 198 452 228 454 260L436 274L444 304L412 318C388 362 326 382 256 382C186 382 124 362 100 318L68 304L76 274L58 260C60 228 72 198 96 180C114 132 172 104 256 104Z" fill="${FUR}" ${trayLine}/>` +
+  `<path d="M256 276C308 276 340 302 340 330C340 360 300 374 256 374C212 374 172 360 172 330C172 302 204 276 256 276Z" fill="${LIGHT}"/>` +
+  // Глаза крупные и круглые, над ними брови домиком к носу: недовольный вид
+  each((x) => `<circle cx="${x}" cy="236" r="52" fill="${IRIS}" ${trayLine}/>` + `<circle cx="${x}" cy="242" r="18" fill="${LINE}"/>`) +
+  each((x) => {
+    const s = x === EYES[0] ? 1 : -1
+    return line(`M${x - s * 56} 150L${x + s * 50} 170`, T)
+  }) +
+  `<path d="M232 292Q256 282 280 292Q276 312 256 320Q236 312 232 292Z" fill="#d9808a" ${trayLine}/>`
+const TRAY_BOX = '40 27 432 432'
+
+// Значок приложения: недовольный манул на синем квадрате. Синий тот же, что был у прежнего значка: на светлой
+// и на тёмной панели задач квадрат читается одинаково, а песочный манул на нём — тем более.
+// icon.svg — подробная голова, для 64 точек и крупнее; icon-small.svg — упрощённая, как в трее, для 16–48
+const iconSvg = (comment, inner) =>
+  '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">\n' +
+  `  <!-- ${comment} Рисует scripts/stickers.js (npm run stickers), значки .ico из него делает npm run icon -->\n` +
+  '  <defs><linearGradient id="back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5bb8f5"/><stop offset="1" stop-color="#2a79d8"/></linearGradient></defs>\n' +
+  '  <rect x="12" y="12" width="232" height="232" rx="58" fill="url(#back)"/>\n' +
+  `  ${inner}\n` +
+  '</svg>\n'
+const ICON = iconSvg('Значок приложения, 64 точки и крупнее.', `<g transform="translate(128 140) scale(.53) translate(-256 -238)">${head('grumpy', 'flat')}</g>`)
+const ICON_SMALL = iconSvg('Значок приложения, 16–48 точек: голова как в трее.', `<g transform="translate(128 134) scale(.5) translate(-256 -243)">${trayHead}</g>`)
+const tray = (extra = '') =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="${TRAY_BOX}">\n` +
+  '  <!-- Значок в области уведомлений. Рисует scripts/stickers.js (npm run stickers), tray.ico из него делает npm run icon -->\n' +
+  `  ${trayHead}${extra}\n` +
+  '</svg>\n'
+// Есть непрочитанное: красная точка в правом верхнем углу, в белом кольце, а кольцо — в тёмной обводке.
+// Так точка отделена от головы и видна на любой панели
+const unread = `<circle cx="384" cy="118" r="88" fill="${RED}" stroke="#fff" stroke-width="22"/><circle cx="384" cy="118" r="99" fill="none" stroke="${LINE}" stroke-width="8"/>`
+
+// ------------------------------------------------------------------ запись
+
 // Реакция: голова во весь квадрат, без каймы — она стоит на подложке
 const wrapReaction = (inner) =>
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 46 432 432" width="128" height="128">' + inner + '</svg>\n'
@@ -211,15 +449,16 @@ const wrap = (inner) =>
   '<feFlood flood-color="#fff"/><feComposite in2="t" operator="in" result="w"/><feMerge><feMergeNode in="w"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
   `<g filter="url(#s)"><g transform="translate(256 256) scale(.92) translate(-256 -262)">${inner}</g></g></svg>\n`
 
+const ALL = { ...STICKERS, ...BUSYA_STICKERS }
 fs.mkdirSync(OUT, { recursive: true })
-for (const file of fs.readdirSync(OUT)) if (file.endsWith('.svg') && !(file.slice(0, -4) in STICKERS)) fs.rmSync(path.join(OUT, file))
+for (const file of fs.readdirSync(OUT)) if (file.endsWith('.svg') && !(file.slice(0, -4) in ALL)) fs.rmSync(path.join(OUT, file))
 let bytes = 0
-for (const [id, inner] of Object.entries(STICKERS)) {
+for (const [id, inner] of Object.entries(ALL)) {
   const svg = wrap(inner)
   bytes += svg.length
   fs.writeFileSync(path.join(OUT, id + '.svg'), svg)
 }
-console.log('Стикеров: ' + Object.keys(STICKERS).length + ', всего ' + Math.round(bytes / 1024) + ' КБ, папка ' + path.relative(process.cwd(), OUT))
+console.log('Стикеров: ' + Object.keys(ALL).length + ' (манул ' + Object.keys(STICKERS).length + ', Буся ' + Object.keys(BUSYA_STICKERS).length + '), всего ' + Math.round(bytes / 1024) + ' КБ, папка ' + path.relative(process.cwd(), OUT))
 
 fs.mkdirSync(REACTIONS_OUT, { recursive: true })
 for (const file of fs.readdirSync(REACTIONS_OUT)) if (file.endsWith('.svg') && !(file.slice(0, -4) in REACTIONS)) fs.rmSync(path.join(REACTIONS_OUT, file))
@@ -231,16 +470,23 @@ for (const [id, inner] of Object.entries(REACTIONS)) {
 }
 console.log('Реакций: ' + Object.keys(REACTIONS).length + ', всего ' + Math.round(bytes / 1024) + ' КБ, папка ' + path.relative(process.cwd(), REACTIONS_OUT))
 
+fs.writeFileSync(path.join(BUILD, 'icon.svg'), ICON)
+fs.writeFileSync(path.join(BUILD, 'icon-small.svg'), ICON_SMALL)
+fs.writeFileSync(path.join(BUILD, 'tray.svg'), tray())
+fs.writeFileSync(path.join(BUILD, 'tray-unread.svg'), tray(unread))
+console.log('Значки: build/icon.svg, build/icon-small.svg, build/tray.svg, build/tray-unread.svg. Файлы .ico из них: npm run icon')
+
 const sheet = process.argv.indexOf('--sheet')
 if (sheet !== -1) {
   const src = 'file:///' + OUT.split(path.sep).join('/')
-  const ids = Object.keys(STICKERS)
   const row = (list, style) => `<div style="${style}">` + list.map((id) => `<figure><img src="${src}/${id}.svg" width="250"><figcaption>${id}</figcaption></figure>`).join('') + '</div>'
   const light = 'background:linear-gradient(135deg,#d3deb4,#a8cfb1 66%,#96c7ba)'
   const dark = 'background:#101921;color:#fff'
+  const rows = (ids) => [0, 4, 8, 12].map((i, n) => row(ids.slice(i, i + 4), n % 2 ? dark : light)).join('')
   fs.writeFileSync(
     process.argv[sheet + 1],
     '<meta charset="utf8"><style>body{margin:0;font:16px Segoe UI}div{display:flex;gap:10px;padding:8px}figure{margin:0;text-align:center}</style>' +
-      [0, 4, 8, 12].map((i, n) => row(ids.slice(i, i + 4), n % 2 ? dark : light)).join('')
+      rows(Object.keys(STICKERS)) +
+      rows(Object.keys(BUSYA_STICKERS))
   )
 }

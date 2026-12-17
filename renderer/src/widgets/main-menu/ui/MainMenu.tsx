@@ -2,7 +2,7 @@ import { type UpdateInfo } from '@/features/apply-update'
 import { ThemeMenuItem } from '@/features/switch-theme'
 import { ViewerCard, type Profile } from '@/entities/viewer'
 import { CopyButton } from '@/shared/clipboard'
-import { Code, DevicesIcon, Drawer, GroupIcon, InviteIcon, Label, LockIcon, MenuItem, MenuMark, NewChatIcon, PersonIcon, PhoneIcon, Text, type Theme } from '@/shared/ui'
+import { Code, DevicesIcon, Drawer, GroupIcon, InviteIcon, Label, LockIcon, MenuItem, MenuMark, NewChatIcon, PersonIcon, PhoneIcon, Text, type ThemeChoice } from '@/shared/ui'
 import s from './MainMenu.module.css'
 
 interface Props {
@@ -18,8 +18,9 @@ interface Props {
   attention: boolean
   // Это устройство отозвано: новых чатов с него не создают
   revoked: boolean
-  theme: Theme
-  onTheme: (theme: Theme) => void
+  // Выбранная тема: одна из четырёх или «как в Windows»
+  theme: ThemeChoice
+  onTheme: (choice: ThemeChoice) => void
   onClose: () => void
   onNew: () => void
   onNewGroup: () => void
@@ -79,7 +80,7 @@ export function MainMenu({
           onClick={onDevices}
         />
         <MenuItem icon={<LockIcon />} label="Код-пароль" data-testid="passcode-button" onClick={onPasscode} />
-        <ThemeMenuItem theme={theme} onChange={onTheme} />
+        <ThemeMenuItem choice={theme} onChange={onTheme} />
       </nav>
 
       <div className={s.foot}>

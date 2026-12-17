@@ -322,7 +322,7 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   report.check('остальные это видят', (await waitFeed(d, happened('Анна выходит из группы'))) !== null)
 
   // ---------------------------------------------------------------
-  report.step('29. После перезапуска и в ночном режиме')
+  report.step('29. После перезапуска и в теме «Буся»')
   await stop(d)
   d = await open('h4')
   const again = await waitItem(d, inState('ready'))
@@ -332,9 +332,9 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   await c.send('Нас двое')
   const two2 = (await waitFeed(d, said('Нас двое'))) || []
   report.check('и работает дальше', (two2.find((m) => m.text === 'Нас двое') || {}).author === 'Вера')
-  await d.menu('theme-toggle')
+  await d.chooseTheme('busya')
   await d.closeMenu()
-  await d.shot('6-d-group-dark')
+  await d.shot('6-d-group-busya')
   for (const app of [a, b, c, d]) await stop(app)
 }
 

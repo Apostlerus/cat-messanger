@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
-import { applyTheme, Button, currentTheme, Text, type Theme } from '@/shared/ui'
+import { applyTheme, Button, currentTheme, Text, THEMES, type Theme } from '@/shared/ui'
 import { readTokens } from '../lib/readTokens'
 import { Samples } from './Samples'
 import { Tokens } from './Tokens'
 import s from './UiKitPage.module.css'
 
-// Витрина UI kit: все токены оформления и все компоненты в обеих темах. Нужна, когда оформление меняют:
+// Витрина UI kit: все токены оформления и все компоненты во всех темах. Нужна, когда оформление меняют:
 // правку токена или компонента видно сразу на всём наборе, без запуска самого мессенджера.
 // Страница только для разработки: в сборку приложения не входит и к ядру не обращается
 export function UiKitPage() {
@@ -13,9 +13,9 @@ export function UiKitPage() {
   // Значения токенов зависят от темы: после переключения читаем их заново
   const tokens = useMemo(() => readTokens(), [theme])
 
-  // Тема меняется только на этой странице: выбор не запоминается
+  // Тема меняется только на этой странице, по кругу: выбор не запоминается
+  const next: Theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]
   const toggle = () => {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark'
     applyTheme(next)
     setTheme(next)
   }
@@ -31,7 +31,7 @@ export function UiKitPage() {
           </Text>
         </div>
         <Button variant="soft" data-testid="kit-theme" onClick={toggle}>
-          {theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
+          {'Тема: ' + theme + ' → ' + next}
         </Button>
       </header>
 

@@ -11,7 +11,7 @@
 //
 // Запуск: npm start
 // Второй экземпляр на этом же компьютере: npm start -- --name b
-const { app, BrowserWindow, ipcMain, clipboard, dialog, nativeTheme, session, powerMonitor, powerSaveBlocker, utilityProcess } = require('electron')
+const { app, BrowserWindow, Menu, Tray, ipcMain, clipboard, dialog, nativeTheme, session, powerMonitor, powerSaveBlocker, utilityProcess } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
@@ -72,20 +72,23 @@ const installerRun = squirrelRun()
 
 // --name <имя>        отдельная папка данных, чтобы запустить несколько экземпляров
 // --bootstrap <узлы>  свои узлы DHT «хост:порт,хост:порт» вместо общей сети (для самопроверки)
-// --hidden            окно не показывать (для самопроверки)
+// --hidden            окно не показывать (для самопроверки); трея нет, крестик закрывает приложение
+// --tray              значок в трее и при --hidden: самопроверка так проверяет крестик и непрочитанное.
+//                     Окно при этом остаётся скрытым, подсказка Windows не всплывает
 // --selftest          принимать команды самопроверки от запустившего процесса
 // --late-ms <мс>      на сколько сообщение должно быть старше соседних, чтобы считаться опоздавшим
 //                     (по умолчанию минута; самопроверка ставит меньше, чтобы не ждать)
 // --silent-ms <мс>    через сколько молчания своё устройство считается заброшенным
 //                     (по умолчанию 14 дней; самопроверка ставит секунды)
 function readArgs(argv) {
-  const args = { name: 'a', bootstrap: '', hidden: false, selftest: false, lateMs: '', silentMs: '' }
+  const args = { name: 'a', bootstrap: '', hidden: false, tray: false, selftest: false, lateMs: '', silentMs: '' }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--name') args.name = String(argv[++i] || '')
     else if (argv[i] === '--bootstrap') args.bootstrap = String(argv[++i] || '')
     else if (argv[i] === '--late-ms') args.lateMs = String(argv[++i] || '')
     else if (argv[i] === '--silent-ms') args.silentMs = String(argv[++i] || '')
     else if (argv[i] === '--hidden') args.hidden = true
+    else if (argv[i] === '--tray') args.tray = true
     else if (argv[i] === '--selftest') args.selftest = true
   }
   if (!/^[a-z0-9_-]{1,32}$/i.test(args.name)) {
@@ -315,6 +318,8 @@ function onCall(call) {
     awake = null
   }
   if (call.stage === 'ended') screenShare.forget()
+  // Окно спрятано в трей, а звонят: показываем его, не отнимая клавиатуру у того, чем человек занят
+  if (call.stage === 'incoming' && win && !win.isDestroyed() && !win.isVisible() && tray !== null && !args.hidden) win.showInactive()
   if (win && !win.isDestroyed() && !args.hidden) win.flashFrame(call.stage === 'incoming' && !win.isFocused())
 }
 
@@ -609,6 +614,21 @@ async function createWindow() {
     }
   })
   win.setMenuBarVisibility(false)
+  // Крестик прячет окно в трей, если он есть: Kot работает дальше. Закрывается окно, только когда
+  // выходит само приложение: «Выйти» в трее, перезапуск ради новой версии, выключение Windows
+  win.on('close', (evt) => {
+    if (exiting || tray === null) return
+    evt.preventDefault()
+    win.hide()
+    trayHint()
+  })
+  // Windows выключается или человек выходит из системы: окно не держит её, прячась в трей
+  win.on('query-session-end', () => {
+    exiting = true
+  })
+  win.on('session-end', () => {
+    exiting = true
+  })
   // Подставные окна самопроверки иначе не дали бы приложению закрыться вместе с окном
   win.on('closed', () => screenShare.close())
 
@@ -626,6 +646,81 @@ async function createWindow() {
   win.webContents.on('preload-error', (evt, file, err) => log('ошибка preload: ' + err.message))
 
   await loadPage()
+}
+
+// ------------------------------------------------------------------ трей
+
+// Значок манула в трее (области уведомлений Windows). Пока он есть, крестик окна не закрывает Kot,
+// а прячет: сообщения приходят, звонки звонят. Щелчок по значку возвращает окно, в его меню
+// «Открыть Kot» и «Выйти». Есть непрочитанное — у манула красная точка, число в подсказке.
+// Самопроверке (--hidden) трей не нужен, у неё крестик закрывает приложение; --tray его всё же включает.
+// Прячет только крестик (и win.close() главного процесса): window.close() из страницы Electron
+// выполняет сразу, события close не будет. Этим пользуются проверки собранного приложения: так они его закрывают
+let tray = null
+// Приложение выходит: окно больше не прячем
+let exiting = false
+const TRAY_ICON = path.join(__dirname, '..', 'build', 'tray.ico')
+const TRAY_UNREAD_ICON = path.join(__dirname, '..', 'build', 'tray-unread.ico')
+const trayTitle = args.name === 'a' ? 'Kot' : 'Kot: ' + args.name
+let unread = 0
+// Что сейчас у значка: tray или unread, и подсказка. Самопроверка читает это командой tray
+const trayState = { image: 'tray', tooltip: trayTitle }
+// Подсказку «Kot работает в трее» показываем один раз на устройстве: отметка лежит в папке данных
+const trayHintFile = path.join(dataDir, 'tray-hint.shown')
+
+function createTray() {
+  if (args.hidden && !args.tray) return
+  tray = new Tray(TRAY_ICON)
+  tray.setToolTip(trayTitle)
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Открыть Kot', click: showWindow },
+      { type: 'separator' },
+      { label: 'Выйти', click: () => app.quit() }
+    ])
+  )
+  tray.on('click', showWindow)
+}
+
+function showWindow() {
+  // Скрытое окно самопроверки на экран не выводим
+  if (!win || win.isDestroyed() || args.hidden) return
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+// Сколько непрочитанных сообщений во всех чатах: присылает окно
+function setUnread(count) {
+  const next = Number.isInteger(count) && count > 0 ? count : 0
+  if (next === unread) return
+  const was = unread
+  unread = next
+  if (tray === null) return
+  if ((was > 0) !== (next > 0)) {
+    trayState.image = next > 0 ? 'unread' : 'tray'
+    tray.setImage(next > 0 ? TRAY_UNREAD_ICON : TRAY_ICON)
+  }
+  trayState.tooltip = next > 0 ? trayTitle + ' — непрочитанных: ' + next : trayTitle
+  tray.setToolTip(trayState.tooltip)
+}
+ipcMain.on('unread', (evt, count) => {
+  if (win && !win.isDestroyed() && evt.sender === win.webContents) setUnread(count)
+})
+
+function trayHint() {
+  if (tray === null || args.hidden || fs.existsSync(trayHintFile)) return
+  try {
+    fs.writeFileSync(trayHintFile, new Date().toISOString())
+  } catch {
+    // Отметку не записали: подсказка покажется ещё раз, это не беда
+  }
+  tray.displayBalloon({
+    iconType: 'none',
+    icon: path.join(__dirname, '..', 'build', 'icon.ico'),
+    title: 'Kot работает в трее',
+    content: 'Сообщения и звонки приходят. Открыть — щелчок по манулу, выйти — правой кнопкой, «Выйти».'
+  })
 }
 
 async function loadPage() {
@@ -674,6 +769,8 @@ function listenSelftest() {
         else if (message.action === 'blur') win.blur()
         else if (message.action === 'minimize') win.minimize()
         else if (message.action === 'restore') win.restore()
+        // Как крестиком: главный процесс просит окно закрыться, событие close приходит
+        else if (message.action === 'close') win.close()
         reply({ ok: true, value: { focused: win.isFocused(), visible: win.isVisible(), minimized: win.isMinimized() } })
       } else if (message.cmd === 'idle') {
         // Как будто за компьютером столько секунд никого нет: проверка не ждёт минутами.
@@ -683,6 +780,10 @@ function listenSelftest() {
         lock.tick()
         await queue
         reply({ ok: true, value: lock.locked })
+      } else if (message.cmd === 'tray') {
+        // Значок в трее и окно: есть ли значок, что на нём, спрятано ли окно
+        const alive = win !== null && !win.isDestroyed()
+        reply({ ok: true, value: { tray: tray !== null, ...trayState, unread, visible: alive && win.isVisible(), destroyed: !alive } })
       } else if (message.cmd === 'quit') {
         reply({ ok: true })
         app.quit()
@@ -704,11 +805,8 @@ if (installerRun) {
   console.error('Экземпляр «' + args.name + '» уже запущен. Второй запускается с другим именем: npm start -- --name b')
   app.exit(1)
 } else {
-  app.on('second-instance', () => {
-    if (!win) return
-    if (win.isMinimized()) win.restore()
-    win.focus()
-  })
+  // Kot запустили ещё раз, например ярлыком, пока он спрятан в трей: показываем окно
+  app.on('second-instance', showWindow)
 
   app.whenReady().then(async () => {
     listenSelftest()
@@ -716,6 +814,7 @@ if (installerRun) {
     try {
       await started
       await createWindow()
+      createTray()
       // profile есть, только если личность на этом устройстве уже была
       selftestSend({ event: 'ready', stage, profile })
     } catch (err) {
@@ -731,6 +830,7 @@ if (installerRun) {
 
   // Перед выходом даём ядру закрыть хранилища: иначе последние записи могут не дойти до диска
   app.on('before-quit', (evt) => {
+    exiting = true
     if (quitting || worker === null) return
     quitting = true
     evt.preventDefault()

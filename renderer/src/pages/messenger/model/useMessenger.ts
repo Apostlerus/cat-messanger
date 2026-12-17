@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { fetchChats, type ChatInfo } from '@/entities/chat'
 import { fetchDevices, type DeviceList } from '@/entities/device'
 import { fetchPeers, fetchProfile, type Profile } from '@/entities/viewer'
-import { onCoreEvent } from '@/shared/api'
+import { onCoreEvent, reportUnread } from '@/shared/api'
 
 // Всё, что окно знает о мессенджере в целом: кто я, мои чаты, мои устройства, сколько устройств на связи.
 // Держит это одно место — страница: оно же решает, когда что перечитать. Сущности состояния не держат
@@ -21,6 +21,9 @@ export function useMessenger() {
       setFatal((err as Error).message)
     }
   }, [])
+
+  // Сколько всего непрочитанного: по этому числу главный процесс ставит точку на мануле в трее
+  useEffect(() => reportUnread(chats.reduce((sum, chat) => sum + chat.unread, 0)), [chats])
 
   // Список устройств и профиль меняются вместе: своё имя, имя устройства, отзыв
   const reloadDevices = useCallback(async () => {

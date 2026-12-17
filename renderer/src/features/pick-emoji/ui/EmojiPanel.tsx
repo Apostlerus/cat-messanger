@@ -1,5 +1,5 @@
 import { useState, type MouseEvent } from 'react'
-import { STICKERS, StickerImage, type Sticker } from '@/entities/message'
+import { STICKER_SETS, STICKERS, StickerImage, type Sticker, type StickerSet } from '@/entities/message'
 import { Popover, Text, TileButton } from '@/shared/ui'
 import { EMOJI } from '../config/emoji'
 import s from './EmojiPanel.module.css'
@@ -7,8 +7,9 @@ import s from './EmojiPanel.module.css'
 // Нажатие мышью на кнопку панели не забирает фокус у поля ввода: курсор остаётся там, куда встанет смайлик
 const keepFocus = (evt: MouseEvent) => evt.preventDefault()
 
-// Вкладка стикеров стоит последней, в одном ряду с разделами смайликов
-const STICKER_TAB = 'stickers'
+// Вкладки стикеров, по одной на набор, стоят последними, в одном ряду с разделами смайликов
+const tabOf = (set: StickerSet) => 'stickers-' + set
+const setOf = (tab: string) => STICKER_SETS.find((item) => tabOf(item.id) === tab) ?? null
 
 interface Props {
   onPick: (emoji: string) => void
@@ -20,9 +21,10 @@ interface Props {
 export function EmojiPanel({ onPick, onSticker }: Props) {
   const [groupId, setGroupId] = useState(EMOJI[0].id)
   const group = EMOJI.find((item) => item.id === groupId) ?? EMOJI[0]
-  const stickers = groupId === STICKER_TAB
+  const stickerSet = setOf(groupId)
+  const stickers = stickerSet !== null
   return (
-    <Popover className={s.root} data-testid="emoji-panel" data-group={groupId}>
+    <Popover className={s.root} data-testid="emoji-panel" data-group={stickers ? 'stickers' : groupId} data-set={stickerSet?.id}>
       <div className={s.tabs} role="tablist">
         {EMOJI.map((item) => (
           <TileButton
@@ -41,26 +43,34 @@ export function EmojiPanel({ onPick, onSticker }: Props) {
             {item.icon}
           </TileButton>
         ))}
-        <TileButton
-          size="s"
-          selected={stickers}
-          role="tab"
-          aria-selected={stickers}
-          className={s.tab}
-          data-testid="sticker-tab"
-          title="Стикеры"
-          onMouseDown={keepFocus}
-          onClick={() => setGroupId(STICKER_TAB)}
-        >
-          <img className={s.tabImage} src={STICKERS[0].url} alt="Стикеры" draggable={false} />
-        </TileButton>
+        {STICKER_SETS.map((set) => {
+          const first = STICKERS.find((sticker) => sticker.set === set.id)
+          const selected = stickerSet?.id === set.id
+          return (
+            <TileButton
+              key={set.id}
+              size="s"
+              selected={selected}
+              role="tab"
+              aria-selected={selected}
+              className={s.tab}
+              data-testid="sticker-tab"
+              data-set={set.id}
+              title={'Стикеры: ' + set.title}
+              onMouseDown={keepFocus}
+              onClick={() => setGroupId(tabOf(set.id))}
+            >
+              {first !== undefined && <img className={s.tabImage} src={first.url} alt={'Стикеры: ' + set.title} draggable={false} />}
+            </TileButton>
+          )
+        })}
       </div>
       <Text as="div" tone="muted" className={s.title}>
-        {stickers ? 'Стикеры: нажатие сразу отправляет' : group.title}
+        {stickerSet !== null ? 'Стикеры, ' + stickerSet.title + ': нажатие сразу отправляет' : group.title}
       </Text>
       {stickers ? (
         <div className={s.stickers}>
-          {STICKERS.map((sticker) => (
+          {STICKERS.filter((sticker) => sticker.set === stickerSet?.id).map((sticker) => (
             <TileButton
               key={sticker.id}
               size="l"

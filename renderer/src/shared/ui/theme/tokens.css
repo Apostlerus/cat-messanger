@@ -2,12 +2,16 @@
    Компоненты UI kit и стили срезов берут значения только отсюда, через var(--…).
 
    Поменять вид приложения целиком — значит поменять значения в этом файле.
-   Тему выбирает признак data-theme у корня страницы (см. theme.ts): светлая и тёмная, она же «ночной режим».
+   Тему выбирает признак data-theme у корня страницы (см. theme.ts): светлая, тёмная, «Манул» и «Буся».
+   Цвета каждой темы объявлены и для [data-theme=…] на любом элементе: так образец темы в меню
+   рисуется её собственными цветами, какая бы тема ни стояла у окна.
 
-   Сейчас значения подобраны по образцу Telegram. */
+   Светлая и тёмная подобраны по образцу Telegram. */
 
-:root {
-  /* ---------------------------------------------------------------- цвета, светлая тема */
+/* ------------------------------------------------------------------ цвета, светлая тема */
+
+:root,
+[data-theme='light'] {
 
   /* Поверхности и текст */
   --color-bg: #ffffff;
@@ -66,7 +70,9 @@
   --wallpaper-dot: rgb(255 255 255 / 22%);
 
   color-scheme: light;
+}
 
+:root {
   /* ---------------------------------------------------------------- шрифты */
 
   --font: 'Segoe UI', system-ui, sans-serif;
@@ -148,7 +154,7 @@
 
 /* ------------------------------------------------------------------ цвета, тёмная тема */
 
-:root[data-theme='dark'] {
+[data-theme='dark'] {
   --color-bg: #17212b;
   --color-text: #f5f5f5;
   --color-text-muted: #7f91a4;
@@ -182,6 +188,96 @@
   --color-shadow: rgb(0 0 0 / 35%);
 
   --wallpaper: linear-gradient(135deg, #0e1621 0%, #0f1a26 100%);
+  --wallpaper-dot: rgb(255 255 255 / 4%);
+
+  color-scheme: dark;
+}
+
+/* ------------------------------------------------------------------ цвета, тема «Манул»
+
+   Светлая. Песочно-серая степь, как мех манула, и жёлтый, как его глаза; на светлом фоне жёлтый
+   для надписей взят темнее, до янтарного, иначе его не прочесть */
+
+[data-theme='manul'] {
+  --color-bg: #fbf8f2;
+  --color-text: #2a2219;
+  --color-text-muted: #85786a;
+  --color-border: #e9e0d2;
+  --color-field: #f3ece0;
+  --color-hover: #f5efe5;
+
+  --color-accent: #94640f;
+  --color-accent-fill: #a2711a;
+  --color-accent-soft: rgb(162 113 26 / 13%);
+  --color-on-accent: #ffffff;
+
+  --color-selected: #a2711a;
+  --color-on-selected: #ffffff;
+
+  --color-bubble-in: #ffffff;
+  --color-bubble-out: #f7ebcd;
+  --color-bubble-meta-in: #9b8f80;
+  --color-bubble-meta-out: #a27a2c;
+  --color-author: 55% 36%;
+
+  --color-danger: #c63f2e;
+  --color-warning: #a35f06;
+  --color-success-fill: #5d8f39;
+
+  --color-service: rgb(74 58 38 / 38%);
+
+  --color-overlay-drop: rgb(251 248 242 / 86%);
+  --color-overlay-drop-ready: rgb(247 235 205 / 90%);
+
+  --color-scroll: rgb(74 58 38 / 22%);
+  --color-shadow: rgb(74 58 38 / 16%);
+
+  --wallpaper: linear-gradient(135deg, #ece2cc 0%, #e0d3b6 34%, #d3c4a4 68%, #c7b693 100%);
+  --wallpaper-dot: rgb(255 255 255 / 24%);
+
+  color-scheme: light;
+}
+
+/* ------------------------------------------------------------------ цвета, тема «Буся»
+
+   Тёмная. Сине-серый, как шерсть британки, и янтарный, как её глаза. На янтарной заливке
+   тёмные надписи: белые на ней не читаются */
+
+[data-theme='busya'] {
+  --color-bg: #22262c;
+  --color-text: #f2f2f4;
+  --color-text-muted: #9198a3;
+  --color-border: #181b20;
+  --color-field: #2d323a;
+  --color-hover: #2a2e35;
+
+  --color-accent: #f2ab3c;
+  --color-accent-fill: #e39a2b;
+  --color-accent-soft: rgb(242 171 60 / 14%);
+  --color-on-accent: #1d2025;
+
+  --color-selected: #414a58;
+  --color-on-selected: #ffffff;
+
+  --color-bubble-in: #2c3139;
+  --color-bubble-out: #47505f;
+  --color-bubble-meta-in: #858d98;
+  --color-bubble-meta-out: #e6bb72;
+  --color-author: 62% 70%;
+
+  --color-danger: #ef6c60;
+  --color-warning: #f2b54e;
+  --color-success-fill: #3e9b5c;
+
+  --color-service: rgb(29 32 37 / 88%);
+
+  --color-overlay-drop: rgb(34 38 44 / 88%);
+  --color-overlay-drop-ready: rgb(66 56 38 / 92%);
+
+  --color-scroll: rgb(255 255 255 / 18%);
+  --color-shadow: rgb(0 0 0 / 38%);
+
+  --wallpaper: linear-gradient(135deg, #1a1d22 0%, #1e2228 50%, #23272e 100%);
   --wallpaper-dot: rgb(255 255 255 / 4%);
 
   color-scheme: dark;

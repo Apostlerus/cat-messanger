@@ -7,7 +7,7 @@ const fs = require('fs')
 const pkg = require('./package.json')
 
 // В сборку идёт только то, что нужно для работы. Проверок, документов, исходников окна и данных в ней нет
-const KEEP = ['/package.json', '/electron', '/worker', '/core', '/renderer/dist', '/build/icon.ico', '/node_modules']
+const KEEP = ['/package.json', '/electron', '/worker', '/core', '/renderer/dist', '/build/icon.ico', '/build/tray.ico', '/build/tray-unread.ico', '/node_modules']
 
 // Сборщик спрашивает про каждый файл и папку проекта: пропустить? Путь начинается с «/»
 function ignore(file) {

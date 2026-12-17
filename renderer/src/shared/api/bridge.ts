@@ -29,6 +29,7 @@ interface Bridge {
   request(method: string, params?: unknown): Promise<Reply>
   onEvent(listener: (message: CoreEvent) => void): () => void
   copy(text: string): Promise<void>
+  unread(count: number): void
   screen(action: string, payload?: unknown): Promise<Reply>
 }
 
@@ -61,3 +62,6 @@ export const screenRequest = async <T>(action: string, payload: unknown = {}) =>
 
 // Буфер обмена: текст кладёт главный процесс
 export const copyToClipboard = (text: string) => native.copy(text)
+
+// Сколько непрочитанных во всех чатах: главный процесс ставит по нему точку на значке в трее
+export const reportUnread = (count: number) => native.unread(count)

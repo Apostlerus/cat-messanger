@@ -1,20 +1,31 @@
-// Стикеры с манулом. Рисунки встроены в приложение (scripts/stickers.js), из сети ничего не загружается.
+// Стикеры: два набора, с манулом и с Бусей (британская кошка). Рисунки встроены в приложение (scripts/stickers.js),
+// из сети ничего не загружается.
 //
 // Собеседнику уходит обычное сообщение с текстом вида «🐱 Стикер: Привет», а рисунок подставляет окно. Поэтому
 // ядро о стикерах не знает, а сборка без них или без нового стикера покажет понятные слова.
 //
-// title — часть этого текста. Переименовать или убрать стикер нельзя: уже отправленные перестанут
-// узнаваться и превратятся в слова. Добавлять новые можно.
+// title — часть этого текста, поэтому названия во всех наборах разные. Переименовать или убрать стикер нельзя:
+// уже отправленные перестанут узнаваться и превратятся в слова. Добавлять новые можно.
+
+export type StickerSet = 'manul' | 'busya'
 
 export interface Sticker {
   id: string
   title: string
   url: string
+  set: StickerSet
 }
+
+// Наборы в том порядке, в каком их вкладки стоят в панели
+export const STICKER_SETS: { id: StickerSet; title: string }[] = [
+  { id: 'manul', title: 'Манул' },
+  { id: 'busya', title: 'Буся' }
+]
 
 const FILES = import.meta.glob<string>('./stickers/*.svg', { eager: true, query: '?url', import: 'default' })
 
-const sticker = (id: string, title: string): Sticker => ({ id, title, url: FILES['./stickers/' + id + '.svg'] })
+const sticker = (id: string, title: string, set: StickerSet = 'manul'): Sticker => ({ id, title, url: FILES['./stickers/' + id + '.svg'], set })
+const busya = (id: string, title: string) => sticker('busya-' + id, title, 'busya')
 
 export const STICKERS: Sticker[] = [
   sticker('hello', 'Привет'),
@@ -32,5 +43,23 @@ export const STICKERS: Sticker[] = [
   sticker('work', 'Работаю'),
   sticker('call', 'Звоню'),
   sticker('shock', 'Шок'),
-  sticker('bye', 'Пока')
+  sticker('bye', 'Пока'),
+
+  // С 0.14.0. Сборки до неё покажут их словами: «🐱 Стикер: Буся спит»
+  busya('hello', 'Буся здоровается'),
+  busya('love', 'Буся любит'),
+  busya('laugh', 'Буся смеётся'),
+  busya('cry', 'Буся плачет'),
+  busya('sleep', 'Буся спит'),
+  busya('angry', 'Буся злится'),
+  busya('like', 'Буся одобряет'),
+  busya('hug', 'Буся обнимает'),
+  busya('think', 'Буся думает'),
+  busya('hooray', 'Буся радуется'),
+  busya('shock', 'Буся в шоке'),
+  busya('bye', 'Буся прощается'),
+  busya('sink', 'Буся в раковине'),
+  busya('belly', 'Буся показывает пузо'),
+  busya('paw', 'Буся даёт лапу'),
+  busya('loaf', 'Буся-буханка')
 ]

@@ -126,6 +126,16 @@ export const MoonIcon = ({ size }: Props) => (
   </Icon>
 )
 
+// Палитра: пункт «Тема»
+export const PaletteIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.3 0 1.9-.8 1.9-1.7 0-1.1-.9-1.5-.9-2.5 0-1 .8-1.7 1.8-1.7h2c2.1 0 3.7-1.6 3.7-3.8C20.5 6.9 16.7 3.5 12 3.5z" />
+    <circle cx="7.8" cy="11" r="1.1" />
+    <circle cx="10.5" cy="7.3" r="1.1" />
+    <circle cx="15" cy="7.6" r="1.1" />
+  </Icon>
+)
+
 export const InfoIcon = ({ size }: Props) => (
   <Icon size={size}>
     <circle cx="12" cy="12" r="9" />

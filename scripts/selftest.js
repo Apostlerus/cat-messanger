@@ -6,7 +6,7 @@
 //
 // Проход 1, два экземпляра: первый запуск, адрес, новый чат, приглашение, вход, сообщения, перезапуск,
 // смайлики (шаг 8а), картинки (шаг 8б), имена и поиск (шаг 8в), непрочитанные (шаг 8г),
-// ночной режим и меню (шаг 8д), голосовой звонок (шаг 8е), видеозвонок (шаг 8е2), код-пароль и блокировка
+// темы и меню (шаг 8д), трей (шаг 8д0), голосовой звонок (шаг 8е), видеозвонок (шаг 8е2), код-пароль и блокировка
 // (шаг 8ж), папка данных без открытого текста (шаг 8з).
 // Проход 2, три экземпляра (первое и второе устройство одного человека и собеседник):
 // подключение второго устройства, прежняя переписка на нём, работа без первого, напоминание
@@ -37,6 +37,17 @@ const crypto = require('crypto')
 const createTestnet = require('hyperdht/testnet')
 const { encodeAddress } = require('../core/codec')
 const { createReport, sleep } = require('../test/helpers')
+
+// Ждёт, пока проверка вернёт не ложь, и отдаёт её ответ (until из test/helpers отдаёт только да или нет). Не дождались — исключение
+async function waitValue(check, timeout) {
+  const end = Date.now() + timeout
+  while (Date.now() < end) {
+    const value = await check()
+    if (value) return value
+    await sleep(300)
+  }
+  throw new Error('не дождались за ' + timeout + ' мс')
+}
 const groupPass = require('./selftest-group')
 const groupChatPass = require('./selftest-groupchat')
 const roomPass = require('./selftest-room')
@@ -204,6 +215,14 @@ class Instance {
   async menu(testId) {
     await this.openMenu()
     await this.click(testId)
+  }
+
+  // Выбрать тему в меню: раскрыть список под пунктом «Тема» и нажать нужную. Меню остаётся открытым
+  async chooseTheme(choice) {
+    await this.openMenu()
+    if (!(await this.has('theme-list'))) await this.click('theme-button')
+    await this.clickSel(`[data-testid="theme-option"][data-choice="${choice}"]`)
+    await this.waitFor(`document.documentElement.dataset.theme !== undefined && (${q('theme-button')} || {}).dataset?.choice === '${choice}'`, 'тема ' + choice)
   }
 
   // Прочесть надпись из меню
@@ -893,6 +912,40 @@ async function main() {
     await b.clickSel('[data-testid="sticker-item"][data-sticker="box"]')
     const boxAtA = await a.waitSticker('box')
     report.check('стикер от Б дошёл до А', boxAtA !== null && boxAtA.loaded)
+
+    // Второй набор, с Бусей: своя вкладка рядом с манулом
+    await b.click('emoji-button')
+    await b.clickSel('[data-testid="sticker-tab"][data-set="busya"]')
+    const busya = await b.waitFor(
+      `(() => {
+        const panel = ${q('emoji-panel')}
+        const all = [...document.querySelectorAll('[data-testid="sticker-item"]')]
+        const images = all.map((el) => el.querySelector('img'))
+        if (!panel || panel.dataset.set !== 'busya' || all.length === 0 || !images.every((img) => img.complete)) return null
+        return {
+          count: all.length,
+          loaded: images.every((img) => img.naturalWidth > 0),
+          ids: all.every((el) => el.dataset.sticker.startsWith('busya-')),
+          titles: new Set(all.map((el) => el.title)).size,
+          tabs: [...document.querySelectorAll('[data-testid="sticker-tab"]')].map((el) => el.dataset.set).join()
+        }
+      })()`,
+      'стикеры Буси в панели'
+    )
+    report.check(
+      'вторая вкладка стикеров — Буся: шестнадцать своих рисунков, все открылись',
+      busya.count === 16 && busya.loaded && busya.ids && busya.titles === 16 && busya.tabs === 'manul,busya',
+      JSON.stringify(busya)
+    )
+    await b.shot('2-b-stickers-busya')
+    await b.clickSel('[data-testid="sticker-item"][data-sticker="busya-loaf"]')
+    const loafAtA = await a.waitSticker('busya-loaf')
+    const loafWire = await a.eval(`window.bridge.request('feed.read', { id: ${q('chat')}.dataset.chatId, limit: 1, before: null }).then((r) => r.result.entries[0].text)`)
+    report.check(
+      'стикер Буси дошёл до А рисунком, по сети — словами «Буся-буханка»',
+      loafAtA !== null && loafAtA.loaded && loafAtA.alt === 'Стикер «Буся-буханка»' && loafWire === STICKER + 'Буся-буханка',
+      JSON.stringify(loafAtA) + ' ' + loafWire
+    )
     await a.shot('2-a-sticker-feed')
 
     await a.click('emoji-button')
@@ -1807,22 +1860,35 @@ async function main() {
     }
 
     // ---------------------------------------------------------------
-    report.step('8д. Ночной режим и меню')
+    report.step('8д. Темы и меню')
     const themeOf = (app) => app.eval(`document.documentElement.dataset.theme`)
     const bodyColor = (app) => app.eval(`getComputedStyle(document.body).backgroundColor`)
+    // Тема из системы: выбора ещё не было
     const themeBefore = await themeOf(a)
-    const colorBefore = await bodyColor(a)
-    await a.menu('theme-toggle')
-    const themeAfter = await themeOf(a)
-    const colorAfter = await bodyColor(a)
+    await a.openMenu()
+    const current = () => a.eval(`(${q('theme-current')} || {}).textContent`)
+    report.check('пункт «Тема» стоит в меню, справа — «Как в Windows»', ['light', 'dark'].includes(themeBefore) && (await current()) === 'Как в Windows', themeBefore)
+    await a.click('theme-button')
+    const options = await a.waitFor(`(() => { const all = [...document.querySelectorAll('[data-testid="theme-option"]')]; return all.length > 0 && all.map((el) => el.dataset.choice + ':' + el.textContent.trim()) })()`, 'список тем')
     report.check(
-      'переключатель «Ночной режим» меняет тему и цвета окна',
-      ['light', 'dark'].includes(themeBefore) && ['light', 'dark'].includes(themeAfter) && themeAfter !== themeBefore && colorAfter !== colorBefore,
-      themeBefore + ' ' + colorBefore + ' -> ' + themeAfter + ' ' + colorAfter
+      'по нажатию раскрываются пять тем с образцами',
+      options.join() === 'system:Как в Windows,light:Светлая,dark:Тёмная,manul:Манул,busya:Буся' &&
+        (await a.eval(`document.querySelectorAll('[data-testid="theme-option"] [data-theme], [data-testid="theme-option"] span > [data-theme]').length`)) >= 5,
+      options.join(', ')
     )
-    report.check('меню после переключения остаётся открытым: в нём адрес и остальные пункты', (await a.has('menu')) && (await a.has('my-address')) && (await a.has('devices-button')))
-    const shotMenu = await a.shot('2-a-menu-' + themeAfter)
-    report.check('снимок окна А с открытым меню не пустой', shotMenu.colors > 8, 'цветов ' + shotMenu.colors)
+    const painted = {}
+    for (const choice of ['light', 'dark', 'manul', 'busya']) {
+      await a.chooseTheme(choice)
+      painted[choice] = (await themeOf(a)) + ' ' + (await bodyColor(a))
+      await a.shot('2-a-menu-' + choice)
+    }
+    report.check(
+      'каждая тема ставится сразу и красит окно по-своему',
+      Object.entries(painted).every(([choice, got]) => got.startsWith(choice + ' ')) && new Set(Object.values(painted).map((got) => got.split(' ').slice(1).join(' '))).size === 4,
+      JSON.stringify(painted)
+    )
+    const themeMarked = await a.eval(`[...document.querySelectorAll('[data-testid="theme-option"][aria-checked="true"]')].map((el) => el.dataset.choice).join()`)
+    report.check('меню после выбора остаётся открытым, отмечена выбранная тема, справа от «Тема» её название', (await a.has('menu')) && (await a.has('my-address')) && (await a.has('devices-button')) && themeMarked === 'busya' && (await current()) === 'Буся', themeMarked)
 
     await a.eval(`${q('menu')}.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
     const menuClosedByClick = await a.waitFor(`!${q('menu')}`, 'меню закрыто', 5000).catch(() => false)
@@ -1830,21 +1896,61 @@ async function main() {
     await a.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
     const menuClosedByKey = await a.waitFor(`!${q('menu')}`, 'меню закрыто', 5000).catch(() => false)
     report.check('меню закрывается нажатием мимо него и клавишей Esc', menuClosedByClick === true && menuClosedByKey === true)
-    await a.shot('2-a-chat-' + themeAfter)
+    await a.shot('2-a-chat-busya')
+    await a.chooseTheme('manul')
+    await a.closeMenu()
+    await a.shot('2-a-chat-manul')
 
     await stop(a)
-    a = launch('a')
+    // Дальше А со значком в трее (шаг 8д0): окно по-прежнему скрыто
+    a = launch('a', ['--tray'])
     await a.ready
     await a.waitFor(`!!${q('chat-list')}`, 'окно после перезапуска')
-    report.check('после перезапуска тема та же: выбор запомнен на устройстве', (await themeOf(a)) === themeAfter, String(await themeOf(a)))
+    report.check('после перезапуска тема та же: выбор запомнен на устройстве', (await themeOf(a)) === 'manul', String(await themeOf(a)))
     await a.menu('devices-button')
     await a.waitFor(`!!${q('dialog')}`, 'окно «Мои устройства»')
-    await a.shot('2-a-devices-' + themeAfter)
+    await a.shot('2-a-devices-manul')
     await a.click('dialog-close')
-    await a.menu('theme-toggle')
-    await a.shot('2-a-menu-' + themeBefore)
+    await a.chooseTheme('dark')
     await a.closeMenu()
-    report.check('обратное переключение возвращает прежнюю тему', (await themeOf(a)) === themeBefore)
+    await a.shot('2-a-chat-dark')
+    await a.chooseTheme('system')
+    const stored = await a.eval(`localStorage.getItem('messenger.theme')`)
+    await a.closeMenu()
+    report.check('«Как в Windows» возвращает тему системы и забывает выбор', (await themeOf(a)) === themeBefore && stored === null, String(await themeOf(a)) + ' ' + stored)
+
+    // ---------------------------------------------------------------
+    report.step('8д0. Трей: крестик прячет окно, Kot работает дальше')
+    const trayOf = () => a.command({ cmd: 'tray' })
+    const trayFirst = await trayOf()
+    report.check('у Kot значок в трее, в подсказке имя', trayFirst.tray && trayFirst.image === 'tray' && trayFirst.tooltip === 'Kot: selftest-a' && trayFirst.unread === 0, JSON.stringify(trayFirst))
+    // Окно закрывают, как крестиком: главный процесс просит его закрыться. Из страницы так нельзя —
+    // window.close() Electron выполняет сразу, без события close. В трей ушло — никто в него не смотрит
+    // Чат с Б открыт: прочитанным сообщение станет, когда в окно снова посмотрят
+    await a.clickSel(chatItem(profileB.address))
+    await a.waitFor(`!!${q('chat')}`, 'чат с Б')
+    await a.focus(false)
+    await a.command({ cmd: 'window', action: 'close' })
+    await sleep(1500)
+    const trayClosed = await trayOf()
+    report.check('крестик не закрыл Kot: процесс работает, окно спрятано, а не уничтожено', a.child.exitCode === null && trayClosed.tray && !trayClosed.destroyed && !trayClosed.visible, JSON.stringify(trayClosed))
+    const toTray = 'Пока окно в трее'
+    await b.send(toTray)
+    const unreadTray = await waitValue(async () => {
+      const state = await trayOf()
+      return state.image === 'unread' && state
+    }, 20000).catch(() => null)
+    report.check(
+      'сообщение дошло до спрятанного окна: у манула красная точка, в подсказке число',
+      unreadTray !== null && unreadTray.unread === 1 && unreadTray.tooltip === 'Kot: selftest-a — непрочитанных: 1' && (await a.waitMessage(toTray)) !== null,
+      JSON.stringify(unreadTray)
+    )
+    await a.focus(true)
+    const readTray = await waitValue(async () => {
+      const state = await trayOf()
+      return state.image === 'tray' && state
+    }, 20000).catch(() => null)
+    report.check('прочитано — точка пропала, подсказка снова просто имя', readTray !== null && readTray.unread === 0 && readTray.tooltip === 'Kot: selftest-a', JSON.stringify(readTray))
 
     // ---------------------------------------------------------------
     report.step('8д1. Ключ чата: кнопка «Сменить ключ»')

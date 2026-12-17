@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('bridge', {
     return () => ipcRenderer.removeListener('event', wrap)
   },
   copy: (text) => ipcRenderer.invoke('copy', text),
+  // Сколько непрочитанных во всех чатах: от этого зависит значок в трее
+  unread: (count) => ipcRenderer.send('unread', count),
   // Показ экрана в звонке. action: sources, choose. Ответ такой же
   screen: (action, payload) => ipcRenderer.invoke('screen', action, payload)
 })

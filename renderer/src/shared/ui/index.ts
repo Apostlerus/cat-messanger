@@ -5,7 +5,7 @@
 import './theme/tokens.css'
 import './theme/base.css'
 
-export { applyTheme, currentTheme, saveTheme, watchSystem, type Theme } from './theme/theme'
+export { applyTheme, currentChoice, currentTheme, saveTheme, themeOf, THEMES, watchSystem, type Theme, type ThemeChoice } from './theme/theme'
 export { cx } from './lib/cx'
 
 export { Avatar } from './Avatar/Avatar'
@@ -27,6 +27,7 @@ export { Meter } from './Meter/Meter'
 export { SearchField } from './SearchField/SearchField'
 export { Banner, Bar, Card, Code, Notice, Pill, Popover, Row, Stage, Wallpaper } from './Surface/Surface'
 export { Switch, SwitchItem } from './Switch/Switch'
+export { ThemeSwatch } from './ThemeSwatch/ThemeSwatch'
 export { ErrorText, Label, Text, type TextProps } from './Text/Text'
 
 export {
@@ -40,6 +41,7 @@ export {
   LockIcon,
   MenuIcon,
   MoonIcon,
+  PaletteIcon,
   NewChatIcon,
   PencilIcon,
   PersonIcon,

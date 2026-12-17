@@ -1,26 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
-import { applyTheme, currentTheme, saveTheme, watchSystem, type Theme } from '@/shared/ui'
+import { applyTheme, currentChoice, saveTheme, watchSystem, type ThemeChoice } from '@/shared/ui'
 
-// Тема окна и её смена. Вызывается один раз, там, где окно собрано целиком: слежение за темой системы
-// должно идти всё время, а не только пока открыто меню с переключателем
+// Выбор темы и его смена. Вызывается один раз, там, где окно собрано целиком: слежение за темой Windows
+// должно идти всё время, а не только пока открыто меню с выбором
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(currentTheme)
+  const [choice, setChoice] = useState<ThemeChoice>(currentChoice)
 
-  // Пока человек не выбрал тему сам, она идёт за настройкой системы
-  useEffect(
-    () =>
-      watchSystem((next) => {
-        applyTheme(next)
-        setTheme(next)
-      }),
-    []
-  )
+  // Пока человек не выбрал тему сам, она идёт за настройкой Windows
+  useEffect(() => watchSystem(applyTheme), [])
 
   // Выбор человека запоминается на этом устройстве
-  const choose = useCallback((next: Theme) => {
+  const choose = useCallback((next: ThemeChoice) => {
     saveTheme(next)
-    setTheme(next)
+    setChoice(next)
   }, [])
 
-  return { theme, choose }
+  return { choice, choose }
 }

@@ -13,7 +13,7 @@ export {
 } from './model/types'
 export { editMessage, locateMessage, markFeedSeen, reactTo, readFeed, removeMessage, searchMessages, sendPicture, sendText } from './api/messageApi'
 export { layoutFeed, type FeedRow } from './lib/feed'
-export { STICKERS, type Sticker } from './config/stickers'
+export { STICKER_SETS, STICKERS, type Sticker, type StickerSet } from './config/stickers'
 export { stickerOf, stickerText } from './lib/sticker'
 export { editable, quoteText } from './lib/quote'
 export { REACTIONS, reactionOf, type ReactionCat } from './config/reactions'
