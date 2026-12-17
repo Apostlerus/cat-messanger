@@ -1113,8 +1113,8 @@ async function main() {
     await a.clickSel(emojiItem(':)'))
     const pickedIcq = await fieldState(a)
     report.check(
-      'во вкладке «Как в аське» 33 пиксельных смайлика; выбранный встаёт в поле картинкой через пробел, в значении — «:)»',
-      icqTiles.length === 33 && icqTiles[0] === ':)' && icqTiles.includes('*WALL*') && pickedIcq.value === 'Привет :) ' && pickedIcq.pics.join() === ':)',
+      'во вкладке «Как в аське» 60 колобков; выбранный встаёт в поле картинкой через пробел, в значении — «:)»',
+      icqTiles.length === 60 && icqTiles[0] === ':)' && icqTiles.includes('*WALL*') && icqTiles.includes('*ТОРМОЗ*') && icqTiles.includes('<3') && pickedIcq.value === 'Привет :) ' && pickedIcq.pics.join() === ':)',
       JSON.stringify(pickedIcq) + ' / ' + icqTiles.length
     )
     // Набор по буквам: «:D» в поле сразу картинка. Ctrl+Z возвращает его текстом, и картинкой он уже не станет
@@ -1159,7 +1159,7 @@ async function main() {
       typedPic !== null && typedPic.emojis.join(' ') === ':D ;-) *drink* *wall*' && typedPic.loaded,
       typedPic ? typedPic.emojis.join(' ') : ''
     )
-    // Пиксельный смайлик двигается: кадры сменяют друг друга внутри SVG, и он ровно 20 точек в высоту при обычном шрифте
+    // Колобок двигается: кадры сменяют друг друга внутри SVG, и при обычном шрифте точка рисунка — точка экрана
     const wallPic = await a.eval(`(async () => {
       const span = [...document.querySelectorAll('[data-testid="message-text"] [data-testid="emoji"]')].find((el) => el.dataset.emoji === '*wall*')
       if (!span) return null
@@ -1169,8 +1169,8 @@ async function main() {
       return { frames: (svg.match(/<animate /g) || []).length, width: Math.round(box.width), height: Math.round(box.height) }
     })()`)
     report.check(
-      '«*WALL*» — пиксельный, бьётся головой о стену (шесть кадров), 30×20 точек',
-      wallPic !== null && wallPic.frames === 6 && wallPic.width === 30 && wallPic.height === 20,
+      '«*WALL*» — колобок бьётся головой о стену (четыре кадра), 31×21 точка',
+      wallPic !== null && wallPic.frames === 4 && wallPic.width === 31 && wallPic.height === 21,
       JSON.stringify(wallPic)
     )
     await b.send(':) :(')
