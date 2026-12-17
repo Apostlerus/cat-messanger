@@ -87,7 +87,17 @@ import {
   TextArea,
   Thumbnail,
   TileButton,
-  Wallpaper
+  Wallpaper,
+  WallpaperSwatch,
+  WALLPAPERS,
+  Slider,
+  Sections,
+  SectionTab,
+  SectionHeading,
+  SoundIcon,
+  PlayIcon,
+  StopIcon,
+  ImageIcon
 } from '@/shared/ui'
 import s from './Samples.module.css'
 
@@ -101,6 +111,10 @@ const PICTURE =
   )
 
 const ICONS: [string, ReactNode][] = [
+  ['SoundIcon', <SoundIcon />],
+  ['PlayIcon', <PlayIcon />],
+  ['StopIcon', <StopIcon />],
+  ['ImageIcon', <ImageIcon />],
   ['MenuIcon', <MenuIcon />],
   ['SearchIcon', <SearchIcon />],
   ['CloseIcon', <CloseIcon />],
@@ -170,6 +184,8 @@ function Sample({ name, children, wide = false }: { name: string; children: Reac
 export function Samples() {
   const [query, setQuery] = useState('Алиса')
   const [checked, setChecked] = useState(true)
+  const [volume, setVolume] = useState(0.6)
+  const [section, setSection] = useState('one')
   const [selected, setSelected] = useState('one')
   const [tab, setTab] = useState('🙂')
   const [dialog, setDialog] = useState(false)
@@ -305,6 +321,34 @@ export function Samples() {
         </div>
         <Label>Подпись к значению</Label>
         <ErrorText>Сообщение об отказе под формой</ErrorText>
+      </Sample>
+
+      <Sample name="Slider, WallpaperSwatch">
+        <Row>
+          <Slider label="Громкость" value={volume} onChange={setVolume} />
+          <Text as="span" tone="muted" size="s">
+            {Math.round(volume * 100)}%
+          </Text>
+        </Row>
+        <div className={s.swatches}>
+          {WALLPAPERS.map(({ id, title }) => (
+            <WallpaperSwatch key={id} wallpaper={id} title={title} selected={id === 'theme'} />
+          ))}
+        </div>
+      </Sample>
+
+      <Sample name="Sections, SectionTab, SectionHeading">
+        <div className={s.sections}>
+          <Sections
+            label="Разделы"
+            nav={['one', 'two'].map((id) => (
+              <SectionTab key={id} icon={<SoundIcon size={20} />} label={id === 'one' ? 'Первый раздел' : 'Второй раздел'} selected={section === id} onClick={() => setSection(id)} />
+            ))}
+          >
+            <SectionHeading>Заголовок части</SectionHeading>
+            <Text>Открыт {section === 'one' ? 'первый' : 'второй'} раздел</Text>
+          </Sections>
+        </div>
       </Sample>
 
       <Sample name="Code">

@@ -12,7 +12,8 @@ interface Props {
   hint?: string
   action: (current: string, passcode: string) => Promise<LockSettings>
   onDone: (settings: LockSettings) => void
-  onCancel: () => void
+  // Вернуться назад; нет — и кнопки «Отмена» нет
+  onCancel?: () => void
 }
 
 // Форма для всех трёх действий с кодом: задать, сменить, убрать
@@ -64,9 +65,11 @@ export function PasscodeFields({ askCurrent, askNew, submit, danger = false, hin
       )}
       {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
       <DialogActions>
-        <Button variant="soft" disabled={busy} onClick={onCancel}>
-          Отмена
-        </Button>
+        {onCancel !== undefined && (
+          <Button variant="soft" disabled={busy} onClick={onCancel}>
+            Отмена
+          </Button>
+        )}
         <Button type="submit" variant={danger ? 'danger' : 'primary'} data-testid="passcode-submit" disabled={busy || !filled}>
           {submit}
         </Button>

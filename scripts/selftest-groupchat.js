@@ -118,8 +118,7 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   for (const { id, name } of PEOPLE) {
     await apps[id].menu('my-name-button')
     await apps[id].type('my-name-input', name)
-    await apps[id].click('my-name-submit')
-    await apps[id].waitFor(`!${q('dialog')}`, 'имя записано')
+    await apps[id].saveName()
   }
   for (const id of ['h2', 'h3', 'h4']) {
     await a.menu('new-chat-button')

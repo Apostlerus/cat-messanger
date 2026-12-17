@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { ForgotPasscode, UnlockForm } from '@/features/unlock'
-import { playRingtone } from '@/features/call'
 import { type Ring, type SetupState } from '@/entities/identity'
 import { onCoreEvent } from '@/shared/api'
+import { playSound } from '@/shared/sound'
 import { Card, ErrorText, LockIcon, Text, Wallpaper } from '@/shared/ui'
 import s from './LockPage.module.css'
 
@@ -25,8 +25,9 @@ export function LockPage({ state, onState }: Props) {
     []
   )
 
-  // Звонок слышен и под замком. Мелодия умолкает, когда звонок кончился или код введён
-  useEffect(() => (ring === 'ringing' ? playRingtone('incoming') : undefined), [ring])
+  // Звонок слышен и под замком. Мелодия умолкает, когда звонок кончился или код введён.
+  // С видео ли звонят, под замком не видно: звучит мелодия обычного звонка
+  useEffect(() => (ring === 'ringing' ? playSound('call') : undefined), [ring])
 
   return (
     <Wallpaper centered data-testid="lock" data-ring={ring ?? 'none'}>

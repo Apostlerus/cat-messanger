@@ -6,6 +6,15 @@ import './theme/tokens.css'
 import './theme/base.css'
 
 export { applyTheme, currentChoice, currentTheme, saveTheme, themeOf, THEMES, watchSystem, type Theme, type ThemeChoice } from './theme/theme'
+export {
+  applyWallpaper,
+  currentWallpaper,
+  saveWallpaper,
+  saveWallpaperImage,
+  wallpaperImage,
+  WALLPAPERS,
+  type WallpaperId
+} from './theme/wallpaper'
 export { cx } from './lib/cx'
 
 export { Avatar } from './Avatar/Avatar'
@@ -25,9 +34,12 @@ export { ImageFrame, ImageFrameNote, LiveVideo, Thumbnail } from './Media/Media'
 export { ListHeading, ListItem, ListItemAccent, ListItemMark, ListItemNote } from './ListItem/ListItem'
 export { Meter } from './Meter/Meter'
 export { SearchField } from './SearchField/SearchField'
+export { SectionHeading, Sections, SectionTab } from './Sections/Sections'
+export { Slider } from './Slider/Slider'
 export { Banner, Bar, Card, Code, Notice, Pill, Popover, Row, Stage, Wallpaper } from './Surface/Surface'
 export { Switch, SwitchItem } from './Switch/Switch'
 export { ThemeSwatch } from './ThemeSwatch/ThemeSwatch'
+export { WallpaperSwatch } from './WallpaperSwatch/WallpaperSwatch'
 export { ErrorText, Label, Text, type TextProps } from './Text/Text'
 
 export {
@@ -65,5 +77,9 @@ export {
   FullscreenExitIcon,
   ReplyIcon,
   CopyIcon,
-  TrashIcon
+  TrashIcon,
+  SoundIcon,
+  PlayIcon,
+  StopIcon,
+  ImageIcon
 } from './icons'

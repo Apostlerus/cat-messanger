@@ -99,8 +99,7 @@ module.exports = async function roomPass({ report, launch, create, stop, spy, q,
   for (const { id, name } of PEOPLE) {
     await apps[id].menu('my-name-button')
     await apps[id].type('my-name-input', name)
-    await apps[id].click('my-name-submit')
-    await apps[id].waitFor(`!${q('dialog')}`, 'имя записано')
+    await apps[id].saveName()
   }
   for (const id of ['r2', 'r3', 'r4']) {
     await a.menu('new-chat-button')

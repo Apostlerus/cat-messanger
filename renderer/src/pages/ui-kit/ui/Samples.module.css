@@ -105,3 +105,16 @@
   width: 120px;
   height: 120px;
 }
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 104px);
+  gap: var(--space-xs);
+  margin-top: var(--space-s);
+}
+
+/* Окно из разделов в образце пониже настоящего */
+.sections {
+  height: 200px;
+  overflow: hidden;
+}

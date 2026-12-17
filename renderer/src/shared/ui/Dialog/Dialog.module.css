@@ -24,6 +24,10 @@
   width: min(640px, calc(100% - 32px));
 }
 
+.xl {
+  width: min(820px, calc(100% - 32px));
+}
+
 .head {
   display: flex;
   justify-content: space-between;

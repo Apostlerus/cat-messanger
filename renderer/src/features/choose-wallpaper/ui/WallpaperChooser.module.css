@@ -1,0 +1,9 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: var(--space-xs);
+}
+
+.pick {
+  margin-top: var(--space-s);
+}

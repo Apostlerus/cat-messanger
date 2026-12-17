@@ -2,23 +2,22 @@ import { AttestDevice } from '@/features/attest-device'
 import { RenameDevice } from '@/features/rename-device'
 import { RevokeDevice } from '@/features/revoke-device'
 import { connectedThrough, currentDevice, DeviceCard, type DeviceList } from '@/entities/device'
-import { Dialog, Text } from '@/shared/ui'
-import s from './DevicesDialog.module.css'
+import { Text } from '@/shared/ui'
+import s from './DevicesSection.module.css'
 
 interface Props {
   // null — список ещё не прочитан
   list: DeviceList | null
-  onClose: () => void
 }
 
-// «Мои устройства»: все устройства с этой личностью и то, что с ними можно сделать
-export function DevicesDialog({ list, onClose }: Props) {
+// «Мои устройства»: все устройства с этой личностью и то, что с ними можно сделать. Раздел окна настроек
+export function DevicesSection({ list }: Props) {
   const mine = currentDevice(list)
   // С отозванного устройства другие не подключают и не отзывают. С отставшего тоже: его список прежний
   const active = list !== null && mine !== null && mine.revoke === null && !list.moving
 
   return (
-    <Dialog title="Мои устройства" onClose={onClose} size="l">
+    <>
       {list === null ? (
         <Text tone="muted">Загружаем…</Text>
       ) : (
@@ -57,6 +56,6 @@ export function DevicesDialog({ list, onClose }: Props) {
           {active && <AttestDevice />}
         </div>
       )}
-    </Dialog>
+    </>
   )
 }

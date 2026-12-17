@@ -4,11 +4,12 @@
 // а стили срезов встают в собранной странице после них и потому могут их дополнять
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { applyTheme, currentTheme } from '@/shared/ui'
+import { applyTheme, applyWallpaper, currentTheme } from '@/shared/ui'
 import { App } from './App'
 
 // Тема ставится до первой отрисовки, иначе окно мигнёт чужими цветами
 applyTheme(currentTheme())
+applyWallpaper()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

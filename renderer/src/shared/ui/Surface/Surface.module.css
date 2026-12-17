@@ -62,12 +62,12 @@
 
 /* ---------------------------------------------------------------- Wallpaper */
 
+/* Узор (точки, лапки или затемнение своей картинки) поверх самого фона. Какие они, решают токены */
 .wallpaper {
   background-color: var(--color-bg);
-  background-image: radial-gradient(var(--wallpaper-dot) 1.5px, transparent 1.7px), var(--wallpaper);
-  background-size:
-    22px 22px,
-    100% 100%;
+  background-image: var(--wallpaper-pattern), var(--wallpaper);
+  background-position: 0 0, center;
+  background-size: var(--wallpaper-pattern-size), cover;
 }
 
 /* Во всё окно, содержимое посередине: первый запуск */

@@ -1,0 +1,28 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-l);
+}
+
+.kind {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+}
+
+.tune {
+  width: 190px;
+  flex: none;
+}
+
+.percent {
+  width: 40px;
+  flex: none;
+  text-align: right;
+}

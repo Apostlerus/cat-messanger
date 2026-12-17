@@ -8,7 +8,7 @@
   overflow: hidden;
   border: 1px solid var(--color-text-muted);
   border-radius: var(--radius-round);
-  background: var(--wallpaper);
+  background: var(--wallpaper-theme);
 }
 
 /* Свой пузырь в середине */
@@ -41,7 +41,7 @@
   bottom: 0;
   width: 50%;
   overflow: hidden;
-  background: var(--wallpaper);
+  background: var(--wallpaper-theme);
 }
 
 .left {

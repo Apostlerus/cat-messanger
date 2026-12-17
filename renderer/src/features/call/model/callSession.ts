@@ -17,12 +17,12 @@ import {
   type Voices
 } from '@/entities/call'
 import { onCoreEvent } from '@/shared/api'
+import { playSound, type SoundKind } from '@/shared/sound'
 import { CallCamera, type CameraView } from '../lib/callCamera'
 import { CallScreen, type ScreenView } from '../lib/callScreen'
 import { CallMicrophone, type MicrophoneView } from '../lib/callMicrophone'
 import { GROUP_RATES, GroupHub, type MemberLine } from '../lib/groupHub'
 import { MediaLine } from '../lib/mediaLine'
-import { playRingtone, type Ringtone } from '../lib/ringtone'
 
 // Что окно знает о звонке
 export interface CallSessionState {
@@ -162,7 +162,7 @@ export class CallSession {
   private hub: GroupHub | null = null
   // В какие звонки больше не звать: человек их уже видел на экране и закрыл
   private readonly hushed = new Set<string>()
-  private tune: { kind: Ringtone; stop: () => void } | null = null
+  private tune: { kind: SoundKind; stop: () => void } | null = null
   private timer: number | undefined
   private adrift: number | undefined
   // Номер попытки включить микрофон. Если за время ожидания всё отменилось, номер уже другой
@@ -377,7 +377,7 @@ export class CallSession {
     if (fresh) window.clearTimeout(this.timer)
     this.set({ ...(fresh ? { ...IDLE, opening: this.state.opening, wide: this.state.wide } : {}), chatId: call.chatId, hosting: call.group !== null && call.group.host, call })
     if (call.stage !== 'incoming') this.set({ opening: false })
-    this.ring(call.stage === 'incoming' ? 'incoming' : call.stage === 'ringing' ? 'outgoing' : null)
+    this.ring(call.stage === 'incoming' ? (call.video ? 'video' : 'call') : call.stage === 'ringing' ? 'outgoing' : null)
     if (moved && call.stage === 'active') this.rewire()
     const grouped = call.group !== null && call.stage === 'active' && (fresh || before.group === null)
     if (call.group !== null && call.group.host) this.host(call)
@@ -589,10 +589,11 @@ export class CallSession {
     this.set({ line: state, since: since ?? Date.now() })
   }
 
-  private ring(kind: Ringtone | null) {
+  // Звонок (у видеозвонка свой), гудки или тишина. Какие именно и как громко, человек выбирает в настройках
+  private ring(kind: SoundKind | null) {
     if ((this.tune === null ? null : this.tune.kind) === kind) return
     if (this.tune !== null) this.tune.stop()
-    this.tune = kind === null ? null : { kind, stop: playRingtone(kind) }
+    this.tune = kind === null ? null : { kind, stop: playSound(kind) }
   }
 
   // ---------------------------------------------------------------- состояние

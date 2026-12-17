@@ -1,21 +1,20 @@
 import { useState } from 'react'
 import { changePasscode, removePasscode, setAutoLock, setPasscode, type LockSettings } from '@/entities/identity'
 import { useAction } from '@/shared/lib'
-import { Button, Dialog, ErrorText, Field, Row, Select, Text } from '@/shared/ui'
+import { Button, ErrorText, Field, Row, Select, Text } from '@/shared/ui'
 import { formatAutoLock } from '../lib/spans'
 import { PasscodeFields } from './PasscodeFields'
-import s from './PasscodeDialog.module.css'
+import s from './PasscodePanel.module.css'
 
 interface Props {
   settings: LockSettings
   onSettings: (settings: LockSettings) => void
-  onClose: () => void
 }
 
 const STRENGTH = 'Не меньше 4 знаков: цифры, буквы, что угодно. Чем длиннее, тем надёжнее: четыре цифры можно перебрать меньше чем за сутки.'
 
-// Код-пароль: что он даёт, включить или сменить, срок автоблокировки
-export function PasscodeDialog({ settings, onSettings, onClose }: Props) {
+// Код-пароль: что он даёт, включить или сменить, срок автоблокировки. Раздел окна настроек
+export function PasscodePanel({ settings, onSettings }: Props) {
   // Какая форма открыта поверх настроек
   const [form, setForm] = useState<'change' | 'remove' | null>(null)
   const { busy, error, run } = useAction()
@@ -27,7 +26,7 @@ export function PasscodeDialog({ settings, onSettings, onClose }: Props) {
   const back = () => setForm(null)
 
   return (
-    <Dialog title="Код-пароль" onClose={onClose}>
+    <div data-testid="passcode-panel">
       {!settings.enabled && (
         <>
           <p className={s.about}>
@@ -44,7 +43,6 @@ export function PasscodeDialog({ settings, onSettings, onClose }: Props) {
             hint={STRENGTH}
             action={(_current, passcode) => setPasscode(passcode)}
             onDone={done}
-            onCancel={onClose}
           />
         </>
       )}
@@ -96,6 +94,6 @@ export function PasscodeDialog({ settings, onSettings, onClose }: Props) {
           <PasscodeFields key="remove" askCurrent askNew={false} danger submit="Выключить" action={removePasscode} onDone={done} onCancel={back} />
         </>
       )}
-    </Dialog>
+    </div>
   )
 }

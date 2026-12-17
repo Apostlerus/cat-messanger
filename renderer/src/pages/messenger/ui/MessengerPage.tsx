@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CallOffer, CallPanel, CallStage } from '@/widgets/call'
 import { ChatView } from '@/widgets/chat'
-import { DevicesDialog } from '@/widgets/devices'
 import { MainMenu } from '@/widgets/main-menu'
+import { SettingsDialog, type SettingsSection } from '@/widgets/settings'
 import { Sidebar } from '@/widgets/sidebar'
 import { useUpdate } from '@/features/apply-update'
 import { GatherDialog, hasVideo, RoomCallDialog, ScreenPicker, useCallSession } from '@/features/call'
 import { CreateChatDialog } from '@/features/create-chat'
 import { CreateGroupDialog } from '@/features/create-group'
 import { JoinChatDialog } from '@/features/join-chat'
-import { PasscodeDialog } from '@/features/manage-passcode'
-import { RenameSelfDialog } from '@/features/rename-self'
 import { useTheme } from '@/features/switch-theme'
 import { type ChatInfo } from '@/entities/chat'
 import { silentDevices } from '@/entities/device'
@@ -18,11 +16,12 @@ import { RevokedNotice } from '@/entities/viewer'
 import { type AppInfo } from '@/shared/api'
 import { Banner, cx, Notice, Pill, Wallpaper } from '@/shared/ui'
 import { useLock } from '../model/useLock'
+import { useMessageSound } from '../model/useMessageSound'
 import { useMessenger } from '../model/useMessenger'
 import s from './MessengerPage.module.css'
 
 // Окна поверх приложения, которые открываются из меню
-type DialogName = 'new' | 'group' | 'join' | 'gather' | 'add' | 'room' | 'screen' | 'devices' | 'name' | 'passcode' | null
+type DialogName = 'new' | 'group' | 'join' | 'gather' | 'add' | 'room' | 'screen' | 'settings' | null
 
 // Основное окно: слева список чатов, справа открытый чат. Меню, диалоги и звонок открываются поверх
 export function MessengerPage({ info }: { info: AppInfo }) {
@@ -34,6 +33,8 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
   const [dialog, setDialog] = useState<DialogName>(null)
+  // С какого раздела открыть настройки
+  const [section, setSection] = useState<SettingsSection>('profile')
   // Переход к найденному поиском сообщению: в каком чате и к какому месту ленты
   const [jump, setJump] = useState<{ chatId: string; pos: number; n: number } | null>(null)
 
@@ -52,6 +53,10 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   const open = (name: DialogName) => {
     setMenu(false)
     setDialog(name)
+  }
+  const openSettings = (first: SettingsSection) => {
+    setSection(first)
+    open('settings')
   }
 
   // Открытый чат мог оказаться тем же, что и другой: ядро свело их, и остался второй
@@ -81,6 +86,8 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   const roomPresent = roomCall ? call.call!.group!.members.flatMap(({ address, stage }) => (address !== null && stage !== 'ended' ? [address] : [])) : []
   const offerChat = call.offer === null ? null : (chats.find(({ id }) => id === call.offer!.chatId) ?? null)
   const going = active === null || calling ? undefined : call.going.find(({ chatId }) => chatId === active.id)
+
+  useMessageSound(chats, active === null ? null : active.id, covered)
 
   // Пока выбирали, кого позвать или что показать, звонок кончился или начался другой: выбирать больше не для чего
   useEffect(() => {
@@ -113,7 +120,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           setJump((last) => ({ chatId, pos, n: last === null ? 1 : last.n + 1 }))
         }}
         onMenu={() => setMenu(true)}
-        onDevices={() => open('devices')}
+        onDevices={() => openSettings('devices')}
         onLock={lock.enabled ? lock.lock : null}
       />
 
@@ -183,9 +190,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           onNewGroup={() => open('group')}
           onJoin={() => open('join')}
           onGather={revoked || calling ? null : () => open('gather')}
-          onName={() => open('name')}
-          onDevices={() => open('devices')}
-          onPasscode={() => open('passcode')}
+          onSettings={() => openSettings(silent.length > 0 && !revoked ? 'devices' : 'profile')}
         />
       )}
 
@@ -225,10 +230,18 @@ export function MessengerPage({ info }: { info: AppInfo }) {
         />
       )}
       {dialog === 'screen' && <ScreenPicker onPick={session.showScreen} onClose={closeDialog} />}
-      {dialog === 'name' && <RenameSelfDialog name={profile === null ? '' : profile.name} onClose={closeDialog} />}
-      {dialog === 'devices' && <DevicesDialog list={devices} onClose={closeDialog} />}
-      {dialog === 'passcode' && lock.settings !== null && (
-        <PasscodeDialog settings={lock.settings} onSettings={lock.setSettings} onClose={closeDialog} />
+      {dialog === 'settings' && (
+        <SettingsDialog
+          section={section}
+          profile={profile}
+          devices={devices}
+          attention={silent.length > 0 && !revoked}
+          lock={lock.settings}
+          onLock={lock.setSettings}
+          theme={theme}
+          onTheme={chooseTheme}
+          onClose={closeDialog}
+        />
       )}
     </div>
   )

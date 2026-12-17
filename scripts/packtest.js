@@ -160,8 +160,7 @@ async function main() {
 
     await a.menu('my-name-button')
     await a.type('my-name-input', 'Алиса')
-    await a.click('my-name-submit')
-    await a.closeMenu()
+    await a.saveName()
     const named = await b
       .waitFor(`(() => { const el = document.querySelector('[data-testid="chat-item"]'); return !!el && el.dataset.title === 'Алиса' })()`, 'имя А в списке чатов Б', 40000)
       .catch(() => false)

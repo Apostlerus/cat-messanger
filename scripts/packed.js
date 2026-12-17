@@ -176,9 +176,23 @@ class Packed {
     await this.waitFor(`!${q('menu')}`, 'меню закрыто')
   }
 
+  // Пункт меню. Имя, устройства и код-пароль с 0.15.0 — разделы окна настроек: открываем его на нужном
   async menu(testId) {
     await this.openMenu()
-    await this.click(testId)
+    const section = { 'my-name-button': 'profile', 'devices-button': 'devices', 'passcode-button': 'passcode' }[testId]
+    if (section === undefined) return this.click(testId)
+    await this.click('settings-button')
+    await this.waitFor(`!!document.querySelector('[data-testid="settings-tab"][data-section="${section}"]')`, 'раздел настроек ' + section)
+    await this.eval(`document.querySelector('[data-testid="settings-tab"][data-section="${section}"]').click()`)
+    await this.waitFor(`(${q('settings')} || { dataset: {} }).dataset.section === '${section}'`, 'раздел настроек ' + section)
+  }
+
+  // Сохранить имя в настройках и закрыть их
+  async saveName() {
+    await this.click('my-name-submit')
+    await this.waitFor(`!!${q('my-name-saved')}`, 'имя записано')
+    await this.click('dialog-close')
+    await this.waitFor(`!${q('dialog')}`, 'настройки закрыты')
   }
 
   // Адрес лежит в меню. Пока профиль не загружен, на его месте стоит многоточие: ждём сам адрес

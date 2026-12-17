@@ -180,8 +180,7 @@ module.exports = async function groupPass({ report, launch, create, stop, spy, q
   for (const { id, name } of PEOPLE) {
     await apps[id].menu('my-name-button')
     await apps[id].type('my-name-input', name)
-    await apps[id].click('my-name-submit')
-    await apps[id].waitFor(`!${q('dialog')}`, 'имя записано')
+    await apps[id].saveName()
   }
   const befriend = async (one, two) => {
     await apps[one].menu('new-chat-button')

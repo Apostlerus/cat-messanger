@@ -2,7 +2,7 @@
   "name": "kot",
   "productName": "Kot",
   "private": true,
-  "version": "0.14.3",
+  "version": "0.15.0",
   "description": "Децентрализованный мессенджер на модулях Holepunch. Ступени 1 и 2: чат на двоих, группы, несколько устройств одного человека, звонки",
   "type": "commonjs",
   "main": "electron/main.js",

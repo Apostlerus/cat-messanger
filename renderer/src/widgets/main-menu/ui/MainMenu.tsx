@@ -2,7 +2,7 @@ import { type UpdateInfo } from '@/features/apply-update'
 import { ThemeMenuItem } from '@/features/switch-theme'
 import { ViewerCard, type Profile } from '@/entities/viewer'
 import { CopyButton } from '@/shared/clipboard'
-import { Code, DevicesIcon, Drawer, GroupIcon, InviteIcon, Label, LockIcon, MenuItem, MenuMark, NewChatIcon, PersonIcon, PhoneIcon, Text, type ThemeChoice } from '@/shared/ui'
+import { Code, Drawer, GroupIcon, InviteIcon, Label, MenuItem, MenuMark, NewChatIcon, PhoneIcon, SettingsIcon, Text, type ThemeChoice } from '@/shared/ui'
 import s from './MainMenu.module.css'
 
 interface Props {
@@ -14,7 +14,7 @@ interface Props {
   profile: Profile | null
   // Сколько устройств сейчас на связи: собеседников и своих
   peers: number
-  // Есть ли свои устройства, которые давно молчат: у пункта «Мои устройства» стоит отметка
+  // Есть ли свои устройства, которые давно молчат: у пункта «Настройки» стоит отметка
   attention: boolean
   // Это устройство отозвано: новых чатов с него не создают
   revoked: boolean
@@ -27,9 +27,7 @@ interface Props {
   onJoin: () => void
   // Собрать групповой звонок; null — сейчас нельзя
   onGather: (() => void) | null
-  onName: () => void
-  onDevices: () => void
-  onPasscode: () => void
+  onSettings: () => void
 }
 
 // Меню слева: кто я, мой адрес и всё, что не относится к одному чату.
@@ -49,9 +47,7 @@ export function MainMenu({
   onNewGroup,
   onJoin,
   onGather,
-  onName,
-  onDevices,
-  onPasscode
+  onSettings
 }: Props) {
   return (
     <Drawer label="Меню" onClose={onClose} data-testid="menu">
@@ -71,15 +67,13 @@ export function MainMenu({
         <MenuItem icon={<GroupIcon />} label="Новая группа" data-testid="new-group-button" disabled={revoked} onClick={onNewGroup} />
         <MenuItem icon={<InviteIcon />} label="Войти по приглашению" data-testid="join-button" disabled={revoked} onClick={onJoin} />
         <MenuItem icon={<PhoneIcon />} label="Групповой звонок" data-testid="gather-button" disabled={onGather === null} onClick={onGather ?? undefined} />
-        <MenuItem icon={<PersonIcon />} label="Моё имя" data-testid="my-name-button" onClick={onName} />
         <MenuItem
-          icon={<DevicesIcon />}
-          label="Мои устройства"
-          data-testid="devices-button"
+          icon={<SettingsIcon />}
+          label="Настройки"
+          data-testid="settings-button"
           trailing={attention && <MenuMark title="Есть давно молчащие устройства" />}
-          onClick={onDevices}
+          onClick={onSettings}
         />
-        <MenuItem icon={<LockIcon />} label="Код-пароль" data-testid="passcode-button" onClick={onPasscode} />
         <ThemeMenuItem choice={theme} onChange={onTheme} />
       </nav>
 

@@ -60,6 +60,8 @@ const TIMEOUT = 1200000
 const LATE_MS = 2000
 // Порог молчания своего устройства во втором проходе: секунды вместо 14 дней
 const SILENT_MS = 12000
+// Пункты меню, которые с 0.15.0 стали разделами окна настроек
+const SETTINGS_SECTIONS = { 'my-name-button': 'profile', 'devices-button': 'devices', 'passcode-button': 'passcode' }
 const usePublic = process.argv.includes('--public')
 // Только третий, четвёртый или пятый проход, без первых двух
 const onlyGroup = process.argv.includes('group')
@@ -211,10 +213,22 @@ class Instance {
     await this.waitFor(`!${q('menu')}`, 'меню закрыто')
   }
 
-  // Нажать пункт меню
+  // Нажать пункт меню. Имя, устройства и код-пароль с 0.15.0 — разделы окна настроек: открываем его на нужном
   async menu(testId) {
     await this.openMenu()
-    await this.click(testId)
+    const section = SETTINGS_SECTIONS[testId]
+    if (section === undefined) return this.click(testId)
+    await this.click('settings-button')
+    await this.clickSel(`[data-testid="settings-tab"][data-section="${section}"]`)
+    await this.waitFor(`(${q('settings')} || { dataset: {} }).dataset.section === '${section}'`, 'раздел настроек ' + section)
+  }
+
+  // Сохранить имя в настройках и закрыть их
+  async saveName() {
+    await this.click('my-name-submit')
+    await this.waitFor(`!!${q('my-name-saved')}`, 'имя записано')
+    await this.click('dialog-close')
+    await this.waitFor(`!${q('dialog')}`, 'настройки закрыты')
   }
 
   // Выбрать тему в меню: раскрыть список под пунктом «Тема» и нажать нужную. Меню остаётся открытым
@@ -1451,8 +1465,7 @@ async function main() {
     report.check('имя длиннее 64 знаков окно не берёт и объясняет почему', /длиннее 64/.test(tooLong), tooLong)
     await a.shot('2-a-name-dialog')
     await a.type('my-name-input', '  Алиса   Кузнецова ')
-    await a.click('my-name-submit')
-    await dialogClosed(a)
+    await a.saveName()
     const ownName = await a.menuText('my-name')
     report.check('А назвал себя: имя стоит в меню, лишние пробелы убраны', ownName === 'Алиса Кузнецова', ownName)
 
@@ -1486,8 +1499,7 @@ async function main() {
     )
     await b.menu('my-name-button')
     await b.type('my-name-input', 'Борис')
-    await b.click('my-name-submit')
-    await dialogClosed(b)
+    await b.saveName()
     const namedAtA = await waitChat(a, profileB.address, (c) => c.title === 'Борис')
     report.check(
       'Б назвал себя, А это видит; о подписи «Саша» А не знает, своё имя у него прежнее',
@@ -1949,7 +1961,7 @@ async function main() {
       JSON.stringify(painted)
     )
     const themeMarked = await a.eval(`[...document.querySelectorAll('[data-testid="theme-option"][aria-checked="true"]')].map((el) => el.dataset.choice).join()`)
-    report.check('меню после выбора остаётся открытым, отмечена выбранная тема, справа от «Тема» её название', (await a.has('menu')) && (await a.has('my-address')) && (await a.has('devices-button')) && themeMarked === 'busya' && (await current()) === 'Буся', themeMarked)
+    report.check('меню после выбора остаётся открытым, отмечена выбранная тема, справа от «Тема» её название', (await a.has('menu')) && (await a.has('my-address')) && (await a.has('settings-button')) && themeMarked === 'busya' && (await current()) === 'Буся', themeMarked)
 
     await a.eval(`${q('menu')}.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
     const menuClosedByClick = await a.waitFor(`!${q('menu')}`, 'меню закрыто', 5000).catch(() => false)
@@ -1962,12 +1974,213 @@ async function main() {
     await a.closeMenu()
     await a.shot('2-a-chat-manul')
 
-    await stop(a)
-    // Дальше А со значком в трее (шаг 8д0): окно по-прежнему скрыто
-    a = launch('a', ['--tray'])
-    await a.ready
-    await a.waitFor(`!!${q('chat-list')}`, 'окно после перезапуска')
-    report.check('после перезапуска тема та же: выбор запомнен на устройстве', (await themeOf(a)) === 'manul', String(await themeOf(a)))
+    // ---------------------------------------------------------------
+    report.step('8д00. Окно настроек: разделы, фон чата, звуки, камера и микрофон')
+    {
+      const section = (id) => a.clickSel(`[data-testid="settings-tab"][data-section="${id}"]`).then(() => a.waitFor(`(${q('settings')} || { dataset: {} }).dataset.section === '${id}'`, 'раздел ' + id))
+      await a.openMenu()
+      report.check(
+        'в меню пункт «Настройки»; имени, устройств и кода-пароля отдельными пунктами больше нет, «Тема» осталась',
+        (await a.has('settings-button')) && (await a.has('theme-button')) && !(await a.has('my-name-button')) && !(await a.has('devices-button')) && !(await a.has('passcode-button'))
+      )
+      await a.click('settings-button')
+      await a.waitFor(`!!${q('settings')}`, 'окно настроек')
+      const tabs = await a.eval(`[...document.querySelectorAll('[data-testid="settings-tab"]')].map((el) => el.dataset.section + ':' + el.textContent.trim()).join()`)
+      report.check(
+        'шесть разделов по порядку, открыт «Моё имя»',
+        tabs === 'profile:Моё имя,devices:Мои устройства,passcode:Код-пароль,look:Оформление,calls:Камера и микрофон,sounds:Звуки' &&
+          (await a.eval(`${q('settings')}.dataset.section`)) === 'profile' &&
+          (await a.eval(`${q('my-name-input')}.value`)) === 'Алиса Кузнецова',
+        tabs
+      )
+      await a.shot('2-a-settings-profile')
+
+      // Оформление: тема и фон
+      await section('look')
+      await a.clickSel('[data-testid="settings-theme"][data-choice="busya"]')
+      await a.waitFor(`document.documentElement.dataset.theme === 'busya'`, 'тема Буся из настроек')
+      report.check('тему можно выбрать и в настройках: ставится сразу', (await themeOf(a)) === 'busya' && (await a.eval(`localStorage.getItem('messenger.theme')`)) === 'busya')
+      const wallpapers = await a.eval(`[...document.querySelectorAll('[data-testid="wallpaper"]')].map((el) => el.dataset.id).join()`)
+      report.check('девять фонов: восемь готовых и своя картинка, выбран «Как у темы»', wallpapers === 'theme,sea,sunset,lavender,mint,night,paws,plain,custom' && (await a.eval(`${q('wallpapers')}.dataset.choice`)) === 'theme', wallpapers)
+      const mainBackground = () => a.eval(`getComputedStyle(document.querySelector('main')).backgroundImage`)
+      const themeBackground = await mainBackground()
+      await a.clickSel('[data-testid="wallpaper"][data-id="sea"]')
+      await a.waitFor(`document.documentElement.dataset.wallpaper === 'sea'`, 'фон «Море»')
+      const seaBackground = await mainBackground()
+      report.check(
+        'фон «Море» ставится сразу под ленту и запоминается',
+        seaBackground !== themeBackground && /gradient/.test(seaBackground) && (await a.eval(`localStorage.getItem('kot.wallpaper')`)) === 'sea',
+        seaBackground.slice(0, 80)
+      )
+      await a.shot('2-a-settings-look-sea')
+      // Своя картинка: не картинку окно не берёт, большую уменьшает
+      const pickWallpaper = (make) =>
+        a.eval(`(async () => {
+          const file = await (${make})()
+          const transfer = new DataTransfer()
+          transfer.items.add(file)
+          const input = ${q('wallpaper-file')}
+          input.files = transfer.files
+          input.dispatchEvent(new Event('change', { bubbles: true }))
+          return file.size
+        })()`)
+      await pickWallpaper(`async () => new File(['просто текст'], 'note.txt', { type: 'text/plain' })`)
+      const notPicture = await a.waitFor(`(${q('wallpaper-error')} || {}).textContent`, 'отказ на не картинку', 10000).catch(() => '')
+      report.check('не картинку фоном не поставить: окно объясняет почему', /не картинка/.test(notPicture) && (await a.eval(`document.documentElement.dataset.wallpaper`)) === 'sea', notPicture)
+      await pickWallpaper(`async () => {
+        const canvas = new OffscreenCanvas(4000, 2400)
+        const g = canvas.getContext('2d')
+        const fill = g.createLinearGradient(0, 0, 4000, 2400)
+        fill.addColorStop(0, '#f2a65a')
+        fill.addColorStop(1, '#5a7bf2')
+        g.fillStyle = fill
+        g.fillRect(0, 0, 4000, 2400)
+        return new File([await canvas.convertToBlob({ type: 'image/png' })], 'big.png', { type: 'image/png' })
+      }`)
+      await a.waitFor(`document.documentElement.dataset.wallpaper === 'custom'`, 'своя картинка', 20000).catch(() => false)
+      const custom = await a.eval(`(async () => {
+        const stored = localStorage.getItem('kot.wallpaper.image') || ''
+        const img = new Image()
+        img.src = stored
+        await img.decode().catch(() => {})
+        const layers = getComputedStyle(document.querySelector('main')).backgroundImage
+        // Первый слой — затемнение (в тёмной теме 38 %), второй — сама картинка
+        return { mime: stored.slice(0, 15), width: img.naturalWidth, height: img.naturalHeight, kb: Math.round(stored.length / 1024), dim: layers.slice(0, 40), picture: /url\\("data:image\\/jpeg/.test(layers) }
+      })()`)
+      report.check(
+        'своя картинка встала фоном, уменьшена до 1920 точек и ужата в JPEG',
+        custom.mime === 'data:image/jpeg' && custom.width === 1920 && custom.height === 1152 && custom.picture && /0\.38/.test(custom.dim) && (await a.has('wallpaper-error')) === false,
+        JSON.stringify(custom)
+      )
+      await a.shot('2-a-settings-look-custom')
+
+      // Звуки
+      await section('sounds')
+      const kinds = await a.eval(`[...document.querySelectorAll('[data-testid="sound-kind"]')].map((el) => el.dataset.kind + ':' + el.dataset.tune + ':' + el.dataset.volume).join()`)
+      report.check('звуки: сообщение, звонок, видеозвонок и гудки; у каждого свой выбор и громкость', kinds === 'message:chime:80,call:melody:80,video:bells:80,outgoing:beep:80', kinds)
+      const soundKind = (kind) => `[data-testid="sound-kind"][data-kind="${kind}"]`
+      const tunesOf = await a.eval(`[...document.querySelectorAll('${soundKind('message')} option')].map((el) => el.value).join()`)
+      report.check('для сообщения есть «Мяу» и «Без звука»', /meow/.test(tunesOf) && /none/.test(tunesOf), tunesOf)
+      const soundCount = () => a.eval(`Number(document.documentElement.dataset.soundCount || 0)`)
+      const soundLast = () => a.eval(`document.documentElement.dataset.soundLast || ''`)
+      const setInSound = (kind, part, value) =>
+        a.eval(`(() => {
+          const el = document.querySelector('${soundKind(kind)} [data-testid="${part}"]')
+          const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+          Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(String(value))})
+          el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+        })()`)
+      const beforeMeow = await soundCount()
+      await setInSound('message', 'sound-tune', 'meow')
+      await setInSound('message', 'sound-volume', 50)
+      await a.waitFor(`document.querySelector('${soundKind('message')}').dataset.volume === '50'`, 'громкость сообщения')
+      report.check(
+        'выбрали «Мяу» — он сразу прозвучал; громкость 50% запомнена',
+        (await soundCount()) === beforeMeow + 1 && (await soundLast()) === 'message:meow' && (await a.eval(`localStorage.getItem('kot.sound.message')`)) === '{"tune":"meow","volume":0.5}',
+        (await soundLast()) + ' ' + (await a.eval(`localStorage.getItem('kot.sound.message')`))
+      )
+      await a.clickSel(`${soundKind('video')} [data-testid="sound-play"]`)
+      report.check('«Послушать» играет звук видеозвонка', (await soundLast()) === 'video:bells' && (await a.has('sound-play')))
+      await setInSound('outgoing', 'sound-tune', 'none')
+      report.check(
+        '«Без звука»: слушать нечего, громкость не двигается',
+        (await a.eval(`document.querySelector('${soundKind('outgoing')} [data-testid="sound-play"]').disabled && document.querySelector('${soundKind('outgoing')} [data-testid="sound-volume"]').disabled`)) === true
+      )
+      await setInSound('outgoing', 'sound-tune', 'beep')
+      await a.shot('2-a-settings-sounds')
+
+      // Камера и микрофон: выбор и проверка
+      await section('calls')
+      const cameras = await a.waitFor(`(() => { const el = ${q('settings-camera')}; return !!el && !el.disabled && [...el.options].map((o) => o.value) })()`, 'список камер', 15000).catch(() => [])
+      const mics = await a.eval(`[...${q('settings-mic')}.options].map((o) => o.value)`)
+      report.check('камеры и микрофоны перечислены', cameras.length >= 2 && mics.length >= 1, 'камер ' + cameras.length + ', микрофонов ' + mics.length)
+      await a.choose('settings-camera', cameras[1])
+      report.check('выбранная камера запомнена: с неё начнётся звонок', (await a.eval(`localStorage.getItem('messenger.camera')`)) === cameras[1])
+      // Какие камеры и микрофоны включались: в конце все должны быть выключены
+      await a.eval(`(() => {
+        const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+        window.checkStreams = []
+        navigator.mediaDevices.getUserMedia = async (constraints) => {
+          const stream = await real(constraints)
+          window.checkStreams.push(stream)
+          return stream
+        }
+      })()`)
+      const allEnded = `window.checkStreams.length > 0 && window.checkStreams.every((s) => s.getTracks().every((t) => t.readyState === 'ended'))`
+      await a.click('settings-camera-check')
+      const preview = await a.waitFor(`(() => { const v = ${q('settings-camera-preview')}; return !!v && v.videoWidth > 0 && v.videoWidth + 'x' + v.videoHeight })()`, 'картинка с камеры', 15000).catch(() => false)
+      await a.click('settings-mic-check')
+      const micLive = await a.waitFor(`!!${q('settings-mic-level')}`, 'шкала микрофона', 15000).catch(() => false)
+      await a.shot('2-a-settings-calls')
+      await a.click('settings-camera-check')
+      await a.click('settings-mic-check')
+      const checksOff = await a.waitFor(`!${q('settings-camera-preview')} && !${q('settings-mic-live')}`, 'проверка закончена', 5000).catch(() => false)
+      report.check('«Проверить» показывает картинку с камеры и громкость микрофона, «Закончить» их выключает', !!preview && micLive === true && checksOff === true, String(preview))
+      const endedByButton = await a.eval(allEnded)
+      await a.choose('settings-camera', cameras[0])
+      await a.click('settings-camera-check')
+      await a.click('settings-mic-check')
+      await a.waitFor(`!!${q('settings-camera-preview')} && !!${q('settings-mic-live')}`, 'проверка снова идёт', 15000).catch(() => false)
+      await a.click('dialog-close')
+      await a.waitFor(`!${q('dialog')}`, 'настройки закрыты')
+      const endedByClose = await a.waitFor(allEnded, 'камера и микрофон выключены', 5000).catch(() => false)
+      report.check(
+        'камера и микрофон выключаются и кнопкой, и когда настройки закрыли посреди проверки',
+        endedByButton === true && endedByClose === true,
+        'включались ' + (await a.eval(`window.checkStreams.length`)) + ' раз'
+      )
+      await a.eval(`delete navigator.mediaDevices.getUserMedia`)
+
+      // Звук нового сообщения
+      await a.clickSel(chatItem(profileB.address))
+      await b.clickSel(chatItem(profileA.address))
+      // Чат открыт и окно перед глазами: тихо
+      await a.eval(`(() => {
+        document.hasFocus = () => true
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+      })()`)
+      let heard = await soundCount()
+      await b.send('Звук: этот чат открыт')
+      await a.waitMessage('Звук: этот чат открыт')
+      await sleep(800)
+      report.check('сообщение в открытый чат, на который смотрят, не звучит', (await soundCount()) === heard)
+      await a.eval(`(() => {
+        delete document.hasFocus
+        delete document.visibilityState
+      })()`)
+      await sleep(1600)
+      heard = await soundCount()
+      await b.send('Звук: окно спрятано')
+      await a.waitMessage('Звук: окно спрятано')
+      await a.waitFor(`Number(document.documentElement.dataset.soundCount || 0) > ${heard}`, 'звук сообщения', 5000).catch(() => false)
+      report.check('окно спрятано: новое сообщение звучит выбранным звуком', (await soundCount()) === heard + 1 && (await soundLast()) === 'message:meow', await soundLast())
+      await sleep(1600)
+      heard = await soundCount()
+      await a.send('Звук: своё не звучит')
+      await b.waitMessage('Звук: своё не звучит')
+      await sleep(800)
+      report.check('своё сообщение не звучит', (await soundCount()) === heard)
+
+      await stop(a)
+      // Дальше А со значком в трее (шаг 8д0): окно по-прежнему скрыто
+      a = launch('a', ['--tray'])
+      await a.ready
+      await a.waitFor(`!!${q('chat-list')}`, 'окно после перезапуска')
+      report.check('после перезапуска тема та же: выбор запомнен на устройстве', (await themeOf(a)) === 'busya', String(await themeOf(a)))
+      report.check(
+        'и фон тот же: своя картинка под лентой',
+        (await a.eval(`document.documentElement.dataset.wallpaper`)) === 'custom' && (await a.eval(`/url\\("data:image\\/jpeg/.test(getComputedStyle(document.querySelector('main')).backgroundImage)`))
+      )
+      // Дальше в самопроверке фон обычный: снимки окна сравнимы с прежними
+      await a.menu('settings-button')
+      await section('look')
+      await a.clickSel('[data-testid="wallpaper"][data-id="theme"]')
+      await a.waitFor(`document.documentElement.dataset.wallpaper === undefined`, 'фон «Как у темы»')
+      report.check('«Как у темы» возвращает обычный фон', (await a.eval(`localStorage.getItem('kot.wallpaper')`)) === null && (await mainBackground()) === themeBackground)
+      await a.click('dialog-close')
+      await a.chooseTheme('manul')
+      await a.closeMenu()
+    }
     await a.menu('devices-button')
     await a.waitFor(`!!${q('dialog')}`, 'окно «Мои устройства»')
     await a.shot('2-a-devices-manul')
@@ -2070,6 +2283,8 @@ async function main() {
     )
     report.check('пока звонят, микрофон Б не включён', (await b.leftovers()).mics === 0)
     report.check('звонят голосом: ответить с видео не предлагают', !(await b.has('call-accept-video')))
+    const soundAt = (app) => app.eval(`document.documentElement.dataset.soundLast || ''`)
+    report.check('у Б звучит мелодия звонка, у А — гудки', (await soundAt(b)) === 'call:melody' && (await soundAt(a)) === 'outgoing:beep', (await soundAt(b)) + ' / ' + (await soundAt(a)))
     report.check('второй звонок начать нельзя: кнопка у А выключена', (await a.eval(`${q('call-button')}.disabled`)) === true)
     const shotCaller = await a.shot('2-a-call-outgoing')
     const shotCallee = await b.shot('2-b-call-incoming')
@@ -2285,6 +2500,8 @@ async function main() {
     const selfie = await a.waitVideo((v) => v.own && v.width > 0)
     report.check('А звонит с видео: на месте переписки его собственная картинка, ждём ответа', large(videoOut) && /Ждём ответа/.test(videoOut.status) && selfie.own && selfie.width > 0 && !(await chatShown(a)), brief(videoOut) + '; ' + picture(selfie))
     const answers = (await b.has('call-accept')) && (await b.has('call-accept-video'))
+    const videoRing = await b.eval(`document.documentElement.dataset.soundLast || ''`)
+    report.check('видеозвонок звучит своей мелодией, не как голосовой', videoRing === 'video:bells', videoRing)
     const quiet = await b.leftovers()
     report.check('у Б видно, что звонят с видео, и можно ответить голосом или с видео; камера и микрофон Б выключены', videoIn !== null && /с видео/.test(videoIn.status) && answers && quiet.mics === 0 && quiet.cams === 0, brief(videoIn))
     await a.shot('2-a-video-outgoing')
@@ -2612,8 +2829,8 @@ async function main() {
     await a.clickSel(chatItem(profileB.address))
     await b.clickSel(chatItem(profileA.address))
     await a.openMenu()
-    report.check('без кода кнопки «Заблокировать» нет', (await a.has('passcode-button')) && !(await a.has('lock-button')))
-    await a.click('passcode-button')
+    report.check('без кода кнопки «Заблокировать» нет', (await a.has('settings-button')) && !(await a.has('lock-button')))
+    await a.menu('passcode-button')
     await a.type('passcode-new', '123')
     await a.type('passcode-repeat', '123')
     await a.click('passcode-submit')
@@ -2656,6 +2873,8 @@ async function main() {
     const ringText = await a.eval(bodyText)
     report.check('звонок виден и под замком, а кто звонит — нет', /Вам звонят/.test(ringing) && !/Борис|Алиса/.test(ringText) && !ringText.includes(profileB.address.slice(0, 6)), ringing)
     await a.shot('2-a-locked-ring')
+    const lockedSound = await a.eval(`document.documentElement.dataset.soundLast || ''`)
+    report.check('под замком звучит выбранная мелодия звонка', lockedSound === 'call:melody', lockedSound)
     await b.click('call-end')
     const missedRing = await a.waitFor(`${q('lock')}.dataset.ring === 'missed' && ${q('lock-ring')}.textContent`, 'пропущенный звонок').catch(() => '')
     report.check('звонок отменили: на экране блокировки пропущенный', /пропущенный/.test(missedRing), missedRing)
@@ -2821,8 +3040,7 @@ async function main() {
     // Имена: первое устройство называет себя и подписывает собеседника
     await a1.menu('my-name-button')
     await a1.type('my-name-input', 'Анна')
-    await a1.click('my-name-submit')
-    await a1.waitFor(`!${q('dialog')}`, 'окно имени закрыто', 10000).catch(() => false)
+    await a1.saveName()
     await a1.click('chat-info')
     await a1.type('contact-name-input', 'Пётр')
     await a1.click('contact-name-submit')

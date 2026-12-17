@@ -293,3 +293,34 @@ export const TrashIcon = ({ size }: Props) => (
     <path d="M10.3 10.5v5.5M13.7 10.5v5.5" />
   </Icon>
 )
+
+// Динамик со звуком: звуки и громкость
+export const SoundIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+    <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+  </Icon>
+)
+
+// Треугольник: послушать
+export const PlayIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M8 5.5v13l10.5-6.5z" />
+  </Icon>
+)
+
+// Квадрат: остановить
+export const StopIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="6.5" y="6.5" width="11" height="11" rx="1.5" />
+  </Icon>
+)
+
+// Картинка с горами: фон, своя картинка
+export const ImageIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="3.5" y="5" width="17" height="14" rx="2" />
+    <circle cx="9" cy="10" r="1.6" />
+    <path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4" />
+  </Icon>
+)

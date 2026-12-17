@@ -66,7 +66,7 @@
   --color-shadow-strong: rgb(0 0 0 / 35%);
 
   /* Обои под лентой: спокойный зелёный перелив и мелкая сетка точек */
-  --wallpaper: linear-gradient(135deg, #d3deb4 0%, #bdd6a9 32%, #a8cfb1 66%, #96c7ba 100%);
+  --wallpaper-theme: linear-gradient(135deg, #d3deb4 0%, #bdd6a9 32%, #a8cfb1 66%, #96c7ba 100%);
   --wallpaper-dot: rgb(255 255 255 / 22%);
 
   color-scheme: light;
@@ -187,7 +187,7 @@
   --color-scroll: rgb(255 255 255 / 18%);
   --color-shadow: rgb(0 0 0 / 35%);
 
-  --wallpaper: linear-gradient(135deg, #0e1621 0%, #0f1a26 100%);
+  --wallpaper-theme: linear-gradient(135deg, #0e1621 0%, #0f1a26 100%);
   --wallpaper-dot: rgb(255 255 255 / 4%);
 
   color-scheme: dark;
@@ -232,7 +232,7 @@
   --color-scroll: rgb(74 58 38 / 22%);
   --color-shadow: rgb(74 58 38 / 16%);
 
-  --wallpaper: linear-gradient(135deg, #ece2cc 0%, #e0d3b6 34%, #d3c4a4 68%, #c7b693 100%);
+  --wallpaper-theme: linear-gradient(135deg, #ece2cc 0%, #e0d3b6 34%, #d3c4a4 68%, #c7b693 100%);
   --wallpaper-dot: rgb(255 255 255 / 24%);
 
   color-scheme: light;
@@ -277,8 +277,99 @@
   --color-scroll: rgb(255 255 255 / 18%);
   --color-shadow: rgb(0 0 0 / 38%);
 
-  --wallpaper: linear-gradient(135deg, #1a1d22 0%, #1e2228 50%, #23272e 100%);
+  --wallpaper-theme: linear-gradient(135deg, #1a1d22 0%, #1e2228 50%, #23272e 100%);
   --wallpaper-dot: rgb(255 255 255 / 4%);
 
   color-scheme: dark;
+}
+
+/* ------------------------------------------------------------------ фон под лентой
+
+   По умолчанию — фон темы (--wallpaper-theme) с сеткой точек. Готовый фон или своя картинка ставятся признаком
+   data-wallpaper у корня страницы (wallpaper.ts) и у образцов в настройках. У каждого готового фона светлый
+   и тёмный вид: light-dark() берёт тот, что подходит к теме окна (color-scheme) */
+
+:root {
+  --wallpaper: var(--wallpaper-theme);
+  --wallpaper-pattern: radial-gradient(var(--wallpaper-dot) 1.5px, transparent 1.7px);
+  --wallpaper-pattern-size: 22px 22px;
+  /* Своя картинка в тёмной теме чуть темнее: иначе светлые места спорят с пузырями */
+  --wallpaper-dim: light-dark(rgb(0 0 0 / 0%), rgb(0 0 0 / 38%));
+}
+
+[data-wallpaper='theme'] {
+  --wallpaper: var(--wallpaper-theme);
+  --wallpaper-pattern: radial-gradient(var(--wallpaper-dot) 1.5px, transparent 1.7px);
+  --wallpaper-pattern-size: 22px 22px;
+}
+
+[data-wallpaper='sea'] {
+  --wallpaper: linear-gradient(
+    160deg,
+    light-dark(#cfe7f6, #0f2232) 0%,
+    light-dark(#a9d4ef, #123047) 45%,
+    light-dark(#8cc0e6, #163a57) 100%
+  );
+}
+
+[data-wallpaper='sunset'] {
+  --wallpaper: linear-gradient(
+    160deg,
+    light-dark(#fde2c4, #2e1f24) 0%,
+    light-dark(#f8c3b1, #3a2230) 50%,
+    light-dark(#e9a9bf, #44253c) 100%
+  );
+}
+
+[data-wallpaper='lavender'] {
+  --wallpaper: linear-gradient(
+    150deg,
+    light-dark(#e6defa, #1f1b2e) 0%,
+    light-dark(#d3c7f2, #282239) 50%,
+    light-dark(#c1b3ea, #2f2845) 100%
+  );
+}
+
+[data-wallpaper='mint'] {
+  --wallpaper: linear-gradient(
+    150deg,
+    light-dark(#dcf3e8, #13241f) 0%,
+    light-dark(#bfe8d6, #162e27) 50%,
+    light-dark(#a3dcc6, #1a372f) 100%
+  );
+}
+
+[data-wallpaper='night'] {
+  --wallpaper: radial-gradient(
+    ellipse at 70% 20%,
+    light-dark(#4b5f8c, #26324d) 0%,
+    light-dark(#2c3a5e, #161e31) 55%,
+    light-dark(#1c2541, #0c111d) 100%
+  );
+  --wallpaper-pattern: radial-gradient(rgb(255 255 255 / 30%) 1px, transparent 1.3px);
+  --wallpaper-pattern-size: 37px 41px;
+}
+
+[data-wallpaper='paws'] {
+  --wallpaper: var(--wallpaper-theme);
+  --wallpaper-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' fill='white' fill-opacity='0.28'%3E%3Cg transform='translate(30 32) rotate(-18)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='6.5'/%3E%3Ccircle cx='-9' cy='-4' r='3'/%3E%3Ccircle cx='-3.5' cy='-9' r='3.2'/%3E%3Ccircle cx='3.5' cy='-9' r='3.2'/%3E%3Ccircle cx='9' cy='-4' r='3'/%3E%3C/g%3E%3Cg transform='translate(88 86) rotate(24)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='6.5'/%3E%3Ccircle cx='-9' cy='-4' r='3'/%3E%3Ccircle cx='-3.5' cy='-9' r='3.2'/%3E%3Ccircle cx='3.5' cy='-9' r='3.2'/%3E%3Ccircle cx='9' cy='-4' r='3'/%3E%3C/g%3E%3C/svg%3E");
+  --wallpaper-pattern-size: 120px 120px;
+}
+
+[data-theme='dark'][data-wallpaper='paws'],
+[data-theme='busya'][data-wallpaper='paws'],
+[data-theme='dark'] [data-wallpaper='paws'],
+[data-theme='busya'] [data-wallpaper='paws'] {
+  --wallpaper-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' fill='white' fill-opacity='0.08'%3E%3Cg transform='translate(30 32) rotate(-18)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='6.5'/%3E%3Ccircle cx='-9' cy='-4' r='3'/%3E%3Ccircle cx='-3.5' cy='-9' r='3.2'/%3E%3Ccircle cx='3.5' cy='-9' r='3.2'/%3E%3Ccircle cx='9' cy='-4' r='3'/%3E%3C/g%3E%3Cg transform='translate(88 86) rotate(24)'%3E%3Cellipse cx='0' cy='6' rx='8' ry='6.5'/%3E%3Ccircle cx='-9' cy='-4' r='3'/%3E%3Ccircle cx='-3.5' cy='-9' r='3.2'/%3E%3Ccircle cx='3.5' cy='-9' r='3.2'/%3E%3Ccircle cx='9' cy='-4' r='3'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+[data-wallpaper='plain'] {
+  --wallpaper: linear-gradient(light-dark(#e4e9ee, #10161d), light-dark(#e4e9ee, #10161d));
+  --wallpaper-pattern: none;
+}
+
+[data-wallpaper='custom'] {
+  --wallpaper: var(--wallpaper-image);
+  --wallpaper-pattern: linear-gradient(var(--wallpaper-dim), var(--wallpaper-dim));
+  --wallpaper-pattern-size: 100% 100%;
 }
