@@ -2,7 +2,9 @@
 //   icon.svg         → icon.ico (значок приложения, ярлыка и установщика) и icon.png (256 точек);
 //   icon-small.svg   → те же 16–48 точек в icon.ico: подробная голова в них сливается, упрощённая читается
 //   tray.svg         → tray.ico (значок в области уведомлений)
-//   tray-unread.svg  → tray-unread.ico (он же с красной точкой: есть непрочитанное)
+//                    → build/tray/unread-1.ico … unread-9.ico и unread-9plus.ico: он же с красным кружком,
+//                      в кружке число непрочитанных, от десяти — «9+»; quiet-*.ico — то же с серым кружком,
+//                      когда стоит «Не беспокоить"
 // Сами рисунки делает scripts/stickers.js (npm run stickers): манул в них тот же, что в стикерах.
 //
 // Рисует страница скрытого окна Electron: она умеет превращать SVG в точки нужного размера.
@@ -17,6 +19,8 @@ const SIZES = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
 // В области уведомлений Windows берёт 16 точек при обычном масштабе и до 32 при крупном; 64 — с запасом
 const TRAY_SIZES = [16, 20, 24, 32, 40, 48, 64]
 const PREVIEW = [16, 20, 24, 32, 48]
+// Значки с числом непрочитанных: их двадцать, поэтому без 64 точек — в трее столько не бывает
+const BADGE_SIZES = [16, 20, 24, 32, 40, 48]
 // До этого размера в icon.ico идёт упрощённый рисунок
 const SMALL = 48
 
@@ -81,6 +85,46 @@ async function draw(win, name, sizes) {
   })()`)
 }
 
+// Значок трея с кружком: голова из svg, а кружок и число рисуются прямо в точках каждого размера — так цифра
+// чёткая и в 16 точках. Кружок внизу справа, в белой кайме: она отделяет его от головы и от любой панели задач.
+// Две цифры («9+») — в овале пошире
+async function drawBadge(win, name, sizes, label, color) {
+  const svg = fs.readFileSync(path.join(BUILD, name), 'utf8')
+  return win.webContents.executeJavaScript(`(async () => {
+    const img = new Image()
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(${JSON.stringify(svg)})
+    await img.decode()
+    const label = ${JSON.stringify(label)}
+    const base64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s) }
+    return ${JSON.stringify(sizes)}.map((size) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = size
+      canvas.height = size
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(img, 0, 0, size, size)
+      const d = Math.round(size * 0.64)
+      const w = label.length > 1 ? Math.round(size * 0.86) : d
+      const x = size - w
+      const y = size - d
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.roundRect(x - 1, y - 1, w + 1, d + 1, (d + 1) / 2)
+      ctx.fill()
+      ctx.fillStyle = ${JSON.stringify(color)}
+      ctx.beginPath()
+      ctx.roundRect(x, y, w, d, d / 2)
+      ctx.fill()
+      const font = label.length > 1 ? Math.round(d * 0.78) : Math.round(d * 0.92)
+      ctx.fillStyle = '#ffffff'
+      ctx.font = '700 ' + font + 'px "Segoe UI", sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(label, x + w / 2, y + d / 2 + Math.round(font * 0.06))
+      return { size, rgba: base64(new Uint8Array(ctx.getImageData(0, 0, size, size).data.buffer)), png: canvas.toDataURL('image/png').split(',')[1] }
+    })
+  })()`)
+}
+
 // Пишет .ico и картинки для проверки
 function save(drawn, file, preview) {
   const images = drawn.map((item) => ({
@@ -105,8 +149,17 @@ app.whenReady().then(async () => {
   save(icon, 'icon.ico', 'icon')
   fs.writeFileSync(path.join(BUILD, 'icon.png'), Buffer.from(icon.find((item) => item.size === 256).png, 'base64'))
   save(await draw(win, 'tray.svg', TRAY_SIZES), 'tray.ico', 'tray')
-  save(await draw(win, 'tray-unread.svg', TRAY_SIZES), 'tray-unread.ico', 'tray-unread')
 
-  console.log('значки записаны: build/icon.ico (' + SIZES.join(', ') + ' точек), build/icon.png, build/tray.ico и build/tray-unread.ico (' + TRAY_SIZES.join(', ') + ' точек)')
+  // Значки с числом: имя файла — unread-3.ico, unread-9plus.ico, quiet-3.ico. Тот же список чисел — в electron/main.js
+  fs.rmSync(path.join(BUILD, 'tray'), { recursive: true, force: true })
+  fs.mkdirSync(path.join(BUILD, 'tray'))
+  for (const [kind, color] of [['unread', '#e5243b'], ['quiet', '#7b8494']]) {
+    for (const label of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '9+']) {
+      const file = kind + '-' + label.replace('+', 'plus')
+      save(await drawBadge(win, 'tray.svg', BADGE_SIZES, label, color), path.join('tray', file + '.ico'), 'tray-' + file)
+    }
+  }
+
+  console.log('значки записаны: build/icon.ico (' + SIZES.join(', ') + ' точек), build/icon.png, build/tray.ico (' + TRAY_SIZES.join(', ') + ' точек), в build/tray — 20 значков с числом (' + BADGE_SIZES.join(', ') + ' точек)')
   app.quit()
 })

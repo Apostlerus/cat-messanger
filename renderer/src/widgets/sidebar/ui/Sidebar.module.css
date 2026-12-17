@@ -20,3 +20,36 @@
 .note {
   padding: 14px var(--space-l);
 }
+
+/* Вкладки строкой и «+» справа. У обоих своя черта снизу на одной высоте: так черта под выбранной вкладкой
+   лежит прямо на ней, как и без «+» */
+.tabsRow {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+}
+
+.tabs {
+  flex: 1;
+  min-width: 0;
+}
+
+.tabAdd {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-xs) 0 var(--space-2xs);
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Вкладку тащат мышью: она бледнеет, а у вкладки под мышью черта с той стороны, куда она встанет */
+.dragged {
+  opacity: 0.4;
+}
+
+.dropBefore {
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+.dropAfter {
+  box-shadow: inset -3px 0 0 var(--color-accent);
+}

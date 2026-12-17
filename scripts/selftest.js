@@ -3093,6 +3093,19 @@ async function main() {
       await a.waitMessage('Звук: не беспокоить')
       await sleep(1200)
       report.check('«Не беспокоить»: сообщение в спрятанное окно приходит без звука', (await soundCount()) === heard)
+      // В трее кружок с числом серый, а в списке у чата нет конвертика: число видно, но ничего не кричит
+      let lastTray = null
+      const quietTray = await waitValue(async () => {
+        const state = await a.command({ cmd: 'tray' })
+        lastTray = state
+        return /^quiet-/.test(state.image) && state
+      }, 10000).catch(() => null)
+      const quietRow = await a.eval(`(() => { const row = document.querySelector('${chatItem(profileB.address)}'); return row ? { mail: !!row.querySelector('[data-testid="avatar-mail"]'), fresh: row.dataset.fresh || '', unread: row.dataset.unread || '' } : null })()`)
+      report.check(
+        '«Не беспокоить»: в трее кружок с числом серый, в списке у чата нет конвертика',
+        quietTray !== null && quietTray.quiet === true && quietTray.exists && quietRow !== null && !quietRow.mail && quietRow.unread !== '0',
+        JSON.stringify({ quietTray, lastTray, quietRow })
+      )
       // Окно А всё ещё спрятано, и это сообщение осталось непрочитанным. Человек открывает окно и видит его:
       // иначе непрочитанное доживёт до проверки трея (шаг 8д0)
       await a.eval(`(() => {
@@ -3233,19 +3246,40 @@ async function main() {
     await b.send(toTray)
     const unreadTray = await waitValue(async () => {
       const state = await trayOf()
-      return state.image === 'unread' && state
+      return state.image === 'unread-1' && state
     }, 20000).catch(() => null)
     report.check(
-      'сообщение дошло до спрятанного окна: у манула красная точка, в подсказке число',
-      unreadTray !== null && unreadTray.unread === 1 && unreadTray.tooltip === 'Kot: selftest-a — непрочитанных: 1' && (await a.waitMessage(toTray)) !== null,
+      'сообщение дошло до спрятанного окна: у манула красный кружок с «1», в подсказке число',
+      unreadTray !== null && unreadTray.unread === 1 && unreadTray.exists && !unreadTray.quiet && unreadTray.tooltip === 'Kot: selftest-a — непрочитанных: 1' && (await a.waitMessage(toTray)) !== null,
       JSON.stringify(unreadTray)
+    )
+    // Значки с числом лежат все: 1–9 и «9+», красные и серые
+    const badgeFiles = []
+    for (const kind of ['unread', 'quiet']) {
+      for (const label of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '9plus']) {
+        if (!(await a.command({ cmd: 'tray', image: kind + '-' + label })).exists) badgeFiles.push(kind + '-' + label)
+      }
+    }
+    report.check('все двадцать значков трея с числом на месте', badgeFiles.length === 0, badgeFiles.join(', '))
+    // В списке чатов у чата с непрочитанным жирное имя и конвертик на кружке
+    const freshRow = await a.eval(`(() => {
+      const row = document.querySelector('${chatItem(profileB.address)}')
+      const title = row && row.querySelector('[data-testid="chat-item-title"]')
+      return row ? { mail: !!row.querySelector('[data-testid="avatar-mail"]'), fresh: row.dataset.fresh || '', weight: title ? getComputedStyle(title).fontWeight : '' } : null
+    })()`)
+    report.check(
+      'в списке у чата с непрочитанным конвертик на кружке и жирное имя',
+      freshRow !== null && freshRow.mail && freshRow.fresh === 'true' && Number(freshRow.weight) >= 700,
+      JSON.stringify(freshRow)
     )
     await a.focus(true)
     const readTray = await waitValue(async () => {
       const state = await trayOf()
       return state.image === 'tray' && state
     }, 20000).catch(() => null)
-    report.check('прочитано — точка пропала, подсказка снова просто имя', readTray !== null && readTray.unread === 0 && readTray.tooltip === 'Kot: selftest-a', JSON.stringify(readTray))
+    report.check('прочитано — кружок пропал, подсказка снова просто имя', readTray !== null && readTray.unread === 0 && readTray.tooltip === 'Kot: selftest-a', JSON.stringify(readTray))
+    const readRow = await a.eval(`(() => { const row = document.querySelector('${chatItem(profileB.address)}'); return row ? { mail: !!row.querySelector('[data-testid="avatar-mail"]'), fresh: row.dataset.fresh || '' } : null })()`)
+    report.check('прочитано — конвертик пропал', readRow !== null && !readRow.mail && readRow.fresh !== 'true', JSON.stringify(readRow))
 
     // ---------------------------------------------------------------
     report.step('8д1. Ключ чата: кнопка «Сменить ключ»')

@@ -97,9 +97,13 @@ export {
   UndoIcon,
   RedoIcon,
   PinIcon,
+  MailIcon,
   UnpinIcon,
   LeaveIcon,
   ChevronUpIcon,
+  PlusIcon,
+  TabsIcon,
+  HideIcon,
   ChevronDownIcon,
   QrIcon
 } from './icons'

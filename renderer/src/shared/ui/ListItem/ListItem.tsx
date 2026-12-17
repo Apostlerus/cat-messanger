@@ -14,13 +14,15 @@ interface ListItemProps extends Omit<ComponentProps<'button'>, 'title' | 'childr
   trailing?: ReactNode
   // Подсказка при наведении на строку
   hint?: string
+  // В строке есть новое: название жирнее, пояснение и пометка не бледные
+  fresh?: boolean
 }
 
 // Строка списка в две строки текста: слева кружок, справа название с временем и пояснение со счётчиком.
 // Выбранная строка залита цветом; текст, пометки и счётчик внутри неё перекрашиваются сами
-export function ListItem({ selected = false, leading, title, aside, subtitle, trailing, hint, type = 'button', className, ...rest }: ListItemProps) {
+export function ListItem({ selected = false, leading, title, aside, subtitle, trailing, hint, fresh = false, type = 'button', className, ...rest }: ListItemProps) {
   return (
-    <button type={type} title={hint} className={cx(s.root, selected && s.selected, className)} data-active={selected} {...rest}>
+    <button type={type} title={hint} className={cx(s.root, selected && s.selected, fresh && s.fresh, className)} data-active={selected} {...rest}>
       {leading}
       <span className={s.text}>
         <span className={s.line}>

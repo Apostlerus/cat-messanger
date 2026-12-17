@@ -1,10 +1,11 @@
 import { chatKnown, markChatRead, pinChat, type ChatInfo } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
-import { CameraIcon, ContextMenu, DoubleCheckIcon, ErrorText, InfoIcon, LeaveIcon, MenuItem, PhoneIcon, PinIcon, UnpinIcon } from '@/shared/ui'
+import { CameraIcon, ContextMenu, DoubleCheckIcon, ErrorText, InfoIcon, LeaveIcon, MenuItem, PhoneIcon, PinIcon, TabsIcon, UnpinIcon } from '@/shared/ui'
 import s from './ChatMenu.module.css'
 
-// Что из меню делает открытый чат: позвонить, позвонить с видео, показать сведения, спросить «Выйти из группы?»
-export type ChatAction = 'call' | 'video' | 'info' | 'leave'
+// Что из меню делает не само меню: позвонить, позвонить с видео, показать сведения, спросить «Выйти из группы?» —
+// это открытый чат; выбрать вкладки чата (tabs) — список чатов
+export type ChatAction = 'call' | 'video' | 'info' | 'leave' | 'tabs'
 
 interface Props {
   chat: ChatInfo
@@ -52,6 +53,7 @@ export function ChatMenu({ chat, x, y, canCall, canWrite, onAction, onClose }: P
           onClick={() => run(() => pinChat(chat.id, chat.pinned === null), onClose)}
         />
       )}
+      {chat.key !== null && <MenuItem icon={<TabsIcon />} label="Во вкладку…" title="Свои вкладки над списком чатов" data-testid="chat-menu-tabs" onClick={act('tabs')} />}
       {chat.unread > 0 && (
         <MenuItem
           icon={<DoubleCheckIcon size={24} />}

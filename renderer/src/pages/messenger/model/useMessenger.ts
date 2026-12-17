@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { fetchChats, type ChatInfo } from '@/entities/chat'
+import { fetchChats, fetchTabs, type ChatInfo, type TabLayout } from '@/entities/chat'
 import { fetchDevices, type DeviceList } from '@/entities/device'
 import { fetchPeers, fetchProfile, type Profile } from '@/entities/viewer'
 import { onCoreEvent, reportUnread } from '@/shared/api'
@@ -9,6 +9,8 @@ import { onCoreEvent, reportUnread } from '@/shared/api'
 export function useMessenger() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [chats, setChats] = useState<ChatInfo[]>([])
+  // Свои вкладки над списком: ядро сообщает о них тем же событием chats
+  const [tabs, setTabs] = useState<TabLayout | null>(null)
   const [devices, setDevices] = useState<DeviceList | null>(null)
   const [peers, setPeers] = useState(0)
   // Отказ, после которого окно не может работать как следует: показывается полосой над чатом
@@ -16,14 +18,18 @@ export function useMessenger() {
 
   const reloadChats = useCallback(async () => {
     try {
-      setChats(await fetchChats())
+      const [nextChats, nextTabs] = await Promise.all([fetchChats(), fetchTabs()])
+      setChats(nextChats)
+      setTabs(nextTabs)
     } catch (err) {
       setFatal((err as Error).message)
     }
   }, [])
 
-  // Сколько всего непрочитанного: по этому числу главный процесс ставит точку на мануле в трее
-  useEffect(() => reportUnread(chats.reduce((sum, chat) => sum + chat.unread, 0)), [chats])
+  // Сколько всего непрочитанного: это число главный процесс ставит в кружок на мануле в трее.
+  // При «Не беспокоить» кружок серый
+  const quiet = profile !== null && profile.state === 'dnd'
+  useEffect(() => reportUnread(chats.reduce((sum, chat) => sum + chat.unread, 0), quiet), [chats, quiet])
 
   // Список устройств и профиль меняются вместе: своё имя, имя устройства, отзыв. Аватарку и состояние
   // ядро сообщает отдельно (profile), но перечитать их проще так же
@@ -54,5 +60,5 @@ export function useMessenger() {
     return off
   }, [reloadChats, reloadDevices])
 
-  return { profile, chats, devices, peers, fatal, reloadChats }
+  return { profile, chats, tabs, devices, peers, fatal, reloadChats }
 }

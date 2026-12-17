@@ -357,15 +357,15 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
     const groupMenu = await menuAt(b, GROUP)
     await b.shot('6-b-chat-menu')
     report.check(
-      'меню группы: позвонить, сведения, закрепить, прочитано, выйти; видео нет',
-      groupMenu.join() === 'chat-menu-call,chat-menu-info,chat-menu-pin,chat-menu-read,chat-menu-leave',
+      'меню группы: позвонить, сведения, закрепить, во вкладку, прочитано, выйти; видео нет',
+      groupMenu.join() === 'chat-menu-call,chat-menu-info,chat-menu-pin,chat-menu-tabs,chat-menu-read,chat-menu-leave',
       groupMenu.join()
     )
     await b.click('chat-menu-read')
     const read = await waitList(b, (l) => l.counts.groups === 0)
     report.check('«Отметить прочитанным» — счётчик пропал, а открыт по-прежнему чат с Анной', read.counts.groups === 0 && read.rows.find((r) => r.group).unread === 0 && !(await b.has('chat-menu')))
     const annaMenu = await menuAt(b, toAnna)
-    report.check('меню чата на двоих: позвонить, видеозвонок, сведения, закрепить', annaMenu.join() === 'chat-menu-call,chat-menu-video,chat-menu-info,chat-menu-pin', annaMenu.join())
+    report.check('меню чата на двоих: позвонить, видеозвонок, сведения, закрепить, во вкладку', annaMenu.join() === 'chat-menu-call,chat-menu-video,chat-menu-info,chat-menu-pin,chat-menu-tabs', annaMenu.join())
     await b.click('chat-menu-pin')
     const pinned = await waitList(b, (l) => l.rows.length > 0 && l.rows[0].pinned)
     report.check('«Закрепить вверху»: чат с Анной встал первым, у него булавка', pinned.rows[0].peer === address.h1 && pinned.rows[0].mark, JSON.stringify(pinned.rows))
@@ -397,6 +397,193 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
     const room = await b.waitFor(`!!${q('room-submit')}`, 'выбор, кому звонить', 10000).catch(() => false)
     report.check('«Позвонить» у группы открывает выбор, кому звонить, как кнопка в шапке', room === true)
     await closeDialog(b)
+  }
+
+  // ---------------------------------------------------------------
+  report.step('27б. Свои вкладки: новая, правка, вкладки чата, «только непрочитанные», спрятать, переставить, удалить')
+  {
+    // Вкладки в ряду по порядку и чаты в списке: группа или Анна
+    const row = (app) =>
+      app.eval(`[...document.querySelectorAll('[data-testid="chat-tab"]')].map((el) => ({
+        id: el.dataset.tab,
+        label: el.querySelector('span').textContent,
+        custom: el.dataset.custom === 'true',
+        count: Number(el.dataset.count),
+        on: el.getAttribute('aria-selected') === 'true'
+      }))`)
+    const rows = (app) => app.eval(`[...document.querySelectorAll('[data-testid="chat-item"]')].map((el) => (el.dataset.group === 'true' ? 'group' : 'anna'))`)
+    const until = async (read, test, timeout = 15000) => {
+      const started = Date.now()
+      let last = null
+      while (Date.now() - started < timeout) {
+        last = await read()
+        if (test(last)) return last
+        await sleep(150)
+      }
+      return last
+    }
+    const ids = (tabs) => tabs.map((t) => (t.custom ? t.label : t.id)).join()
+    const tabEl = (id) => `document.querySelector('[data-testid="chat-tab"][data-tab="${id}"]')`
+    const rightClick = async (app, selector, menu) => {
+      await app.eval(`${selector}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 140, clientY: 140 }))`)
+      await app.waitFor(`!!${q(menu)}`, menu)
+      return app.eval(`[...${q(menu)}.querySelectorAll('button[data-testid^="${menu}-"]')].map((el) => el.dataset.testid)`)
+    }
+    const save = async (app) => {
+      await app.click('tab-save')
+      await app.waitFor(`!${q('dialog')}`, 'окно вкладки закрыто')
+    }
+    const toAnna = chatItem(address.h1)
+    const groupId = await b.eval(`document.querySelector('${GROUP}').dataset.chatId`)
+    await b.clickSel('[data-testid="chat-tab"][data-tab="all"]')
+
+    // «+»: новая вкладка «Дача», в ней группа, отмеченная вручную
+    await b.click('tab-new')
+    await b.waitFor(`!!${q('tab-editor')}`, 'правка вкладки')
+    const nothing = await b.has('tab-nothing')
+    await b.type('tab-name', 'Дача')
+    await b.clickSel(`[data-testid="tab-chat"][data-chat-id="${groupId}"]`)
+    const hint = await b.has('tab-nothing')
+    await b.shot('6-b-tab-new')
+    await save(b)
+    let tabs = await until(() => row(b), (t) => t.some((x) => x.custom))
+    const dacha = tabs.find((x) => x.custom) || {}
+    report.check(
+      '«+» — новая вкладка «Дача»: встала в конец ряда и сразу открыта, в ней только группа',
+      nothing && !hint && ids(tabs) === 'all,personal,groups,Дача' && dacha.on && (await until(() => rows(b), (r) => r.join() === 'group')).join() === 'group',
+      ids(tabs) + ' / ' + (await rows(b)).join()
+    )
+
+    // Правка из меню вкладки: имя и галочка «все чаты на двоих»
+    const ownMenu = await rightClick(b, tabEl(dacha.id), 'tab-menu')
+    report.check('меню своей вкладки: изменить, удалить, новая, настроить', ownMenu.join() === 'tab-menu-edit,tab-menu-remove,tab-menu-new,tab-menu-list', ownMenu.join())
+    await b.click('tab-menu-edit')
+    await b.waitFor(`${q('tab-editor')} && ${q('tab-editor')}.dataset.tabId === '${dacha.id}'`, 'правка «Дачи»')
+    await b.type('tab-name', 'Дача и Анна')
+    await b.click('tab-personal')
+    await save(b)
+    tabs = await until(() => row(b), (t) => t.some((x) => x.label === 'Дача и Анна'))
+    const both = await until(() => rows(b), (r) => r.length === 2)
+    report.check('переименовали и добавили «все чаты на двоих»: во вкладке и группа, и Анна', ids(tabs) === 'all,personal,groups,Дача и Анна' && both.length === 2, ids(tabs) + ' / ' + both.join())
+
+    // «Во вкладку…» из меню группы: снять группу с вкладки
+    await rightClick(b, `document.querySelector('${GROUP}')`, 'chat-menu')
+    await b.click('chat-menu-tabs')
+    await b.waitFor(`!!${q('chat-tabs')}`, 'вкладки чата')
+    const pick = `[data-testid="chat-tab-pick"][data-tab="${dacha.id}"]`
+    const before = await b.eval(`document.querySelector('${pick}').getAttribute('aria-checked')`)
+    await b.shot('6-b-chat-in-tabs')
+    await b.clickSel(pick)
+    await b.waitFor(`document.querySelector('${pick}').getAttribute('aria-checked') === 'false'`, 'группа снята с вкладки')
+    await b.click('chat-tabs-done')
+    const anna = await until(() => rows(b), (r) => r.join() === 'anna')
+    report.check('«Во вкладку…»: группа была отмечена, сняли — во вкладке осталась только Анна (галочкой)', before === 'true' && anna.join() === 'anna', before + ' / ' + anna.join())
+
+    // «Только непрочитанные»: Борис читает Анну, новое в группе появляется во вкладке
+    await b.clickSel('[data-testid="chat-tab"][data-tab="all"]')
+    await b.clickSel(toAnna)
+    if (await b.eval(`Number(document.querySelector('${GROUP}').dataset.unread) > 0`)) {
+      await rightClick(b, `document.querySelector('${GROUP}')`, 'chat-menu')
+      await b.click('chat-menu-read')
+      await b.waitFor(`Number(document.querySelector('${GROUP}').dataset.unread) === 0`, 'группа прочитана')
+    }
+    const allMenu = await rightClick(b, tabEl('all'), 'tab-menu')
+    report.check('у «Все» в меню нет «изменить», «спрятать», «удалить»', allMenu.join() === 'tab-menu-new,tab-menu-list', allMenu.join())
+    await b.click('tab-menu-new')
+    await b.waitFor(`!!${q('tab-editor')}`, 'новая вкладка')
+    await b.type('tab-name', 'Новое')
+    await b.click('tab-unread')
+    await save(b)
+    tabs = await until(() => row(b), (t) => t.some((x) => x.label === 'Новое' && x.on))
+    // Вкладок уже больше, чем помещается в ряд: открытую ряд прокручивает так, чтобы её было видно целиком
+    const visible = await b.eval(`(() => {
+      const box = ${q('chat-tabs')}.getBoundingClientRect()
+      const tab = document.querySelector('[data-testid="chat-tab"][aria-selected="true"]').getBoundingClientRect()
+      return { fits: tab.left >= box.left - 1 && tab.right <= box.right + 1, wide: ${q('chat-tabs')}.scrollWidth > ${q('chat-tabs')}.clientWidth }
+    })()`)
+    report.check('вкладки не помещаются в ряд, но открытую «Новое» видно целиком', visible.wide && visible.fits, JSON.stringify(visible))
+    const quietText = await b.waitFor(`(${q('chat-tab-empty')} || {}).textContent`, 'пустая вкладка').catch(() => '')
+    await a.send('Для вкладки «Новое»')
+    const fresh = await until(() => rows(b), (r) => r.join() === 'group')
+    tabs = await until(() => row(b), (t) => (t.find((x) => x.label === 'Новое') || {}).count === 1)
+    report.check(
+      '«Только непрочитанные»: пока всё прочитано — пусто; пришло в группе — группа во вкладке, у вкладки 1',
+      /всё прочитано/.test(quietText) && fresh.join() === 'group' && (tabs.find((x) => x.label === 'Новое') || {}).count === 1,
+      quietText + ' / ' + fresh.join() + ' / ' + JSON.stringify(tabs)
+    )
+    const novoe = tabs.find((x) => x.label === 'Новое').id
+    // Открыли группу из этой вкладки и прочитали — она остаётся, пока открыта
+    await b.clickSel(GROUP)
+    if (await b.eval(`Number(document.querySelector('${GROUP}').dataset.unread) > 0`)) {
+      await rightClick(b, `document.querySelector('${GROUP}')`, 'chat-menu')
+      await b.click('chat-menu-read')
+    }
+    await b.waitFor(`Number(document.querySelector('${GROUP}').dataset.unread) === 0`, 'группа прочитана')
+    const stays = await rows(b)
+    await b.clickSel('[data-testid="chat-tab"][data-tab="all"]')
+    await b.clickSel(toAnna)
+    await b.clickSel(`[data-testid="chat-tab"][data-tab="${novoe}"]`)
+    const gone = await until(() => rows(b), (r) => r.length === 0)
+    report.check(
+      'прочитанная группа остаётся во вкладке, пока открыта; открыли другой чат — её там нет, а Анна, открытая во «Все», туда не попала',
+      stays.join() === 'group' && gone.length === 0,
+      stays.join() + ' / ' + gone.join()
+    )
+    await b.shot('6-b-tabs-row')
+
+    // Спрятать «Личные» и вернуть в «Настроить вкладки»
+    const builtMenu = await rightClick(b, tabEl('personal'), 'tab-menu')
+    await b.click('tab-menu-hide')
+    tabs = await until(() => row(b), (t) => !t.some((x) => x.id === 'personal'))
+    report.check('у готовой вкладки в меню «Спрятать»; спрятали — «Личных» в ряду нет', builtMenu.join() === 'tab-menu-hide,tab-menu-new,tab-menu-list' && ids(tabs) === 'all,groups,Дача и Анна,Новое', builtMenu.join() + ' / ' + ids(tabs))
+    await rightClick(b, tabEl('all'), 'tab-menu')
+    await b.click('tab-menu-list')
+    await b.waitFor(`!!${q('tab-list-view')}`, 'все вкладки')
+    const hiddenShown = await b.eval(`document.querySelector('[data-testid="tab-list-item"][data-tab="personal"]').dataset.shown`)
+    await b.clickSel('[data-testid="tab-list-item"][data-tab="personal"] [data-testid="tab-list-show"]')
+    await b.waitFor(`document.querySelector('[data-testid="tab-list-item"][data-tab="personal"]').dataset.shown === 'true'`, '«Личные» снова показаны')
+    // Стрелкой «выше»: «Новое» перед «Дачей и Анной»
+    await b.clickSel(`[data-testid="tab-list-item"][data-tab="${novoe}"] [data-testid="tab-list-up"]`)
+    await b.shot('6-b-tab-list')
+    await closeDialog(b)
+    tabs = await until(() => row(b), (t) => ids(t) === 'all,personal,groups,Новое,Дача и Анна')
+    report.check('в «Настроить вкладки» «Личные» спрятаны; вернули — снова в ряду; стрелкой «Новое» поднялось выше', hiddenShown === 'false' && ids(tabs) === 'all,personal,groups,Новое,Дача и Анна', ids(tabs))
+
+    // Перетащить мышью: «Дачу и Анну» — перед «Личными»
+    await b.eval(`(() => {
+      const from = ${tabEl(dacha.id)}
+      const to = ${tabEl('personal')}
+      const box = to.getBoundingClientRect()
+      const transfer = new DataTransfer()
+      const at = { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: box.left + 3, clientY: box.top + box.height / 2 }
+      from.dispatchEvent(new DragEvent('dragstart', at))
+      return new Promise((done) => setTimeout(() => {
+        to.dispatchEvent(new DragEvent('dragover', at))
+        setTimeout(() => {
+          to.dispatchEvent(new DragEvent('drop', at))
+          from.dispatchEvent(new DragEvent('dragend', at))
+          done(true)
+        }, 50)
+      }, 50))
+    })()`)
+    tabs = await until(() => row(b), (t) => ids(t) === 'all,Дача и Анна,personal,groups,Новое')
+    report.check('вкладку перетащили мышью перед «Личными»; «Все» осталась первой', ids(tabs) === 'all,Дача и Анна,personal,groups,Новое', ids(tabs))
+
+    // Удалить открытую вкладку: список возвращается на «Все», чаты на месте
+    await b.clickSel(`[data-testid="chat-tab"][data-tab="${novoe}"]`)
+    await rightClick(b, tabEl(novoe), 'tab-menu')
+    await b.click('tab-menu-remove')
+    const asked = await b.text('tab-menu-remove')
+    await b.click('tab-menu-remove')
+    tabs = await until(() => row(b), (t) => !t.some((x) => x.label === 'Новое'))
+    const back = await until(() => rows(b), (r) => r.length === 2)
+    report.check(
+      '«Удалить вкладку» сначала переспрашивает; удалили открытую — открыта «Все», оба чата на месте',
+      /Точно удалить/.test(asked) && ids(tabs) === 'all,Дача и Анна,personal,groups' && tabs[0].on && back.length === 2,
+      asked + ' / ' + ids(tabs) + ' / ' + back.join()
+    )
+    // Дальше проверки ждут открытой группу
+    await b.clickSel(GROUP)
   }
 
   // ---------------------------------------------------------------

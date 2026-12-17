@@ -1,0 +1,4 @@
+.error {
+  max-width: 260px;
+  padding: var(--space-xs) var(--space-m);
+}

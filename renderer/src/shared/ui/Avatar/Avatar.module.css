@@ -63,3 +63,16 @@
 .dnd {
   background: linear-gradient(var(--color-on-dark), var(--color-on-dark)) center / 56% 22% no-repeat, var(--color-presence-dnd);
 }
+
+/* Конверт «пришло новое»: вверху справа, цвета акцента, отделён от кружка каймой цвета фона */
+.mail {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-round);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  box-shadow: 0 0 0 2px var(--color-bg);
+}

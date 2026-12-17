@@ -24,6 +24,15 @@
   background: var(--color-hover);
 }
 
+/* В строке есть новое: пояснение и пометка цвета текста, а не бледные; название жирнее */
+.fresh {
+  --item-muted: var(--color-text);
+}
+
+.fresh .title {
+  font-weight: var(--font-weight-heavy);
+}
+
 .selected,
 .selected:hover {
   --item-muted: var(--color-on-selected);

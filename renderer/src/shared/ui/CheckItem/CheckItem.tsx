@@ -15,6 +15,7 @@ interface Props {
   'data-testid'?: string
   'data-chat-id'?: string
   'data-state'?: string
+  'data-tab'?: string
 }
 
 // Строка с отметкой: из списка таких выбирают сразу несколько. Нажимается вся строка

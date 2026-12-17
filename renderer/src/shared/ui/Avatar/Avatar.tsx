@@ -1,4 +1,5 @@
 import { type CSSProperties } from 'react'
+import { MailIcon } from '../icons'
 import { cx } from '../lib/cx'
 import { hue } from '../lib/hue'
 import s from './Avatar.module.css'
@@ -25,6 +26,8 @@ interface Props {
   // Фотография вместо букв; null — букв достаточно
   photo?: Photo | null
   state?: State | null
+  // Конверт вверху справа: пришло новое. Точка состояния стоит внизу, они не мешают друг другу
+  mail?: boolean
 }
 
 const STATE_TITLES: Record<State, string> = { online: 'в сети', away: 'нет на месте', busy: 'много дел', dnd: 'не беспокоить' }
@@ -55,10 +58,12 @@ export function PresenceDot({ state, size = 12 }: { state: State; size?: number 
   return <span className={cx(s.dot, s.alone, s[state])} style={{ width: size, height: size }} />
 }
 
-// Кружок человека: фотография, а без неё — цвет от зерна и буквы от имени. Точка внизу справа — его состояние
-export function Avatar({ seed, name, size = 48, active = false, photo = null, state = null }: Props) {
+// Кружок человека: фотография, а без неё — цвет от зерна и буквы от имени. Точка внизу справа — его состояние,
+// конверт вверху справа — пришло новое
+export function Avatar({ seed, name, size = 48, active = false, photo = null, state = null, mail = false }: Props) {
   const color = hue(seed)
   const dot = Math.max(8, Math.round(size * 0.26))
+  const badge = Math.max(14, Math.round(size * 0.44))
   return (
     <span
       className={cx(s.root, active && s.active)}
@@ -81,6 +86,11 @@ export function Avatar({ seed, name, size = 48, active = false, photo = null, st
         </span>
       )}
       {state !== null && <span className={cx(s.dot, s[state])} style={{ width: dot, height: dot }} title={STATE_TITLES[state]} data-testid="avatar-state" />}
+      {mail && (
+        <span className={s.mail} style={{ width: badge, height: badge }} title="Новые сообщения" data-testid="avatar-mail">
+          <MailIcon size={Math.round(badge * 0.68)} />
+        </span>
+      )}
     </span>
   )
 }

@@ -1,0 +1,63 @@
+/* Галочки и чаты в правке вкладки; список всех вкладок */
+.flags {
+  margin: 0 calc(-1 * var(--space-s));
+}
+
+.chats {
+  max-height: 260px;
+  margin: 0 calc(-1 * var(--space-s));
+  overflow-y: auto;
+}
+
+/* «Удалить вкладку» слева, остальное справа */
+.actions > :first-child {
+  margin-right: auto;
+}
+
+.list {
+  margin: 0 0 var(--space-m);
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-height: 44px;
+  padding: 0 0 0 var(--space-s);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.name {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--space-s);
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--font-weight-medium);
+}
+
+.kind {
+  flex: none;
+  font-size: var(--font-size-xs);
+}
+
+.toggle {
+  display: grid;
+  place-items: center;
+  border: 0;
+  padding: var(--space-2xs);
+  background: transparent;
+  cursor: pointer;
+}
+
+.toggle:disabled {
+  cursor: default;
+}

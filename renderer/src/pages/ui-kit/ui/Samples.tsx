@@ -105,6 +105,10 @@ import {
   RedoIcon,
   QrIcon,
   PinIcon,
+  MailIcon,
+  PlusIcon,
+  TabsIcon,
+  HideIcon,
   UnpinIcon,
   LeaveIcon,
   ChevronUpIcon,
@@ -171,6 +175,10 @@ const ICONS: [string, ReactNode][] = [
   ['RedoIcon', <RedoIcon />],
   ['QrIcon', <QrIcon />],
   ['PinIcon', <PinIcon />],
+  ['MailIcon', <MailIcon />],
+  ['PlusIcon', <PlusIcon />],
+  ['TabsIcon', <TabsIcon />],
+  ['HideIcon', <HideIcon />],
   ['UnpinIcon', <UnpinIcon />],
   ['LeaveIcon', <LeaveIcon />],
   ['ChevronUpIcon', <ChevronUpIcon />],
@@ -426,6 +434,7 @@ export function Samples() {
           <Avatar seed="carol" name="Вера Н" size={64} />
           <Avatar seed="dave" name="Глеб" size={32} />
           <Avatar seed="alice" name="Алиса Кузнецова" size={32} active />
+          <Avatar seed="bob" name="Борис" state="online" mail />
         </Row>
       </Sample>
 
@@ -457,7 +466,8 @@ export function Samples() {
           <ListItem
             selected={selected === 'two'}
             onClick={() => setSelected('two')}
-            leading={<Avatar seed="bob" name="Борис" />}
+            leading={<Avatar seed="bob" name="Борис" mail />}
+            fresh
             title={
               <>
                 Борис<ListItemNote> · yr8f4k…3j5k</ListItemNote>

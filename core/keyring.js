@@ -386,6 +386,7 @@ class Keyring {
       link.say({ type: 'keys', ...this._offer() })
       m.groups.share(link)
       m.pins.share(link)
+      m.tabs.share(link)
       m.profiles.soon()
       // Сравниваем снова, только если с прошлого раза что-то изменилось: их база, наша или список отозванных
       const pair = link.offer === null ? '' : [link.offer.key, this.record.key, this.next === null ? '' : this.next.record.key, gone.size].join('|')
@@ -428,6 +429,12 @@ class Keyring {
     if (message.type === 'pins') {
       if (this.trustsLink(link)) this.messenger.pins.heard(message)
       else link.pinsLater = message
+      return
+    }
+    // Свои вкладки (core/tabs.js) — так же
+    if (message.type === 'tabs') {
+      if (this.trustsLink(link)) this.messenger.tabs.heard(message)
+      else link.tabsLater = message
       return
     }
     if (message.type === 'gone') {

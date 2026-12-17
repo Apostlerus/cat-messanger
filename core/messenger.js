@@ -38,6 +38,7 @@ const { Calls } = require('./calls')
 const { Search } = require('./search')
 const { Profiles } = require('./profiles')
 const { Pins } = require('./pins')
+const { Tabs } = require('./tabs')
 const { Updates } = require('./updates')
 const { openSecret, attestPairing } = require('./identity')
 const { encodeAddress, decodeAddress, encodeInvite, decodeInvite } = require('./codec')
@@ -136,6 +137,7 @@ class Messenger extends EventEmitter {
     })
     this.profiles = new Profiles(this) // профиль сверх имени: аватарка, о себе, состояние, «был в сети»
     this.pins = new Pins(this) // какие чаты закреплены сверху списка, одинаково на всех своих устройствах
+    this.tabs = new Tabs(this) // свои вкладки над списком чатов, тоже на всех своих устройствах
     this.groups = new Groups(this) // группы человека: приглашения и свои устройства
     this.calls = new Calls(this, call) // звонки: состояние и обмен с собеседником
     this.search = new Search(this) // поиск по переписке: указатель только в памяти
@@ -171,6 +173,7 @@ class Messenger extends EventEmitter {
     await this.db.ready()
     await this.profiles.open()
     await this.pins.open()
+    await this.tabs.open()
 
     this.wakeup = new Wakeup()
     this.swarm = new Hyperswarm(this.bootstrap ? { bootstrap: this.bootstrap } : {})
@@ -790,11 +793,15 @@ class Messenger extends EventEmitter {
   // ------------------------------------------------------------------ чаты
 
   // Чаты и группы. Сверху закреплённые, последний закреплённый первым (core/pins.js), под ними — те, где что-то
-  // происходило последним. У чата на двоих group — null. pinned — когда чат закрепили; null — не закреплён
+  // происходило последним. У чата на двоих group — null. pinned — когда чат закрепили; null — не закреплён.
+  // key — ключ чата, один на всех своих устройствах (им чаты названы в своих вкладках); null — собеседник неизвестен
   async listChats() {
     const list = this.groups.waiting()
     for (const chat of [...this.chats.values()]) list.push(await chat.info())
-    for (const info of list) info.pinned = this.pins.at(this._pinKey(info))
+    for (const info of list) {
+      info.key = this._pinKey(info)
+      info.pinned = this.pins.at(info.key)
+    }
     const activity = (c) => Math.max(c.last ? moment(c.last) : c.createdAt, c.group === null ? 0 : c.group.askedAt || 0)
     return list.sort((a, b) => (b.pinned || 0) - (a.pinned || 0) || activity(b) - activity(a))
   }
@@ -810,6 +817,23 @@ class Messenger extends EventEmitter {
     const info = (await this.listChats()).find((chat) => chat.id === id || (chat.formerly || []).includes(id))
     if (info === undefined) throw new Error('Такого чата нет')
     await this.pins.set(this._pinKey(info), on === true)
+  }
+
+  // Свои вкладки над списком чатов (core/tabs.js)
+  listTabs() {
+    return this.tabs.list()
+  }
+
+  saveTab(tab) {
+    return this.tabs.save(tab)
+  }
+
+  removeTab(id) {
+    return this.tabs.remove(id)
+  }
+
+  arrangeTabs(layout) {
+    return this.tabs.arrange(layout)
   }
 
   // Создаёт чат на двоих с владельцем адреса и возвращает приглашение для него.
@@ -1196,6 +1220,7 @@ class Messenger extends EventEmitter {
     this.search.close()
     await this.profiles.close()
     await this.pins.close()
+    await this.tabs.close()
     if (this.updates !== null) await this.updates.close()
     await this.calls.close()
     this.handover.close()

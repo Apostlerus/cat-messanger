@@ -5,13 +5,14 @@
 // команду ещё раз. Готовые SVG лежат в renderer/src/entities/message/config/stickers и в git; названия и тексты,
 // которые уходят собеседнику, — рядом, в stickers.ts.
 //
-// Шесть реакций — та же голова манула, крупно и без тела: их показывают маленькими, под сообщением.
-// Они лежат рядом, в config/reactions; имена, которые уходят по сети, — в core/notes.js и reactions.ts.
+// Шесть реакций — голова манула без тела, круглее и с толстой обводкой: их показывают маленькими, под сообщением,
+// и видно их должно быть и тем, кто плохо видит. Они лежат рядом, в config/reactions; имена, которые уходят
+// по сети, — в core/notes.js и reactions.ts.
 //
 // Значки тоже отсюда: build/icon.svg и build/icon-small.svg (голова манула без подложки, подробная
 // и упрощённая для мелких размеров), build/tray.svg (упрощённая голова
-// для области уведомлений, 16–64 точки) и build/tray-unread.svg (то же с красной точкой: есть непрочитанное).
-// Файлы .ico из них делает npm run icon.
+// для области уведомлений, 16–64 точки). Файлы .ico из них делает npm run icon; он же ставит на голову в трее
+// кружок с числом непрочитанных.
 //
 // По чему узнают манула: широкая плоская голова, уши низко и по бокам, круглые зрачки, пышные щёки с двумя
 // полосками, тёмные пятнышки на лбу, толстый хвост кольцами — и недовольный вид.
@@ -943,19 +944,59 @@ const BUSYA_STICKERS = {
 
 // ------------------------------------------------------------------ шесть реакций
 
-// Лапки, сложенные вместе под подбородком: «спасибо», «пожалуйста»
-const joined =
-  move(226, 398, paw(0, 0, 40), 'rotate(-24)') +
-  move(286, 398, paw(0, 0, 40), 'rotate(24)') +
-  both(line('M168 360L140 344', 9, '#ffd54a') + line('M162 404L132 410', 9, '#ffd54a'))
-// Кольца хвоста и тело реакциям не нужны: только голова и то, что держит смысл
+// Реакция стоит под сообщением в 32 точки, и её должно быть видно и тем, кто плохо видит. Голова стикеров для
+// этого не годится: широкая и плоская, в маленьком квадрате она занимает полоску посередине, а тонкие линии
+// сливаются. Здесь голова круглее и во весь квадрат, обводка такая же толстая, как у значка в трее, мелочей нет —
+// от манула только низкие уши по бокам, клочья шерсти на щеках и пятнышки на лбу. Всё, что держит чувство:
+// глаза, рот, палец, сердце, слёзы, лапки, — крупно
+const R_LINE = 26 // обводка головы
+const rLine = (d, w = 24, color = LINE) => line(d, w, color)
+const rShape = (d, fill, w = R_LINE) => `<path d="${d}" fill="${fill}" stroke="${LINE}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`
+const R_EYE_Y = 258
+const R_EYES = [172, 340]
+const rOpen = (x, r = 54, pupil = 24) =>
+  `<circle cx="${x}" cy="${R_EYE_Y}" r="${r}" fill="${IRIS}" stroke="${LINE}" stroke-width="18"/><circle cx="${x}" cy="${R_EYE_Y + 3}" r="${pupil}" fill="${LINE}"/>`
+const R_EYE = {
+  // Подмигивает: левый глаз дугой, правый открыт
+  wink: rLine(`M${R_EYES[0] - 50} ${R_EYE_Y + 16}Q${R_EYES[0]} ${R_EYE_Y - 46} ${R_EYES[0] + 50} ${R_EYE_Y + 16}`, 28) + rOpen(R_EYES[1]),
+  heart: R_EYES.map((x) => heart(x, R_EYE_Y - 2, 2.15, 9)).join(''),
+  // Зажмурился от смеха: > <
+  squeezed: rLine('M122 214L208 258L122 302', 28) + rLine('M390 214L304 258L390 302', 28),
+  // Во все глаза: зрачки маленькие
+  wide: R_EYES.map((x) => rOpen(x, 60, 15)).join(''),
+  // Брови домиком
+  sad: R_EYES.map((x) => rOpen(x, 50, 24)).join('') + rLine('M104 214L214 180') + rLine('M408 214L298 180'),
+  closed: R_EYES.map((x) => rLine(`M${x - 52} ${R_EYE_Y - 10}Q${x} ${R_EYE_Y + 42} ${x + 52} ${R_EYE_Y - 10}`, 28)).join('')
+}
+const R_MOUTH = {
+  w: rLine('M256 356Q254 392 224 392Q204 392 194 372', 22) + rLine('M256 356Q258 392 288 392Q308 392 318 372', 22),
+  laugh: rShape('M184 362Q256 386 328 362Q330 452 256 452Q182 452 184 362Z', '#8c2f39', 20) + `<path d="M216 432Q256 404 296 432Q280 446 256 446Q232 446 216 432Z" fill="${PINK}"/>`,
+  o: `<ellipse cx="256" cy="404" rx="30" ry="38" fill="#8c2f39" stroke="${LINE}" stroke-width="20"/>`,
+  wail: rShape('M204 446Q206 384 256 384Q306 384 308 446Q282 428 256 428Q230 428 204 446Z', '#8c2f39', 20)
+}
+const rHead = (eyes, mouth) =>
+  both(rShape('M112 156C82 128 42 128 20 150C20 184 52 212 96 220Z', EAR)) +
+  rShape('M256 96C360 96 440 130 456 220C466 270 462 300 454 320L488 340L456 356L472 386L436 392C404 446 336 476 256 476C176 476 108 446 76 392L40 386L56 356L24 340L58 320C50 300 46 270 56 220C72 130 152 96 256 96Z', FUR) +
+  [[208, 142], [256, 130], [304, 142]].map(([x, y]) => oval(x, y, 18, 18, DARK)).join('') +
+  `<path d="M256 318C320 318 372 342 376 384C380 432 320 462 256 462C192 462 132 432 136 384C140 342 192 318 256 318Z" fill="${LIGHT}"/>` +
+  R_EYE[eyes] +
+  rShape('M224 326Q256 314 288 326Q282 348 256 356Q230 348 224 326Z', '#d9808a', 14) +
+  R_MOUTH[mouth]
+const rThumb = move(410, 422, `<path d="${MANUL_THUMB}" fill="${LIGHT}" stroke="${LINE}" stroke-width="11" stroke-linejoin="round"/>` + line('M20-4H40', 7) + line('M18 17H36', 7), 'scale(2.05)')
+const rDrop = (x, y, angle) =>
+  move(x, y, `<path d="M0-26C14-6 20 4 20 14A20 20 0 0 1-20 14C-20 4-14-6 0-26Z" fill="${WATER}" stroke="${LINE}" stroke-width="8" stroke-linejoin="round"/>`, `rotate(${angle}) scale(2.2)`)
+// Слёзы ручьём из обоих глаз
+const rStreams = both(rShape('M146 300C142 344 132 392 118 440C148 456 182 456 198 444C202 398 204 346 204 304C186 314 164 314 146 300Z', WATER, 16))
+// Лапки, сложенные под подбородком: «спасибо», «пожалуйста»
+const rPaws = both(move(206, 454, `<ellipse rx="62" ry="50" fill="${LIGHT}" stroke="${LINE}" stroke-width="${R_LINE}"/>` + line('M-16 12V38', 14) + line('M16 12V38', 14), 'rotate(-18)'))
+const rRays = rLine('M134 74L108 24', 28, '#ffb800') + rLine('M256 64V8', 28, '#ffb800') + rLine('M378 74L404 24', 28, '#ffb800')
 const REACTIONS = {
-  like: head('wink', 'w', { blush: true }) + move(-6, 56, thumb),
-  love: head('heart', 'w', { blush: true }) + heart(84, 96, 0.8, 8) + heart(430, 80, 1, 7),
-  laugh: head('squeezed', 'laugh', { blush: true }) + drop(98, 222, 0.9, 40) + drop(414, 222, 0.9, -40),
-  wow: head('wide', 'o') + line('M150 84L136 56', 10, '#ffd54a') + line('M256 78V44', 10, '#ffd54a') + line('M362 84L376 56', 10, '#ffd54a'),
-  sad: head('sad', 'wail') + streams,
-  pray: head('closed', 'w', { blush: true }) + joined
+  like: rHead('wink', 'w') + rThumb,
+  love: rHead('heart', 'w') + heart(446, 84, 1.9, 11),
+  laugh: rHead('squeezed', 'laugh') + rDrop(54, 214, 35) + rDrop(458, 214, -35),
+  wow: rHead('wide', 'o') + rRays,
+  sad: rHead('sad', 'wail') + rStreams,
+  pray: rHead('closed', 'w') + rPaws
 }
 
 // ------------------------------------------------------------------ значки
@@ -1003,20 +1044,16 @@ const iconSvg = (comment, box, inner) =>
   '</svg>\n'
 const ICON = iconSvg('Значок приложения, 64 точки и крупнее.', '44 26 424 424', head('grumpy', 'flat'))
 const ICON_SMALL = iconSvg('Значок приложения, 16–48 точек: голова как в трее.', TRAY_BOX, trayHead)
-const tray = (extra = '') =>
+const tray = () =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="${TRAY_BOX}">\n` +
   '  <!-- Значок в области уведомлений. Рисует scripts/stickers.js (npm run stickers), tray.ico из него делает npm run icon -->\n' +
-  `  ${trayHead}${extra}\n` +
+  `  ${trayHead}\n` +
   '</svg>\n'
-// Есть непрочитанное: красная точка в правом верхнем углу, в белом кольце, а кольцо — в тёмной обводке.
-// Так точка отделена от головы и видна на любой панели
-const unread = `<circle cx="410" cy="116" r="88" fill="${RED}" stroke="#fff" stroke-width="22"/><circle cx="410" cy="116" r="99" fill="none" stroke="${LINE}" stroke-width="8"/>`
 
 // ------------------------------------------------------------------ запись
 
 // Реакция: голова во весь квадрат, без каймы — она стоит на подложке
-const wrapReaction = (inner) =>
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 46 432 432" width="128" height="128">' + inner + '</svg>\n'
+const wrapReaction = (inner) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="128" height="128">' + inner + '</svg>\n'
 // Белая кайма вокруг всего рисунка: на любом фоне чата и в обеих темах стикер читается одинаково
 const wrap = (inner) =>
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">' +
@@ -1049,8 +1086,7 @@ console.log('Реакций: ' + Object.keys(REACTIONS).length + ', всего '
 fs.writeFileSync(path.join(BUILD, 'icon.svg'), ICON)
 fs.writeFileSync(path.join(BUILD, 'icon-small.svg'), ICON_SMALL)
 fs.writeFileSync(path.join(BUILD, 'tray.svg'), tray())
-fs.writeFileSync(path.join(BUILD, 'tray-unread.svg'), tray(unread))
-console.log('Значки: build/icon.svg, build/icon-small.svg, build/tray.svg, build/tray-unread.svg. Файлы .ico из них: npm run icon')
+console.log('Значки: build/icon.svg, build/icon-small.svg, build/tray.svg. Файлы .ico из них (и значки трея с числом непрочитанных): npm run icon')
 
 const sheet = process.argv.indexOf('--sheet')
 if (sheet !== -1) {

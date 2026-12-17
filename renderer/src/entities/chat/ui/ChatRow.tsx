@@ -14,13 +14,17 @@ interface Props {
   onSelect: (id: string) => void
   // Правая кнопка мыши: открыть меню чата в этой точке окна. Нет — меню нет
   onMenu?: (x: number, y: number) => void
+  // Стоит «Не беспокоить»: новое не выделяется, остаётся только число
+  quiet?: boolean
 }
 
 // Чат в списке: кружок, название со временем и последнее сообщение с числом непрочитанных.
-// У закреплённого чата, пока непрочитанного нет, справа булавка
-export function ChatRow({ chat, selected, twin, onSelect, onMenu }: Props) {
+// У закреплённого чата, пока непрочитанного нет, справа булавка. Есть новое — непрочитанное или приглашение
+// в группу — имя жирнее, последнее сообщение не бледное, а на кружке конверт: так новое видно издалека
+export function ChatRow({ chat, selected, twin, onSelect, onMenu, quiet = false }: Props) {
   const line = chatPreview(chat)
   const title = chatTitle(chat)
+  const fresh = !quiet && (chat.unread > 0 || chat.state === 'invited')
   return (
     <ListItem
       selected={selected}
@@ -33,6 +37,8 @@ export function ChatRow({ chat, selected, twin, onSelect, onMenu }: Props) {
       data-title={title}
       data-unread={chat.unread}
       data-pinned={chat.pinned !== null}
+      data-fresh={fresh}
+      fresh={fresh}
       onClick={() => onSelect(chat.id)}
       onContextMenu={
         onMenu === undefined
@@ -42,7 +48,7 @@ export function ChatRow({ chat, selected, twin, onSelect, onMenu }: Props) {
               onMenu(evt.clientX, evt.clientY)
             }
       }
-      leading={<ChatAvatar chat={chat} />}
+      leading={<ChatAvatar chat={chat} mail={fresh} />}
       title={<ChatListTitle chat={chat} twin={twin} testId="chat-item-title" twinTestId="chat-twin" />}
       aside={chatWhen(chat)}
       subtitle={

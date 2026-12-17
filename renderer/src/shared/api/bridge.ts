@@ -45,7 +45,7 @@ interface Bridge {
   request(method: string, params?: unknown): Promise<Reply>
   onEvent(listener: (message: CoreEvent) => void): () => void
   copy(text: string): Promise<void>
-  unread(count: number): void
+  unread(count: number, quiet: boolean): void
   screen(action: string, payload?: unknown): Promise<Reply>
   files(action: string, payload?: unknown): Promise<Reply>
   offerFile(file: File): Promise<Reply>
@@ -81,8 +81,9 @@ export const screenRequest = async <T>(action: string, payload: unknown = {}) =>
 // Буфер обмена: текст кладёт главный процесс
 export const copyToClipboard = (text: string) => native.copy(text)
 
-// Сколько непрочитанных во всех чатах: главный процесс ставит по нему точку на значке в трее
-export const reportUnread = (count: number) => native.unread(count)
+// Сколько непрочитанных во всех чатах: главный процесс ставит на значок в трее кружок с этим числом.
+// quiet — стоит «Не беспокоить»: кружок серый
+export const reportUnread = (count: number, quiet: boolean) => native.unread(count, quiet)
 
 // Файл сообщения на диске компьютера: сохранить, открыть, показать в папке. Это делает главный процесс
 export const filesRequest = async <T>(action: string, payload: unknown = {}) => unwrap<T>(await native.files(action, payload))

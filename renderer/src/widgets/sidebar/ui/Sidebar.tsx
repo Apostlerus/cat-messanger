@@ -1,18 +1,36 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useState, type DragEvent } from 'react'
 import { UpdateNotice, type Update } from '@/features/apply-update'
 import { ChatMenu, type ChatAction } from '@/features/chat-actions'
+import { ChatTabsDialog, TabMenu, TabsDialog, type TabsStart } from '@/features/chat-tabs'
 import { ChatSearchField, filterChats } from '@/features/search-chats'
 import { FoundMessageRow, useMessageSearch } from '@/features/search-messages'
-import { canCallIn, canWriteIn, CHAT_TABS, ChatRow, chatsInTab, tabUnread, twinFinder, type ChatInfo } from '@/entities/chat'
+import {
+  arrangeTabs,
+  canCallIn,
+  canWriteIn,
+  ChatRow,
+  chatsInTab,
+  emptyTabText,
+  MAX_TABS,
+  moveTab,
+  TAB_ALL,
+  tabRow,
+  tabUnread,
+  twinFinder,
+  type ChatInfo,
+  type TabLayout
+} from '@/entities/chat'
 import { SilentDevicesNotice, type DeviceInfo } from '@/entities/device'
 import { WaitingAccountNotice, type Profile } from '@/entities/viewer'
-import { Bar, IconButton, ListHeading, LockIcon, MenuIcon, Tab, Tabs, Text } from '@/shared/ui'
+import { Bar, cx, IconButton, ListHeading, LockIcon, MenuIcon, PlusIcon, Tab, Tabs, Text } from '@/shared/ui'
 import { useChatTab } from '../model/useChatTab'
 import s from './Sidebar.module.css'
 
 interface Props {
   profile: Profile | null
   chats: ChatInfo[]
+  // Свои вкладки и порядок вкладок; null — ещё не прочитаны
+  tabs: TabLayout | null
   activeId: string | null
   // Свои устройства, которые давно молчат
   silent: DeviceInfo[]
@@ -32,13 +50,45 @@ interface Props {
   onLock: (() => void) | null
 }
 
-// Левая колонка: кнопка меню, поиск, замок, вкладки «Все», «Личные», «Группы» и список чатов. Всё остальное
-// (адрес, устройства, новый чат) — в меню. Поиск находит и чаты по названию, и сообщения в переписке, во всех
-// чатах, какая бы вкладка ни была открыта: на время поиска вкладок нет, а список делится на «Чаты» и «Сообщения».
-// Правая кнопка мыши на чате открывает его меню
-export function Sidebar({ profile, chats, activeId, silent, update, revoked, calling, onSelect, onChatAction, onOpenMessage, onMenu, onDevices, onLock }: Props) {
+// Левая колонка: кнопка меню, поиск, замок, вкладки и список чатов. Всё остальное (адрес, устройства, новый чат) —
+// в меню. Вкладки — «Все», «Личные», «Группы» и свои (core/tabs.js); «Все» всегда первая, остальные можно
+// переставить мышью, а у вкладки по правой кнопке — меню. Поиск находит и чаты по названию, и сообщения в
+// переписке, во всех чатах, какая бы вкладка ни была открыта: на время поиска вкладок нет, а список делится на
+// «Чаты» и «Сообщения». Правая кнопка мыши на чате открывает его меню
+export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoked, calling, onSelect, onChatAction, onOpenMessage, onMenu, onDevices, onLock }: Props) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useChatTab()
+  const row = tabRow(tabs)
+  // Открытая вкладка; если её удалили или спрятали — «Все»
+  const current = row.find((entry) => entry.id === tab) ?? row[0]
+  // Меню вкладки, окно вкладок, окно «Вкладки чата», вкладка, которую тащат мышью
+  const [tabMenu, setTabMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const tabMenuEntry = tabMenu === null ? null : (row.find((entry) => entry.id === tabMenu.id) ?? null)
+  const [tabsDialog, setTabsDialog] = useState<TabsStart | null>(null)
+  const [chatTabs, setChatTabs] = useState<string | null>(null)
+  const chatTabsChat = chatTabs === null ? null : (chats.find((chat) => chat.id === chatTabs) ?? null)
+  // Чат, открытый из этой вкладки: во вкладке «только непрочитанные» он не пропадает, пока его читают.
+  // Чат, открытый в другой вкладке, сюда не попадает
+  const [kept, setKept] = useState<{ tab: string; id: string } | null>(null)
+  const select = (id: string) => {
+    setKept({ tab: current.id, id })
+    onSelect(id)
+  }
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [dropAt, setDropAt] = useState<{ id: string; before: boolean } | null>(null)
+  const own = tabs === null ? 0 : tabs.tabs.length
+  // Перетащили вкладку: новый порядок сразу уходит в ядро и на все свои устройства
+  const drop = (target: string, before: boolean) => {
+    const moved = dragging
+    setDragging(null)
+    setDropAt(null)
+    if (moved === null || tabs === null || moved === target) return
+    arrangeTabs(moveTab(tabs.order, moved, target, before), tabs.hidden).catch(() => {})
+  }
+  const side = (evt: DragEvent<HTMLElement>) => {
+    const box = evt.currentTarget.getBoundingClientRect()
+    return evt.clientX < box.left + box.width / 2
+  }
   // Меню чата: какого и где открыто
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
@@ -47,9 +97,11 @@ export function Sidebar({ profile, chats, activeId, silent, update, revoked, cal
   const [opened, setOpened] = useState<string | null>(null)
   // Подключённое устройство ещё не получило личную базу: пустой список надо объяснить
   const waiting = profile !== null && !profile.accountReady
+  // «Не беспокоить»: новое в списке не выделяется конвертом, остаётся число
+  const quiet = profile !== null && profile.state === 'dnd'
   const searching = query.trim() !== ''
   // Вкладки делят список, только пока не ищут
-  const inTab = searching ? chats : chatsInTab(chats, tab)
+  const inTab = searching ? chats : chatsInTab(chats, current, kept !== null && kept.tab === current.id && kept.id === activeId ? activeId : null)
   const shown = filterChats(inTab, query)
   const twin = twinFinder(chats)
   const search = useMessageSearch(query)
@@ -81,20 +133,55 @@ export function Sidebar({ profile, chats, activeId, silent, update, revoked, cal
       {waiting && <WaitingAccountNotice />}
 
       {chats.length > 0 && !searching && (
-        <Tabs label="Какие чаты показать" data-testid="chat-tabs" data-tab={tab}>
-          {CHAT_TABS.map(({ id, label }) => (
-            <Tab
-              key={id}
-              label={label}
-              count={tabUnread(chats, id)}
-              selected={tab === id}
-              data-testid="chat-tab"
-              data-tab={id}
-              title={id === 'all' ? undefined : 'Чатов с непрочитанным'}
-              onClick={() => setTab(id)}
-            />
-          ))}
-        </Tabs>
+        <div className={s.tabsRow}>
+          <Tabs label="Какие чаты показать" className={s.tabs} data-testid="chat-tabs" data-tab={current.id}>
+            {row.map((entry) => (
+              <Tab
+                key={entry.id}
+                label={entry.label}
+                count={tabUnread(chats, entry)}
+                selected={current.id === entry.id}
+                className={cx(dragging === entry.id && s.dragged, dropAt !== null && dropAt.id === entry.id && (dropAt.before ? s.dropBefore : s.dropAfter))}
+                data-testid="chat-tab"
+                data-tab={entry.id}
+                data-custom={entry.custom !== null}
+                title={entry.id === TAB_ALL ? 'Правая кнопка — меню вкладок' : 'Чатов с новым. Правая кнопка — меню вкладки, мышью можно перетащить'}
+                draggable={entry.id !== TAB_ALL}
+                onClick={() => setTab(entry.id)}
+                onContextMenu={(evt) => {
+                  evt.preventDefault()
+                  setTabMenu({ id: entry.id, x: evt.clientX, y: evt.clientY })
+                }}
+                onDragStart={(evt) => {
+                  setDragging(entry.id)
+                  evt.dataTransfer.effectAllowed = 'move'
+                  evt.dataTransfer.setData('text/plain', entry.label)
+                }}
+                onDragEnd={() => {
+                  setDragging(null)
+                  setDropAt(null)
+                }}
+                onDragOver={(evt) => {
+                  // «Все» всегда первая: перед ней не встать
+                  if (dragging === null || dragging === entry.id || entry.id === TAB_ALL) return
+                  evt.preventDefault()
+                  evt.dataTransfer.dropEffect = 'move'
+                  const before = side(evt)
+                  if (dropAt === null || dropAt.id !== entry.id || dropAt.before !== before) setDropAt({ id: entry.id, before })
+                }}
+                onDrop={(evt) => {
+                  evt.preventDefault()
+                  drop(entry.id, side(evt))
+                }}
+              />
+            ))}
+          </Tabs>
+          <span className={s.tabAdd}>
+            <IconButton label="Новая вкладка" size="s" disabled={own >= MAX_TABS} data-testid="tab-new" onClick={() => setTabsDialog({ view: 'edit', id: null })}>
+              <PlusIcon />
+            </IconButton>
+          </span>
+        </div>
       )}
 
       <nav
@@ -112,7 +199,7 @@ export function Sidebar({ profile, chats, activeId, silent, update, revoked, cal
         )}
         {chats.length > 0 && !searching && inTab.length === 0 && (
           <Text tone="muted" className={s.note} data-testid="chat-tab-empty">
-            {tab === 'groups' ? 'Групп пока нет. Новая группа — в меню слева вверху.' : 'Чатов на двоих пока нет. Новый чат — в меню слева вверху.'}
+            {emptyTabText(current)}
           </Text>
         )}
         {chats.length > 0 && nothing && (
@@ -128,8 +215,9 @@ export function Sidebar({ profile, chats, activeId, silent, update, revoked, cal
             chat={chat}
             selected={chat.id === activeId}
             twin={twin(chat)}
-            onSelect={onSelect}
+            onSelect={select}
             onMenu={(x, y) => setMenu({ id: chat.id, x, y })}
+            quiet={quiet}
           />
         ))}
         {found.length > 0 && (
@@ -165,8 +253,37 @@ export function Sidebar({ profile, chats, activeId, silent, update, revoked, cal
           y={menu.y}
           canCall={canCallIn(menuChat, revoked, calling)}
           canWrite={canWriteIn(menuChat, revoked)}
-          onAction={(action) => onChatAction(menuChat.id, action)}
+          onAction={(action) => (action === 'tabs' ? setChatTabs(menuChat.id) : onChatAction(menuChat.id, action))}
           onClose={closeMenu}
+        />
+      )}
+
+      {tabMenu !== null && tabMenuEntry !== null && (
+        <TabMenu
+          key={tabMenu.id + ':' + tabMenu.x + ':' + tabMenu.y}
+          entry={tabMenuEntry}
+          layout={tabs}
+          x={tabMenu.x}
+          y={tabMenu.y}
+          onEdit={(id) => setTabsDialog({ view: 'edit', id })}
+          onList={() => setTabsDialog({ view: 'list' })}
+          onClose={() => setTabMenu(null)}
+        />
+      )}
+
+      {tabsDialog !== null && (
+        <TabsDialog chats={chats} layout={tabs} start={tabsDialog} onClose={() => setTabsDialog(null)} onCreated={setTab} />
+      )}
+
+      {chatTabs !== null && chatTabsChat !== null && (
+        <ChatTabsDialog
+          chat={chatTabsChat}
+          layout={tabs}
+          onClose={() => setChatTabs(null)}
+          onNew={() => {
+            setChatTabs(null)
+            setTabsDialog({ view: 'edit', id: null })
+          }}
         />
       )}
     </aside>

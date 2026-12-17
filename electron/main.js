@@ -173,6 +173,10 @@ const WINDOW_METHODS = new Set([
   'peers',
   'chats.list',
   'chats.pin',
+  'tabs.list',
+  'tabs.save',
+  'tabs.remove',
+  'tabs.arrange',
   'chats.create',
   'chats.join',
   'chats.invite',
@@ -763,18 +767,23 @@ let tray = null
 // Приложение выходит: окно больше не прячем
 let exiting = false
 const TRAY_ICON = path.join(__dirname, '..', 'build', 'tray.ico')
-const TRAY_UNREAD_ICON = path.join(__dirname, '..', 'build', 'tray-unread.ico')
+// Есть непрочитанное: на голове манула кружок с числом, от десяти — «9+». Красный, а при «Не беспокоить» серый.
+// Значки готовые, в build/tray: unread-3.ico, unread-9plus.ico, quiet-3.ico (рисует npm run icon)
+const trayBadge = (count, quiet) => (quiet ? 'quiet-' : 'unread-') + (count > 9 ? '9plus' : String(count))
+const trayFile = (image) => (image === 'tray' ? TRAY_ICON : path.join(__dirname, '..', 'build', 'tray', image + '.ico'))
 const trayTitle = args.name === 'a' ? 'Kot' : 'Kot: ' + args.name
 let unread = 0
-// Что сейчас у значка: tray или unread, и подсказка. Самопроверка читает это командой tray
+let unreadQuiet = false
+// Что сейчас у значка: tray, unread-3, quiet-9plus…, и подсказка. Самопроверка читает это командой tray
 const trayState = { image: 'tray', tooltip: trayTitle }
 // Подсказку «Kot работает в трее» показываем один раз на устройстве: отметка лежит в папке данных
 const trayHintFile = path.join(dataDir, 'tray-hint.shown')
 
 function createTray() {
   if (args.hidden && !args.tray) return
-  tray = new Tray(TRAY_ICON)
-  tray.setToolTip(trayTitle)
+  // Непрочитанное могло прийти раньше, чем появился значок: он сразу с кружком
+  tray = new Tray(trayFile(trayState.image))
+  tray.setToolTip(trayState.tooltip)
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Открыть Kot', click: showWindow },
@@ -793,22 +802,24 @@ function showWindow() {
   win.focus()
 }
 
-// Сколько непрочитанных сообщений во всех чатах: присылает окно
-function setUnread(count) {
+// Сколько непрочитанных сообщений во всех чатах и стоит ли «Не беспокоить»: присылает окно
+function setUnread(count, quiet) {
   const next = Number.isInteger(count) && count > 0 ? count : 0
-  if (next === unread) return
-  const was = unread
+  const hush = quiet === true
+  if (next === unread && hush === unreadQuiet) return
   unread = next
-  if (tray === null) return
-  if ((was > 0) !== (next > 0)) {
-    trayState.image = next > 0 ? 'unread' : 'tray'
-    tray.setImage(next > 0 ? TRAY_UNREAD_ICON : TRAY_ICON)
-  }
+  unreadQuiet = hush
+  // Что должно быть на значке, помним и без него: значок, созданный позже, возьмёт это отсюда
+  const image = next > 0 ? trayBadge(next, hush) : 'tray'
+  const changed = image !== trayState.image
+  trayState.image = image
   trayState.tooltip = next > 0 ? trayTitle + ' — непрочитанных: ' + next : trayTitle
+  if (tray === null) return
+  if (changed) tray.setImage(trayFile(image))
   tray.setToolTip(trayState.tooltip)
 }
-ipcMain.on('unread', (evt, count) => {
-  if (win && !win.isDestroyed() && evt.sender === win.webContents) setUnread(count)
+ipcMain.on('unread', (evt, count, quiet) => {
+  if (win && !win.isDestroyed() && evt.sender === win.webContents) setUnread(count, quiet)
 })
 
 function trayHint() {
@@ -884,9 +895,11 @@ function listenSelftest() {
         await queue
         reply({ ok: true, value: lock.locked })
       } else if (message.cmd === 'tray') {
-        // Значок в трее и окно: есть ли значок, что на нём, спрятано ли окно
+        // Значок в трее и окно: есть ли значок, что на нём и есть ли такой файл, спрятано ли окно.
+        // message.image — спросить про файл другого значка (unread-9plus и т. п.): лежат ли все в сборке
         const alive = win !== null && !win.isDestroyed()
-        reply({ ok: true, value: { tray: tray !== null, ...trayState, unread, visible: alive && win.isVisible(), destroyed: !alive } })
+        const exists = fs.existsSync(trayFile(typeof message.image === 'string' ? message.image : trayState.image))
+        reply({ ok: true, value: { tray: tray !== null, ...trayState, unread, quiet: unreadQuiet, exists, visible: alive && win.isVisible(), destroyed: !alive } })
       } else if (message.cmd === 'files') {
         // Файлы: выдать ярлык на файл с диска, как если бы его выбрали; что открыли бы и показали бы в Проводнике
         if (message.action === 'offer') reply({ ok: true, value: await files.offer(message.path) })

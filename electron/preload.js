@@ -22,7 +22,7 @@ contextBridge.exposeInMainWorld('bridge', {
   },
   copy: (text) => ipcRenderer.invoke('copy', text),
   // Сколько непрочитанных во всех чатах: от этого зависит значок в трее
-  unread: (count) => ipcRenderer.send('unread', count),
+  unread: (count, quiet) => ipcRenderer.send('unread', count, quiet === true),
   // Показ экрана в звонке. action: sources, choose. Ответ такой же
   screen: (action, payload) => ipcRenderer.invoke('screen', action, payload),
   // Файлы сообщений. action: save, open, show. Ответ такой же

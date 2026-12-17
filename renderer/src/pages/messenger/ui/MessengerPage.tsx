@@ -27,7 +27,7 @@ type DialogName = 'new' | 'group' | 'join' | 'gather' | 'add' | 'room' | 'screen
 
 // Основное окно: слева список чатов, справа открытый чат. Меню, диалоги и звонок открываются поверх
 export function MessengerPage({ info }: { info: AppInfo }) {
-  const { profile, chats, devices, peers, fatal, reloadChats } = useMessenger()
+  const { profile, chats, tabs, devices, peers, fatal, reloadChats } = useMessenger()
   const { choice: theme, choose: chooseTheme } = useTheme()
   const { state: call, session } = useCallSession()
   const lock = useLock()
@@ -111,6 +111,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
       <Sidebar
         profile={profile}
         chats={chats}
+        tabs={tabs}
         activeId={active === null ? null : active.id}
         silent={revoked ? [] : silent}
         update={update}

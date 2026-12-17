@@ -405,6 +405,13 @@ export const RedoIcon = ({ size }: Props) => (
   </Icon>
 )
 
+// Конверт: пришло новое. Залитый, клапан прорезан — так он читается и в 12 точках
+export const MailIcon = ({ size }: Props) => (
+  <Icon size={size} filled>
+    <path fillRule="evenodd" d="M3.5 5h17A1.5 1.5 0 0 1 22 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 17.5v-11A1.5 1.5 0 0 1 3.5 5Zm.6 2.2v2.1L12 14.6l7.9-5.3V7.2L12 12.5Z" />
+  </Icon>
+)
+
 // Булавка: закрепить чат сверху списка
 export const PinIcon = ({ size }: Props) => (
   <Icon size={size}>
@@ -440,5 +447,29 @@ export const ChevronUpIcon = ({ size }: Props) => (
 export const ChevronDownIcon = ({ size }: Props) => (
   <Icon size={size}>
     <path d="M6.5 9.5l5.5 5.5 5.5-5.5" />
+  </Icon>
+)
+
+// Плюс: новая вкладка
+export const PlusIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M12 5v14M5 12h14" />
+  </Icon>
+)
+
+// Ярлычки вкладок над страницей: свои вкладки над списком чатов
+export const TabsIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M3.5 19.5v-12h5l1.5-3h4.5l1.5 3h4.5v12z" />
+    <path d="M3.5 10.5h17" />
+  </Icon>
+)
+
+// Перечёркнутый глаз: спрятать вкладку
+export const HideIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6Z" />
+    <circle cx="12" cy="12" r="2.5" />
+    <path d="M4.5 4.5l15 15" />
   </Icon>
 )

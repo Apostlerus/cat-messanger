@@ -234,10 +234,10 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
-  padding: 0 9px 0 3px;
+  height: 36px;
+  padding: 0 10px 0 2px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 18px;
   background: var(--bubble-bg);
   box-shadow: var(--shadow-s);
   color: var(--bubble-meta);
@@ -256,7 +256,8 @@
   color: var(--color-on-accent);
 }
 
+/* 32 точки: реакцию должно быть видно и тем, кто плохо видит */
 .reactionImage {
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
 }
