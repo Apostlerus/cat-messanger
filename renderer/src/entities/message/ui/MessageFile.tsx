@@ -70,7 +70,11 @@ export function MessageFile({ chatId, entry, file }: Props) {
       iconLabel={file.state === 'idle' ? 'Скачать' : loading ? 'Остановить загрузку' : file.state === 'ready' ? 'Открыть' : 'Файл'}
       onAct={file.state === 'idle' ? fetch : loading ? stop : file.state === 'ready' ? open : undefined}
       progress={progress}
-      title={<span title={file.name}>{file.name}</span>}
+      title={
+        <span title={file.name} data-testid="file-name">
+          {file.name}
+        </span>
+      }
       meta={note ?? meta}
       actions={
         file.state === 'ready' ? (

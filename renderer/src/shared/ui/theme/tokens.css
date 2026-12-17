@@ -64,6 +64,11 @@
   --color-qr-ink: #000000;
   --color-qr-paper: #ffffff;
 
+  /* Найденное поиском по чату: все места и то, к которому перешли (::highlight в base.css) */
+  --color-found: rgb(255 196 0 / 42%);
+  --color-found-current: #ff9f0a;
+  --color-on-found-current: #1b1b1b;
+
   --color-scroll: rgb(0 0 0 / 20%);
   --color-shadow: rgb(16 35 47 / 16%);
   --color-shadow-strong: rgb(0 0 0 / 35%);
@@ -194,6 +199,11 @@
   --color-overlay-drop: rgb(23 33 43 / 88%);
   --color-overlay-drop-ready: rgb(27 45 63 / 92%);
 
+  /* Найденное поиском по чату: все места и то, к которому перешли (::highlight в base.css) */
+  --color-found: rgb(255 196 0 / 32%);
+  --color-found-current: #f5a524;
+  --color-on-found-current: #111111;
+
   --color-scroll: rgb(255 255 255 / 18%);
   --color-shadow: rgb(0 0 0 / 35%);
 
@@ -239,6 +249,11 @@
   --color-overlay-drop: rgb(251 248 242 / 86%);
   --color-overlay-drop-ready: rgb(247 235 205 / 90%);
 
+  /* Найденное поиском по чату: все места и то, к которому перешли (::highlight в base.css) */
+  --color-found: rgb(255 190 0 / 45%);
+  --color-found-current: #f08c00;
+  --color-on-found-current: #1b1b1b;
+
   --color-scroll: rgb(74 58 38 / 22%);
   --color-shadow: rgb(74 58 38 / 16%);
 
@@ -283,6 +298,11 @@
 
   --color-overlay-drop: rgb(34 38 44 / 88%);
   --color-overlay-drop-ready: rgb(66 56 38 / 92%);
+
+  /* Найденное поиском по чату: все места и то, к которому перешли (::highlight в base.css) */
+  --color-found: rgb(255 196 0 / 32%);
+  --color-found-current: #f5a524;
+  --color-on-found-current: #111111;
 
   --color-scroll: rgb(255 255 255 / 18%);
   --color-shadow: rgb(0 0 0 / 38%);

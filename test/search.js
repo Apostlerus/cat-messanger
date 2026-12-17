@@ -147,6 +147,24 @@ async function live(report) {
   const some = await a.searchMessages('покупок', { limit: 2 })
   report.check('limit ограничивает найденное, total считает всё', some.results.length === 2 && some.total === 5 && some.results[0].text.endsWith('5'), some.total + ' / ' + texts(some).join(' | '))
 
+  // Поиск в одном чате: все места, от нового к старому по ленте
+  const inChat = await a.searchChat(ab, 'ПОКУПОК пункт')
+  const newest = (await a.searchMessages('пункт 5')).results[0]
+  report.check(
+    'в одном чате: все места найденного, от нового к старому, первое — самое новое сообщение',
+    inChat.total === 5 && inChat.positions.length === 5 && inChat.positions.every((pos, i) => i === 0 || pos < inChat.positions[i - 1]) && inChat.positions[0] === newest.pos,
+    JSON.stringify(inChat)
+  )
+  const inGroupOnly = await a.searchChat(g, 'суббот')
+  report.check('в одном чате другие чаты не ищутся', inGroupOnly.total === 1 && inGroupOnly.positions[0] === inGroup.pos, JSON.stringify(inGroupOnly))
+  const short = await a.searchChat(ab, 'п')
+  report.check('по одной букве в чате не ищется', short.total === 0 && short.positions.length === 0)
+  const stranger = await a.searchChat('нет-такого', 'пункт').then(
+    () => 'нашлось',
+    (err) => err.message
+  )
+  report.check('чужой id не принимается', stranger === 'Такого чата нет', stranger)
+
   // Указатель не на диске: ни одного найденного слова в открытом виде в папке данных
   const plain = []
   const walk = (dir) => {

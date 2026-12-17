@@ -31,6 +31,10 @@ export const locateMessage = (id: string, msg: string) => request<number | null>
 // Поиск по переписке всех чатов: сообщения со всеми словами запроса, новые первыми
 export const searchMessages = (query: string, limit?: number) => request<FoundPage>('search.messages', { query, limit })
 
+// Поиск в одном чате: места сообщений со всеми словами запроса, от нового к старому по ленте.
+// total считает всё найденное, positions — не больше 5000
+export const searchChat = (id: string, query: string) => request<{ total: number; positions: number[] }>('search.chat', { id, query })
+
 // Картинка сообщения, стоящего в ленте на месте pos. null — на этом устройстве её пока нет
 export const readPicture = (id: string, pos: number) => request<{ mime: string; data: string } | null>('picture.read', { id, pos })
 

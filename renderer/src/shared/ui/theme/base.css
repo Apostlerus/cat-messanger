@@ -54,3 +54,14 @@ h3 {
   font-size: var(--font-size-l);
   font-weight: var(--font-weight-bold);
 }
+
+/* Найденное поиском по открытому чату: все места и место, к которому перешли. Подсветка идёт поверх текста
+   ленты (CSS Custom Highlight API), разметку сообщений она не трогает. Имена — в shared/ui/highlight.ts */
+::highlight(kot-found) {
+  background: var(--color-found);
+}
+
+::highlight(kot-found-current) {
+  background: var(--color-found-current);
+  color: var(--color-on-found-current);
+}

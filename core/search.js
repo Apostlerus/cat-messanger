@@ -17,6 +17,8 @@ const STICKER = '\u{1F431} Стикер: '
 const SHORTEST = 2
 // Сколько найденного отдавать за раз
 const LIMIT = 100
+// Сколько мест найденного в одном чате отдавать за раз: окно переходит по ним стрелками
+const IN_CHAT = 5000
 // Сколько знаков текста до первого найденного оставлять в отрывке. Строка в списке слева вмещает около
 // сорока знаков, а перед отрывком ещё имя автора: найденное должно остаться на виду
 const BEFORE = 16
@@ -190,6 +192,18 @@ class Search {
     const results = found.slice(0, Math.max(1, Math.min(limit, LIMIT))).map((one) => ({ ...one, snippet: snippet(one.item, terms) }))
     return { total: found.length, results }
   }
+
+  // Места сообщений одного чата, в которых есть все слова запроса, от нового к старому — в том порядке,
+  // в каком они стоят в ленте. { total, positions }: total считает всё найденное, positions — не больше IN_CHAT.
+  // Отрывков нет: окно само подсвечивает найденное в ленте
+  async findIn(chat, query) {
+    const terms = termsOf(query)
+    if (terms.length === 0 || !chat.feed) return { total: 0, positions: [] }
+    const index = await this._fresh(chat)
+    const positions = index.items.filter((item) => terms.every((term) => item.folded.includes(term))).map((item) => item.pos)
+    positions.sort((a, b) => b - a)
+    return { total: positions.length, positions: positions.slice(0, IN_CHAT) }
+  }
 }
 
-module.exports = { Search, fold, termsOf, hits, snippet, SHORTEST, LIMIT }
+module.exports = { Search, fold, termsOf, hits, snippet, SHORTEST, LIMIT, IN_CHAT }

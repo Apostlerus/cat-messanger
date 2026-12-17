@@ -10,6 +10,7 @@ import { useMarkRead } from '@/features/mark-read'
 import { MessageMenu, useToggleReaction } from '@/features/message-actions'
 import { EmojiButton } from '@/features/pick-emoji'
 import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-voice'
+import { ChatSearchBar, useChatSearch, useFoundPaint } from '@/features/search-in-chat'
 import { ComposeTargetBar, MessageField, SendButton, useSendMessage } from '@/features/send-message'
 import { canCallIn, canWriteIn, chatKnown, chatTitle, personName, personOf, type ChatInfo } from '@/entities/chat'
 import { editable, loadPicture, locateMessage, removeMessage, type FeedEntry } from '@/entities/message'
@@ -62,7 +63,7 @@ const NOT_YET: Partial<Record<ChatInfo['state'], string>> = {
   waiting: 'Переписка появится вместе с ключом группы.'
 }
 
-// Открытый чат: шапка, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
+// Открытый чат: шапка, поиск по чату, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
 // текст, смайлики, стикеры, картинка или файл (скрепкой, из буфера обмена или броском на чат), голосовое,
 // отправка и отметка «прочитано»
 export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoin, jump = null, ask = null, onAsked }: Props) {
@@ -161,6 +162,26 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
     // Зависит только от номера перехода: show новая при каждой отрисовке
     if (jump !== null) jumpTo.current(jump.pos)
   }, [jumpN])
+
+  // Поиск по этому чату: лупа в шапке или Ctrl+F (по клавише F, в любой раскладке). Найденное подсвечено в ленте
+  const search = useChatSearch(chat.id, show, setError)
+  useFoundPaint(scroll.scroller, search.found, search.current, feed.entries)
+  const startSearch = search.start
+  useEffect(() => {
+    const onKey = (evt: globalThis.KeyboardEvent) => {
+      if (!(evt.ctrlKey || evt.metaKey) || evt.altKey || evt.shiftKey || evt.code !== 'KeyF') return
+      // Поверх чата открыто окно: Ctrl+F не его
+      if (document.querySelector('[role="dialog"]') !== null) return
+      evt.preventDefault()
+      startSearch()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [startSearch])
+  const closeSearch = () => {
+    search.close()
+    input.current?.focus()
+  }
   const showQuoted = async (entry: FeedEntry) => {
     if (entry.reply === null) return
     try {
@@ -262,7 +283,20 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
 
   return (
     <section className={s.root} data-testid="chat" data-chat-id={chat.id}>
-      <ChatHeader chat={chat} canCall={canCall} onCall={onCall} onContact={() => setContact('info')} />
+      <ChatHeader chat={chat} canCall={canCall} onCall={onCall} onContact={() => setContact('info')} onSearch={search.start} />
+      {search.open && (
+        <ChatSearchBar
+          query={search.query}
+          onQuery={search.setQuery}
+          count={search.count}
+          canOlder={search.canOlder}
+          canNewer={search.canNewer}
+          onOlder={search.older}
+          onNewer={search.newer}
+          onClose={closeSearch}
+          focus={search.focus}
+        />
+      )}
 
       {canWrite && !chat.peerJoined && <InviteBanner chat={chat} />}
       {canWrite && (chat.moving || chat.peerBehind) && <KeyNotice key={String(chat.moving)} moving={chat.moving} group={group !== null} />}

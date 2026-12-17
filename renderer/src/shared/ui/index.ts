@@ -42,6 +42,7 @@ export { Slider } from './Slider/Slider'
 export { Banner, Bar, Card, Code, Notice, Pill, Popover, Row, Stage, Wallpaper } from './Surface/Surface'
 export { Switch, SwitchItem } from './Switch/Switch'
 export { Tab, Tabs } from './Tabs/Tabs'
+export { FOUND_HIGHLIGHT } from './highlight'
 export { ThemeSwatch } from './ThemeSwatch/ThemeSwatch'
 export { WallpaperSwatch } from './WallpaperSwatch/WallpaperSwatch'
 export { ErrorText, Label, Text, type TextProps } from './Text/Text'
@@ -98,5 +99,7 @@ export {
   PinIcon,
   UnpinIcon,
   LeaveIcon,
+  ChevronUpIcon,
+  ChevronDownIcon,
   QrIcon
 } from './icons'

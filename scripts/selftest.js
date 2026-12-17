@@ -2612,6 +2612,118 @@ async function main() {
     }
 
     // ---------------------------------------------------------------
+    report.step('8г3. Поиск по открытому чату: лупа, Ctrl+F, «3 из 12», стрелки, подсветка')
+    {
+      await b.clickSel(chatItem(profileA.address))
+      await b.waitMessage('Заполнение 110')
+      // Что видно в строке поиска и что подсвечено в ленте
+      const find = (app) =>
+        app.eval(`(() => {
+          const bar = ${q('chat-find')}
+          const marks = (name) => { const h = CSS.highlights.get(name); return h ? [...h].map((r) => r.toString()) : null }
+          return {
+            open: !!bar,
+            count: bar ? ${q('chat-find-count')}.textContent : null,
+            older: bar ? !${q('chat-find-older')}.disabled : null,
+            newer: bar ? !${q('chat-find-newer')}.disabled : null,
+            focused: document.activeElement === ${q('chat-find-input')},
+            all: marks('kot-found'),
+            current: marks('kot-found-current')
+          }
+        })()`)
+      const waitFind = async (app, test, timeout = 15000) => {
+        const started = Date.now()
+        let last = null
+        while (Date.now() - started < timeout) {
+          last = await find(app)
+          if (test(last)) return last
+          await sleep(150)
+        }
+        return last
+      }
+      const key = (app, init) =>
+        app.eval(`${q('chat-find-input')}.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, ${JSON.stringify(init)})))`)
+      const flashedText = async (app) => ((await app.messages()).find((m) => m.flash) || {}).text || null
+      const inView = (app, text) =>
+        app.eval(`(() => {
+          const el = [...document.querySelectorAll('[data-testid="message"]')].find((m) => (m.querySelector('[data-testid="message-text"]') || {}).textContent === ${JSON.stringify(text)})
+          const box = ${q('feed')}
+          if (!el || !box) return false
+          const r = el.getBoundingClientRect()
+          const f = box.getBoundingClientRect()
+          return r.top >= f.top - 1 && r.bottom <= f.bottom + 1
+        })()`)
+
+      await b.click('chat-find-open')
+      const opened = await waitFind(b, (f) => f.open && f.focused)
+      report.check('лупа в шапке открывает строку поиска над лентой, курсор сразу в ней', opened.open && opened.focused && opened.count === '', JSON.stringify(opened))
+
+      // «заполнение 10»: 10, 100–109 и 110 — двенадцать сообщений, самое новое — 110
+      await b.type('chat-find-input', 'ЗАПОЛНЕНИЕ 10')
+      const first = await waitFind(b, (f) => f.count === '1 из 12')
+      await b.waitMessageBy('Заполнение 110', (m) => m !== null && m.flash, 10000)
+      report.check(
+        '«1 из 12»: переход к самому новому найденному, оба слова в нём подсвечены ярче, остальные места — бледнее',
+        first.count === '1 из 12' && first.current !== null && first.current.join() === 'Заполнение,10' && first.all !== null && first.all.length > 0 && first.older && !first.newer,
+        JSON.stringify(first)
+      )
+      await b.shot('2-b-find')
+      await key(b, { key: 'Enter' })
+      const second = await waitFind(b, (f) => f.count === '2 из 12')
+      const flashed2 = await b.waitMessageBy('Заполнение 109', (m) => m !== null && m.flash, 10000)
+      report.check('Enter — к более раннему: «2 из 12», «Заполнение 109» подсвечено', second.count === '2 из 12' && flashed2 !== null && second.current.join() === 'Заполнение,10', JSON.stringify(second))
+      await key(b, { key: 'ArrowDown' })
+      const back = await waitFind(b, (f) => f.count === '1 из 12')
+      report.check('↓ — обратно к более позднему: «1 из 12»', back.count === '1 из 12' && (await flashedText(b)) !== null)
+      await key(b, { key: 'Enter', shiftKey: true })
+      report.check('у самого нового дальше вниз некуда: Shift+Enter ничего не меняет', (await find(b)).count === '1 из 12')
+
+      // Самое раннее найденное — далеко вверху, за первой сотней сообщений: лента подгружается
+      for (let i = 0; i < 11; i++) {
+        await b.click('chat-find-older')
+        await waitFind(b, (f) => f.count === i + 2 + ' из 12', 10000)
+      }
+      const oldest = await waitFind(b, (f) => f.count === '12 из 12' && !f.older)
+      const flashed10 = await b.waitMessageBy('Заполнение 10', (m) => m !== null && m.flash, 15000)
+      report.check(
+        'кнопкой ↑ до самого раннего: «12 из 12», лента подгрузилась, «Заполнение 10» на виду, дальше вверх некуда',
+        oldest.count === '12 из 12' && !oldest.older && oldest.newer && flashed10 !== null && (await inView(b, 'Заполнение 10')),
+        JSON.stringify(oldest)
+      )
+
+      // Новое сообщение с найденными словами: счёт растёт, а лента не прыгает к нему
+      await a.send('Заполнение 10 ещё раз')
+      const grown = await waitFind(b, (f) => f.count === '13 из 13', 20000)
+      report.check('пришло новое с теми же словами: «13 из 13», переход остался на прежнем сообщении', grown.count === '13 из 13' && (await inView(b, 'Заполнение 10')), JSON.stringify(grown))
+
+      await b.type('chat-find-input', 'жираф')
+      const none = await waitFind(b, (f) => f.count === 'Ничего не нашлось')
+      report.check('ничего нет — так и написано, стрелки не нажимаются, подсветки нет', none.count === 'Ничего не нашлось' && !none.older && !none.newer && (none.all === null || none.all.length === 0), JSON.stringify(none))
+      await b.type('chat-find-input', 'з')
+      report.check('по одной букве не ищется: счёта нет', (await waitFind(b, (f) => f.count === '')).count === '')
+
+      // Ctrl+F, когда строка уже открыта, а курсор в поле сообщения: курсор возвращается в поиск, набранное выделено
+      await b.type('chat-find-input', 'манул')
+      await waitFind(b, (f) => /из/.test(f.count))
+      await b.eval(`${q('composer-input')}.focus()`)
+      await b.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'а', code: 'KeyF', ctrlKey: true, bubbles: true, cancelable: true }))`)
+      const refocused = await waitFind(b, (f) => f.focused)
+      const selected = await b.eval(`(() => { const el = ${q('chat-find-input')}; return el.value.slice(el.selectionStart, el.selectionEnd) })()`)
+      report.check('Ctrl+F в русской раскладке снова ставит курсор в поиск и выделяет набранное', refocused.focused && selected === 'манул', selected)
+
+      await key(b, { key: 'Escape' })
+      const closed = await waitFind(b, (f) => !f.open)
+      const composerFocused = await b.eval(`document.activeElement === ${q('composer-input')}`)
+      report.check('Esc закрывает поиск, подсветка уходит, курсор — в поле сообщения', !closed.open && closed.all === null && closed.current === null && composerFocused === true, JSON.stringify(closed))
+
+      await b.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', ctrlKey: true, bubbles: true, cancelable: true }))`)
+      const again = await waitFind(b, (f) => f.open && f.focused)
+      report.check('Ctrl+F открывает поиск снова, пустым', again.open && (await b.eval(`${q('chat-find-input')}.value`)) === '')
+      await b.click('chat-find-close')
+      report.check('крестик закрывает поиск', !(await waitFind(b, (f) => !f.open)).open)
+    }
+
+    // ---------------------------------------------------------------
     report.step('8д. Темы и меню')
     const themeOf = (app) => app.eval(`document.documentElement.dataset.theme`)
     const bodyColor = (app) => app.eval(`getComputedStyle(document.body).backgroundColor`)

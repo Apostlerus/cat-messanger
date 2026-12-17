@@ -23,6 +23,7 @@ export {
   reactTo,
   readFeed,
   removeMessage,
+  searchChat,
   searchMessages,
   sendAttachment,
   sendPicture,

@@ -1,0 +1,16 @@
+.root {
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-s) var(--space-xs) var(--space-m);
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+}
+
+.count {
+  flex: none;
+  min-width: 72px;
+  text-align: center;
+  white-space: nowrap;
+}

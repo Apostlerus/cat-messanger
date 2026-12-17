@@ -107,6 +107,8 @@ import {
   PinIcon,
   UnpinIcon,
   LeaveIcon,
+  ChevronUpIcon,
+  ChevronDownIcon,
   Tab,
   Tabs,
   ColorSwatch,
@@ -170,7 +172,9 @@ const ICONS: [string, ReactNode][] = [
   ['QrIcon', <QrIcon />],
   ['PinIcon', <PinIcon />],
   ['UnpinIcon', <UnpinIcon />],
-  ['LeaveIcon', <LeaveIcon />]
+  ['LeaveIcon', <LeaveIcon />],
+  ['ChevronUpIcon', <ChevronUpIcon />],
+  ['ChevronDownIcon', <ChevronDownIcon />]
 ]
 
 // Цвета для образца ColorSwatch: это то, из чего выбирают, а не оформление

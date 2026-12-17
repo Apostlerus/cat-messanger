@@ -428,3 +428,17 @@ export const LeaveIcon = ({ size }: Props) => (
     <path d="M10.5 12h10M17.5 9l3 3-3 3" />
   </Icon>
 )
+
+// Галочка вверх: к более раннему найденному
+export const ChevronUpIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M6.5 14.5l5.5-5.5 5.5 5.5" />
+  </Icon>
+)
+
+// Галочка вниз: к более позднему найденному
+export const ChevronDownIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M6.5 9.5l5.5 5.5 5.5-5.5" />
+  </Icon>
+)

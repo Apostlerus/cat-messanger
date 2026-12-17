@@ -1172,6 +1172,12 @@ class Messenger extends EventEmitter {
     }
   }
 
+  // Поиск в одном чате: места сообщений со всеми словами запроса, от нового к старому по ленте (core/search.js).
+  // { total, positions }
+  async searchChat(id, query) {
+    return this.search.findIn(this._chat(id), query)
+  }
+
   // Человек видел ленту чата до места pos включительно: счётчик непрочитанных это учитывает.
   // Отметка лежит на этом устройстве и на другие не передаётся
   async markRead(id, pos) {

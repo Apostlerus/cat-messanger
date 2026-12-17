@@ -21,6 +21,7 @@ npm run kit
 | Выбор темы | `theme/theme.ts` | Какая тема сейчас, как её запомнить, как следить за темой системы |
 | Компоненты | `Button/`, `Dialog/`, `ListItem/` и другие | В папке — код компонента (`*.tsx`) и его стили (`*.module.css`). Имена классов видны только внутри файла стилей |
 | Значки | `icons/` | Свои значки, рисуются цветом текста |
+| Подсветка найденного | `highlight.ts` | Имена подсветок поиска по чату (`FOUND_HIGHLIGHT`, CSS Custom Highlight API); их вид — `::highlight(…)` в `theme/base.css`, цвета — токены `--color-found`, `--color-found-current`, `--color-on-found-current` |
 | Вход | `index.ts` | Единственное место, откуда остальной код берёт набор: `import { Button } from '@/shared/ui'` |
 
 Компоненты:
