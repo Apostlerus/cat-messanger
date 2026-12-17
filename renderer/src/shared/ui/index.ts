@@ -17,7 +17,7 @@ export {
 } from './theme/wallpaper'
 export { cx } from './lib/cx'
 
-export { Avatar } from './Avatar/Avatar'
+export { Avatar, PresenceDot } from './Avatar/Avatar'
 export { Badge, Counter } from './Badge/Badge'
 export { Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, Quote, Reaction } from './Bubble/Bubble'
 export { Button, Choice, type ButtonProps } from './Button/Button'

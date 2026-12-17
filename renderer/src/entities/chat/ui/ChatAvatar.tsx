@@ -1,9 +1,21 @@
+import { usePhoto } from '@/shared/api'
 import { Avatar } from '@/shared/ui'
 import { chatName } from '../lib/name'
 import { type ChatInfo } from '../model/types'
 
-// Кружок собеседника: цвет от адреса, буквы от имени, а без имени — от адреса. У группы — от неё самой.
-// active — обвести: человек сейчас говорит
+// Кружок собеседника: его аватарка, а без неё цвет от адреса и буквы от имени. Точка — его состояние, пока он
+// на связи. У группы — кружок от неё самой. active — обвести: человек сейчас говорит
 export function ChatAvatar({ chat, size, active }: { chat: ChatInfo; size?: number; active?: boolean }) {
-  return <Avatar seed={chat.group !== null ? chat.group.key : chat.peer} name={chatName(chat)} size={size} active={active} />
+  const peer = chat.group === null ? chat.peerProfile : null
+  const photo = usePhoto(peer === null ? null : peer.avatar)
+  return (
+    <Avatar
+      seed={chat.group !== null ? chat.group.key : chat.peer}
+      name={chatName(chat)}
+      size={size}
+      active={active}
+      photo={photo}
+      state={peer !== null && peer.online ? peer.state : null}
+    />
+  )
 }

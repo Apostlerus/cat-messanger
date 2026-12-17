@@ -19,7 +19,8 @@ interface Props {
 
 // Меню сообщения: реакции строкой котов, ниже — ответить, исправить, скопировать, удалить
 export function MessageMenu({ entry, x, y, canWrite, onReact, onReply, onEdit, onRemove, onClose }: Props) {
-  const mine = entry.reactions.find((one) => one.mine)?.cat ?? null
+  // Свои реакции: их может быть несколько, каждая отмечена
+  const mine = entry.reactions.filter((one) => one.mine).map((one) => one.cat)
   const act = (fn: () => void) => () => {
     onClose()
     fn()
@@ -32,12 +33,13 @@ export function MessageMenu({ entry, x, y, canWrite, onReact, onReply, onEdit, o
             <TileButton
               key={one.cat}
               size="s"
-              selected={one.cat === mine}
+              selected={mine.includes(one.cat)}
               title={one.title}
               aria-label={one.title}
               data-testid="menu-reaction"
               data-cat={one.cat}
-              onClick={act(() => onReact(one.cat, one.cat === mine))}
+              data-mine={mine.includes(one.cat) ? 'yes' : undefined}
+              onClick={act(() => onReact(one.cat, mine.includes(one.cat)))}
             >
               <img className={s.cat} src={one.url} alt="" draggable={false} />
             </TileButton>

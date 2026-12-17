@@ -12,6 +12,9 @@
 //   5. UI kit    — shared/ui ничего не берёт снаружи себя (кроме react): его можно заменить целиком;
 //   6. оформление — вне shared/ui в стилях нет своих цветов и шрифтов, только токены var(--…);
 //   7. порядок   — файл стилей среза подключается последним: в собранной странице он встаёт после UI kit.
+//   8. команды   — каждая команда ядра, которую окно шлёт через request('…'), есть в списке WINDOW_METHODS
+//                  главного процесса (electron/main.js). Иначе главный процесс её молча не пропустит.
+//                  Проверяется только для renderer/src: у чужой папки списка нет.
 //
 // Код выхода: 0 — нарушений нет, 1 — есть.
 const fs = require('fs')
@@ -209,6 +212,25 @@ for (const file of styles) {
   })
 }
 
+// ------------------------------------------------------------------ команды ядра
+
+let commands = 0
+const MAIN = path.join(__dirname, '..', 'electron', 'main.js')
+if (rootFlag === -1 && fs.existsSync(MAIN)) {
+  const list = /const WINDOW_METHODS = new Set\(\[([\s\S]*?)\]\)/.exec(fs.readFileSync(MAIN, 'utf8'))
+  const allowed = new Set(list === null ? [] : [...list[1].matchAll(/'([^']+)'/g)].map((found) => found[1]))
+  if (list === null) report(MAIN, 0, 'команды', 'в electron/main.js не найден список WINDOW_METHODS')
+  for (const file of code) {
+    const text = fs.readFileSync(file, 'utf8')
+    for (const found of text.matchAll(/(?<![.\w])request(?:<[^>]*>)?\(\s*'([^']+)'/g)) {
+      commands++
+      if (!allowed.has(found[1])) {
+        report(file, lineOf(text, found.index), 'команды', 'команды «' + found[1] + '» нет в WINDOW_METHODS (electron/main.js): главный процесс её не пропустит')
+      }
+    }
+  }
+}
+
 // ------------------------------------------------------------------ итог
 
 const count = (layer) => (slices[layer] || []).length
@@ -216,6 +238,7 @@ console.log('Раскладка ' + path.relative(process.cwd(), ROOT).split(pat
 console.log('  срезов: pages ' + count('pages') + ', widgets ' + count('widgets') + ', features ' + count('features') + ', entities ' + count('entities'))
 console.log('  частей shared: ' + sharedSegments.join(', '))
 console.log('  файлов кода ' + code.length + ', файлов стилей ' + styles.length + ', импортов проверено ' + imports)
+if (commands > 0) console.log('  команд ядра из окна проверено: ' + commands)
 
 if (problems.length === 0) {
   console.log('Итог: правила слоёв и UI kit соблюдены, нарушений нет.')

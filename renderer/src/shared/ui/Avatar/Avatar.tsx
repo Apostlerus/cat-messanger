@@ -1,6 +1,18 @@
+import { type CSSProperties } from 'react'
 import { cx } from '../lib/cx'
 import { hue } from '../lib/hue'
 import s from './Avatar.module.css'
+
+// Состояние человека: точка у кружка. null — точки нет (человек не на связи)
+type State = 'online' | 'away' | 'busy' | 'dnd'
+
+// Фотография в кружке. crop — квадрат картинки в её точках, который показывать; null — показать всю, по центру
+interface Photo {
+  url: string
+  width: number
+  height: number
+  crop: { x: number; y: number; side: number } | null
+}
 
 interface Props {
   // От чего зависит цвет: у одного и того же зерна цвет всегда один. null — цвет по умолчанию
@@ -10,7 +22,12 @@ interface Props {
   size?: number
   // Обвести цветом: человек сейчас говорит
   active?: boolean
+  // Фотография вместо букв; null — букв достаточно
+  photo?: Photo | null
+  state?: State | null
 }
+
+const STATE_TITLES: Record<State, string> = { online: 'в сети', away: 'нет на месте', busy: 'много дел', dnd: 'не беспокоить' }
 
 // Буквы в кружке: первые буквы первых двух слов имени, а без имени — два первых знака зерна
 function letters(name: string, seed: string | null): string {
@@ -25,9 +42,23 @@ function letters(name: string, seed: string | null): string {
   return seed === null ? '?' : seed.slice(0, 2).toUpperCase()
 }
 
-// Кружок вместо фотографии: цвет от зерна, буквы от имени
-export function Avatar({ seed, name, size = 48, active = false }: Props) {
+// Где стоит картинка, чтобы в кружок попал квадрат crop. Проценты считаются от стороны кружка.
+// Анимацию так и показывают: её не пережимали, а режут здесь
+function placed({ width, height, crop }: Photo): CSSProperties {
+  if (crop === null) return { inset: 0, width: '100%', height: '100%', objectFit: 'cover' }
+  const k = 100 / crop.side
+  return { left: -crop.x * k + '%', top: -crop.y * k + '%', width: width * k + '%', height: height * k + '%' }
+}
+
+// Точка состояния сама по себе: в списке состояний, где выбирают своё
+export function PresenceDot({ state, size = 12 }: { state: State; size?: number }) {
+  return <span className={cx(s.dot, s.alone, s[state])} style={{ width: size, height: size }} />
+}
+
+// Кружок человека: фотография, а без неё — цвет от зерна и буквы от имени. Точка внизу справа — его состояние
+export function Avatar({ seed, name, size = 48, active = false, photo = null, state = null }: Props) {
   const color = hue(seed)
+  const dot = Math.max(8, Math.round(size * 0.26))
   return (
     <span
       className={cx(s.root, active && s.active)}
@@ -39,8 +70,17 @@ export function Avatar({ seed, name, size = 48, active = false }: Props) {
       }}
       aria-hidden="true"
       data-testid="avatar"
+      data-photo={photo === null ? undefined : 'yes'}
+      data-state={state ?? undefined}
     >
-      {letters(name, seed)}
+      {photo === null ? (
+        letters(name, seed)
+      ) : (
+        <span className={s.photo}>
+          <img src={photo.url} alt="" draggable={false} className={s.image} style={placed(photo)} data-testid="avatar-image" />
+        </span>
+      )}
+      {state !== null && <span className={cx(s.dot, s[state])} style={{ width: dot, height: dot }} title={STATE_TITLES[state]} data-testid="avatar-state" />}
     </span>
   )
 }

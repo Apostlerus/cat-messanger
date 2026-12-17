@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react'
+import { type AvatarRef, usePhoto } from '@/shared/api'
 import { emojiOnly, formatTime, formatWritten } from '@/shared/lib'
 import { Avatar, Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, CheckIcon, DoubleCheckIcon, Quote, Reaction, Text } from '@/shared/ui'
 import { reactionOf } from '../config/reactions'
@@ -8,6 +9,12 @@ import { type FeedEntry } from '../model/types'
 import { MessagePicture } from './MessagePicture'
 import { StickerImage } from './StickerImage'
 import s from './MessageBubble.module.css'
+
+// Кружок автора у его последнего сообщения в пачке: с аватаркой, если она есть
+function AuthorAvatar({ author }: { author: { address: string; short: string; avatar?: AvatarRef | null } }) {
+  const photo = usePhoto(author.avatar)
+  return <Avatar seed={author.address} name={author.short} size={34} photo={photo} />
+}
 
 // Что значат отметки у своего сообщения. В группе ✓✓ говорит о другом, чем в чате на двоих
 const TICKS = {
@@ -29,7 +36,7 @@ interface Props {
   // Первое в пачке: в группе над ним стоит имя
   head: boolean
   // Кто написал: только у чужих сообщений в группе. short — имя для кружка, в нём адреса вместо имени не бывает
-  author: { address: string; name: string; short: string } | null
+  author: { address: string; name: string; short: string; avatar?: AvatarRef | null } | null
   // Нажали на картинку в сообщении
   onOpenPicture: (url: string) => void
   // Как назвать человека по адресу: «Вы», имя в контактах, имя в группе
@@ -71,7 +78,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
       plain={plain}
       flash={flash}
       action={action}
-      leading={author === null ? undefined : tail ? <Avatar seed={author.address} name={author.short} size={34} /> : null}
+      leading={author === null ? undefined : tail ? <AuthorAvatar author={author} /> : null}
       footer={
         reactions.length === 0 ? undefined : (
           <BubbleReactions data-testid="reactions">

@@ -384,6 +384,53 @@ async function leaving(report) {
 }
 
 // -------------------------------------------------------------------------
+// С 0.16.0 тот, кто ведёт группу, выходит и сам: группа переходит к участнику на связи, а если никого нет —
+// к первому, кто появится (core/groups.js, leave и depart)
+async function departing(report) {
+  report.step('6а. Ведущий выходит сам')
+  const w = await world('departing')
+  const a = await w.start('alice')
+  let b = await w.start('bob')
+  let c = await w.start('vera')
+  for (const [app, name] of [[a, 'Алиса'], [b, 'Боб'], [c, 'Вера']]) await app.setName(name)
+  for (const app of [b, c]) await meet(a, app)
+  const { id } = await a.groups.create('Сад', [b, c].map((app) => app.profile().address))
+  const atB = await enter(b, 'Сад')
+  const atC = await enter(c, 'Сад')
+  await together([[a, id], [b, atB], [c, atC]])
+  const successor = async (app) => (await groupIn(app, 'Сад')).group.successor
+  report.check(
+    'ведущему видно, к кому перейдёт группа: к участнику на связи',
+    await until(async () => [b, c].map((app) => app.profile().address).includes(await successor(a)))
+  )
+  await w.stop('vera')
+  report.check('Вера ушла из сети — группа перейдёт к Бобу', await until(async () => (await successor(a)) === b.profile().address))
+  await a.groups.leave(id, b.profile().address)
+  report.check('Алиса вышла', (await stateIn(a, 'Сад')) === 'left')
+  report.check('группу ведёт Боб: новую базу завёл он', (await until(() => core(b, atB).now.admin === b.identity)) && (await groupIn(b, 'Сад')).group.leading)
+  c = await w.start('vera')
+  report.check('Вера вернулась и видит, что ведёт Боб', await until(async () => core(c, atC).now.admin === b.identity && (await together([[b, atB], [c, atC]]))))
+
+  await w.stop('vera')
+  await until(async () => (await successor(b)) === null)
+  await b.groups.leave(atB)
+  report.check('на связи никого: Боб не вышел, а ждёт, кому передать группу', (await groupIn(b, 'Сад')).group.leaving && (await stateIn(b, 'Сад')) === 'ready' && (await groupIn(b, 'Сад')).group.leading)
+  await b.groups.stay(atB)
+  report.check('передумал — ждать перестал', !(await groupIn(b, 'Сад')).group.leaving)
+  await b.groups.leave(atB)
+  await w.stop('bob')
+  b = await w.start('bob')
+  report.check('ожидание переживает перезапуск', await until(async () => ((await groupIn(b, 'Сад')) || { group: {} }).group.leaving === true))
+  c = await w.start('vera')
+  report.check('Вера появилась в сети — группа перешла к ней, Боб вышел', await until(async () => core(c, atC).now.admin === c.identity && (await stateIn(b, 'Сад')) === 'left'))
+  report.check('ждать больше нечего', !(await groupIn(b, 'Сад')).group.leaving && (await groupIn(c, 'Сад')).group.leading)
+  await c.send(atC, 'без Боба')
+  report.check('Боб нового не прочтёт', (await until(() => has(c, atC, 'без Боба'))) && !(await reads(b, atB)).includes('без Боба'))
+  report.check('предупреждений не было', w.warnings.length === 0, w.warnings.join('; '))
+  await w.end()
+}
+
+// -------------------------------------------------------------------------
 async function devices(report) {
   report.step('7. Несколько своих устройств')
   const w = await world('devices')
@@ -514,6 +561,7 @@ module.exports = async function groupchatCheck(report) {
   await base(report)
   await life(report)
   await leaving(report)
+  await departing(report)
   await devices(report)
   await apart(report)
 }

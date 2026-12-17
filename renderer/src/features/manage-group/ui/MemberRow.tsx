@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { handGroup, removeFromGroup, type GroupPerson } from '@/entities/chat'
+import { handGroup, personPresence, removeFromGroup, type GroupPerson } from '@/entities/chat'
 import { CopyButton } from '@/shared/clipboard'
 import { shortAddress, useAction } from '@/shared/lib'
 import { Badge, Button, Code, ErrorText, Row, Text } from '@/shared/ui'
@@ -12,7 +12,7 @@ interface Props {
   canManage: boolean
 }
 
-// Участник группы. Нажатие раскрывает адрес, а у того, кто группу ведёт, — ещё и действия с вопросом «точно?»
+// Участник группы. Нажатие раскрывает его профиль: на связи ли, строку о себе, адрес, а у того, кто группу ведёт, — ещё и действия с вопросом «точно?»
 export function MemberRow({ id, person, canManage }: Props) {
   const [open, setOpen] = useState(false)
   const [ask, setAsk] = useState<'hand' | 'remove' | null>(null)
@@ -35,6 +35,14 @@ export function MemberRow({ id, person, canManage }: Props) {
     >
       {open && (
         <>
+          {!person.me && personPresence(person) !== null && (
+            <Text tone="muted" data-testid="person-presence">
+              {personPresence(person)}
+            </Text>
+          )}
+          {person.about !== undefined && person.about !== '' && (
+            <Text data-testid="person-about">{person.about}</Text>
+          )}
           <Code data-testid="person-address">{person.address}</Code>
           {person.contactName !== '' && person.name !== '' && <Text tone="muted">Называет себя: «{person.name}»</Text>}
           {ask === null && (

@@ -755,6 +755,17 @@ async function main() {
     const restored = await a.waitMessage('Привет, А. Это Б.')
     const feedA = (await a.messages()).map((m) => (m.mine ? 'я: ' : 'он: ') + m.text)
     report.check('лента А после перезапуска на месте', restored !== null && feedA.length === 2, feedA.join('  /  '))
+    // С 0.16.0 короткая переписка стоит внизу, у поля ввода, а не наверху с пустотой под ней
+    const gap = await a.eval(`(() => {
+      const feed = ${q('feed')}
+      const rows = feed.querySelectorAll('[data-testid="message"]')
+      return Math.round(feed.getBoundingClientRect().bottom - rows[rows.length - 1].getBoundingClientRect().bottom)
+    })()`)
+    report.check('короткая переписка стоит внизу ленты, у поля ввода', gap >= 0 && gap < 40, gap + ' пикс. от последнего сообщения до низа ленты')
+    // Последнее сообщение в чате — от Б, окно не в фокусе. Прочитанный при запуске список не новость: звука нет
+    await sleep(1500)
+    const startSounds = await a.eval(`Number(document.documentElement.dataset.soundCount || 0)`)
+    report.check('при запуске прежнее сообщение не звучит', startSounds === 0, 'звуков ' + startSounds)
 
     // ---------------------------------------------------------------
     report.step('8. Писали порознь: лента по приходу и подпись опоздавшего')
@@ -1706,11 +1717,18 @@ async function main() {
       report.check('нажатие на чужую реакцию ставит такую же: их две', bothA.reactions === 'like:2*', bothA.reactions)
       await a.messageMenu('Вопрос от Б')
       await a.clickSel('[data-testid="menu-reaction"][data-cat="love"]')
-      const swappedB = await b.waitMessageBy('Вопрос от Б', (m) => m !== null && m.reactions === 'like:1* love:1')
-      report.check('другая реакция из меню сменяет свою прежнюю', swappedB.reactions === 'like:1* love:1', swappedB.reactions)
+      const severalB = await b.waitMessageBy('Вопрос от Б', (m) => m !== null && m.reactions === 'like:2* love:1')
+      report.check('другая реакция из меню добавляется к своей прежней: у человека их несколько', severalB.reactions === 'like:2* love:1', severalB.reactions)
+      await a.messageMenu('Вопрос от Б')
+      const marked = await a.eval(`[...document.querySelectorAll('[data-testid="menu-reaction"][data-mine="yes"]')].map((el) => el.dataset.cat).join()`)
+      report.check('в меню отмечены обе свои реакции', marked === 'like,love', marked)
+      await closeMessageMenu(a)
       await a.clickSel('[data-testid="message"] [data-testid="reaction"][data-cat="love"]')
-      const droppedB = await b.waitMessageBy('Вопрос от Б', (m) => m !== null && m.reactions === 'like:1*')
-      report.check('нажатие на свою реакцию снимает её', droppedB.reactions === 'like:1*', droppedB.reactions)
+      const droppedB = await b.waitMessageBy('Вопрос от Б', (m) => m !== null && m.reactions === 'like:2*')
+      report.check('нажатие на свою реакцию снимает только её', droppedB.reactions === 'like:2*', droppedB.reactions)
+      await a.clickSel('[data-testid="message"] [data-testid="reaction"][data-cat="like"]')
+      const leftB = await b.waitMessageBy('Вопрос от Б', (m) => m !== null && m.reactions === 'like:1*')
+      report.check('и вторую так же', leftB.reactions === 'like:1*', leftB.reactions)
 
       // Ответ
       await a.messageMenu('Вопрос от Б')
@@ -1987,8 +2005,8 @@ async function main() {
       await a.waitFor(`!!${q('settings')}`, 'окно настроек')
       const tabs = await a.eval(`[...document.querySelectorAll('[data-testid="settings-tab"]')].map((el) => el.dataset.section + ':' + el.textContent.trim()).join()`)
       report.check(
-        'шесть разделов по порядку, открыт «Моё имя»',
-        tabs === 'profile:Моё имя,devices:Мои устройства,passcode:Код-пароль,look:Оформление,calls:Камера и микрофон,sounds:Звуки' &&
+        'шесть разделов по порядку, открыт «Профиль»',
+        tabs === 'profile:Профиль,devices:Мои устройства,passcode:Код-пароль,look:Оформление,calls:Камера и микрофон,sounds:Звуки' &&
           (await a.eval(`${q('settings')}.dataset.section`)) === 'profile' &&
           (await a.eval(`${q('my-name-input')}.value`)) === 'Алиса Кузнецова',
         tabs
@@ -2161,7 +2179,134 @@ async function main() {
       await sleep(800)
       report.check('своё сообщение не звучит', (await soundCount()) === heard)
 
+      // ---------------------------------------------------------------
+      // Профиль (с 0.16.0): аватарка, строка о себе, состояние. Б видит это у себя
+      await a.menu('settings-button')
+      await section('profile')
+      const presenceOptions = await a.eval(`[...document.querySelectorAll('[data-testid="presence-option"]')].map((el) => el.dataset.state + ':' + el.textContent.trim() + ':' + el.getAttribute('aria-checked')).join()`)
+      report.check(
+        'в профиле аватарка, имя, о себе, четыре состояния (выбрано «В сети») и время в сети',
+        (await a.has('avatar-choose')) &&
+          (await a.has('my-name-input')) &&
+          (await a.has('about-input')) &&
+          presenceOptions === 'online:В сети:true,away:Нет на месте:false,busy:Много дел:false,dnd:Не беспокоить:false' &&
+          (await a.eval(`${q('seen-switch')}.getAttribute('aria-checked')`)) === 'true',
+        presenceOptions
+      )
+      await a.eval(`(async () => {
+        const canvas = new OffscreenCanvas(800, 600)
+        const g = canvas.getContext('2d')
+        g.fillStyle = '#3a6ea5'
+        g.fillRect(0, 0, 800, 600)
+        g.fillStyle = '#f2c14e'
+        g.beginPath()
+        g.arc(400, 300, 120, 0, Math.PI * 2)
+        g.fill()
+        const file = new File([await canvas.convertToBlob({ type: 'image/png' })], 'me.png', { type: 'image/png' })
+        const transfer = new DataTransfer()
+        transfer.items.add(file)
+        const input = ${q('avatar-file')}
+        input.files = transfer.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+      const firstCrop = await a.waitFor(`(${q('avatar-stage')} || { dataset: {} }).dataset.crop`, 'окошко обрезки', 10000).catch(() => '')
+      report.check('выбранная картинка открывается в окошке: в кружке середина короткой стороны', firstCrop === '100,0,600', firstCrop)
+      await a.eval(`(() => {
+        const el = ${q('avatar-zoom')}
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '50')
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+      })()`)
+      const zoomedCrop = await a.waitFor(`(() => { const c = (${q('avatar-stage')} || { dataset: {} }).dataset.crop; return c !== '100,0,600' && c })()`, 'приближение', 5000).catch(() => '')
+      report.check('ползунок приближает: в кружке втрое меньший квадрат той же середины', zoomedCrop === '300,200,200', zoomedCrop)
+      await a.shot('2-a-settings-avatar-crop')
+      await a.click('avatar-save')
+      await a.waitFor(`!${q('avatar-editor')} && !!document.querySelector('[data-testid="settings"] [data-testid="avatar-image"]')`, 'аватарка поставлена', 20000).catch(() => false)
+      const ownPhoto = await a.eval(`(async () => {
+        const img = document.querySelector('[data-testid="settings"] [data-testid="avatar-image"]')
+        if (img === null) return null
+        await img.decode().catch(() => {})
+        const canvas = new OffscreenCanvas(img.naturalWidth, img.naturalHeight)
+        const g = canvas.getContext('2d')
+        g.drawImage(img, 0, 0)
+        const [r, gr, b] = g.getImageData(100, 100, 1, 1).data
+        return { width: img.naturalWidth, height: img.naturalHeight, middle: r + ',' + gr + ',' + b }
+      })()`)
+      report.check(
+        'аватарка — вырезанный квадрат: 200 на 200 точек, в середине жёлтый круг',
+        ownPhoto !== null && ownPhoto.width === 200 && ownPhoto.height === 200 && /^24[0-9],19[0-9],7[0-9]$/.test(ownPhoto.middle),
+        JSON.stringify(ownPhoto)
+      )
+      await a.type('about-input', '  Пишу   диплом, отвечаю вечером ')
+      await a.click('about-submit')
+      await a.waitFor(`!!${q('about-saved')}`, 'строка о себе записана')
+      report.check('строку о себе ядро сводит к одному пробелу между словами', (await a.eval(`${q('about-input')}.value`)) === 'Пишу диплом, отвечаю вечером')
+      await a.clickSel('[data-testid="presence-option"][data-state="busy"]')
+      await a.waitFor(`(${sel('[data-testid="presence-option"][data-state="busy"]')} || {}).getAttribute?.('aria-checked') === 'true'`, 'состояние «Много дел»')
+      await a.shot('2-a-settings-profile-filled')
+      await a.click('dialog-close')
+      await a.openMenu()
+      report.check('в меню свой кружок с аватаркой и оранжевой точкой «Много дел»', await a.eval(`(() => { const el = document.querySelector('[data-testid="menu"] [data-testid="avatar"]'); return !!el && el.dataset.photo === 'yes' && el.dataset.state === 'busy' })()`))
+      await a.closeMenu()
+
+      // У Б: кружок А в списке и в шапке, состояние под именем, профиль по нажатию
+      const headOfA = `${chatItem(profileA.address)} [data-testid="avatar"]`
+      const photoAtB = await b
+        .waitFor(`(() => { const img = document.querySelector('${headOfA} [data-testid="avatar-image"]'); return !!img && img.complete && img.naturalWidth })()`, 'аватарка А у Б', 30000)
+        .catch(() => 0)
+      report.check('у Б в списке чатов кружок А с его аватаркой', photoAtB === 200, String(photoAtB))
+      const stateAtB = await b.waitFor(`(() => { const t = (${q('chat-state')} || {}).textContent; return t === 'много дел' && t })()`, 'состояние А у Б', 20000).catch(() => '')
+      report.check('в шапке чата у Б под именем А — «много дел», в кружке оранжевая точка', stateAtB === 'много дел' && (await b.eval(`${sel(headOfA)}.dataset.state`)) === 'busy', stateAtB)
+      await b.click('chat-info')
+      await b.waitFor(`!!${q('contact-about')}`, 'профиль А у Б', 20000).catch(() => false)
+      const contactAtB = await b.eval(`({ about: (${q('contact-about')} || {}).textContent, presence: (${q('contact-presence')} || {}).textContent, photo: !!document.querySelector('[data-testid="dialog"] [data-testid="avatar-image"]') })`)
+      report.check(
+        'окно «Собеседник» у Б: крупная аватарка, «О себе» и состояние',
+        contactAtB.about === 'Пишу диплом, отвечаю вечером' && contactAtB.presence === 'много дел' && contactAtB.photo,
+        JSON.stringify(contactAtB)
+      )
+      await b.shot('2-b-contact-profile')
+      await b.click('dialog-close')
+
+      // «Не беспокоить»: у А сообщения приходят молча
+      await a.menu('settings-button')
+      await section('profile')
+      await a.clickSel('[data-testid="presence-option"][data-state="dnd"]')
+      await a.waitFor(`(${sel('[data-testid="presence-option"][data-state="dnd"]')} || {}).getAttribute?.('aria-checked') === 'true'`, 'состояние «Не беспокоить»')
+      await a.click('dialog-close')
+      await a.waitFor(`!${q('dialog')}`, 'настройки закрыты')
+      await sleep(1600)
+      heard = await soundCount()
+      await b.send('Звук: не беспокоить')
+      await a.waitMessage('Звук: не беспокоить')
+      await sleep(1200)
+      report.check('«Не беспокоить»: сообщение в спрятанное окно приходит без звука', (await soundCount()) === heard)
+      // Окно А всё ещё спрятано, и это сообщение осталось непрочитанным. Человек открывает окно и видит его:
+      // иначе непрочитанное доживёт до проверки трея (шаг 8д0)
+      await a.eval(`(() => {
+        document.hasFocus = () => true
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+        document.dispatchEvent(new Event('visibilitychange'))
+      })()`)
+      await a.waitFor(`!document.querySelector('${chatItem(profileB.address)} [data-testid="chat-unread"]')`, 'сообщение прочитано', 10000).catch(() => false)
+      await a.eval(`(() => {
+        delete document.hasFocus
+        delete document.visibilityState
+      })()`)
+      await b.waitFor(`(${q('chat-state')} || {}).textContent === 'не беспокоить'`, 'у Б «не беспокоить»', 20000).catch(() => false)
+      report.check('у Б под именем А — «не беспокоить»', (await b.text('chat-state')) === 'не беспокоить')
+      await a.menu('settings-button')
+      await section('profile')
+      await a.clickSel('[data-testid="presence-option"][data-state="online"]')
+      await a.waitFor(`(${sel('[data-testid="presence-option"][data-state="online"]')} || {}).getAttribute?.('aria-checked') === 'true'`, 'состояние «В сети»')
+      await a.click('dialog-close')
+      await a.waitFor(`!${q('dialog')}`, 'настройки закрыты')
+      const onlineAtB = await b.waitFor(`(() => { const t = (${q('chat-state')} || {}).textContent; return t === 'в сети' && t })()`, 'у Б «в сети»', 20000).catch(() => '')
+      report.check('снова «В сети»: у Б под именем А — «в сети», точка зелёная', onlineAtB === 'в сети' && (await b.eval(`${sel(headOfA)}.dataset.state`)) === 'online', onlineAtB)
+
       await stop(a)
+      // А не на связи: у Б время, когда были на связи последний раз
+      const seenAtB = await b.waitFor(`(() => { const t = (${q('chat-state')} || {}).textContent || ''; return t.startsWith('в сети сегодня в ') && t })()`, 'у Б «в сети сегодня в …»', 30000).catch(() => '')
+      report.check('А вышел: у Б под именем «в сети сегодня в ЧЧ:ММ», точки у кружка нет', /^в сети сегодня в \d\d:\d\d$/.test(seenAtB) && (await b.eval(`${sel(headOfA)}.dataset.state`)) === undefined, seenAtB)
       // Дальше А со значком в трее (шаг 8д0): окно по-прежнему скрыто
       a = launch('a', ['--tray'])
       await a.ready
@@ -2173,6 +2318,12 @@ async function main() {
       )
       // Дальше в самопроверке фон обычный: снимки окна сравнимы с прежними
       await a.menu('settings-button')
+      await section('profile')
+      await a.waitFor(`!!document.querySelector('[data-testid="settings"] [data-testid="avatar-image"]')`, 'своя аватарка после перезапуска', 10000).catch(() => false)
+      report.check(
+        'после перезапуска профиль на месте: аватарка и строка о себе',
+        (await a.has('avatar-clear')) && (await a.eval(`${q('about-input')}.value`)) === 'Пишу диплом, отвечаю вечером'
+      )
       await section('look')
       await a.clickSel('[data-testid="wallpaper"][data-id="theme"]')
       await a.waitFor(`document.documentElement.dataset.wallpaper === undefined`, 'фон «Как у темы»')

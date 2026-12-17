@@ -6,10 +6,10 @@
 
 // Что ядро сообщает окну само: изменились чаты, лента, число устройств на связи, свои устройства;
 // call — ход звонка, signal — сообщение окна собеседника во время звонка, going — групповые звонки, которые идут без нас;
-// update — что известно о новой версии приложения.
+// update — что известно о новой версии приложения; profile — свой профиль изменился (core/profiles.js).
 // Заблокированное окно получает только fatal и ring (звонят или звонок пропущен): их шлёт главный процесс
 export interface CoreEvent {
-  event: 'chats' | 'feed' | 'peers' | 'devices' | 'call' | 'signal' | 'going' | 'warning' | 'fatal' | 'started' | 'going' | 'ring' | 'update'
+  event: 'chats' | 'feed' | 'peers' | 'devices' | 'call' | 'signal' | 'going' | 'warning' | 'fatal' | 'started' | 'going' | 'ring' | 'update' | 'profile'
   data: any
 }
 

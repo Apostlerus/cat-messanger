@@ -25,7 +25,8 @@ export function useMessenger() {
   // Сколько всего непрочитанного: по этому числу главный процесс ставит точку на мануле в трее
   useEffect(() => reportUnread(chats.reduce((sum, chat) => sum + chat.unread, 0)), [chats])
 
-  // Список устройств и профиль меняются вместе: своё имя, имя устройства, отзыв
+  // Список устройств и профиль меняются вместе: своё имя, имя устройства, отзыв. Аватарку и состояние
+  // ядро сообщает отдельно (profile), но перечитать их проще так же
   const reloadDevices = useCallback(async () => {
     try {
       const [nextProfile, nextDevices] = await Promise.all([fetchProfile(), fetchDevices()])
@@ -40,7 +41,7 @@ export function useMessenger() {
     // Подписка раньше первого чтения: изменение между ними не потеряется
     const off = onCoreEvent((message) => {
       if (message.event === 'chats') reloadChats()
-      else if (message.event === 'devices') reloadDevices()
+      else if (message.event === 'devices' || message.event === 'profile') reloadDevices()
       else if (message.event === 'peers') setPeers(message.data.count)
       else if (message.event === 'fatal') setFatal(message.data.text)
     })

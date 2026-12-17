@@ -63,7 +63,10 @@ function putNote(batch, prefix, pos, m, note, base) {
   const value = { id: m.id, identity: m.identity, ts: m.ts, kind: note.kind }
   if (note.kind === 'edit') value.body = note.body
   if (note.kind === 'drop') value.scope = note.scope
-  if (note.kind === 'react') value.cat = note.cat
+  if (note.kind === 'react') {
+    value.cat = note.cat
+    value.cats = note.cats
+  }
   const where = base === null ? {} : { base }
   batch.put(prefix + 'a/' + posKey(pos), { of: note.of, ...where })
   batch.put(prefix + 'x/' + note.of + '/' + posKey(pos), { ...value, ...where })

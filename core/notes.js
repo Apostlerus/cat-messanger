@@ -12,7 +12,10 @@
 //                                                (text — начало текста, image — была ли картинка); body — сам ответ
 //   edit: id, body                               новый текст своего сообщения; у картинки он может быть пустым
 //   drop: id, scope                              своё сообщение убрано: 'others' — у остальных, 'all' — у всех
-//   react: id, cat                               реакция: один из котов REACTIONS; null — реакцию сняли
+//   react: id, cat, cats                         реакции: cats — все коты REACTIONS, которые человек теперь ставит
+//                                                сообщению (с 0.16.0); cat — один из них для сборок до 0.16.0,
+//                                                которые знают только одну реакцию: последний поставленный, а когда
+//                                                не осталось ни одного — null. Без cats (сборка до 0.16.0): cats = [cat]
 // id — постоянное имя сообщения: журнал устройства и номер записи в нём (см. putEntry в core/chat.js)
 const { isKey } = require('./base')
 const { MAX_TEXT } = require('./chat')
@@ -66,7 +69,7 @@ const named = (entry) => short(entry.text) || (entry.image !== undefined ? 'ка
 //   reply   { kind: 'reply', reply: { id, identity, text, image }, body }
 //   edit    { kind: 'edit', of, body }
 //   drop    { kind: 'drop', of, scope }
-//   react   { kind: 'react', of, cat }
+//   react   { kind: 'react', of, cat, cats }   cats — всегда, у записи сборки до 0.16.0 из cat
 // Записи из сети не доверяем: всё, что составлено неверно, считается обычным сообщением
 function read(op) {
   if (op === null || typeof op !== 'object' || op.type !== 'msg') return null
@@ -78,8 +81,18 @@ function read(op) {
   }
   if (op.edit !== undefined) return isId(op.edit) && isBody(op.body) ? { kind: 'edit', of: op.edit, body: op.body } : null
   if (op.drop !== undefined) return isId(op.drop) && (op.scope === 'others' || op.scope === 'all') ? { kind: 'drop', of: op.drop, scope: op.scope } : null
-  if (op.react !== undefined) return isId(op.react) && (op.cat === null || CATS.includes(op.cat)) ? { kind: 'react', of: op.react, cat: op.cat } : null
+  if (op.react !== undefined) {
+    if (!isId(op.react) || (op.cat !== null && !CATS.includes(op.cat))) return null
+    return { kind: 'react', of: op.react, cat: op.cat, cats: catsOf(op.cats, op.cat) }
+  }
   return null
+}
+
+// Набор реакций из записи: годный список cats без повторов, а у записи сборки до 0.16.0 (или негодного списка) — из cat.
+// Порядок — как в REACTIONS
+function catsOf(cats, cat) {
+  const list = Array.isArray(cats) && cats.length <= CATS.length && cats.every((one) => CATS.includes(one)) ? cats : cat === null ? [] : [cat]
+  return CATS.filter((one) => list.includes(one))
 }
 
 // Записи для отправки: { text, fields }. text — для старых сборок, fields — лишние поля записи msg.
@@ -105,9 +118,10 @@ function drop(entry, scope) {
   return { text: fallback(MARKS.drop + 'Удалено сообщение «' + named(entry) + '»'), fields: { drop: entry.id, scope } }
 }
 
-function react(entry, cat) {
+// cats — все реакции человека после правки; cat — какую из них показать сборкам до 0.16.0 (null — ни одной)
+function react(entry, cat, cats = cat === null ? [] : [cat]) {
   const said = cat === null ? ' снята с ' : ' ' + REACTIONS.find((r) => r.cat === cat).emoji + ' на '
-  return { text: fallback(MARKS.react + said + '«' + named(entry) + '»'), fields: { react: entry.id, cat } }
+  return { text: fallback(MARKS.react + said + '«' + named(entry) + '»'), fields: { react: entry.id, cat, cats: catsOf(cats, cat) } }
 }
 
 // Каким сообщение видит человек identity с учётом заметок о нём (notes: [{ pos, identity, ts, kind, ... }],
@@ -115,9 +129,9 @@ function react(entry, cat) {
 //   edited     когда исправлено, по часам автора
 //   removed    'others' — автор убрал его у остальных; так его видит только сам автор
 //   reactions  [{ cat, who: [личность] }] в порядке REACTIONS; только если реакции есть
-// Править и убирать сообщение может только его автор, реагировать — кто угодно, у каждого одна реакция.
-// Из нескольких правок, как и из нескольких реакций одного человека, действует поздняя: по времени
-// написания, а при равном — по месту в ленте
+// Править и убирать сообщение может только его автор, реагировать — кто угодно, у каждого свой набор реакций.
+// Из нескольких правок, как и из нескольких записей о реакциях одного человека, действует поздняя: по времени
+// написания, а при равном — по месту в ленте. Запись о реакциях несёт весь набор, поэтому поздняя заменяет прежние
 function apply(entry, notes, identity) {
   const later = (note, than) => than === null || note.ts > than.ts || (note.ts === than.ts && note.pos > than.pos)
   let edited = null
@@ -139,7 +153,8 @@ function apply(entry, notes, identity) {
     out.edited = edited.ts
   }
   if (scope === 'others') out.removed = 'others'
-  const reactions = CATS.map((cat) => ({ cat, who: [...cats].filter(([, note]) => note.cat === cat).map(([who]) => who) })).filter(
+  const setOf = (note) => note.cats || (note.cat === null ? [] : [note.cat])
+  const reactions = CATS.map((cat) => ({ cat, who: [...cats].filter(([, note]) => setOf(note).includes(cat)).map(([who]) => who) })).filter(
     ({ who }) => who.length > 0
   )
   if (reactions.length > 0) out.reactions = reactions

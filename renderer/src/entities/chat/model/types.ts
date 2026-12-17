@@ -1,4 +1,4 @@
-import { type GroupEvent } from '@/shared/api'
+import { type AvatarRef, type GroupEvent, type PresenceState } from '@/shared/api'
 
 // ready — чат работает; joining — устройство входит; waiting — ждёт данные чата от того, у кого он уже есть;
 // revoked — это устройство в чате отозвано.
@@ -14,6 +14,29 @@ export interface Person {
   name: string
   // Как его подписал владелец устройства; пустая строка — подписи нет
   contactName: string
+  // Аватарка и на связи ли он (core/profiles.js). Есть у участников группы; у приглашений — нет
+  avatar?: AvatarRef | null
+  online?: boolean
+  presence?: PresenceState | null
+  // Строка о себе и когда был на связи — как в PeerProfile
+  about?: string
+  seen?: number | null
+  seenBucket?: PeerProfile['seenBucket']
+}
+
+// Что известно о собеседнике сверх имени (core/profiles.js)
+export interface PeerProfile {
+  avatar: AvatarRef | null
+  // На связи ли он сейчас с этим устройством
+  online: boolean
+  // Состояние, которое он выбрал; null, пока он не на связи
+  state: PresenceState | null
+  // Строка о себе; пустая — нет
+  about: string
+  // Когда последний раз были на связи; null — не встречались или он скрыл время
+  seen: number | null
+  // Если время скрыто: насколько давно, грубо
+  seenBucket: 'recent' | 'week' | 'month' | 'long' | null
 }
 
 export interface GroupPerson extends Person {
@@ -49,6 +72,10 @@ export interface GroupInfo {
   leading: boolean
   // Адрес того, кому группу уже передали, а ключ он ещё не сменил
   heir: string | null
+  // Мы ведём группу и вышли бы, но ждём, когда на связи появится кто-нибудь из участников: ему её и передадим
+  leaving: boolean
+  // Кому перейдёт группа, если выйти сейчас: адрес участника на связи. null — никого нет
+  successor: string | null
   // Группу ведут в более новой версии Kot: здесь её не продолжить
   outdated: boolean
 }
@@ -65,6 +92,8 @@ export interface ChatInfo {
   peerName: string
   // Как собеседника подписал владелец устройства; пустая строка — подписи нет. Подпись главнее
   contactName: string
+  // Аватарка, строка о себе, на связи ли. null у группы и пока собеседник неизвестен
+  peerProfile: PeerProfile | null
   // Вошло ли в чат хотя бы одно устройство собеседника
   peerJoined: boolean
   state: ChatState

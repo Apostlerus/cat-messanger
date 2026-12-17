@@ -1,6 +1,7 @@
 import { formatDay, formatPeople, formatTime, formatWhen } from '@/shared/lib'
 import { type ChatInfo, type GroupInfo } from '../model/types'
 import { eventText, personName, personOf } from './person'
+import { presenceText } from './presence'
 
 // Значок картинки в списке чатов: рамка и признак цветного вида (без него Windows рисует её одним цветом)
 const PICTURE = '\u{1F5BC}\u{FE0F}'
@@ -61,7 +62,7 @@ export function chatStatus(chat: ChatInfo): string {
   if (!chat.peerJoined) return 'собеседник ещё не вошёл'
   if (chat.moving) return 'ключ сменился, ждём новую переписку'
   if (chat.peerBehind) return 'собеседник ещё не получил новый ключ'
-  return 'чат на двоих, шифруется'
+  return chat.peerProfile === null ? 'чат на двоих, шифруется' : presenceText(chat.peerProfile)
 }
 
 // Ключ чата словами: когда менялся и у всех ли новый

@@ -22,7 +22,11 @@ export const handGroup = (id: string, address: string) => request<null>('groups.
 
 export const renameGroup = (id: string, title: string) => request<null>('groups.rename', { id, title })
 
-export const leaveGroup = (id: string) => request<null>('groups.leave', { id })
+// Выйти из группы. Кто её ведёт, передаёт её heir; heir = null — первому участнику, кто появится на связи
+export const leaveGroup = (id: string, heir: string | null = null) => request<null>('groups.leave', { id, heir })
+
+// Передумать выходить, пока группу ещё некому передать
+export const stayInGroup = (id: string) => request<null>('groups.stay', { id })
 
 // Кого можно позвать в группу: собеседники, с которыми чат уже готов
 export const fetchCandidates = () => request<{ chatId: string; state: ReachState }[]>('groups.reach')

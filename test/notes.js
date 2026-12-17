@@ -73,6 +73,17 @@ async function rules(report) {
     { type: 'profile', text: '✏️ x', edit: id, body: 'x' }
   ]
   report.check('неверно составленные записи считаются обычными сообщениями', bad.every((op) => notes.read(op) === null))
+  const several = notes.react(entry, 'laugh', ['laugh', 'like'])
+  report.check(
+    'запись о нескольких реакциях: весь набор, а сборкам до 0.16.0 — последняя поставленная',
+    several.text === '🐱 Реакция 😂 на «Встретимся в шесть у метро»' && several.fields.cat === 'laugh' && several.fields.cats.join() === 'like,laugh',
+    JSON.stringify(several.fields)
+  )
+  const readCats = (fields) => (notes.read({ type: 'msg', text: '🐱 Реакция', ts: 1, react: id, ...fields }) || {}).cats
+  report.check(
+    'запись сборки до 0.16.0 — набор из одного кота; негодный набор заменяется так же',
+    readCats({ cat: 'love' }).join() === 'love' && readCats({ cat: null }).length === 0 && readCats({ cat: 'love', cats: ['like', 'dog'] }).join() === 'love' && readCats({ cat: 'love', cats: 'like' }).join() === 'love'
+  )
 
   const other = hex(crypto.randomBytes(32))
   const at = (pos, fields) => ({ pos, identity, ts: pos, ...fields })
@@ -87,9 +98,15 @@ async function rules(report) {
   const seen = notes.apply(entry, list, other)
   report.check('действует поздняя правка автора, чужая не в счёт', seen.text === 'вторая правка' && seen.edited === 3, seen.text)
   report.check(
-    'у каждого одна реакция, поздняя; порядок — как у котов',
+    'записи сборки до 0.16.0: у каждого одна реакция, поздняя; порядок — как у котов',
     JSON.stringify(seen.reactions) === JSON.stringify([{ cat: 'like', who: [identity] }, { cat: 'laugh', who: [other] }]),
     JSON.stringify(seen.reactions)
+  )
+  const many = notes.apply(entry, [...list, { pos: 7, identity: other, ts: 7, kind: 'react', cat: 'love', cats: ['like', 'love', 'pray'] }], other)
+  report.check(
+    'с 0.16.0 у человека набор реакций: поздняя запись заменяет весь набор',
+    JSON.stringify(many.reactions) === JSON.stringify([{ cat: 'like', who: [identity, other] }, { cat: 'love', who: [other] }, { cat: 'pray', who: [other] }]),
+    JSON.stringify(many.reactions)
   )
   const gone = [at(7, { kind: 'drop', scope: 'others' })]
   report.check('убранное у остальных: у автора с пометкой, у других его нет', notes.apply(entry, gone, identity).removed === 'others' && notes.apply(entry, gone, other) === null)
@@ -229,11 +246,16 @@ async function pair(report) {
   await until(async () => cats(await find(b, idB, 'Встретимся в семь')) === 'like:2*')
   report.check('две реакции «нравится», своя отмечена', cats(await find(a, idA, 'Встретимся в семь')) === 'like:2*')
   await b.react(idB, target.pos, 'laugh')
-  const changed = await until(async () => cats(await find(a, idA, 'Встретимся в семь')) === 'like:1* laugh:1')
-  report.check('Боб сменил реакцию: у человека одна реакция', changed, cats(await find(a, idA, 'Встретимся в семь')))
+  const added = await until(async () => cats(await find(a, idA, 'Встретимся в семь')) === 'like:2* laugh:1')
+  report.check('Боб поставил ещё одну реакцию: у человека их может быть несколько', added, cats(await find(a, idA, 'Встретимся в семь')))
+  await b.react(idB, target.pos, 'like', false)
+  const one = await until(async () => cats(await find(a, idA, 'Встретимся в семь')) === 'like:1* laugh:1')
+  report.check('Боб снял одну из своих, вторая осталась', one, cats(await find(a, idA, 'Встретимся в семь')))
+  await b.react(idB, target.pos, 'love')
+  await until(async () => cats(await find(a, idA, 'Встретимся в семь')) === 'like:1* love:1 laugh:1')
   await b.react(idB, target.pos, null)
   const off = await until(async () => cats(await find(a, idA, 'Встретимся в семь')) === 'like:1*')
-  report.check('Боб снял реакцию', off)
+  report.check('Боб снял все свои реакции разом', off, cats(await find(a, idA, 'Встретимся в семь')))
   report.check('реакции, которой нет, не поставить', (await refused(() => b.react(idB, target.pos, 'dog'))) !== null)
   const reacted = (await find(a, idA, 'Встретимся в семь')).reactions[0]
   report.check('у реакции видно, чья она', reacted.people.length === 1 && reacted.people[0] === a.profile().address)

@@ -1,0 +1,18 @@
+.root {
+  display: flex;
+  align-items: center;
+  gap: var(--space-l);
+  margin-bottom: var(--space-l);
+}
+
+.side {
+  display: grid;
+  gap: var(--space-s);
+  min-width: 0;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s);
+}

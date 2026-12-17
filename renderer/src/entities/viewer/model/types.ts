@@ -1,4 +1,4 @@
-import { type Revoke } from '@/shared/api'
+import { type AvatarRef, type PresenceState, type Revoke } from '@/shared/api'
 
 // Тот, кто сидит за этим устройством: его личность и само устройство
 export interface Profile {
@@ -13,4 +13,11 @@ export interface Profile {
   accountReady: boolean
   // Отозвано ли это устройство
   revoked: Revoke
+  // Строка о себе; пустая — нет
+  about: string
+  // Своё состояние: в сети, нет на месте, много дел, не беспокоить
+  state: PresenceState
+  avatar: AvatarRef | null
+  // Показывать ли собеседникам, когда был в сети. Кто не показывает своё, не видит и чужое
+  showSeen: boolean
 }

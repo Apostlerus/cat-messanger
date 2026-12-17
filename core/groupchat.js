@@ -328,8 +328,16 @@ class GroupChat extends Thread {
       member: here !== undefined,
       admin: here !== undefined && here.role === 'admin',
       // Вошло ли в группу хотя бы одно его устройство, в любую из её баз
-      joined: this.attached.some((part) => part.people.some((person) => person.key === identity && person.devices > 0))
+      joined: this.attached.some((part) => part.people.some((person) => person.key === identity && person.devices > 0)),
+      // Аватарка, на связи ли, в каком состоянии, строка о себе (core/profiles.js). Состояние зовётся presence:
+      // state у приглашённых уже занято ответом на приглашение
+      ...this._brief(identity)
     }
+  }
+
+  _brief(identity) {
+    const { avatar, online, state, about, seen, seenBucket } = this.messenger.profiles.about(identity)
+    return { avatar, online, presence: state, about, seen, seenBucket }
   }
 
   async info() {
@@ -364,6 +372,7 @@ class GroupChat extends Thread {
         outdated: this.outdated,
         leading: this.leading,
         heir: address(this.heir),
+        successor: this.leading ? address(this._online()[0] || null) : null,
         // Все, кого группа знает, и те, кто уже ушёл: их сообщения в ленте остались
         people: [...everyone].map((identity) => this.person(identity))
       }
@@ -524,6 +533,17 @@ class GroupChat extends Thread {
         })
         .catch(() => {})
     }
+    // Мы ведём группу и ждём, кому её передать, чтобы выйти: первый участник на связи её и примет
+    const online = this._online()
+    if (online.length > 0) m.groups.depart(this, online[0])
+  }
+
+  // Участники на связи с этим устройством, кроме нас самих и ушедших, — по порядку списка участников
+  _online() {
+    const m = this.messenger
+    const here = new Set(m.handover.met().filter((link) => link.key === this.gid && link.identity !== m.identity && this._trusts(link)).map((link) => link.identity))
+    const gone = new Set(this.now.outs.map((out) => out.identity))
+    return this.now.people.map((person) => person.key).filter((key) => here.has(key) && !gone.has(key))
   }
 
   // ------------------------------------------------------------------ действия человека

@@ -87,7 +87,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   const offerChat = call.offer === null ? null : (chats.find(({ id }) => id === call.offer!.chatId) ?? null)
   const going = active === null || calling ? undefined : call.going.find(({ chatId }) => chatId === active.id)
 
-  useMessageSound(chats, active === null ? null : active.id, covered)
+  useMessageSound(chats, active === null ? null : active.id, covered, profile !== null && profile.state === 'dnd')
 
   // Пока выбирали, кого позвать или что показать, звонок кончился или начался другой: выбирать больше не для чего
   useEffect(() => {

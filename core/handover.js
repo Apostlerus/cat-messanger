@@ -27,6 +27,8 @@
 //   { type: 'keys', bases }                        базы чата: [{ key, encryptionKey }]
 //   { type: 'got', logs }                          до какой записи каждого вашего журнала мы дошли: { журнал: число }
 //   invite, uninvite, answer, group                приглашение в группу (core/groups.js)
+// у всех (с 0.16.0, core/profiles.js):
+//   profile или me, avatar-get, avatar             профиль человека и картинка его аватарки
 // Сообщений, которых сборка не знает, она не замечает.
 const Protomux = require('protomux')
 const c = require('compact-encoding')
@@ -35,8 +37,11 @@ const IdentityKey = require('keet-identity-key')
 const b4a = require('b4a')
 const { verifyProof, proofChain, hex, unhex } = require('./base')
 
-// Список отозванных растёт на сотню-другую байтов с каждым устройством; больше этого — не от нашего приложения
-const MAX_MESSAGE = 256 * 1024
+// Пока устройство не представилось, больше этого не принимаем: список отозванных растёт на сотню-другую байтов
+// с каждым устройством, а приветствие и того меньше
+const MAX_HELLO = 256 * 1024
+// От представившегося — до 4 МБ: столько занимает аватарка в 2 МБ, записанная base64 (core/profiles.js)
+const MAX_MESSAGE = 4 * 1024 * 1024
 
 // Что подписывает сторона, представляясь. initiator — она ли открывала соединение
 const helloData = (ns, link, initiator) =>
@@ -56,6 +61,7 @@ class Link {
     this.groups = false // знает ли сборка на том конце о группах
     this.rooms = false // умеет ли она звонок из группы
     this.inbox = new Map() // что сказали о группах и что ещё не разобрано: предмет -> сообщение
+    this.profileLater = null // профиль, сказанный до того, как устройство признали (core/profiles.js)
     this.got = null // до каких записей наших журналов там дошли
     this.offer = null // в какой базе работают там: последнее, что нам сказали
     this.gone = false // нам сказали, что это устройство отозвано
@@ -79,7 +85,8 @@ class Handover {
   // keys       () => ключи баз, которые это устройство знает (hex)
   // onmeet     (link) => устройство представилось
   // onmessage  (link, message) => оно что-то сказало
-  constructor({ protocol, device, accept, keys, onmeet, onmessage }) {
+  // onleave    (link) => канал к представившемуся устройству закрылся
+  constructor({ protocol, device, accept, keys, onmeet, onmessage, onleave = () => {} }) {
     this.protocol = protocol
     const [channel, hello] = crypto.namespace(protocol, 2)
     this.ns = { channel, hello }
@@ -88,6 +95,7 @@ class Handover {
     this.keys = keys
     this.onmeet = onmeet
     this.onmessage = onmessage
+    this.onleave = onleave
     this.connections = new Map() // соединение -> ключи баз, по которым канал на нём уже ждёт
     this.links = new Set()
     this.closed = false
@@ -131,7 +139,10 @@ class Handover {
         const signed = IdentityKey.attestData(helloData(this.ns.hello, link, connection.isInitiator), keyPair, proof)
         link.say({ type: 'hello', proof: hex(signed), groups: true, rooms: true })
       },
-      onclose: () => this.links.delete(link)
+      onclose: () => {
+        this.links.delete(link)
+        if (link.device !== null && !this.closed) this.onleave(link)
+      }
     })
     if (link.channel === null) return // такой канал уже открыт
     this.links.add(link)
@@ -139,7 +150,7 @@ class Handover {
   }
 
   _receive(link, text) {
-    if (this.closed || text.length > MAX_MESSAGE) return
+    if (this.closed || text.length > (link.device === null ? MAX_HELLO : MAX_MESSAGE)) return
     let m = null
     try {
       m = JSON.parse(text)

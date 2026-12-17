@@ -79,7 +79,16 @@ export function GroupDialog({ chat, group, chats, canWrite, onClose }: Props) {
         <p data-testid="group-key-state">{chatKeyState(chat)}</p>
       </section>
 
-      {canWrite && <LeaveGroup id={chat.id} leading={group.leading} alone={members.length === 1} onLeft={onClose} />}
+      {canWrite && (
+        <LeaveGroup
+          id={chat.id}
+          leading={group.leading}
+          alone={members.length === 1}
+          leaving={group.leaving}
+          successor={personOf(group.people, group.successor)}
+          onLeft={onClose}
+        />
+      )}
     </Dialog>
   )
 }

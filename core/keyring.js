@@ -73,7 +73,8 @@ class Keyring {
       accept: (identity) => identity === messenger.identity,
       keys: () => this._keys(),
       onmeet: () => this.review(),
-      onmessage: (link, message) => this._receive(link, message)
+      onmessage: (link, message) => this._receive(link, message),
+      onleave: () => messenger.profiles.soon()
     })
   }
 
@@ -384,6 +385,7 @@ class Keyring {
       }
       link.say({ type: 'keys', ...this._offer() })
       m.groups.share(link)
+      m.profiles.soon()
       // Сравниваем снова, только если с прошлого раза что-то изменилось: их база, наша или список отозванных
       const pair = link.offer === null ? '' : [link.offer.key, this.record.key, this.next === null ? '' : this.next.record.key, gone.size].join('|')
       if (pair === link.judged) continue
@@ -405,7 +407,22 @@ class Keyring {
     return { key: this.record.key, encryptionKey: this.record.encryptionKey, gone }
   }
 
+  // Верим ли своему устройству на том конце: оно не отозвано и подключено тем, кому мы верим
+  trustsLink(link) {
+    const m = this.messenger
+    if (this.record === null || m.snapshot === null || m.revoked !== null || link.device === null || link.gone) return false
+    const { gone, known } = this.trusted()
+    return !account.barred(link.chain, gone) && account.trusts(link.chain, gone, known)
+  }
+
   _receive(link, message) {
+    // Профиль и аватарка (core/profiles.js): слушаем только устройство, которому верим
+    if (message.type === 'me' || message.type === 'avatar-get' || message.type === 'avatar') {
+      if (this.trustsLink(link)) this.messenger.profiles.heard(link, message, true)
+      // Как и у собеседников: профиль, пришедший до того, как устройство признано, разберём позже
+      else if (message.type === 'me') link.profileLater = message
+      return
+    }
     if (message.type === 'gone') {
       link.gone = true
     } else if (message.type === 'group') {

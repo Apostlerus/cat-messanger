@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { CallDevicesSettings } from '@/features/call'
 import { WallpaperChooser } from '@/features/choose-wallpaper'
+import { AboutForm, AvatarPicker, PresenceChooser, SeenSwitch } from '@/features/edit-profile'
 import { PasscodePanel } from '@/features/manage-passcode'
 import { RenameSelfForm } from '@/features/rename-self'
 import { ThemeChooser } from '@/features/switch-theme'
@@ -43,7 +44,7 @@ interface Props {
 }
 
 const SECTIONS: { id: SettingsSection; title: string; icon: ReactNode }[] = [
-  { id: 'profile', title: 'Моё имя', icon: <PersonIcon size={20} /> },
+  { id: 'profile', title: 'Профиль', icon: <PersonIcon size={20} /> },
   { id: 'devices', title: 'Мои устройства', icon: <DevicesIcon size={20} /> },
   { id: 'passcode', title: 'Код-пароль', icon: <LockIcon size={20} /> },
   { id: 'look', title: 'Оформление', icon: <PaletteIcon size={20} /> },
@@ -52,7 +53,7 @@ const SECTIONS: { id: SettingsSection; title: string; icon: ReactNode }[] = [
 ]
 
 // Настройки: всё о себе и об этом устройстве, по разделам слева.
-// Что выбрано здесь (тема, фон, звуки, камера), запоминается на этом устройстве; имя и устройства — общие для личности
+// Что выбрано здесь (тема, фон, звуки, камера), запоминается на этом устройстве; профиль и устройства — общие для личности
 export function SettingsDialog({ section: first, profile, devices, attention, lock, onLock, theme, onTheme, onClose }: Props) {
   const [section, setSection] = useState<SettingsSection>(first)
 
@@ -74,7 +75,20 @@ export function SettingsDialog({ section: first, profile, devices, attention, lo
         ))}
       >
         <div data-testid="settings" data-section={section}>
-          {section === 'profile' && <RenameSelfForm name={profile === null ? '' : profile.name} />}
+          {section === 'profile' &&
+            (profile === null ? (
+              <Text tone="muted">Загружаем…</Text>
+            ) : (
+              <>
+                <AvatarPicker profile={profile} />
+                <RenameSelfForm name={profile.name} />
+                <AboutForm about={profile.about} />
+                <SectionHeading>Состояние</SectionHeading>
+                <PresenceChooser state={profile.state} />
+                <SectionHeading>Время в сети</SectionHeading>
+                <SeenSwitch showSeen={profile.showSeen} />
+              </>
+            ))}
           {section === 'devices' && <DevicesSection list={devices} />}
           {section === 'passcode' && (lock === null ? <Text tone="muted">Загружаем…</Text> : <PasscodePanel settings={lock} onSettings={onLock} />)}
           {section === 'look' && (

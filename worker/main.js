@@ -90,6 +90,7 @@ const api = {
     })
     messenger.on('chats', batched('chats'))
     messenger.on('devices', batched('devices'))
+    messenger.on('profile', batched('profile'))
     messenger.on('feed', (data) => emit('feed', data))
     messenger.on('peers', (data) => emit('peers', data))
     // Звонок: его ход и сообщения окна собеседника. Порядок важен, поэтому без пачек
@@ -120,6 +121,17 @@ const api = {
   profile: () => core().profile(),
   // Как человек называет себя перед собеседниками
   'profile.rename': ({ name }) => core().setName(name),
+  // О себе, состояние и показывать ли собеседникам время (core/profiles.js). Чего нет, то не меняется
+  'profile.update': ({ about, state, showSeen }) => core().profiles.setMine({ about, state, showSeen }),
+  // Аватарка: картинка строкой base64, как у картинок в чате. crop — квадрат, который показывать (у анимации)
+  'profile.avatar': ({ data, mime, width, height, crop = null }) =>
+    core().profiles.setAvatar({ bytes: b4a.from(String(data || ''), 'base64'), mime, width, height, crop }),
+  'profile.avatarClear': () => core().profiles.clearAvatar(),
+  // Картинка аватарки по её отпечатку; null — её у нас нет
+  async 'avatar.read'({ hash }) {
+    const avatar = await core().profiles.avatar(hash)
+    return avatar === null ? null : { mime: avatar.mime, data: b4a.toString(avatar.bytes, 'base64') }
+  },
   // Подпись собеседника: её видят только свои устройства
   'contacts.rename': ({ address, name }) => core().renameContact(address, name),
   peers: () => core().peers(),
@@ -138,7 +150,8 @@ const api = {
   // scope: me — у себя, others — у остальных, all — у всех
   'msg.remove': ({ id, pos, scope }) => core().remove(id, pos, scope),
   // cat — кот из шести; null снимает свою реакцию
-  'msg.react': ({ id, pos, cat = null }) => core().react(id, pos, cat),
+  // on — поставить кота или снять; cat null — снять все свои
+  'msg.react': ({ id, pos, cat = null, on = true }) => core().react(id, pos, cat, on),
   // Место в ленте сообщения с этим именем: туда окно прокручивает, когда нажали на цитату в ответе
   'feed.locate': ({ id, msg }) => core().locate(id, msg),
   // Поиск по переписке всех чатов
@@ -158,7 +171,8 @@ const api = {
   'groups.remove': ({ id, address }) => core().groups.remove(id, address),
   'groups.hand': ({ id, address }) => core().groups.hand(id, address),
   'groups.rename': ({ id, title }) => core().groups.rename(id, title),
-  'groups.leave': ({ id }) => core().groups.leave(id),
+  'groups.leave': ({ id, heir = null }) => core().groups.leave(id, heir),
+  'groups.stay': ({ id }) => core().groups.stay(id),
   'groups.reach': () => core().groups.candidates(),
   // Звонок (core/calls.js)
   'call.state': () => core().calls.state(),

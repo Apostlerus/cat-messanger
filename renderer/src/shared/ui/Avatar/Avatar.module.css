@@ -1,4 +1,5 @@
 .root {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
@@ -14,4 +15,51 @@
   box-shadow:
     0 0 0 2px var(--color-bg),
     0 0 0 4px var(--color-accent);
+}
+
+/* Фотография: обрезана кругом, буквы под ней не видны */
+.photo {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--radius-round);
+  background: var(--color-field);
+}
+
+.image {
+  position: absolute;
+  max-width: none;
+}
+
+/* Состояние: точка внизу справа, отделена от кружка цветом фона */
+.dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  border-radius: var(--radius-round);
+  box-shadow: 0 0 0 2px var(--color-bg);
+}
+
+.online {
+  background: var(--color-presence-online);
+}
+
+.away {
+  background: var(--color-presence-away);
+}
+
+.busy {
+  background: var(--color-presence-busy);
+}
+
+/* Точка без кружка: стоит в строке как значок */
+.alone {
+  position: static;
+  display: inline-block;
+  box-shadow: none;
+}
+
+/* «Не беспокоить»: красная точка с белой чертой */
+.dnd {
+  background: linear-gradient(var(--color-on-dark), var(--color-on-dark)) center / 56% 22% no-repeat, var(--color-presence-dnd);
 }

@@ -56,12 +56,17 @@ function newer(a, b) {
 const decision = ({ state, stamp, at }) => ({ state, stamp, at })
 const isDecision = (d) => d !== null && typeof d === 'object' && STAGES.includes(d.state) && (d.stamp === null || isStamp(d.stamp)) && isTime(d.at)
 
+// Решение выйти, когда появится кому передать группу: { on, ts }. С 0.16.0
+const isLeave = (leave) => leave !== null && typeof leave === 'object' && typeof leave.on === 'boolean' && isTime(leave.ts)
+const isLeaving = (record) => isLeave(record.leave) && record.leave.on && record.state !== 'left'
+
 class Groups {
   constructor(messenger) {
     this.messenger = messenger
     this.records = new Map() // имя группы (ключ её первой базы) -> запись
     this.queue = Promise.resolve()
     this.reached = '' // кто из приглашённых на связи: по этой строке видно, что пора перечитать список
+    this.departing = new Set() // группы, которые мы как раз передаём, чтобы выйти
   }
 
   get(gid) {
@@ -163,6 +168,10 @@ class Groups {
       outdated: false,
       leading: false,
       heir: null,
+      // Мы ведём группу и вышли бы, но на связи никого не было: примет первый, кто появится
+      leaving: isLeaving(record),
+      // Кому перейдёт группа, если выйти сейчас: участник на связи. null — никого
+      successor: null,
       people: [],
       // Кто зовёт и когда позвал. У своей группы такого человека нет
       by: record.by === null ? null : person(record.by),
@@ -342,16 +351,59 @@ class Groups {
     await this._leading(id).chat.rename(clean)
   }
 
-  async leave(id) {
-    const alone = ({ chat }) => chat.leading && chat.now.people.length === 1
+  // Выйти из группы. Тот, кто её ведёт, сначала передаёт её: heir — адрес участника, которому. null — тому,
+  // кто первым появится на связи: до тех пор мы остаёмся в группе, а уходим, как только он появится (depart)
+  async leave(id, heir = null) {
+    const { chat } = this._leading(id)
+    const alone = chat.leading && chat.now.people.length === 1
+    if (chat.leading && !alone) {
+      if (heir === null) {
+        await this._locked(() => {
+          const { record } = this._leading(id)
+          return this._change(record, { leave: { on: true, ts: this._leaveTs(record) } })
+        })
+        chat.review()
+        return
+      }
+      // Участнику можно передать группу и без чата на двоих с ним; есть ли он в группе, проверит hand
+      await chat.hand(hex(decodeAddress(heir)))
+    }
     // Админ без участников просто уходит: передавать группу некому
-    if (!alone(this._leading(id))) await this._leading(id).chat.leave()
+    if (!alone) await chat.leave()
     await this._locked(() => {
       const { record } = this._leading(id)
-      return this._change(record, { ...this._decide(record, 'left'), invites: this._callOff(record.invites) })
+      return this._change(record, { ...this._decide(record, 'left'), invites: this._callOff(record.invites), leave: { on: false, ts: this._leaveTs(record) } })
     })
-    const { chat } = this._leading(id)
     await chat.refresh()
+  }
+
+  // Передумали выходить, пока ждали, кому передать группу
+  async stay(id) {
+    await this._locked(() => {
+      const { record } = this._leading(id)
+      if (!isLeaving(record)) return
+      return this._change(record, { leave: { on: false, ts: this._leaveTs(record) } })
+    })
+  }
+
+  // Время решения о выходе: позже прежнего, даже если часы этого устройства отстают
+  _leaveTs(record) {
+    const before = isLeave(record.leave) ? record.leave.ts : 0
+    return Math.max(this.messenger.now(), before + 1)
+  }
+
+  // Группа видит участника на связи (core/groupchat.js, review). Если мы ждали, кому её передать, чтобы выйти, —
+  // передаём ему
+  depart(chat, identity) {
+    const m = this.messenger
+    const record = this.get(chat.gid)
+    if (record === null || !isLeaving(record) || !chat.leading || this.departing.has(chat.gid) || m.closed) return
+    this.departing.add(chat.gid)
+    this.leave(record.id, encodeAddress(unhex(identity)))
+      .catch((err) => {
+        if (!m.closed) m.emit('warning', 'группы: ' + err.message)
+      })
+      .finally(() => this.departing.delete(chat.gid))
   }
 
   // ------------------------------------------------------------------ что говорят группы
@@ -546,6 +598,8 @@ class Groups {
       for (const [identity, invite] of invites) {
         if (next.invites[identity] === undefined || newer(invite, next.invites[identity])) next.invites[identity] = decision(invite)
       }
+      // Выход, ждущий, кому передать группу: верно более позднее решение (сборки до 0.16.0 его не присылают)
+      if (isLeave(theirs.leave) && (!isLeave(record.leave) || theirs.leave.ts > record.leave.ts)) next.leave = { on: theirs.leave.on, ts: theirs.leave.ts }
       if (JSON.stringify(next) !== JSON.stringify(record)) await this._change(next, {})
       record = next
     }

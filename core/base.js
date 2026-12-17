@@ -522,6 +522,8 @@ module.exports = {
   isKey,
   isName,
   cleanName,
+  NAME_FORBIDDEN,
+  NAME_EDGE,
   nameNewer,
   putName,
   MAX_NAME

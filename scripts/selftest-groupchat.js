@@ -320,6 +320,17 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   report.check('Анна вышла: прежняя переписка у неё осталась', inState('left')(gone) && said('Без Бориса')(await feed(a)), JSON.stringify(gone))
   report.check('остальные это видят', (await waitFeed(d, happened('Анна выходит из группы'))) !== null)
 
+  // С 0.16.0 тот, кто ведёт группу, выходит и сам: окно называет, к кому группа перейдёт. Здесь только вопрос —
+  // сам выход и ожидание, пока кто-нибудь появится в сети, проверены в ядре (test/groupchat.js)
+  await c.clickSel(GROUP)
+  await c.click('chat-head')
+  await c.waitFor(`!!${q('group-leave')} && !${q('group-leave-hint')}`, 'кнопка выхода у ведущей', 10000).catch(() => false)
+  const leadCanLeave = await c.eval(`!!${q('group-leave')}`)
+  if (leadCanLeave) await c.click('group-leave')
+  const question = leadCanLeave ? await c.text('group-leave-question') : ''
+  report.check('ведущая видит кнопку выхода, и окно называет, кому перейдёт группа: Глебу, он в сети', leadCanLeave && /Вести её дальше будет Глеб/.test(question), question)
+  await closeDialog(c)
+
   // ---------------------------------------------------------------
   report.step('29. После перезапуска и в теме «Буся»')
   await stop(d)

@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { ChatAvatar, chatTitle, renameContact, type ChatInfo } from '@/entities/chat'
+import { ChatAvatar, chatTitle, presenceText, renameContact, type ChatInfo } from '@/entities/chat'
 import { CopyButton } from '@/shared/clipboard'
 import { useAction } from '@/shared/lib'
 import { Button, Code, Dialog, DialogActions, ErrorText, Field, Input, Label, Text } from '@/shared/ui'
@@ -14,7 +14,8 @@ interface Props {
   children?: ReactNode
 }
 
-// Сведения о собеседнике: адрес, как он называет себя, и подпись, которую ему даёт владелец устройства
+// Профиль собеседника: аватарка, как он называет себя, строка о себе, на связи ли, адрес — и подпись,
+// которую ему даёт владелец устройства
 export function ContactDialog({ chat, canEdit, onClose, children }: Props) {
   const [value, setValue] = useState(chat.contactName)
   const { busy, error, run } = useAction()
@@ -28,7 +29,7 @@ export function ContactDialog({ chat, canEdit, onClose, children }: Props) {
   return (
     <Dialog title="Собеседник" onClose={onClose}>
       <div className={s.card}>
-        <ChatAvatar chat={chat} size={64} />
+        <ChatAvatar chat={chat} size={88} />
         <div className={s.cardText}>
           <Text as="div" weight="bold" className={s.title} data-testid="contact-title">
             {chatTitle(chat)}
@@ -36,8 +37,22 @@ export function ContactDialog({ chat, canEdit, onClose, children }: Props) {
           <Text as="div" tone="muted" data-testid="contact-own-name" data-name={chat.peerName}>
             {chat.peerName === '' ? 'Сам себя пока никак не назвал' : 'Называет себя: «' + chat.peerName + '»'}
           </Text>
+          {chat.peerProfile !== null && (
+            <Text as="div" tone="muted" data-testid="contact-presence" data-online={chat.peerProfile.online ? 'yes' : 'no'}>
+              {presenceText(chat.peerProfile)}
+            </Text>
+          )}
         </div>
       </div>
+
+      {chat.peerProfile !== null && chat.peerProfile.about !== '' && (
+        <>
+          <Label>О себе</Label>
+          <Text as="p" className={s.about} data-testid="contact-about">
+            {chat.peerProfile.about}
+          </Text>
+        </>
+      )}
 
       <Label>Адрес</Label>
       <Code data-testid="contact-address">{address}</Code>

@@ -1,7 +1,7 @@
 import { type RefObject } from 'react'
-import { eventText, personName, personOf, type GroupPerson } from '@/entities/chat'
+import { eventText, personName, personOf, type GroupPerson, type Person } from '@/entities/chat'
 import { layoutFeed, MessageBubble, type FeedEntry } from '@/entities/message'
-import { Button, IconButton, Pill, SmileIcon } from '@/shared/ui'
+import { Button, cx, IconButton, Pill, SmileIcon } from '@/shared/ui'
 import s from './Feed.module.css'
 
 interface Props {
@@ -37,62 +37,68 @@ export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, sc
   // Своё сообщение и чат на двоих подписи не требуют: там и так видно, чьё оно
   const authorOf = (entry: FeedEntry) => {
     if (entry.author === null || entry.mine) return null
-    const person = personOf(people, entry.author) ?? { address: entry.author, name: '', contactName: '' }
-    return { address: entry.author, name: personName(person), short: person.contactName || person.name }
+    const person: Person = personOf(people, entry.author) ?? { address: entry.author, name: '', contactName: '' }
+    return { address: entry.author, name: personName(person), short: person.contactName || person.name, avatar: person.avatar ?? null }
   }
   return (
     <div className={s.root} ref={scroller} onScroll={onScroll} data-testid="feed">
-      {hasEarlier && (
-        <Button variant="soft" className={s.earlier} onClick={onEarlier}>
-          Показать более ранние
-        </Button>
-      )}
-      {entries.length === 0 && (
-        <div className={s.empty}>
-          <Pill>{empty}</Pill>
-        </div>
-      )}
-      {layoutFeed(entries).map(({ entry, day, head, tail }) => (
-        <div key={entry.pos} className={tail ? s.last : s.row}>
-          {day !== null && (
-            <div className={s.day}>
-              <Pill>{day}</Pill>
+      {/* Короткая переписка стоит внизу, у поля ввода, как в других мессенджерах; длинная прокручивается.
+          Пустой чат — с надписью посередине */}
+      <div className={cx(s.stack, entries.length === 0 && s.centered)}>
+        <div>
+          {hasEarlier && (
+            <Button variant="soft" className={s.earlier} onClick={onEarlier}>
+              Показать более ранние
+            </Button>
+          )}
+          {entries.length === 0 && (
+            <div className={s.empty}>
+              <Pill>{empty}</Pill>
             </div>
           )}
-          {entry.event !== null ? (
-            <div className={s.event} data-testid="group-event" data-kind={entry.event.kind}>
-              <Pill weight="normal">{eventText(entry.event, entry.author, people)}</Pill>
+          {layoutFeed(entries).map(({ entry, day, head, tail }) => (
+            <div key={entry.pos} className={tail ? s.last : s.row}>
+              {day !== null && (
+                <div className={s.day}>
+                  <Pill>{day}</Pill>
+                </div>
+              )}
+              {entry.event !== null ? (
+                <div className={s.event} data-testid="group-event" data-kind={entry.event.kind}>
+                  <Pill weight="normal">{eventText(entry.event, entry.author, people)}</Pill>
+                </div>
+              ) : (
+                <MessageBubble
+                  entry={entry}
+                  chatId={chatId}
+                  head={head}
+                  tail={tail}
+                  author={authorOf(entry)}
+                  onOpenPicture={onOpenPicture}
+                  nameOf={nameOf}
+                  onQuote={() => onQuote(entry)}
+                  onReact={(cat, mine) => onReact(entry, cat, mine)}
+                  onMenu={(x, y) => onMenu(entry, x, y)}
+                  flash={flash === entry.pos}
+                  action={
+                    <IconButton
+                      size="s"
+                      label="Реакция, ответ и другое"
+                      data-testid="message-action"
+                      onClick={(evt) => {
+                        const box = evt.currentTarget.getBoundingClientRect()
+                        onMenu(entry, box.left, box.bottom)
+                      }}
+                    >
+                      <SmileIcon size={18} />
+                    </IconButton>
+                  }
+                />
+              )}
             </div>
-          ) : (
-            <MessageBubble
-              entry={entry}
-              chatId={chatId}
-              head={head}
-              tail={tail}
-              author={authorOf(entry)}
-              onOpenPicture={onOpenPicture}
-              nameOf={nameOf}
-              onQuote={() => onQuote(entry)}
-              onReact={(cat, mine) => onReact(entry, cat, mine)}
-              onMenu={(x, y) => onMenu(entry, x, y)}
-              flash={flash === entry.pos}
-              action={
-                <IconButton
-                  size="s"
-                  label="Реакция, ответ и другое"
-                  data-testid="message-action"
-                  onClick={(evt) => {
-                    const box = evt.currentTarget.getBoundingClientRect()
-                    onMenu(entry, box.left, box.bottom)
-                  }}
-                >
-                  <SmileIcon size={18} />
-                </IconButton>
-              }
-            />
-          )}
+          ))}
         </div>
-      ))}
+      </div>
     </div>
   )
 }

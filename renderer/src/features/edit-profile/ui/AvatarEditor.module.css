@@ -1,0 +1,38 @@
+.root {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-s);
+}
+
+/* Окошко: картинка под ним, кружок сверху, всё за кружком притемнено */
+.stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-l);
+  background: var(--color-stage);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.stage:active {
+  cursor: grabbing;
+}
+
+.image {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
+
+.ring {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-round);
+  box-shadow: 0 0 0 999px var(--color-scrim);
+  pointer-events: none;
+}
+
+.zoom {
+  width: 240px;
+}

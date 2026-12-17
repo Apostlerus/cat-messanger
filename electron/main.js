@@ -164,6 +164,10 @@ const SHUTDOWN_TIMEOUT = 8000
 const WINDOW_METHODS = new Set([
   'profile',
   'profile.rename',
+  'profile.update',
+  'profile.avatar',
+  'profile.avatarClear',
+  'avatar.read',
   'contacts.rename',
   'peers',
   'chats.list',
@@ -179,6 +183,7 @@ const WINDOW_METHODS = new Set([
   'groups.hand',
   'groups.rename',
   'groups.leave',
+  'groups.stay',
   'groups.reach',
   'feed.read',
   'feed.seen',

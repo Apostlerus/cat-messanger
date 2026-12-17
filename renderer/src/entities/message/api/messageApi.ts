@@ -22,7 +22,8 @@ export const editMessage = (id: string, pos: number, text: string) => request<nu
 export const removeMessage = (id: string, pos: number, scope: RemoveScope) => request<null>('msg.remove', { id, pos, scope })
 
 // Реакция на сообщение на месте pos; cat = null снимает свою
-export const reactTo = (id: string, pos: number, cat: string | null) => request<null>('msg.react', { id, pos, cat })
+// Поставить кота (on) или снять его. Свои остальные реакции остаются: у человека их может быть несколько
+export const reactTo = (id: string, pos: number, cat: string, on: boolean) => request<null>('msg.react', { id, pos, cat, on })
 
 // Место в ленте сообщения с этим именем; null — его нет или оно убрано
 export const locateMessage = (id: string, msg: string) => request<number | null>('feed.locate', { id, msg })

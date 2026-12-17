@@ -361,6 +361,8 @@ class Chat extends Thread {
       // Пустая строка — такого имени нет. Подпись главнее: её выбрал сам человек
       peerName: this.peerName,
       contactName: this.messenger._contactName(this.peer),
+      // Что собеседник сказал о себе и на связи ли он (core/profiles.js); null, пока он неизвестен
+      peerProfile: this.peer === null ? null : this.messenger.profiles.about(this.peer),
       peerJoined: this.peerJoined,
       state: this.state,
       // Под какими id этот чат был виден раньше: два чата оказались одним (unite в core/messenger.js)

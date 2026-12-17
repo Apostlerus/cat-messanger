@@ -94,6 +94,39 @@ const MOUTH = {
 const NOSE = 'M236 256Q256 248 276 256Q274 272 256 278Q238 272 236 256Z'
 const nose = (fill) => `<path d="${NOSE}" fill="${fill}" stroke="${LINE}" stroke-width="6" stroke-linejoin="round"/>`
 
+// Точка и направление кубической кривой d (M x y C …, один отрезок) в доле пути t
+function cubic(d, t) {
+  const [x0, y0, x1, y1, x2, y2, x3, y3] = d.match(/-?[\d.]+/g).map(Number)
+  const u = 1 - t
+  return {
+    x: u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
+    y: u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3,
+    dx: 3 * u * u * (x1 - x0) + 6 * u * t * (x2 - x1) + 3 * t * t * (x3 - x2),
+    dy: 3 * u * u * (y1 - y0) + 6 * u * t * (y2 - y1) + 3 * t * t * (y3 - y2)
+  }
+}
+const xy = (x, y) => Math.round(x) + ' ' + Math.round(y)
+// Кольца на хвосте: отрезки длиной 2h поперёк кривой d в долях пути t
+const across = (d, ts, h) =>
+  ts.map((t) => {
+    const { x, y, dx, dy } = cubic(d, t)
+    const k = h / Math.hypot(dx, dy)
+    return `M${xy(x - dy * k, y + dx * k)}L${xy(x + dy * k, y - dx * k)}`
+  })
+// Хвост, который к кончику тоньше: контур вокруг кривой d, толщина от w0 у основания до w1 у кончика, концы круглые
+function taper(d, w0, w1) {
+  const n = 16
+  const a = []
+  const b = []
+  for (let i = 0; i <= n; i++) {
+    const { x, y, dx, dy } = cubic(d, i / n)
+    const k = (w0 + ((w1 - w0) * i) / n) / 2 / Math.hypot(dx, dy)
+    a.push(xy(x - dy * k, y + dx * k))
+    b.unshift(xy(x + dy * k, y - dx * k))
+  }
+  return `M${a.join('L')}A${w1 / 2} ${w1 / 2} 0 0 0 ${b.join('L')}A${w0 / 2} ${w0 / 2} 0 0 0 ${a[0]}Z`
+}
+
 // ------------------------------------------------------------------ манул
 
 const MANUL_EAR = shape('M86 214C58 196 48 160 64 132C92 120 130 130 148 152Z', EAR) + `<path d="M92 190C76 178 72 162 78 150C94 146 112 152 122 162Z" fill="${LIGHT}"/>`
@@ -101,6 +134,8 @@ const MANUL_EAR = shape('M86 214C58 196 48 160 64 132C92 120 130 130 148 152Z', 
 const FACE =
   'M256 104C330 104 388 128 408 176C424 190 436 206 440 222L458 240L444 254L460 280L440 290L448 318L422 320C398 356 330 372 256 372C182 372 114 356 90 320L64 318L72 290L52 280L68 254L54 240L72 222C76 206 88 190 104 176C124 128 182 104 256 104Z'
 const SPOTS = [[212, 130], [256, 124], [300, 130], [190, 152], [234, 148], [278, 148], [322, 152]]
+// Хвост выходит из-за правого бедра и поднимается вдоль бока: земли он не касается, поэтому лапой не кажется
+const MANUL_TAIL = 'M360 420C430 426 464 388 456 334'
 const MANUL_THUMB = 'M-34-6C-34-18-26-22-16-24C-10-40-8-58 4-62C20-66 26-48 20-26H34C48-26 52-12 44-4C50 4 46 16 38 18C40 28 34 36 22 36H-8C-26 36-34 24-34 10Z'
 
 const MANUL = {
@@ -123,9 +158,12 @@ const MANUL = {
   chest:
     `<path d="M256 360C298 360 316 392 316 422C316 452 290 468 256 468C222 468 196 452 196 422C196 392 214 360 256 360Z" fill="${LIGHT}"/>` +
     both(line('M150 396Q166 400 176 410', 11, DARK) + line('M140 428Q156 430 166 438', 11, DARK)),
-  tail: 'M372 440C436 446 462 408 452 366',
+  // Левое бедро (cx, cy, rx, ry) и левая задняя ступня (cx, cy, rx, ry, поворот); правые — отражение
+  haunch: [160, 424, 54, 50],
+  hindFoot: [116, 456, 34, 20, -50],
+  tail: MANUL_TAIL,
   tailWidth: 46,
-  tailRings: ['M404 420L410 460', 'M428 404L456 428', 'M432 380L474 384']
+  tailRings: across(MANUL_TAIL, [0.5, 0.7, 0.88], 20)
 }
 
 // ------------------------------------------------------------------ Буся
@@ -152,8 +190,13 @@ const BUSYA = {
   nose: nose(B_NOSE),
   body: 'M160 318C110 366 98 420 108 452Q114 476 146 476H366Q398 476 404 452C414 420 402 366 352 318Z',
   chest: `<path d="M256 352C300 352 324 388 324 422C324 456 294 472 256 472C218 472 188 456 188 422C188 388 212 352 256 352Z" fill="${B_LIGHT}"/>`,
-  tail: 'M386 446C440 452 466 422 458 384',
+  haunch: [156, 424, 56, 54],
+  hindFoot: [108, 456, 38, 21, -50],
+  // Хвост, как у манула, — из-за бедра вверх вдоль бока. Однотонный толстый хвост без колец на маленьком стикере
+  // легко принять за лапу, поэтому он к кончику тоньше (tailTip) и кончик отогнут наружу
+  tail: 'M368 424C462 432 478 356 486 318',
   tailWidth: 58,
+  tailTip: 32,
   tailRings: []
 }
 
@@ -219,18 +262,31 @@ function kit(C) {
   // Лапа ладонью к нам, с подушечками
   const palm = (x, y, angle = 0) =>
     move(x, y, `<circle r="39" fill="${C.light}" ${outline}/>` + oval(0, 12, 16, 12, C.pad) + oval(-19, -8, 7.5, 7.5, C.toe) + oval(0, -18, 7.5, 7.5, C.toe) + oval(19, -8, 7.5, 7.5, C.toe), `rotate(${angle})`)
-  const tail = (d, rings) => limb(d, C.tailWidth) + rings.map((ring) => line(ring, 13, C.dark)).join('')
+  // Хвост вдоль кривой d: ровный, с кольцами, или к кончику тоньше, если у кошки задан tailTip
+  const tail = (d, rings) => (C.tailTip ? shape(taper(d, C.tailWidth, C.tailTip), C.fur) : limb(d, C.tailWidth) + rings.map((ring) => line(ring, 13, C.dark)).join(''))
   const tailRight = tail(C.tail, C.tailRings)
   const tailLeft = mirror(tailRight)
-  const body = shape(C.body, C.fur) + C.chest
-  const feet = paw(206, 466) + paw(306, 466)
+  // Задние лапы. Без них нижний угол тела и хвост на земле читались как ещё две лапы, и казалось, что передних
+  // четыре. Теперь по бокам внизу — круглые бёдра в обводке, а из-под бедра выглядывает ступня цвета шерсти:
+  // овал носком вниз и наружу, с пальцами на конце. Она чуть выше передних лап — стоит дальше от нас. Светлые
+  // круглые лапы внизу — только передние, посередине: их не спутать с задними
+  const [hx, hy, hrx, hry] = C.haunch
+  const [fx, fy, frx, fry, fa] = C.hindFoot
+  const hindFoot = move(fx, fy, oval(0, 0, frx, fry, C.fur, outline) + line(`M${14 - frx} 1V${fry - 7}`, 6) + line(`M${27 - frx} 3V${fry - 5}`, 6), `rotate(${fa})`)
+  const hind = both(hindFoot + oval(hx, hy, hrx, hry, C.fur, outline))
+  // Тело с задними лапами
+  const body = shape(C.body, C.fur) + hind + C.chest
+  // Передние лапы на земле. Если одна поднята — машет, держит, думает, — на земле остаётся только другая,
+  // footLeft; подняты обе — внизу только задние
+  const footLeft = paw(206, 466)
+  const feet = footLeft + paw(306, 466)
   // Сидит: хвост, тело и лапы на земле. Голову и всё остальное кладут сверху
   const sitting = tailRight + body + feet
   const thumb = move(432, 330, shape(MANUL_THUMB, C.light) + line('M20-4H40', 6) + line('M18 17H36', 6), 'scale(1.12)')
-  return { EYE, head, limb, paw, palm, tail, tailRight, tailLeft, body, feet, sitting, thumb }
+  return { EYE, head, limb, paw, palm, tail, tailRight, tailLeft, body, feet, footLeft, sitting, thumb }
 }
 
-const { head, limb, paw, palm, tail, tailRight, tailLeft, body, feet, sitting, thumb } = kit(MANUL)
+const { head, limb, paw, palm, tail, tailRight, tailLeft, body, feet, footLeft, sitting, thumb } = kit(MANUL)
 const busya = kit(BUSYA)
 
 // ------------------------------------------------------------------ вещи
@@ -271,7 +327,7 @@ const sparkle = (x, y, size, color = '#ffd54a') => move(x, y, `<path d="M0-30Q4-
 
 const up = (inner, dy = -8) => move(0, dy, inner)
 const STICKERS = {
-  hello: move(-20, -8, tailLeft + body + feet + head('happy', 'open', { blush: true }) + limb('M352 408C402 404 440 372 456 322') + palm(462, 296, 14) + line('M506 238Q520 260 516 288', 7)),
+  hello: move(-20, -8, tailLeft + body + footLeft + head('happy', 'open', { blush: true }) + limb('M336 392C396 396 440 372 456 322') + palm(462, 296, 14) + line('M506 238Q520 260 516 288', 7)),
   love: up(sitting + head('heart', 'w', { blush: true }) + heart(60, 92, 0.9, 8) + heart(452, 74, 1.2, 7)),
   laugh: up(sitting + head('squeezed', 'laugh', { blush: true }) + drop(112, 206, 0.95, 40) + drop(400, 206, 0.95, -40)),
   cry: up(puddle + body + feet + head('sad', 'wail') + streams, -4),
@@ -283,15 +339,15 @@ const STICKERS = {
     zed(384, 146, 34, 13) + zed(430, 66, 50, 17),
   box: move(0, -22, head('grumpy', 'flat')) + box + paw(160, 338, 34) + paw(352, 338, 34),
   angry: up(sitting + head('grumpy', 'flat') + move(16, -30, anger)),
-  like: move(-16, -8, tailLeft + body + feet + head('wink', 'w', { blush: true }) + limb('M346 412C378 410 400 396 414 376') + thumb),
-  hug: up(tailRight + body + feet + head('happy', 'w', { blush: true }) + limb('M162 404C108 402 72 376 56 336') + limb('M350 404C404 402 440 376 456 336') + palm(52, 316, -24) + palm(460, 316, 24)),
-  think: move(-10, -8, sitting + head('up', 'side') + limb('M330 440C344 412 332 384 308 366') + paw(296, 356, 34) + line('M436 52C436 18 490 18 490 54C490 80 464 78 464 100', 15, BLUE) + oval(464, 128, 10, 10, BLUE)),
-  hooray: move(0, 4, sitting + limb('M152 400C100 384 62 340 50 286') + limb('M360 400C412 384 450 340 462 286') + head('happy', 'laugh', { blush: true }) + palm(48, 262, -16) + palm(464, 262, 16) + partyHat) + confetti,
+  like: move(-16, -8, tailLeft + body + footLeft + head('wink', 'w', { blush: true }) + limb('M332 396C370 404 400 396 414 376') + thumb),
+  hug: up(tailRight + body + head('happy', 'w', { blush: true }) + limb('M184 378C120 382 74 368 56 336') + limb('M328 378C392 382 438 368 456 336') + palm(52, 316, -24) + palm(460, 316, 24)),
+  think: move(-10, -8, tailRight + body + footLeft + head('up', 'side') + limb('M336 404C344 390 330 376 308 366') + paw(296, 356, 34) + line('M436 52C436 18 490 18 490 54C490 80 464 78 464 100', 15, BLUE) + oval(464, 128, 10, 10, BLUE)),
+  hooray: move(0, 4, tailRight + body + limb('M170 388C106 380 62 340 50 286') + limb('M342 388C406 380 450 340 462 286') + head('happy', 'laugh', { blush: true }) + palm(48, 262, -16) + palm(464, 262, 16) + partyHat) + confetti,
   fish: up(tailRight + body + head('round', 'w', { blush: true }) + fish + paw(212, 462, 34) + paw(318, 452, 34)),
   work: up(head('down', 'side') + laptop + paw(116, 470, 34) + paw(396, 470, 34), -4),
-  call: move(-24, -8, tailLeft + body + feet + head('wide', 'open') + limb('M350 412C404 408 440 366 448 318') + phone + paw(446, 300, 32) + line('M494 168Q516 186 516 214', 8, BLUE) + line('M502 132Q540 160 540 208', 8, BLUE)),
-  shock: up(tailRight + body + feet + head('wide', 'o') + both(limb('M160 420C126 400 112 372 116 346', 46) + paw(118, 322, 35)) + line('M150 84L136 56', 8) + line('M256 78V44', 8) + line('M362 84L376 56', 8)),
-  bye: move(10, -8, tailRight + body + feet + head('wink', 'w', { blush: true }) + limb('M352 408C402 404 440 372 452 322') + palm(456, 296, 14) + suitcase + paw(122, 384, 30))
+  call: move(-24, -8, tailLeft + body + footLeft + head('wide', 'open') + limb('M336 396C398 404 440 366 448 318') + phone + paw(446, 300, 32) + line('M494 168Q516 186 516 214', 8, BLUE) + line('M502 132Q540 160 540 208', 8, BLUE)),
+  shock: up(tailRight + body + head('wide', 'o') + both(limb('M172 404C134 396 112 372 116 346', 46) + paw(118, 322, 35)) + line('M150 84L136 56', 8) + line('M256 78V44', 8) + line('M362 84L376 56', 8)),
+  bye: move(10, -8, tailRight + body + head('wink', 'w', { blush: true }) + limb('M336 392C396 396 440 372 452 322') + palm(456, 296, 14) + suitcase + paw(122, 384, 30))
 }
 
 // ------------------------------------------------------------------ шестнадцать стикеров с Бусей
@@ -432,7 +488,7 @@ const BROW_SHADE =
   `<path d="${BUSYA_FACE}" fill="url(#shade)"/>`
 
 const BUSYA_STICKERS = {
-  'busya-hello': move(-20, -8, b.tailLeft + b.body + b.feet + b.head('happy', 'open', { blush: true }) + b.limb('M352 408C402 404 440 372 456 322') + b.palm(462, 296, 14) + line('M506 238Q520 260 516 288', 7)),
+  'busya-hello': move(-20, -8, b.tailLeft + b.body + b.footLeft + b.head('happy', 'open', { blush: true }) + b.limb('M336 392C396 396 440 372 456 322') + b.palm(462, 296, 14) + line('M506 238Q520 260 516 288', 7)),
   'busya-love': up(b.sitting + b.head('heart', 'w', { blush: true }) + heart(52, 150, 0.9, 8) + heart(456, 70, 1.2, 7)),
   'busya-laugh': up(b.sitting + b.head('squeezed', 'laugh', { blush: true }) + drop(110, 214, 0.95, 40) + drop(402, 214, 0.95, -40)),
   'busya-cry': up(puddle + b.body + b.feet + b.head('sad', 'wail') + streams, -4),
@@ -443,21 +499,21 @@ const BUSYA_STICKERS = {
     b.tail('M450 436C402 478 330 480 268 470', []) +
     zed(400, 176, 34, 13) + zed(440, 96, 50, 17),
   'busya-angry': up(b.sitting + b.head('grumpy', 'flat') + move(50, -40, anger)),
-  'busya-like': move(-16, -8, b.tailLeft + b.body + b.feet + b.head('wink', 'w', { blush: true }) + b.limb('M346 412C378 410 400 396 414 376') + b.thumb),
-  'busya-hug': up(b.tailRight + b.body + b.feet + b.head('happy', 'w', { blush: true }) + b.limb('M162 404C108 402 72 376 56 336') + b.limb('M350 404C404 402 440 376 456 336') + b.palm(52, 316, -24) + b.palm(460, 316, 24)),
-  'busya-think': move(-10, -8, b.sitting + b.head('up', 'side') + b.limb('M330 440C344 412 332 384 308 366') + b.paw(296, 356, 34) + line('M436 52C436 18 490 18 490 54C490 80 464 78 464 100', 15, BLUE) + oval(464, 128, 10, 10, BLUE)),
-  'busya-hooray': move(0, 4, b.sitting + b.limb('M152 400C100 384 62 340 50 286') + b.limb('M360 400C412 384 450 340 462 286') + b.head('happy', 'laugh', { blush: true }) + b.palm(48, 262, -16) + b.palm(464, 262, 16) + partyHat) + confetti,
-  'busya-shock': up(b.tailRight + b.body + b.feet + b.head('wide', 'o') + both(b.limb('M160 420C126 400 112 372 116 346', 46) + b.paw(118, 322, 35)) + line('M150 72L136 44', 8) + line('M256 74V40', 8) + line('M362 72L376 44', 8)),
-  'busya-bye': move(10, -8, b.tailRight + b.body + b.feet + b.head('wink', 'w', { blush: true }) + b.limb('M352 408C402 404 440 372 452 322') + b.palm(456, 296, 14) + suitcase + b.paw(122, 384, 30)),
+  'busya-like': move(-16, -8, b.tailLeft + b.body + b.footLeft + b.head('wink', 'w', { blush: true }) + b.limb('M332 396C370 404 400 396 414 376') + b.thumb),
+  'busya-hug': up(b.tailRight + b.body + b.head('happy', 'w', { blush: true }) + b.limb('M176 390C116 398 72 376 56 336') + b.limb('M336 390C396 398 440 376 456 336') + b.palm(52, 316, -24) + b.palm(460, 316, 24)),
+  'busya-think': move(-10, -8, b.tailRight + b.body + b.footLeft + b.head('up', 'side') + b.limb('M334 420C346 400 332 380 308 366') + b.paw(296, 356, 34) + line('M436 52C436 18 490 18 490 54C490 80 464 78 464 100', 15, BLUE) + oval(464, 128, 10, 10, BLUE)),
+  'busya-hooray': move(0, 4, b.tailRight + b.body + b.limb('M170 388C106 380 62 340 50 286') + b.limb('M342 388C406 380 450 340 462 286') + b.head('happy', 'laugh', { blush: true }) + b.palm(48, 262, -16) + b.palm(464, 262, 16) + partyHat) + confetti,
+  'busya-shock': up(b.tailRight + b.body + b.head('wide', 'o') + both(b.limb('M172 404C134 396 112 372 116 346', 46) + b.paw(118, 322, 35)) + line('M150 72L136 44', 8) + line('M256 74V40', 8) + line('M362 72L376 44', 8)),
+  'busya-bye': move(10, -8, b.tailRight + b.body + b.head('wink', 'w', { blush: true }) + b.limb('M336 392C396 396 440 372 452 322') + b.palm(456, 296, 14) + suitcase + b.paw(122, 384, 30)),
 
-  // Лежит в раковине, голова свесилась через край набок
+  // Лежит в раковине, голова свесилась через край набок, передние лапы — через край рядом с ней
   'busya-sink':
     sinkBack +
     shape('M96 238C100 180 176 150 256 150C340 150 410 180 416 238Z', B_FUR) +
     line('M178 172Q196 196 190 224', 7, B_SHADE) +
-    b.paw(124, 220, 28) +
-    b.paw(160, 236, 28) +
     sinkFront +
+    b.paw(146, 304, 28) +
+    b.paw(200, 314, 28) +
     busyaHead(322, 296, 'big', 'w', { angle: 58, size: 0.72 }),
   // На спине, пузом кверху, лапы вверх, довольная
   'busya-belly':
@@ -500,24 +556,25 @@ const BUSYA_STICKERS = {
     shape('M64 420C64 346 150 312 256 312C366 312 452 346 452 420C452 462 410 478 256 478C102 478 64 462 64 420Z', B_FUR) +
     line('M380 350Q404 372 408 400', 7, B_SHADE) +
     move(256, 252, b.head('shy', 'small', { blush: true }) + both(['M144 308L154 292', 'M160 310L170 294', 'M176 308L186 292'].map((d) => line(d, 4, '#d9707a')).join('')), 'scale(.9) translate(-256 -238)') +
-    b.limb('M176 472C178 410 200 352 228 322', 44) +
+    b.limb('M204 408C200 380 210 346 228 322', 44) +
     move(238, 304, b.paw(0, 0, 32), 'rotate(165)'),
   // Лежит на боку и закрыла мордочку лапой: подглядывает одним глазом
   'busya-peek':
     b.tail('M420 456C470 440 490 400 478 360', []) +
     shape('M70 430C70 360 150 326 262 326C374 326 454 362 454 432C454 470 412 484 262 484C112 484 70 470 70 430Z', B_FUR) +
     busyaHead(232, 250, 'big', 'small', { angle: -14, size: 0.92 }) +
-    b.limb('M352 440C340 380 290 320 230 288', 50) +
+    b.limb('M318 388C302 350 272 314 230 288', 50) +
     move(196, 262, b.paw(0, 0, 60), 'rotate(150)'),
-  // Сидит ровно и смотрит прямо: вся внимание
-  'busya-listen': up(b.tailRight + b.body + both(b.limb('M206 384V452', 46)) + b.feet + b.head('serious', 'small') + both(line('M60 152Q40 186 60 220', 9, BLUE) + line('M30 128Q0 186 30 244', 9, BLUE))),
-  // Ночью: лежит на боку, зрачки во весь глаз
+  // Сидит ровно и смотрит прямо: вся внимание. Передние лапы светлые, как грудка, стоят вплотную посередине
+  // и уходят под голову — так они не путаются с задними по бокам
+  'busya-listen': up(b.tailRight + b.body + both(line('M233 340V452', 46 + W * 2)) + both(line('M233 340V452', 46, B_LIGHT)) + both(b.paw(226, 468, 31)) + b.head('serious', 'small') + both(line('M60 152Q40 186 60 220', 9, BLUE) + line('M30 128Q0 186 30 244', 9, BLUE))),
+  // Ночью: лежит, передние лапы под подбородком, зрачки во весь глаз
   'busya-night':
     nightSky +
     shape('M60 436C60 372 146 340 262 340C378 340 458 374 458 438C458 474 416 486 262 486C108 486 60 474 60 436Z', B_FUR) +
     busyaHead(232, 270, 'night', 'small', { angle: -20, size: 0.86 }) +
-    b.paw(340, 456, 30) +
-    b.paw(396, 450, 30),
+    b.paw(236, 462, 30) +
+    b.paw(296, 466, 30),
   // Под одеялом в сердечках: снаружи только голова и одна лапа, сонная
   'busya-blanket':
     busyaHead(340, 262, 'sleepy', 'small', { angle: 20, size: 0.84 }) +
@@ -528,10 +585,10 @@ const BUSYA_STICKERS = {
     b.limb('M318 372C350 400 378 420 404 430', 40) +
     b.paw(414, 434, 30) +
     zed(446, 94, 34, 13),
-  // Котёнок у ёлки: смотрит на игрушки во все глаза
+  // Котёнок у ёлки: смотрит на игрушки во все глаза. Хвост слева, чтобы не лез на ёлку
   'busya-tree':
     tree +
-    kitten(170, 476, 0.58) +
+    kitten(170, 476, 0.58, b.tailLeft) +
     busyaHead(170, 300, 'curious', 'small', { blush: true, size: 0.62 }),
   // Выглядывает из коробки: подбородок на краю, глаза круглые
   'busya-box': boxBack + busyaHead(256, 236, 'big', 'small') + boxFront,
@@ -568,13 +625,11 @@ const BUSYA_STICKERS = {
     cloud(440, 54, 0.85) +
     sparkle(82, 70, 0.5) +
     sparkle(470, 170, 0.4),
-  // На спине, глаза закрыты, подбородок кверху: блаженство
+  // На спине, глаза закрыты, подбородок кверху, передние лапки поджаты: блаженство
   'busya-bliss':
     b.tail('M420 440C460 468 492 446 496 408', []) +
     shape('M150 300C190 250 300 250 380 290C450 326 480 400 460 450C440 492 360 496 280 470C190 440 120 380 150 300Z', B_FUR) +
     `<path d="M230 320C260 300 330 306 380 340C420 368 430 420 400 440C366 460 300 446 256 418C214 390 200 342 230 320Z" fill="${B_LIGHT}"/>` +
-    b.limb('M226 430C180 452 140 452 108 432', 44) +
-    b.paw(96, 426, 30) +
     busyaHead(204, 214, 'closed', 'w', { angle: -28, size: 0.88, blush: true }) +
     b.limb('M292 318C312 292 336 280 360 284', 38) +
     move(368, 296, b.paw(0, 0, 27), 'rotate(-30)') +

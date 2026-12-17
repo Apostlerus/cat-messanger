@@ -35,6 +35,7 @@ const notes = require('./notes')
 const { openVault } = require('./vault')
 const { Calls } = require('./calls')
 const { Search } = require('./search')
+const { Profiles } = require('./profiles')
 const { Updates } = require('./updates')
 const { openSecret, attestPairing } = require('./identity')
 const { encodeAddress, decodeAddress, encodeInvite, decodeInvite } = require('./codec')
@@ -52,6 +53,8 @@ const REKEY_WAIT = 15 * 1000
 const MAX_OFFER = 64
 
 // О чём говорят с собеседником, когда зовут его в группу (core/groups.js): сообщение -> предмет разговора
+// Профиль и аватарка (core/profiles.js)
+const PROFILE_TALK = new Set(['profile', 'avatar-get', 'avatar'])
 const GROUP_TALK = new Map([['invite', 'invite'], ['uninvite', 'invite'], ['answer', 'answer'], ['group', 'group']])
 
 // Когда запись ленты показывать: историю — по времени написания, остальное — по времени прихода
@@ -126,8 +129,10 @@ class Messenger extends EventEmitter {
       accept: (identity) => identity !== this.identity,
       keys: () => [...this.chats.values()].flatMap((chat) => chat.meeting),
       onmeet: (link) => this._met(link),
-      onmessage: (link, message) => this._offered(link, message)
+      onmessage: (link, message) => this._offered(link, message),
+      onleave: () => this.profiles.soon()
     })
+    this.profiles = new Profiles(this) // профиль сверх имени: аватарка, о себе, состояние, «был в сети»
     this.groups = new Groups(this) // группы человека: приглашения и свои устройства
     this.calls = new Calls(this, call) // звонки: состояние и обмен с собеседником
     this.search = new Search(this) // поиск по переписке: указатель только в памяти
@@ -161,6 +166,7 @@ class Messenger extends EventEmitter {
     this.db = local
     await this.store.ready()
     await this.db.ready()
+    await this.profiles.open()
 
     this.wakeup = new Wakeup()
     this.swarm = new Hyperswarm(this.bootstrap ? { bootstrap: this.bootstrap } : {})
@@ -495,9 +501,25 @@ class Messenger extends EventEmitter {
     const chat = this._byKey(link.key)
     if (chat !== null) chat.review()
     this.groups.review()
+    this.profiles.soon()
+  }
+
+  // Верит ли чат этому устройству собеседника: оно его, принято и не отозвано
+  _trustedPeer(link) {
+    if (link.device === null) return false
+    const chat = this._byKey(link.key)
+    if (chat === null) return false
+    return chat.group ? chat._trusts(link) : chat._knows(link)
   }
 
   _offered(link, message) {
+    if (PROFILE_TALK.has(message.type)) {
+      if (this._trustedPeer(link)) this.profiles.heard(link, message, false)
+      // Профиль пришёл раньше, чем мы признали устройство (в группе это бывает сразу после входа). Второй раз
+      // то же самое не скажут: держим последний и разберём, когда признаем (core/profiles.js, review)
+      else if (message.type === 'profile') link.profileLater = message
+      return
+    }
     if (message.type === 'keys' && Array.isArray(message.bases)) {
       link.offer = message.bases
         .slice(0, MAX_OFFER)
@@ -574,7 +596,9 @@ class Messenger extends EventEmitter {
       // с другим своим устройством: до этого оно не знает ни чатов, ни списка устройств
       accountReady: this.snapshot !== null && this.snapshot.ready,
       // Это устройство отозвано: 'pending' — отзыв ещё подтверждается, 'done' — подтверждён
-      revoked: this.revoked
+      revoked: this.revoked,
+      // О себе, состояние, аватарка и показывать ли собеседникам время (core/profiles.js)
+      ...this.profiles.me()
     }
   }
 
@@ -882,15 +906,19 @@ class Messenger extends EventEmitter {
     await chat.send(note.text, Date.now(), null, note.fields)
   }
 
-  // Реакция на сообщение на месте pos: один из котов notes.CATS; null — снять свою реакцию
-  async react(id, pos, cat) {
+  // Реакция на сообщение на месте pos: поставить (on) или снять одного из котов notes.CATS.
+  // cat null — снять все свои. У человека может стоять сразу несколько котов (с 0.16.0)
+  async react(id, pos, cat, on = true) {
     const chat = this._chat(id)
     if (cat !== null && !notes.CATS.includes(cat)) throw new Error('Такой реакции нет')
     this.refuse(chat)
     const entry = await this._message(chat, pos)
-    const mine = (entry.reactions || []).find(({ who }) => who.includes(this.identity))
-    if ((mine === undefined ? null : mine.cat) === cat) return
-    const note = notes.react(entry, cat)
+    const mine = (entry.reactions || []).filter(({ who }) => who.includes(this.identity)).map((one) => one.cat)
+    const next = cat === null ? [] : on ? [...new Set([...mine, cat])] : mine.filter((one) => one !== cat)
+    if (next.length === mine.length && next.every((one) => mine.includes(one))) return
+    // Сборка до 0.16.0 знает одну реакцию: ей — только что поставленную, а если сняли — одну из оставшихся
+    const shown = cat !== null && on ? cat : next.length > 0 ? next[next.length - 1] : null
+    const note = notes.react(entry, shown, next)
     await chat.send(note.text, Date.now(), null, note.fields)
   }
 
@@ -1036,6 +1064,7 @@ class Messenger extends EventEmitter {
     this.closed = true
     if (this.timer !== null) clearInterval(this.timer)
     this.search.close()
+    await this.profiles.close()
     if (this.updates !== null) await this.updates.close()
     await this.calls.close()
     this.handover.close()

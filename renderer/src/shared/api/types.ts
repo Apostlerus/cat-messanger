@@ -14,3 +14,17 @@ export interface GroupEvent {
   who: string | null
   title: string | null
 }
+
+// Аватарка человека (core/profiles.js): отпечаток картинки, её вид и размеры в точках.
+// crop — какой квадрат картинки показывать в кружке; null — картинка уже квадратная, показывать всю
+export interface AvatarRef {
+  hash: string
+  mime: string
+  size: number
+  width: number
+  height: number
+  crop: { x: number; y: number; side: number } | null
+}
+
+// Состояние, которое человек выбрал себе: в сети, нет на месте, много дел, не беспокоить
+export type PresenceState = 'online' | 'away' | 'busy' | 'dnd'
