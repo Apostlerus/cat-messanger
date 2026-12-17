@@ -21,6 +21,7 @@ const secretfile = require('./secretfile')
 const { Lock } = require('./lock')
 const { ScreenShare } = require('./screen')
 const update = require('./update')
+const shortcuts = require('./shortcuts')
 
 // Установщик Windows (Squirrel) при установке, обновлении и удалении запускает приложение с особым
 // флагом и ждёт, что оно быстро завершится. Окно в это время не открывается. Ярлыки в меню «Пуск»
@@ -37,11 +38,37 @@ const PACKAGE_ID = pkg.name.replace(/-/g, '_')
 // ничего не скачивает) и путь к нему в записи о программе
 function programIcon(root, install) {
   const icon = path.join(root, 'app.ico')
-  if (!install) return fs.rmSync(icon, { force: true })
+  if (!install) {
+    shortcuts.remove(root)
+    return fs.rmSync(icon, { force: true })
+  }
   fs.copyFileSync(path.join(__dirname, '..', 'build', 'icon.ico'), icon)
+  displayIcon(icon)
+}
+
+function displayIcon(icon) {
   const reg = path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'reg.exe')
   const key = ['HKCU', 'Software', 'Microsoft', 'Windows', 'CurrentVersion', 'Uninstall', PACKAGE_ID].join(path.sep)
   spawnSync(reg, ['add', key, '/v', 'DisplayIcon', '/t', 'REG_SZ', '/d', icon, '/f'], { stdio: 'ignore', windowsHide: true })
+}
+
+// Значок ярлыков, кнопки на панели задач и записи в списке программ — из этой версии, а не из Kot.exe,
+// который поставил установщик: обновление по сети его не меняет (подробно в electron/shortcuts.js).
+// Только у установленного Kot: у распакованного архива рядом нет Update.exe
+function refreshShortcuts() {
+  if (process.platform !== 'win32' || !app.isPackaged || args.hidden) return
+  const root = path.resolve(path.dirname(process.execPath), '..')
+  if (!fs.existsSync(path.join(root, 'Update.exe'))) return
+  try {
+    // authors — тот же, что в forge.config.js: по нему установщик называет папку в «Пуске»
+    const links = shortcuts.places({ appData: app.getPath('appData'), desktop: app.getPath('desktop'), name: pkg.productName, authors: 'Kot' })
+    const source = path.join(__dirname, '..', 'build', 'icon.ico')
+    const result = shortcuts.refresh({ root, exe: path.basename(process.execPath), source, links })
+    if (result.fresh) displayIcon(result.icon)
+    if (result.changed.length > 0) log('значок поставлен ярлыкам: ' + result.changed.length)
+  } catch (err) {
+    log('значок ярлыкам не поставлен: ' + err.message)
+  }
 }
 
 function squirrelRun() {
@@ -815,6 +842,7 @@ if (installerRun) {
       await started
       await createWindow()
       createTray()
+      setImmediate(refreshShortcuts)
       // profile есть, только если личность на этом устройстве уже была
       selftestSend({ event: 'ready', stage, profile })
     } catch (err) {
