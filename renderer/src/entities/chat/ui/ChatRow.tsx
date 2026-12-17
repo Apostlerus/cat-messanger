@@ -1,5 +1,5 @@
 import { EmojiText } from '@/shared/emoji'
-import { Counter, ListItem, ListItemAccent } from '@/shared/ui'
+import { Counter, ListItem, ListItemAccent, ListItemIcon, PinIcon } from '@/shared/ui'
 import { chatTitle } from '../lib/name'
 import { chatPreview, chatWhen, unreadLabel } from '../lib/summary'
 import { type ChatInfo } from '../model/types'
@@ -12,10 +12,13 @@ interface Props {
   // У чата есть тёзка в списке: рядом с именем дописывается адрес
   twin: boolean
   onSelect: (id: string) => void
+  // Правая кнопка мыши: открыть меню чата в этой точке окна. Нет — меню нет
+  onMenu?: (x: number, y: number) => void
 }
 
-// Чат в списке: кружок, название со временем и последнее сообщение с числом непрочитанных
-export function ChatRow({ chat, selected, twin, onSelect }: Props) {
+// Чат в списке: кружок, название со временем и последнее сообщение с числом непрочитанных.
+// У закреплённого чата, пока непрочитанного нет, справа булавка
+export function ChatRow({ chat, selected, twin, onSelect, onMenu }: Props) {
   const line = chatPreview(chat)
   const title = chatTitle(chat)
   return (
@@ -29,7 +32,16 @@ export function ChatRow({ chat, selected, twin, onSelect }: Props) {
       data-group={chat.group !== null}
       data-title={title}
       data-unread={chat.unread}
+      data-pinned={chat.pinned !== null}
       onClick={() => onSelect(chat.id)}
+      onContextMenu={
+        onMenu === undefined
+          ? undefined
+          : (evt) => {
+              evt.preventDefault()
+              onMenu(evt.clientX, evt.clientY)
+            }
+      }
       leading={<ChatAvatar chat={chat} />}
       title={<ChatListTitle chat={chat} twin={twin} testId="chat-item-title" twinTestId="chat-twin" />}
       aside={chatWhen(chat)}
@@ -44,11 +56,15 @@ export function ChatRow({ chat, selected, twin, onSelect }: Props) {
           <Counter data-testid="chat-asked" title="Вас зовут в группу">
             1
           </Counter>
+        ) : chat.unread > 0 ? (
+          <Counter data-testid="chat-unread" title="Непрочитанные сообщения">
+            {unreadLabel(chat.unread)}
+          </Counter>
         ) : (
-          chat.unread > 0 && (
-            <Counter data-testid="chat-unread" title="Непрочитанные сообщения">
-              {unreadLabel(chat.unread)}
-            </Counter>
+          chat.pinned !== null && (
+            <ListItemIcon data-testid="chat-pinned" title="Закреплён">
+              <PinIcon size={16} />
+            </ListItemIcon>
           )
         )
       }

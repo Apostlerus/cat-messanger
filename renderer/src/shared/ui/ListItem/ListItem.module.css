@@ -109,3 +109,10 @@
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-bold);
 }
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--item-muted);
+  opacity: var(--item-opacity);
+}

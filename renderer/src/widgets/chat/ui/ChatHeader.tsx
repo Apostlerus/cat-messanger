@@ -1,5 +1,5 @@
 import { CallButton } from '@/features/call'
-import { chatStatus, chatTitle, type ChatInfo } from '@/entities/chat'
+import { chatKnown, chatStatus, chatTitle, type ChatInfo } from '@/entities/chat'
 import { Bar, Clickable, IconButton, InfoIcon, Text } from '@/shared/ui'
 import s from './ChatHeader.module.css'
 
@@ -13,10 +13,10 @@ interface Props {
 }
 
 // Шапка чата: название и состояние, справа «Позвонить», «Позвонить с видео» и «Сведения о собеседнике».
-// Нажатие на название тоже открывает сведения. У группы звонок только голосом: видео в групповом звонке пока нет
+// Нажатие на название тоже открывает сведения. У группы звонок начинается голосом: видео включают уже в звонке
 export function ChatHeader({ chat, canCall, onCall, onContact }: Props) {
   // Пока данные чата не получены, собеседник неизвестен и показать о нём нечего
-  const known = chat.group !== null ? chat.group.people.length > 0 : chat.peer !== null
+  const known = chatKnown(chat)
   const info = chat.group !== null ? 'Сведения о группе' : 'Сведения о собеседнике'
   return (
     <Bar as="header" edge="bottom" height="bar" className={s.root}>

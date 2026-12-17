@@ -6,6 +6,7 @@ import { SettingsDialog, type SettingsSection } from '@/widgets/settings'
 import { Sidebar } from '@/widgets/sidebar'
 import { useUpdate } from '@/features/apply-update'
 import { GatherDialog, hasVideo, RoomCallDialog, ScreenPicker, useCallSession } from '@/features/call'
+import { type ChatAction } from '@/features/chat-actions'
 import { CreateChatDialog } from '@/features/create-chat'
 import { CreateGroupDialog } from '@/features/create-group'
 import { AvatarDialog } from '@/features/edit-profile'
@@ -39,6 +40,8 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   const [section, setSection] = useState<SettingsSection>('profile')
   // Переход к найденному поиском сообщению: в каком чате и к какому месту ленты
   const [jump, setJump] = useState<{ chatId: string; pos: number; n: number } | null>(null)
+  // Просьба из меню чата в списке: открытый чат выполнит её сам и уберёт (onAsked)
+  const [ask, setAsk] = useState<{ chatId: string; action: ChatAction; n: number } | null>(null)
 
   // Открыть чат после создания или входа: список мог ещё не обновиться
   const openChat = useCallback(
@@ -111,10 +114,17 @@ export function MessengerPage({ info }: { info: AppInfo }) {
         activeId={active === null ? null : active.id}
         silent={revoked ? [] : silent}
         update={update}
+        revoked={revoked}
+        calling={calling}
         // Открыли чат — значит, хотят читать: видео уходит на плашку
         onSelect={(id) => {
           session.collapse()
           setActiveId(id)
+        }}
+        onChatAction={(id, action) => {
+          session.collapse()
+          setActiveId(id)
+          setAsk((last) => ({ chatId: id, action, n: last === null ? 1 : last.n + 1 }))
         }}
         onOpenMessage={(chatId, pos) => {
           session.collapse()
@@ -147,6 +157,8 @@ export function MessengerPage({ info }: { info: AppInfo }) {
               onCall={(video) => callIn(active, video)}
               onJoin={going === undefined ? null : () => session.join(going)}
               jump={jump !== null && jump.chatId === active.id ? jump : null}
+              ask={ask !== null && ask.chatId === active.id ? ask : null}
+              onAsked={() => setAsk(null)}
             />
           ) : (
             <div className={s.empty} data-testid="empty">

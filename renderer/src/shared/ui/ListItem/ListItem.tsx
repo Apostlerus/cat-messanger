@@ -46,6 +46,11 @@ export function ListItemMark({ className, ...rest }: HTMLAttributes<HTMLElement>
   return <mark className={cx(s.mark, className)} {...rest} />
 }
 
+// Значок справа во второй строке, когда счётчика нет: например, булавка у закреплённого чата
+export function ListItemIcon({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
+  return <span className={cx(s.icon, className)} {...rest} />
+}
+
 // Заголовок раздела списка: «Чаты», «Сообщения»
 export function ListHeading({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return <div role="heading" aria-level={2} className={cx(s.heading, className)} {...rest} />

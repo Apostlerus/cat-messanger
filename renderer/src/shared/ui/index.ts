@@ -34,13 +34,14 @@ export { Input, Select, TextArea, type InputProps, type SelectProps, type TextAr
 export { Lightbox } from './Lightbox/Lightbox'
 export { ContextMenu, MenuTiles } from './Menu/ContextMenu'
 export { ImageFrame, ImageFrameNote, LiveVideo, Thumbnail } from './Media/Media'
-export { ListHeading, ListItem, ListItemAccent, ListItemMark, ListItemNote } from './ListItem/ListItem'
+export { ListHeading, ListItem, ListItemAccent, ListItemIcon, ListItemMark, ListItemNote } from './ListItem/ListItem'
 export { Meter } from './Meter/Meter'
 export { SearchField } from './SearchField/SearchField'
 export { SectionHeading, Sections, SectionTab } from './Sections/Sections'
 export { Slider } from './Slider/Slider'
 export { Banner, Bar, Card, Code, Notice, Pill, Popover, Row, Stage, Wallpaper } from './Surface/Surface'
 export { Switch, SwitchItem } from './Switch/Switch'
+export { Tab, Tabs } from './Tabs/Tabs'
 export { ThemeSwatch } from './ThemeSwatch/ThemeSwatch'
 export { WallpaperSwatch } from './WallpaperSwatch/WallpaperSwatch'
 export { ErrorText, Label, Text, type TextProps } from './Text/Text'
@@ -94,5 +95,8 @@ export {
   FillIcon,
   UndoIcon,
   RedoIcon,
+  PinIcon,
+  UnpinIcon,
+  LeaveIcon,
   QrIcon
 } from './icons'

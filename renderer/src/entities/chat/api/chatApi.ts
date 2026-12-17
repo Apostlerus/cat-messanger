@@ -14,5 +14,11 @@ export const fetchInvite = (id: string) => request<string>('chats.invite', { id 
 // Меняет ключ чата. Собеседник получит новый сам
 export const changeChatKey = (id: string) => request<null>('chats.rekey', { id })
 
+// Закрепить чат сверху списка или открепить. Отметка дойдёт до всех своих устройств
+export const pinChat = (id: string, on: boolean) => request<null>('chats.pin', { id, on })
+
+// Отметить весь чат прочитанным, не открывая его: ядро само остановит отметку на конце ленты
+export const markChatRead = (id: string) => request<null>('feed.seen', { id, pos: Number.MAX_SAFE_INTEGER - 1 })
+
 // Подпись собеседника по его адресу: её видят только свои устройства. Пустая снимает прежнюю
 export const renameContact = (address: string, name: string) => request<null>('contacts.rename', { address, name })

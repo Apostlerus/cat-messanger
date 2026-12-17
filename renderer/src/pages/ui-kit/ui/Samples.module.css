@@ -118,3 +118,8 @@
   height: 200px;
   overflow: hidden;
 }
+
+.tabs {
+  max-width: 360px;
+  background: var(--color-bg);
+}

@@ -104,6 +104,11 @@ import {
   UndoIcon,
   RedoIcon,
   QrIcon,
+  PinIcon,
+  UnpinIcon,
+  LeaveIcon,
+  Tab,
+  Tabs,
   ColorSwatch,
   ColorPick
 } from '@/shared/ui'
@@ -162,7 +167,10 @@ const ICONS: [string, ReactNode][] = [
   ['FillIcon', <FillIcon />],
   ['UndoIcon', <UndoIcon />],
   ['RedoIcon', <RedoIcon />],
-  ['QrIcon', <QrIcon />]
+  ['QrIcon', <QrIcon />],
+  ['PinIcon', <PinIcon />],
+  ['UnpinIcon', <UnpinIcon />],
+  ['LeaveIcon', <LeaveIcon />]
 ]
 
 // Цвета для образца ColorSwatch: это то, из чего выбирают, а не оформление
@@ -203,6 +211,7 @@ export function Samples() {
   const [checked, setChecked] = useState(true)
   const [volume, setVolume] = useState(0.6)
   const [section, setSection] = useState('one')
+  const [chatTab, setChatTab] = useState(0)
   const [selected, setSelected] = useState('one')
   const [tab, setTab] = useState('🙂')
   const [dialog, setDialog] = useState(false)
@@ -361,6 +370,16 @@ export function Samples() {
           ))}
           <ColorPick color="#ff4fa3" label="Свой цвет" selected={false} onPick={() => {}} />
         </Row>
+      </Sample>
+
+      <Sample name="Tabs, Tab">
+        <div className={s.tabs}>
+          <Tabs label="Вкладки">
+            {['Все', 'Личные', 'Группы'].map((label, index) => (
+              <Tab key={label} label={label} count={[3, 0, 12][index]} selected={chatTab === index} onClick={() => setChatTab(index)} />
+            ))}
+          </Tabs>
+        </div>
       </Sample>
 
       <Sample name="Sections, SectionTab, SectionHeading">

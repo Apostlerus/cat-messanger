@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type Key
 import { GroupInviteNotice } from '@/features/answer-invite'
 import { AttachButton, AttachDraftBar, AttachDropZone, fileFromClipboard, useAttachDraft } from '@/features/attach-file'
 import { ChangeKey } from '@/features/change-key'
+import { type ChatAction } from '@/features/chat-actions'
 import { DrawButton, DrawDialog } from '@/features/draw-picture'
 import { ContactDialog } from '@/features/edit-contact'
 import { GroupDialog } from '@/features/manage-group'
@@ -10,7 +11,7 @@ import { MessageMenu, useToggleReaction } from '@/features/message-actions'
 import { EmojiButton } from '@/features/pick-emoji'
 import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-voice'
 import { ComposeTargetBar, MessageField, SendButton, useSendMessage } from '@/features/send-message'
-import { chatTitle, membersOf, personName, personOf, type ChatInfo } from '@/entities/chat'
+import { canCallIn, canWriteIn, chatKnown, chatTitle, personName, personOf, type ChatInfo } from '@/entities/chat'
 import { editable, loadPicture, locateMessage, removeMessage, type FeedEntry } from '@/entities/message'
 import { type EmojiFieldHandle } from '@/shared/emoji'
 import { formatSize, shortAddress } from '@/shared/lib'
@@ -39,6 +40,10 @@ interface Props {
   onJoin: (() => void) | null
   // Перейти к сообщению на месте pos (его нашли поиском). n растёт с каждым переходом: к тому же месту можно ещё раз
   jump?: { pos: number; n: number } | null
+  // Что попросили из меню чата в списке: позвонить, показать сведения, спросить «Выйти из группы?».
+  // n растёт с каждой просьбой; выполнив её, чат зовёт onAsked
+  ask?: { action: ChatAction; n: number } | null
+  onAsked?: () => void
 }
 
 // Почему в группу сейчас нельзя писать: слова для поля ввода
@@ -60,12 +65,13 @@ const NOT_YET: Partial<Record<ChatInfo['state'], string>> = {
 // Открытый чат: шапка, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
 // текст, смайлики, стикеры, картинка или файл (скрепкой, из буфера обмена или броском на чат), голосовое,
 // отправка и отметка «прочитано»
-export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoin, jump = null }: Props) {
+export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoin, jump = null, ask = null, onAsked }: Props) {
   // Отказ ядра или подготовки вложения: одна строка над полем ввода на всё, что в чате может не получиться
   const [error, setError] = useState<string | null>(null)
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
   const [zoom, setZoom] = useState<string | null>(null) // картинка, открытая во всё окно
-  const [contact, setContact] = useState(false) // открыто ли окно сведений о собеседнике или о группе
+  // Окно сведений о собеседнике или о группе: info — просто открыто, leave — и сразу с вопросом «Выйти из группы?»
+  const [contact, setContact] = useState<'info' | 'leave' | null>(null)
   const [menu, setMenu] = useState<{ entry: FeedEntry; x: number; y: number } | null>(null) // меню сообщения
   const [flash, setFlash] = useState<number | null>(null) // к этому месту ленты только что перешли
   // Открыто окно рисования: base — картинка под рисунком или null — чистый лист
@@ -202,13 +208,25 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   }
 
   const closeZoom = useCallback(() => setZoom(null), [])
-  const closeContact = useCallback(() => setContact(false), [])
+  const closeContact = useCallback(() => setContact(null), [])
   const closeMenu = useCallback(() => setMenu(null), [])
 
   const { group } = chat
-  const canWrite = chat.state === 'ready' && !revoked && (group === null || !group.outdated)
+  const canWrite = canWriteIn(chat, revoked)
   // Звонить есть кому: собеседник вошёл в чат, а в группе есть кто-то кроме нас
-  const someone = group === null ? chat.peerJoined : membersOf(chat).some(({ me }) => !me)
+  const canCall = canCallIn(chat, revoked, calling)
+
+  // Просьба из меню чата в списке. Выполняется один раз: чат открылся заново — просьбы уже нет
+  useEffect(() => {
+    if (ask === null) return
+    onAsked?.()
+    if (ask.action === 'info') {
+      if (chatKnown(chat)) setContact('info')
+    } else if (ask.action === 'leave') {
+      if (canWrite && group !== null) setContact('leave')
+    } else if (canCall) onCall(ask.action === 'video')
+    // Только новая просьба: остальное читается таким, какое оно сейчас
+  }, [ask?.n])
   const editing = message.target?.kind === 'edit' ? message.target.entry : null
   const placeholder = canWrite
     ? attach.draft?.kind === 'picture' || (editing !== null && editing.image !== null)
@@ -244,7 +262,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
 
   return (
     <section className={s.root} data-testid="chat" data-chat-id={chat.id}>
-      <ChatHeader chat={chat} canCall={canWrite && someone && !calling} onCall={onCall} onContact={() => setContact(true)} />
+      <ChatHeader chat={chat} canCall={canCall} onCall={onCall} onContact={() => setContact('info')} />
 
       {canWrite && !chat.peerJoined && <InviteBanner chat={chat} />}
       {canWrite && (chat.moving || chat.peerBehind) && <KeyNotice key={String(chat.moving)} moving={chat.moving} group={group !== null} />}
@@ -354,8 +372,10 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         />
       )}
       {zoom !== null && <Lightbox src={zoom} alt="Картинка" onClose={closeZoom} data-testid="lightbox" />}
-      {contact && group !== null && <GroupDialog chat={chat} group={group} chats={chats} canWrite={canWrite} onClose={closeContact} />}
-      {contact && group === null && (
+      {contact !== null && group !== null && (
+        <GroupDialog chat={chat} group={group} chats={chats} canWrite={canWrite} leave={contact === 'leave'} onClose={closeContact} />
+      )}
+      {contact !== null && group === null && (
         <ContactDialog chat={chat} canEdit={!revoked} onClose={closeContact}>
           <ChangeKey chat={chat} canChange={canWrite} />
         </ContactDialog>

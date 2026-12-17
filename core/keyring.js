@@ -385,6 +385,7 @@ class Keyring {
       }
       link.say({ type: 'keys', ...this._offer() })
       m.groups.share(link)
+      m.pins.share(link)
       m.profiles.soon()
       // Сравниваем снова, только если с прошлого раза что-то изменилось: их база, наша или список отозванных
       const pair = link.offer === null ? '' : [link.offer.key, this.record.key, this.next === null ? '' : this.next.record.key, gone.size].join('|')
@@ -421,6 +422,12 @@ class Keyring {
       if (this.trustsLink(link)) this.messenger.profiles.heard(link, message, true)
       // Как и у собеседников: профиль, пришедший до того, как устройство признано, разберём позже
       else if (message.type === 'me') link.profileLater = message
+      return
+    }
+    // Закреплённые чаты (core/pins.js): тоже только от устройства, которому верим; раньше — разберём потом
+    if (message.type === 'pins') {
+      if (this.trustsLink(link)) this.messenger.pins.heard(message)
+      else link.pinsLater = message
       return
     }
     if (message.type === 'gone') {

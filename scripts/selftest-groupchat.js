@@ -279,6 +279,127 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   report.check('новое название видят все, в ленте строка об этом', renamed !== null && renamed.title === 'Дача и сад' && (await waitFeed(c, happened('Анна меняет название группы: «Дача и сад»'))) !== null)
 
   // ---------------------------------------------------------------
+  report.step('27а. Вкладки «Все», «Личные», «Группы» и меню чата по правой кнопке')
+  {
+    // Что видно в списке чатов: какая вкладка открыта, числа у вкладок и чаты сверху вниз
+    const list = (app) =>
+      app.eval(`(() => {
+        const tabs = ${q('chat-tabs')}
+        return {
+          tab: tabs ? tabs.dataset.tab : null,
+          counts: Object.fromEntries([...document.querySelectorAll('[data-testid="chat-tab"]')].map((el) => [el.dataset.tab, Number(el.dataset.count)])),
+          rows: [...document.querySelectorAll('[data-testid="chat-item"]')].map((el) => ({
+            group: el.dataset.group === 'true',
+            peer: el.dataset.peer || null,
+            pinned: el.dataset.pinned === 'true',
+            mark: !!el.querySelector('[data-testid="chat-pinned"]'),
+            unread: Number(el.dataset.unread)
+          })),
+          empty: (${q('chat-tab-empty')} || {}).textContent || null
+        }
+      })()`)
+    const waitList = async (app, test, timeout = 30000) => {
+      const started = Date.now()
+      let last = null
+      while (Date.now() - started < timeout) {
+        last = await list(app)
+        if (test(last)) return last
+        await sleep(150)
+      }
+      return last
+    }
+    const tab = (app, id) => app.clickSel(`[data-testid="chat-tab"][data-tab="${id}"]`)
+    const menuAt = async (app, selector) => {
+      await app.waitFor(
+        `(() => { const el = document.querySelector('${selector}'); if (!el) return false; el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 160 })); return true })()`,
+        'чат для меню'
+      )
+      await app.waitFor(`!!${q('chat-menu')}`, 'меню чата')
+      return app.eval(`[...${q('chat-menu')}.querySelectorAll('button[data-testid^="chat-menu-"]')].map((el) => el.dataset.testid + (el.disabled ? '-' : ''))`)
+    }
+    const toAnna = chatItem(address.h1)
+
+    const first = await list(b)
+    report.check(
+      'над списком вкладки «Все», «Личные», «Группы»; сначала открыта «Все» с обоими чатами',
+      first.tab === 'all' && Object.keys(first.counts).join() === 'all,personal,groups' && first.rows.length === 2,
+      JSON.stringify(first)
+    )
+    await tab(b, 'groups')
+    const groups = await waitList(b, (l) => l.tab === 'groups')
+    await tab(b, 'personal')
+    const personal = await waitList(b, (l) => l.tab === 'personal')
+    report.check(
+      '«Группы» — только группа, «Личные» — только чат с Анной',
+      groups.rows.length === 1 && groups.rows[0].group && personal.rows.length === 1 && personal.rows[0].peer === address.h1,
+      JSON.stringify([groups.rows, personal.rows])
+    )
+    report.check('выбранная вкладка запоминается', (await b.eval(`localStorage.getItem('kot.chats.tab')`)) === 'personal')
+
+    // Борис на «Личных» читает Анну, а в группе пишут: число у «Групп» и «Всех»
+    await b.clickSel(toAnna)
+    await a.send('Для вкладок')
+    const counted = await waitList(b, (l) => l.counts.groups === 1)
+    report.check(
+      'в группе новое — у «Групп» и «Всех» число чатов с непрочитанным, у «Личных» нет',
+      counted.counts.groups === 1 && counted.counts.all === 1 && counted.counts.personal === 0,
+      JSON.stringify(counted.counts)
+    )
+    await b.type('chat-search', 'а')
+    const searching = await waitList(b, (l) => l.tab === null)
+    report.check('пока ищут, вкладок нет: поиск идёт по всем чатам', searching.tab === null && searching.rows.some((r) => r.group), JSON.stringify(searching))
+    await b.click('chat-search-clear')
+    await tab(b, 'all')
+    await waitList(b, (l) => l.tab === 'all')
+    await b.shot('6-b-chat-tabs')
+
+    // Меню чата: у группы звонок только голосом, есть «Выйти»; у чата на двоих — и видео
+    const groupMenu = await menuAt(b, GROUP)
+    await b.shot('6-b-chat-menu')
+    report.check(
+      'меню группы: позвонить, сведения, закрепить, прочитано, выйти; видео нет',
+      groupMenu.join() === 'chat-menu-call,chat-menu-info,chat-menu-pin,chat-menu-read,chat-menu-leave',
+      groupMenu.join()
+    )
+    await b.click('chat-menu-read')
+    const read = await waitList(b, (l) => l.counts.groups === 0)
+    report.check('«Отметить прочитанным» — счётчик пропал, а открыт по-прежнему чат с Анной', read.counts.groups === 0 && read.rows.find((r) => r.group).unread === 0 && !(await b.has('chat-menu')))
+    const annaMenu = await menuAt(b, toAnna)
+    report.check('меню чата на двоих: позвонить, видеозвонок, сведения, закрепить', annaMenu.join() === 'chat-menu-call,chat-menu-video,chat-menu-info,chat-menu-pin', annaMenu.join())
+    await b.click('chat-menu-pin')
+    const pinned = await waitList(b, (l) => l.rows.length > 0 && l.rows[0].pinned)
+    report.check('«Закрепить вверху»: чат с Анной встал первым, у него булавка', pinned.rows[0].peer === address.h1 && pinned.rows[0].mark, JSON.stringify(pinned.rows))
+    await a.send('Группа не обгоняет закреплённый')
+    const below = await waitList(b, (l) => l.rows.some((r) => r.group && r.unread > 0))
+    report.check('свежее сообщение в группе не поднимает её над закреплённым', below.rows[0].peer === address.h1 && below.rows[1].group, JSON.stringify(below.rows))
+    const pinMenu = await menuAt(b, toAnna)
+    const unpinLabel = await b.text('chat-menu-pin')
+    await b.click('chat-menu-pin')
+    const unpinned = await waitList(b, (l) => l.rows.every((r) => !r.pinned))
+    report.check('пункт теперь «Открепить»; открепили — булавки нет, первой снова группа', pinMenu.includes('chat-menu-pin') && /Открепить/.test(unpinLabel) && unpinned.rows[0].group, unpinLabel)
+
+    // Сведения и выход из меню: открывается чат, а в нём окно группы, для выхода — сразу с вопросом
+    await menuAt(b, GROUP)
+    await b.click('chat-menu-info')
+    const info = await b.waitFor(`!!${q('group-title')} && ${q('group-title')}.textContent`, 'окно группы', 10000).catch(() => '')
+    const opened = await b.eval(`(${q('chat-title')} || {}).textContent || ''`)
+    report.check('«Сведения о группе» открывают группу и её окно', info === 'Дача и сад' && opened === 'Дача и сад', info + ' / ' + opened)
+    await closeDialog(b)
+    await b.clickSel(toAnna)
+    await menuAt(b, GROUP)
+    await b.click('chat-menu-leave')
+    const asked = await b.waitFor(`!!${q('group-leave-question')} && ${q('group-leave-question')}.textContent`, 'вопрос о выходе', 10000).catch(() => '')
+    report.check('«Выйти из группы…» сразу спрашивает, выйти ли; сам выход — только по кнопке в вопросе', /Выйти/.test(asked) && !!(await b.has('group-leave-confirm')), asked)
+    await closeDialog(b)
+    report.check('отказались — Борис в группе', inState('ready')(await item(b)))
+    await menuAt(b, GROUP)
+    await b.click('chat-menu-call')
+    const room = await b.waitFor(`!!${q('room-submit')}`, 'выбор, кому звонить', 10000).catch(() => false)
+    report.check('«Позвонить» у группы открывает выбор, кому звонить, как кнопка в шапке', room === true)
+    await closeDialog(b)
+  }
+
+  // ---------------------------------------------------------------
   report.step('28. Позвать ещё одного, исключить, передать, выйти')
   await a.click('group-invite-open')
   const warning = await a.text('group-history-warning')
@@ -333,9 +454,11 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
 
   // ---------------------------------------------------------------
   report.step('29. После перезапуска и в теме «Буся»')
+  await d.clickSel('[data-testid="chat-tab"][data-tab="groups"]')
   await stop(d)
   d = await open('h4')
   const again = await waitItem(d, inState('ready'))
+  report.check('после перезапуска открыта та же вкладка, «Группы»', (await d.eval(`(${q('chat-tabs')} || { dataset: {} }).dataset.tab`)) === 'groups')
   await d.clickSel(GROUP)
   const kept = await waitFeed(d, said('Без Бориса'))
   report.check('группа на месте, с именами и событиями', again !== null && again.title === 'Дача и сад' && kept !== null && happened('Анна исключает из группы: Борис')(kept), kept === null ? '' : kept.filter((m) => m.event).map((m) => m.text).join(' / '))

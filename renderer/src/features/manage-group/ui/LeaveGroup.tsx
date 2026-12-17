@@ -14,13 +14,15 @@ interface Props {
   leaving: boolean
   // Кому перейдёт группа, если выйти сейчас: участник на связи. null — никого нет
   successor: Person | null
+  // Сразу задать вопрос «Выйти?», без кнопки «Выйти из группы»
+  ask?: boolean
   onLeft: () => void
 }
 
 // Выйти из группы: кнопка и вопрос «точно?». Кто ведёт группу, выходя, передаёт её участнику на связи,
 // а если на связи никого — первому, кто появится
-export function LeaveGroup({ id, leading, alone, leaving, successor, onLeft }: Props) {
-  const [confirm, setConfirm] = useState(false)
+export function LeaveGroup({ id, leading, alone, leaving, successor, ask = false, onLeft }: Props) {
+  const [confirm, setConfirm] = useState(ask)
   const { busy, error, run } = useAction()
   const handing = leading && !alone
 

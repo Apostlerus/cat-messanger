@@ -172,6 +172,7 @@ const WINDOW_METHODS = new Set([
   'contacts.rename',
   'peers',
   'chats.list',
+  'chats.pin',
   'chats.create',
   'chats.join',
   'chats.invite',

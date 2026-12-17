@@ -404,3 +404,27 @@ export const RedoIcon = ({ size }: Props) => (
     <path d="M19.5 10.5H10a5 5 0 0 0 0 10h3" />
   </Icon>
 )
+
+// Булавка: закрепить чат сверху списка
+export const PinIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M9 4h6M10 4.5l-.5 5L6.5 13h11l-3-3.5-.5-5" />
+    <path d="M12 13v7" />
+  </Icon>
+)
+
+// Булавка перечёркнутая: открепить
+export const UnpinIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M9 4h6M10 4.5l-.5 5L6.5 13h11l-3-3.5-.5-5" />
+    <path d="M12 13v7M4 4l16 16" />
+  </Icon>
+)
+
+// Дверь и стрелка наружу: выйти из группы
+export const LeaveIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M13.5 4.5h-7v15h7" />
+    <path d="M10.5 12h10M17.5 9l3 3-3 3" />
+  </Icon>
+)

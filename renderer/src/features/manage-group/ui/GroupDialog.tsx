@@ -15,11 +15,13 @@ interface Props {
   chats: ChatInfo[]
   // Можно ли писать в группу с этого устройства: кто не может писать, тот её и не ведёт
   canWrite: boolean
+  // Открыть сразу с вопросом «Выйти из группы?»: так просят из меню чата в списке
+  leave?: boolean
   onClose: () => void
 }
 
 // Сведения о группе: кто в ней, кого зовут, когда менялся ключ. Тому, кто её ведёт, — ещё и управление составом
-export function GroupDialog({ chat, group, chats, canWrite, onClose }: Props) {
+export function GroupDialog({ chat, group, chats, canWrite, leave = false, onClose }: Props) {
   const [inviting, setInviting] = useState(false)
   const members = membersOf(chat)
   const leading = group.leading && canWrite
@@ -86,6 +88,7 @@ export function GroupDialog({ chat, group, chats, canWrite, onClose }: Props) {
           alone={members.length === 1}
           leaving={group.leaving}
           successor={personOf(group.people, group.successor)}
+          ask={leave}
           onLeft={onClose}
         />
       )}

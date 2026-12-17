@@ -1,0 +1,66 @@
+/* Вкладки стоят строкой над списком; черта под выбранной лежит прямо на нижней границе строки */
+.root {
+  display: flex;
+  flex: none;
+  gap: var(--space-2xs);
+  padding: 0 var(--space-s);
+  border-bottom: 1px solid var(--color-border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--radius-s) var(--radius-s) 0 0;
+  padding: 10px 10px 11px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab:hover {
+  background: var(--color-hover);
+}
+
+.selected,
+.selected:hover {
+  color: var(--color-accent);
+}
+
+.selected::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--color-accent);
+}
+
+.count {
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--color-text-muted);
+  color: var(--color-bg);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+}
+
+.selected .count {
+  background: var(--color-accent-fill);
+  color: var(--color-on-accent);
+}

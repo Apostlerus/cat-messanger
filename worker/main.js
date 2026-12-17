@@ -144,6 +144,7 @@ const api = {
   'contacts.rename': ({ address, name }) => core().renameContact(address, name),
   peers: () => core().peers(),
   'chats.list': () => core().listChats(),
+  'chats.pin': ({ id, on }) => core().pinChat(id, on),
   'chats.create': ({ address }) => core().createChat(address),
   'chats.join': ({ invite }) => core().acceptInvite(invite),
   'chats.invite': ({ id }) => core().getInvite(id),

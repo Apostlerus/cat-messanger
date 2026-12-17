@@ -37,6 +37,7 @@ const { openVault } = require('./vault')
 const { Calls } = require('./calls')
 const { Search } = require('./search')
 const { Profiles } = require('./profiles')
+const { Pins } = require('./pins')
 const { Updates } = require('./updates')
 const { openSecret, attestPairing } = require('./identity')
 const { encodeAddress, decodeAddress, encodeInvite, decodeInvite } = require('./codec')
@@ -134,6 +135,7 @@ class Messenger extends EventEmitter {
       onleave: () => this.profiles.soon()
     })
     this.profiles = new Profiles(this) // профиль сверх имени: аватарка, о себе, состояние, «был в сети»
+    this.pins = new Pins(this) // какие чаты закреплены сверху списка, одинаково на всех своих устройствах
     this.groups = new Groups(this) // группы человека: приглашения и свои устройства
     this.calls = new Calls(this, call) // звонки: состояние и обмен с собеседником
     this.search = new Search(this) // поиск по переписке: указатель только в памяти
@@ -168,6 +170,7 @@ class Messenger extends EventEmitter {
     await this.store.ready()
     await this.db.ready()
     await this.profiles.open()
+    await this.pins.open()
 
     this.wakeup = new Wakeup()
     this.swarm = new Hyperswarm(this.bootstrap ? { bootstrap: this.bootstrap } : {})
@@ -786,12 +789,27 @@ class Messenger extends EventEmitter {
 
   // ------------------------------------------------------------------ чаты
 
-  // Чаты и группы, сверху те, где что-то происходило последним. У чата на двоих group — null
+  // Чаты и группы. Сверху закреплённые, последний закреплённый первым (core/pins.js), под ними — те, где что-то
+  // происходило последним. У чата на двоих group — null. pinned — когда чат закрепили; null — не закреплён
   async listChats() {
     const list = this.groups.waiting()
     for (const chat of [...this.chats.values()]) list.push(await chat.info())
+    for (const info of list) info.pinned = this.pins.at(this._pinKey(info))
     const activity = (c) => Math.max(c.last ? moment(c.last) : c.createdAt, c.group === null ? 0 : c.group.askedAt || 0)
-    return list.sort((a, b) => activity(b) - activity(a))
+    return list.sort((a, b) => (b.pinned || 0) - (a.pinned || 0) || activity(b) - activity(a))
+  }
+
+  // Ключ чата для закрепления, один на всех своих устройствах (core/pins.js). null — собеседник ещё неизвестен
+  _pinKey(info) {
+    if (info.group !== null) return 'g' + info.group.key
+    return info.peer === null ? null : 'p' + hex(decodeAddress(info.peer))
+  }
+
+  // Закрепить чат сверху списка (on) или открепить. Отметка дойдёт до всех своих устройств
+  async pinChat(id, on) {
+    const info = (await this.listChats()).find((chat) => chat.id === id || (chat.formerly || []).includes(id))
+    if (info === undefined) throw new Error('Такого чата нет')
+    await this.pins.set(this._pinKey(info), on === true)
   }
 
   // Создаёт чат на двоих с владельцем адреса и возвращает приглашение для него.
@@ -1171,6 +1189,7 @@ class Messenger extends EventEmitter {
     if (this.timer !== null) clearInterval(this.timer)
     this.search.close()
     await this.profiles.close()
+    await this.pins.close()
     if (this.updates !== null) await this.updates.close()
     await this.calls.close()
     this.handover.close()
