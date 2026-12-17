@@ -1,0 +1,42 @@
+.status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+.actions {
+  flex-wrap: wrap;
+  gap: var(--space-s);
+  margin-top: var(--space-xs);
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.paragraph {
+  margin-left: -1.2em;
+  list-style: none;
+}
+
+/* Код в строке, а не отдельной полосой */
+.code {
+  display: inline;
+  margin: 0;
+  padding: 1px 4px;
+  user-select: text;
+  word-break: normal;
+}
+
+.older + .older {
+  margin-top: var(--space-m);
+}
+
+.version {
+  margin-bottom: var(--space-2xs);
+}

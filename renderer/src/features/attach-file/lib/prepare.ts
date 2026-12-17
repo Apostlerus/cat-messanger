@@ -106,25 +106,32 @@ export async function preparePicture(file: File): Promise<PreparedPicture> {
   }
 }
 
-// Картинка из буфера обмена, например снимок экрана. null — картинки там нет
-export function pictureFromClipboard(data: DataTransfer): File | null {
-  return Array.from(data.files).find((item) => item.type.startsWith('image/')) ?? null
+// Байты файла строкой base64: так небольшой файл без места на диске уходит ядру
+export const fileToBase64 = (file: Blob) => toBase64(file)
+
+// Картинка ли это, которую окно умеет подготовить
+export const isPicture = (file: File) => TYPES.includes(file.type)
+
+// Файл из буфера обмена: снимок экрана или файл, скопированный в Проводнике. Картинка — первой. null — файла там нет
+export function fileFromClipboard(data: DataTransfer): File | null {
+  const files = Array.from(data.files)
+  return files.find((item) => item.type.startsWith('image/')) ?? files[0] ?? null
 }
 
 // Что тащат над окном: картинку, другой файл или вовсе не файл (например, выделенный текст — его поле ввода примет само).
-// Пока файл не отпустили, окно видит только его тип, и то не всегда: файл неизвестного типа считается картинкой,
-// а разберётся с ним подготовка после броска
+// Пока файл не отпустили, окно видит только его тип, и то не всегда: файл неизвестного типа считается просто файлом
 export type Dragged = 'picture' | 'file' | null
 export function draggedKind(data: DataTransfer): Dragged {
   if (!Array.from(data.types).includes('Files')) return null
   const files = Array.from(data.items).filter((item) => item.kind === 'file')
-  if (files.length === 0 || files.some((item) => item.type === '' || TYPES.includes(item.type))) return 'picture'
+  if (files.some((item) => TYPES.includes(item.type))) return 'picture'
   return 'file'
 }
 
-// Какой из брошенных файлов приложить: первую подходящую картинку. Если картинки среди них нет — первый файл,
-// чтобы подготовка объяснила, почему он не подходит
-export function pictureFromDrop(data: DataTransfer): File | null {
+// Какие из брошенных файлов приложить: Kot отправляет по одному, первой берётся картинка, если она есть.
+// rest — сколько файлов осталось неприложенными
+export function fileFromDrop(data: DataTransfer): { file: File | null; rest: number } {
   const files = Array.from(data.files)
-  return files.find((file) => TYPES.includes(file.type)) ?? files[0] ?? null
+  const file = files.find((one) => TYPES.includes(one.type)) ?? files[0] ?? null
+  return { file, rest: Math.max(0, files.length - 1) }
 }

@@ -1,0 +1,27 @@
+.root {
+  gap: 10px;
+  padding: var(--space-s) var(--space-l);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Значок файла на месте уменьшенной картинки */
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-m);
+  background: var(--color-accent-fill);
+  color: var(--color-on-accent);
+}

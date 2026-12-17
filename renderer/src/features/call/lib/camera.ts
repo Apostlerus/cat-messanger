@@ -1,4 +1,4 @@
-import { cleanName } from './deviceName'
+import { cleanName } from '@/shared/lib'
 
 // Камера, которую можно выбрать
 export interface CameraInfo {

@@ -107,11 +107,13 @@ export interface ChatInfo {
   size: number
   // Сколько чужих сообщений человек на этом устройстве ещё не видел; не больше 1000
   unread: number
-  // image: в последнем сообщении картинка; text тогда — подпись к ней, он может быть пустым
-  // author и event — только в группе: адрес автора и событие, если это не сообщение
+  // image: в последнем сообщении картинка; file — имя файла в нём; voice — это голосовое. text тогда — подпись,
+  // он может быть пустым. author и event — только в группе: адрес автора и событие, если это не сообщение
   last: {
     text: string
     image: boolean
+    file: string | null
+    voice: boolean
     ts: number
     at: number
     history: boolean

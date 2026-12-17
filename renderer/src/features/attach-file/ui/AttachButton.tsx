@@ -1,6 +1,5 @@
 import { useRef, type ChangeEvent } from 'react'
 import { AttachIcon, IconButton } from '@/shared/ui'
-import { ACCEPT } from '../lib/prepare'
 
 interface Props {
   disabled: boolean
@@ -8,8 +7,8 @@ interface Props {
   onPick: (file: File) => void
 }
 
-// Кнопка «Картинка» слева от поля ввода: открывает выбор файла
-export function AttachPictureButton({ disabled, onPick }: Props) {
+// Скрепка слева от поля ввода: открывает выбор файла. Подходит любой файл до 2 ГБ, картинка уходит картинкой
+export function AttachButton({ disabled, onPick }: Props) {
   const file = useRef<HTMLInputElement>(null)
 
   const onFile = (evt: ChangeEvent<HTMLInputElement>) => {
@@ -21,10 +20,10 @@ export function AttachPictureButton({ disabled, onPick }: Props) {
 
   return (
     <>
-      <IconButton label="Картинка" data-testid="picture-button" disabled={disabled} onClick={() => file.current !== null && file.current.click()}>
+      <IconButton label="Приложить картинку или файл" data-testid="picture-button" disabled={disabled} onClick={() => file.current !== null && file.current.click()}>
         <AttachIcon />
       </IconButton>
-      <input ref={file} type="file" accept={ACCEPT} hidden data-testid="picture-input" onChange={onFile} />
+      <input ref={file} type="file" hidden data-testid="picture-input" onChange={onFile} />
     </>
   )
 }

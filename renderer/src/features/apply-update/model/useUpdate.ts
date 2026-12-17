@@ -1,16 +1,37 @@
 import { useCallback, useEffect, useState } from 'react'
 import { onCoreEvent } from '@/shared/api'
-import { fetchUpdate, restartToUpdate } from '../api/updateApi'
+import { checkUpdate, fetchUpdate, restartToUpdate, skipUpdate, unskipUpdate } from '../api/updateApi'
 import { type UpdateInfo } from './types'
 
 const NOTHING: UpdateInfo = { state: 'none', version: null, notes: '' }
 
-// Новая версия приложения для страницы: что о ней известно, отложена ли она и как в неё перезапуститься
+// «Позже»: о какой версии и до какого времени не напоминать. Хранится на этом устройстве и переживает перезапуск
+const LATER_KEY = 'kot.update.later'
+export const LATER_MS = 7 * 24 * 60 * 60 * 1000
+
+interface Later {
+  version: string
+  until: number
+}
+
+function readLater(): Later | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(LATER_KEY) || 'null')
+    return value !== null && typeof value.version === 'string' && typeof value.until === 'number' ? value : null
+  } catch {
+    return null
+  }
+}
+
+// Новая версия приложения для страницы: что о ней известно, отложена ли она и что с ней сделать
 export function useUpdate() {
   const [info, setInfo] = useState<UpdateInfo>(NOTHING)
-  // Версия, о которой человек сказал «Позже»: до следующего запуска о ней не напоминаем
-  const [postponed, setPostponed] = useState<string | null>(null)
+  const [later, setLater] = useState<Later | null>(readLater)
+  const [now, setNow] = useState(Date.now)
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  // Когда последний раз проверяли по кнопке: null — по кнопке не проверяли
+  const [checked, setChecked] = useState<number | null>(null)
 
   useEffect(() => {
     const off = onCoreEvent((message) => {
@@ -20,17 +41,54 @@ export function useUpdate() {
     return off
   }, [])
 
-  const restart = useCallback(() => {
+  // Неделя прошла, а Kot всё это время работал: плашка возвращается сама
+  useEffect(() => {
+    if (later === null || later.until <= now) return
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(later.until - now + 1000, 6 * 60 * 60 * 1000))
+    return () => clearTimeout(timer)
+  }, [later, now])
+
+  const act = useCallback(async (action: () => Promise<unknown>) => {
     setError(null)
-    restartToUpdate().catch((err: Error) => setError(err.message))
+    setBusy(true)
+    try {
+      await action()
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
   }, [])
 
+  const restart = useCallback(() => act(restartToUpdate), [act])
+
+  // Напомнить через неделю. Готовая версия при этом встанет при следующем запуске Kot, как и раньше
   const postpone = useCallback(() => {
+    if (info.version === null) return
+    const value = { version: info.version, until: Date.now() + LATER_MS }
+    try {
+      localStorage.setItem(LATER_KEY, JSON.stringify(value))
+    } catch {}
     setError(null)
-    setPostponed(info.version)
+    setLater(value)
+    setNow(Date.now())
   }, [info.version])
 
-  return { info, hidden: info.version === postponed, error, restart, postpone }
+  const skip = useCallback(() => act(async () => setInfo(await skipUpdate())), [act])
+  const unskip = useCallback(() => act(async () => setInfo(await unskipUpdate())), [act])
+  const check = useCallback(
+    () =>
+      act(async () => {
+        setInfo(await checkUpdate())
+        setChecked(Date.now())
+      }),
+    [act]
+  )
+
+  // Плашку прячем, пока версия отложена «на потом» или пропущена совсем
+  const hidden = info.state === 'skipped' || (later !== null && later.version === info.version && later.until > now)
+
+  return { info, hidden, error, busy, checked, restart, postpone, skip, unskip, check }
 }
 
 export type Update = ReturnType<typeof useUpdate>

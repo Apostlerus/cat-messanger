@@ -17,12 +17,14 @@ export {
 } from './theme/wallpaper'
 export { cx } from './lib/cx'
 
+export { Attachment, AttachmentAction, Waveform } from './Attachment/Attachment'
 export { Avatar, PresenceDot } from './Avatar/Avatar'
 export { Badge, Counter } from './Badge/Badge'
 export { Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, Quote, Reaction } from './Bubble/Bubble'
 export { Button, Choice, type ButtonProps } from './Button/Button'
 export { CheckItem } from './CheckItem/CheckItem'
 export { Clickable, TileButton } from './Clickable/Clickable'
+export { Disclosure } from './Disclosure/Disclosure'
 export { Dialog, DialogActions } from './Dialog/Dialog'
 export { Drawer, MenuItem, MenuMark } from './Drawer/Drawer'
 export { Field } from './Field/Field'
@@ -81,5 +83,9 @@ export {
   SoundIcon,
   PlayIcon,
   StopIcon,
-  ImageIcon
+  ImageIcon,
+  PauseIcon,
+  FileIcon,
+  DownloadIcon,
+  FolderIcon
 } from './icons'

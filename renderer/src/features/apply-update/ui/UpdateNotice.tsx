@@ -2,10 +2,11 @@ import { Button, ErrorText, Notice, Row, Text } from '@/shared/ui'
 import { type Update } from '../model/useUpdate'
 import s from './UpdateNotice.module.css'
 
-// Плашка о новой версии. Пока версия скачивается, её нет: от человека ещё ничего не нужно
+// Плашка о новой версии. Пока версия скачивается, её нет: от человека ещё ничего не нужно.
+// «Позже» прячет плашку на неделю, «Пропустить» — насовсем, до следующей версии
 export function UpdateNotice({ update }: { update: Update }) {
-  const { info, hidden, error, restart, postpone } = update
-  if (hidden || info.state === 'none' || info.state === 'loading') return null
+  const { info, hidden, error, busy, restart, postpone, skip } = update
+  if (hidden || info.state === 'none' || info.state === 'loading' || info.state === 'skipped') return null
 
   if (info.state === 'ready') {
     return (
@@ -14,11 +15,27 @@ export function UpdateNotice({ update }: { update: Update }) {
           <b>Готова новая версия {info.version}.</b> {info.notes}
         </Text>
         <Row className={s.actions}>
-          <Button size="s" data-testid="update-restart" title="Kot закроется и сразу откроется новой версией" onClick={restart}>
+          <Button size="s" data-testid="update-restart" title="Kot закроется и сразу откроется новой версией" disabled={busy} onClick={restart}>
             Перезапустить
           </Button>
-          <Button size="s" variant="soft" data-testid="update-later" title="Новая версия включится при следующем запуске" onClick={postpone}>
+          <Button
+            size="s"
+            variant="soft"
+            data-testid="update-later"
+            title="Напомню через неделю. Новая версия встанет сама при следующем запуске Kot"
+            onClick={postpone}
+          >
             Позже
+          </Button>
+          <Button
+            size="s"
+            variant="soft"
+            data-testid="update-skip"
+            title="Эта версия не встанет, и о ней больше не напомню. Следующая придёт как обычно; передумать можно в настройках"
+            disabled={busy}
+            onClick={skip}
+          >
+            Пропустить
           </Button>
         </Row>
         {error !== null && <ErrorText data-testid="update-error">{error}</ErrorText>}
@@ -29,14 +46,24 @@ export function UpdateNotice({ update }: { update: Update }) {
   return (
     <Notice as="section" tone="warning" className={s.root} data-testid="update-notice" data-state={info.state}>
       <Text size="s">
-        <b>Вышла версия {info.version}.</b>{' '}
-        {info.state === 'manual'
-          ? 'Сама она не установится: возьмите новую сборку там же, где брали эту. Переписка останется.'
-          : 'Установить её не получается: в папку программы нельзя писать. Закройте Kot и перенесите его папку, например, в «Документы».'}
+        <b>Вышла версия {info.version}.</b> {manualText(info.state)}
       </Text>
-      <Button size="s" variant="soft" data-testid="update-later" onClick={postpone}>
-        Понятно
-      </Button>
+      <Row className={s.actions}>
+        <Button size="s" variant="soft" data-testid="update-later" title="Напомню через неделю" onClick={postpone}>
+          Понятно
+        </Button>
+        <Button size="s" variant="soft" data-testid="update-skip" title="О ней больше не напомню" disabled={busy} onClick={skip}>
+          Пропустить
+        </Button>
+      </Row>
+      {error !== null && <ErrorText data-testid="update-error">{error}</ErrorText>}
     </Notice>
   )
+}
+
+// Почему версия не встанет сама
+export function manualText(state: string) {
+  return state === 'manual'
+    ? 'Сама она не установится: возьмите новую сборку там же, где брали эту. Переписка останется.'
+    : 'Установить её не получается: в папку программы нельзя писать. Закройте Kot и перенесите его папку, например, в «Документы».'
 }

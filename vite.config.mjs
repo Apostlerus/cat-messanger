@@ -13,7 +13,11 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   resolve: {
-    alias: { '@': fileURLToPath(new URL('./renderer/src', import.meta.url)) }
+    // @docs — документы проекта: окно берёт из docs/release-notes.md заметки о выпусках
+    alias: {
+      '@docs': fileURLToPath(new URL('./docs', import.meta.url)),
+      '@': fileURLToPath(new URL('./renderer/src', import.meta.url))
+    }
   },
   css: {
     modules: {

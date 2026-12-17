@@ -12,6 +12,8 @@
 // и порог опоздания сообщения в миллисекундах.
 //
 // Само ядро (core/) от Electron не зависит и работает и в Bare (npm run check:bare). Этот файл — только в Electron.
+const fs = require('fs')
+const path = require('path')
 const b4a = require('b4a')
 const Messenger = require('../core/messenger')
 const { createSecret, createPairing, pairingRequest, finishPairing } = require('../core/identity')
@@ -92,6 +94,8 @@ const api = {
     messenger.on('devices', batched('devices'))
     messenger.on('profile', batched('profile'))
     messenger.on('feed', (data) => emit('feed', data))
+    // Ход загрузки файла: { id, pos, done, total }
+    messenger.on('transfer', (data) => emit('transfer', data))
     messenger.on('peers', (data) => emit('peers', data))
     // Звонок: его ход и сообщения окна собеседника. Порядок важен, поэтому без пачек
     messenger.on('call', (data) => emit('call', data))
@@ -123,6 +127,10 @@ const api = {
   'profile.rename': ({ name }) => core().setName(name),
   // О себе, состояние и показывать ли собеседникам время (core/profiles.js). Чего нет, то не меняется
   'profile.update': ({ about, state, showSeen }) => core().profiles.setMine({ about, state, showSeen }),
+  // Обновление приложения: пропустить версию (version: null — передумать) и проверить сейчас.
+  // Окно их не зовёт: только главный процесс, по кнопкам плашки и настроек
+  'update.skip': ({ version }) => core().skipUpdate(version === undefined ? null : version),
+  'update.check': () => core().checkUpdate(),
   // Аватарка: картинка строкой base64, как у картинок в чате. crop — квадрат, который показывать (у анимации)
   'profile.avatar': ({ data, mime, width, height, crop = null }) =>
     core().profiles.setAvatar({ bytes: b4a.from(String(data || ''), 'base64'), mime, width, height, crop }),
@@ -162,6 +170,62 @@ const api = {
   async 'picture.read'({ id, pos }) {
     const picture = await core().readPicture(id, pos)
     return picture === null ? null : { mime: picture.mime, data: b4a.toString(picture.bytes, 'base64') }
+  },
+  // Файл с диска (с 0.17.0). Путь подставляет главный процесс: окно путей не знает, оно называет файл,
+  // который человек выбрал или перетащил (electron/main.js, files). Читается по 64 КБ: файл бывает до 2 ГБ.
+  // ticket — как окно узнает о ходе записи: событие sending { id, ticket, done, total }
+  async 'file.send'({ id, path: file, name = null, mime = '', text = '', reply = null, ticket = null }) {
+    const stat = await fs.promises.stat(file)
+    if (!stat.isFile()) throw new Error('Это не файл')
+    let told = 0
+    const onprogress = (done) => {
+      const now = Date.now()
+      if (ticket === null || (done < stat.size && now - told < 250)) return
+      told = now
+      emit('sending', { id, ticket, done, total: stat.size })
+    }
+    await core().sendFile(id, {
+      chunks: fs.createReadStream(file, { highWaterMark: 64 * 1024 }),
+      name: name || path.basename(file),
+      mime,
+      size: stat.size,
+      text,
+      reply,
+      onprogress
+    })
+  },
+  // Небольшой файл без пути на диске (вставлен из буфера обмена): байты идут строкой base64, как картинка
+  'file.sendBytes': ({ id, data, name, mime = '', text = '', reply = null }) => {
+    const bytes = b4a.from(String(data || ''), 'base64')
+    return core().sendFile(id, { chunks: [bytes], name, mime, size: bytes.byteLength, text, reply })
+  },
+  'file.fetch': ({ id, pos }) => core().fetchFile(id, pos),
+  'file.stop': ({ id, pos }) => core().stopFile(id, pos),
+  // Записать файл сообщения на диск (to — путь, его выбирает главный процесс). Пишется во временный файл
+  // рядом и переименовывается в конце: недописанного файла под настоящим именем не бывает
+  async 'file.export'({ id, pos, to }) {
+    const { size, blocks } = await core().fileBlocks(id, pos)
+    const part = to + '.kot-part'
+    const out = fs.createWriteStream(part)
+    try {
+      for await (const block of blocks) {
+        if (!out.write(block)) await new Promise((resolve) => out.once('drain', resolve))
+      }
+      await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())))
+      await fs.promises.rename(part, to)
+    } catch (err) {
+      out.destroy()
+      await fs.promises.rm(part, { force: true }).catch(() => {})
+      throw err
+    }
+    return { path: to, size }
+  },
+  // Голосовое: запись идёт строкой base64
+  'voice.send': ({ id, data, mime, duration, wave = [], reply = null }) =>
+    core().sendVoice(id, { bytes: b4a.from(String(data || ''), 'base64'), mime, duration, wave, reply }),
+  async 'voice.read'({ id, pos }) {
+    const voice = await core().readVoice(id, pos)
+    return voice === null ? null : { mime: voice.mime, data: b4a.toString(voice.bytes, 'base64') }
   },
   // Группы (core/groups.js). people и address — адреса людей
   'groups.create': ({ title, people }) => core().groups.create(title, people),

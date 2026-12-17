@@ -12,6 +12,8 @@
 // Рядом с папкой кода (root/kot):
 //   root/kot.part   собирается сейчас
 //   root/kot.next   готова и ждёт запуска
+//   root/kot.skip   версия, которую человек решил пропустить: её не ставим и о ней не напоминаем.
+//                   Запускатель про этот файл не знает: пропущенную версию мы просто не держим в kot.next
 const path = require('path')
 const fs = require('fs')
 const b4a = require('b4a')
@@ -52,7 +54,9 @@ class Updates {
     // ready    собрана, встанет при следующем запуске
     // manual   собрана под другой Electron: его эта часть не меняет, нужна полная сборка
     // blocked  в папку программы нельзя писать
+    // skipped  человек решил эту версию пропустить; следующая придёт как обычно
     this.current = { state: 'none', version: null, notes: '' }
+    this.skipped = readSkip(root)
   }
 
   // Нашлось ли соединение только ради обновлений: на том конце раздающий, а не собеседник
@@ -120,6 +124,11 @@ class Updates {
     const release = parseRelease(block)
     if (release === null || !newer(release.version, this.version) || release.version === this.bad) return this._set('none')
     this.target = release
+    if (release.version === this.skipped) {
+      // Собранная раньше пропущенная версия не должна встать при следующем запуске
+      if (this._staged() === release.version) removeDir(path.join(this.root, 'kot.next'))
+      return this._set('skipped', release)
+    }
 
     if (release.electron !== this.electron) return this._set('manual', release)
     if (this._staged() !== release.version) {
@@ -129,6 +138,18 @@ class Updates {
       if (this.closed) return
     }
     this._set('ready', release)
+  }
+
+  // Пропустить версию (version) или передумать (null). Решение переживает перезапуск: оно в root/kot.skip
+  skip(version) {
+    const file = path.join(this.root, 'kot.skip')
+    if (version === null) fs.rmSync(file, { force: true })
+    else {
+      fs.writeFileSync(file + '.tmp', String(version))
+      fs.renameSync(file + '.tmp', file)
+    }
+    this.skipped = version
+    return this.check()
   }
 
   // Какая версия уже собрана и ждёт запуска
@@ -143,7 +164,7 @@ class Updates {
   async _stage(release) {
     const part = path.join(this.root, 'kot.part')
     const next = path.join(this.root, 'kot.next')
-    const remove = (dir) => fs.rmSync(dir, { recursive: true, force: true })
+    const remove = removeDir
     try {
       remove(part)
       // Без recursive: с ним Bare на запрет записи отвечает «нет такой папки», и причина теряется
@@ -191,6 +212,8 @@ class Updates {
     // Папка появляется под этим именем, только когда в ней всё
     remove(next)
     await this._rename(part, next)
+    // Пока собирали, версию пропустили: собранное не должно встать при запуске
+    if (this.skipped === release.version) remove(next)
   }
 
   // Только что записанную папку может держать антивирус: пробуем ещё несколько секунд
@@ -248,6 +271,20 @@ class Updates {
     if (this.log !== null) await this.log.close().catch(() => {})
     if (this.running !== null) await this.running.catch(() => {})
     await this.store.close().catch(() => {})
+  }
+}
+
+function removeDir(dir) {
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
+// Какую версию человек решил пропустить: null, если никакую
+function readSkip(root) {
+  try {
+    const text = b4a.toString(fs.readFileSync(path.join(root, 'kot.skip'))).trim()
+    return /^\d+\.\d+\.\d+$/.test(text) ? text : null
+  } catch {
+    return null
   }
 }
 

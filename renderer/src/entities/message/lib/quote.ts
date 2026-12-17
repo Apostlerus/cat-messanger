@@ -10,5 +10,9 @@ export function quoteText(text: string, image: boolean): string {
   return image ? 'Картинка: ' + line : line
 }
 
-// Можно ли исправить сообщение: своё, не стикер
-export const editable = (text: string, image: boolean) => image || stickerOf(text) === null
+// Можно ли исправить сообщение: не стикер и не голосовое. У картинки и файла правится подпись
+export function editable(entry: { text: string; image: unknown; file?: unknown; voice?: unknown }): boolean {
+  if (entry.voice !== null && entry.voice !== undefined) return false
+  if ((entry.image !== null && entry.image !== undefined) || (entry.file !== null && entry.file !== undefined)) return true
+  return stickerOf(entry.text) === null
+}

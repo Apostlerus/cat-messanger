@@ -6,7 +6,9 @@ import { reactionOf } from '../config/reactions'
 import { quoteText } from '../lib/quote'
 import { stickerOf } from '../lib/sticker'
 import { type FeedEntry } from '../model/types'
+import { MessageFile } from './MessageFile'
 import { MessagePicture } from './MessagePicture'
+import { MessageVoice } from './MessageVoice'
 import { StickerImage } from './StickerImage'
 import s from './MessageBubble.module.css'
 
@@ -53,15 +55,17 @@ interface Props {
   flash: boolean
 }
 
-// Одно сообщение в ленте: цитата, если это ответ, текст, стикер или картинка с подписью, время, отметка
-// доставки и реакции
+// Одно сообщение в ленте: цитата, если это ответ, текст, стикер, картинка или файл с подписью, голосовое,
+// время, отметка доставки и реакции
 export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture, nameOf, onQuote, onReact, onMenu, action, flash }: Props) {
-  // Сообщение из одних смайликов (до трёх) рисуется крупно. К подписи под картинкой это не относится
-  const big = entry.image === null && emojiOnly(entry.text)
+  // Есть вложение: картинка, файл или голосовое. Текст тогда — подпись к нему
+  const attached = entry.image !== null || entry.file !== null || entry.voice !== null
+  // Сообщение из одних смайликов (до трёх) рисуется крупно. К подписи под вложением это не относится
+  const big = !attached && emojiOnly(entry.text)
   // У картинки без подписи время стоит поверх неё
   const bare = entry.image !== null && entry.text === ''
   // Стикер стоит без пузыря. У пришедшего позже пузырь остаётся: на фоне чата его пометку не прочесть
-  const sticker = entry.image === null ? stickerOf(entry.text) : null
+  const sticker = !attached ? stickerOf(entry.text) : null
   const plain = sticker !== null && !entry.late
   const ticks = TICKS[entry.author === null ? 'pair' : 'group']
   const group = entry.author !== null
@@ -113,6 +117,8 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
       data-fixed={entry.fixed}
       data-emoji-only={big}
       data-picture={entry.image !== null}
+      data-file={entry.file !== null}
+      data-voice={entry.voice !== null}
       data-sticker={sticker?.id}
       data-author={author?.name}
       data-reply={reply?.id}
@@ -144,6 +150,8 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
         />
       )}
       {entry.image !== null && <MessagePicture chatId={chatId} entry={entry} flush={bare} onOpen={onOpenPicture} />}
+      {entry.file !== null && <MessageFile chatId={chatId} entry={entry} file={entry.file} />}
+      {entry.voice !== null && <MessageVoice chatId={chatId} entry={entry} voice={entry.voice} />}
       {sticker !== null ? (
         <StickerImage sticker={sticker} size="chat" />
       ) : (

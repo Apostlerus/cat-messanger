@@ -1,6 +1,6 @@
 // Единственная связь окна с главным процессом. У страницы есть эти функции и больше ничего.
 // Страница работает с ограничениями обычного браузера: ни диска, ни сети, ни Node у неё нет.
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 contextBridge.exposeInMainWorld('bridge', {
   // Имя экземпляра и версия приложения
@@ -24,5 +24,19 @@ contextBridge.exposeInMainWorld('bridge', {
   // Сколько непрочитанных во всех чатах: от этого зависит значок в трее
   unread: (count) => ipcRenderer.send('unread', count),
   // Показ экрана в звонке. action: sources, choose. Ответ такой же
-  screen: (action, payload) => ipcRenderer.invoke('screen', action, payload)
+  screen: (action, payload) => ipcRenderer.invoke('screen', action, payload),
+  // Файлы сообщений. action: save, open, show. Ответ такой же
+  files: (action, payload) => ipcRenderer.invoke('files', action, payload),
+  // Файл, который человек выбрал или бросил на окно. Путь к нему знает только этот файл и главный процесс:
+  // окно получает ярлык { ticket, name, size }. result null — у файла нет места на диске (его вставили из буфера)
+  offerFile: (file) => {
+    let where = ''
+    try {
+      where = webUtils.getPathForFile(file)
+    } catch {
+      where = ''
+    }
+    if (!where) return Promise.resolve({ ok: true, result: null })
+    return ipcRenderer.invoke('files-offer', where)
+  }
 })

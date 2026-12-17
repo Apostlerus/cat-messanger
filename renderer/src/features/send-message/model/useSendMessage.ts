@@ -1,5 +1,6 @@
-import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { editMessage, sendPicture, sendText, stickerText, type FeedEntry, type PictureDraft, type Sticker } from '@/entities/message'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { onCoreEvent } from '@/shared/api'
+import { editMessage, sendAttachment, sendText, stickerText, type FeedEntry, type OutgoingAttachment, type Sticker } from '@/entities/message'
 
 // К какому сообщению относится набранное: ответ на него или его новый текст
 export interface ComposeTarget {
@@ -7,11 +8,11 @@ export interface ComposeTarget {
   entry: FeedEntry
 }
 
-interface Options<P extends PictureDraft> {
+interface Options<A extends OutgoingAttachment> {
   chatId: string
-  // Картинка, выбранная к отправке, и как её убрать или вернуть. Текст поля тогда уходит подписью к ней
-  picture: P | null
-  setPicture: Dispatch<SetStateAction<P | null>>
+  // Картинка или файл, выбранные к отправке, и как их убрать или вернуть. Текст поля тогда уходит подписью
+  attachment: A | null
+  setAttachment: Dispatch<SetStateAction<A | null>>
   // Отправка началась
   onStart: () => void
   // Ядро приняло сообщение
@@ -21,10 +22,21 @@ interface Options<P extends PictureDraft> {
 }
 
 // Набранный текст и его отправка, отправка стикера, ответ на сообщение и правка своего.
-// Картинку к сообщению выбирают в другом месте, сюда она приходит готовой
-export function useSendMessage<P extends PictureDraft>({ chatId, picture, setPicture, onStart, onSent, onError }: Options<P>) {
+// Картинку или файл к сообщению выбирают в другом месте, сюда они приходят готовыми
+export function useSendMessage<A extends OutgoingAttachment>({ chatId, attachment, setAttachment, onStart, onSent, onError }: Options<A>) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  // Большой файл ядро записывает к себе не сразу: сколько уже записано. null — ничего не записывается
+  const [writing, setWriting] = useState<{ ticket: string; done: number; total: number } | null>(null)
+  const ticket = useRef<string | null>(null)
+  useEffect(
+    () =>
+      onCoreEvent((message) => {
+        if (message.event !== 'sending' || message.data.ticket !== ticket.current) return
+        setWriting({ ticket: message.data.ticket, done: message.data.done, total: message.data.total })
+      }),
+    []
+  )
   const [target, setTarget] = useState<ComposeTarget | null>(null)
   // Что было набрано до начала правки: после неё оно вернётся в поле
   const draft = useRef<string | null>(null)
@@ -49,13 +61,13 @@ export function useSendMessage<P extends PictureDraft>({ chatId, picture, setPic
     else setTarget(null)
   }
 
-  // Правкой подпись к картинке можно и убрать; обычное сообщение пустым не бывает
-  const canBeEmpty = target?.kind === 'edit' && target.entry.image !== null
+  // Правкой подпись к картинке или файлу можно и убрать; обычное сообщение пустым не бывает
+  const canBeEmpty = target?.kind === 'edit' && (target.entry.image !== null || target.entry.file !== null)
 
   const send = async () => {
     const typed = text
     const value = typed.trim()
-    const attached = target?.kind === 'edit' ? null : picture
+    const attached = target?.kind === 'edit' ? null : attachment
     const aim = target
     if ((value.length === 0 && attached === null && !canBeEmpty) || busy) return
     setBusy(true)
@@ -63,12 +75,13 @@ export function useSendMessage<P extends PictureDraft>({ chatId, picture, setPic
     // Поле очищается сразу, а не после ответа ядра: иначе вместе с отправленным стёрлось бы и то,
     // что человек успел набрать, пока сообщение уходит
     setText('')
-    if (attached !== null) setPicture(null)
+    if (attached !== null) setAttachment(null)
+    ticket.current = attached !== null && attached.kind === 'file' ? attached.file.ticket : null
     onStart()
     try {
       const reply = aim?.kind === 'reply' ? aim.entry.pos : null
       if (aim?.kind === 'edit') await editMessage(chatId, aim.entry.pos, value)
-      else if (attached !== null) await sendPicture(chatId, attached, value, reply)
+      else if (attached !== null) await sendAttachment(chatId, attached, value, reply)
       else await sendText(chatId, value, reply)
       if (aim !== null) {
         if (aim.kind === 'edit') leave()
@@ -79,13 +92,15 @@ export function useSendMessage<P extends PictureDraft>({ chatId, picture, setPic
       onError((err as Error).message)
       // Не ушло: набранное возвращается в поле, если человек не начал писать другое
       setText((now) => (now === '' ? typed : now))
-      if (attached !== null) setPicture((now) => (now === null ? attached : now))
+      if (attached !== null) setAttachment((now) => (now === null ? attached : now))
     } finally {
+      ticket.current = null
+      setWriting(null)
       setBusy(false)
     }
   }
 
-  // Стикер уходит сразу и мимо поля: набранный текст и выбранная картинка остаются ждать своей отправки.
+  // Стикер уходит сразу и мимо поля: набранный текст и выбранное вложение остаются ждать своей отправки.
   // Если отвечали на сообщение, стикер и есть ответ
   const sendSticker = async (sticker: Sticker) => {
     if (busy) return
@@ -109,8 +124,10 @@ export function useSendMessage<P extends PictureDraft>({ chatId, picture, setPic
     setText,
     // Сообщение сейчас уходит
     busy,
-    // Отправлять нечего: ни текста, ни картинки
-    empty: text.trim().length === 0 && (picture === null || target?.kind === 'edit') && !canBeEmpty,
+    // Сколько большого файла уже записано к отправке; null — ничего не записывается
+    writing: writing === null ? null : { done: writing.done, total: writing.total },
+    // Отправлять нечего: ни текста, ни картинки, ни файла
+    empty: text.trim().length === 0 && (attachment === null || target?.kind === 'edit') && !canBeEmpty,
     send,
     sendSticker,
     // Ответ или правка, к которой относится набранное; null — обычное сообщение

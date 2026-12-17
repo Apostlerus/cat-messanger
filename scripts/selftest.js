@@ -1003,8 +1003,8 @@ async function main() {
       'стикеры Буси в панели'
     )
     report.check(
-      'вторая вкладка стикеров — Буся: тридцать два своих рисунка, все открылись',
-      busya.count === 32 && busya.loaded && busya.ids && busya.titles === 32 && busya.tabs === 'manul,busya',
+      'вторая вкладка стикеров — Буся: сорок шесть своих рисунков, все открылись',
+      busya.count === 46 && busya.loaded && busya.ids && busya.titles === 46 && busya.tabs === 'manul,busya',
       JSON.stringify(busya)
     )
     await b.shot('2-b-stickers-busya')
@@ -1270,7 +1270,10 @@ async function main() {
       noiseDraft ? 'было ' + noiseFile.size + ' байт, стало ' + noiseDraft.size : ''
     )
     await a.click('picture-remove')
-    report.check('«Убрать» снимает картинку, отправлять становится нечего', (await noDraft(a)) === true && (await sendOff(a)) === true)
+    report.check(
+      '«Убрать» снимает картинку, отправлять становится нечего: на месте «Отправить» — запись голосового',
+      (await noDraft(a)) === true && (await a.waitFor(`!!${q('voice-record')} && !${q('composer-send')}`, 'микрофон на месте кнопки', 5000).catch(() => false)) === true
+    )
 
     // GIF не перерисовывается
     const gifFile = await attach(b, 'gif')
@@ -1285,13 +1288,19 @@ async function main() {
       gifStored ? gifStored.size + ' байт' : ''
     )
 
-    // Не картинки
+    // Не картинки уходят файлами (с 0.17.0)
+    const fileDraft = (app) => app.waitFor(`(${q('file-draft')} || { dataset: {} }).dataset.name || ''`, 'файл над полем ввода', 10000).catch(() => '')
+    const noFileDraft = (app) => app.waitFor(`!${q('file-draft')}`, 'файл убран', 10000).catch(() => false)
     await attach(a, 'text')
-    const notPicture = await chatError(a)
-    report.check('текстовый файл не принимается, окно объясняет почему', /не картинка/.test(notPicture) && !(await a.has('picture-draft')), notPicture)
+    const textDraft = await fileDraft(a)
+    report.check('текстовый файл встаёт над полем как файл, а не картинка', textDraft === 'note.txt' && !(await a.has('picture-draft')), textDraft)
+    await a.click('picture-remove')
+    await noFileDraft(a)
     await attach(a, 'broken')
-    const notOpened = await a.waitFor(`/не открывается/.test((${q('chat-error')} || {}).textContent || '') && ${q('chat-error')}.textContent`, 'сообщение об ошибке', 10000).catch(() => '')
-    report.check('файл с мусором под видом картинки тоже', /не открывается/.test(notOpened) && !(await a.has('picture-draft')), notOpened)
+    const brokenDraft = await fileDraft(a)
+    report.check('файл с мусором под видом картинки тоже уходит файлом', brokenDraft === 'broken.png' && !(await a.has('picture-draft')), brokenDraft)
+    await a.click('picture-remove')
+    await noFileDraft(a)
 
     // Вставка из буфера обмена
     const pasted = await a.eval(`(async () => {
@@ -1364,12 +1373,14 @@ async function main() {
     const fileShown = await dropShown(a, 'file')
     const fileState = await dropState(a)
     await drag(a, ['text'], 'drop', 'zone')
-    const fileError = await a.waitFor(`/не картинка/.test((${q('chat-error')} || {}).textContent || '') && ${q('chat-error')}.textContent`, 'сообщение об ошибке', 10000).catch(() => '')
+    const droppedFile = await fileDraft(a)
     report.check(
-      'не картинку окно отличает ещё над чатом, а после броска объясняет',
-      fileShown && /не картинка/.test(fileState.text) && /не картинка/.test(fileError) && !(await a.has('picture-draft')),
-      fileState.text + ' | ' + fileError
+      'не картинку окно отличает ещё над чатом и прикладывает файлом',
+      fileShown && /приложить файл/.test(fileState.text) && droppedFile === 'note.txt' && !(await a.has('picture-draft')),
+      fileState.text + ' | ' + droppedFile
     )
+    await a.click('picture-remove')
+    await noFileDraft(a)
 
     // Пока правят сообщение, картинку не приложить ни скрепкой, ни броском
     await a.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))`)
@@ -1420,6 +1431,167 @@ async function main() {
     )
     const shotPictures = await b.shot('2-b-picture-feed')
     report.check('снимок окна Б с картинками не пустой', shotPictures.colors > 8, 'цветов ' + shotPictures.colors)
+
+    // ---------------------------------------------------------------
+    report.step('8б1. Файлы и голосовые')
+    const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex')
+    // Файл в ленте с этим именем: состояние, сколько скачано, подпись под именем
+    const fileOf = (app, name) =>
+      app.eval(`(() => {
+        const el = [...document.querySelectorAll('[data-testid="message-file"]')].reverse().find((one) => one.dataset.name === ${JSON.stringify(name)})
+        if (!el) return null
+        const bubble = el.closest('[data-testid="message"]')
+        return { state: el.dataset.state, done: el.dataset.done ? Number(el.dataset.done) : null, meta: el.innerText, mine: bubble.dataset.mine === 'true', pos: bubble.dataset.pos, caption: (bubble.querySelector('[data-testid="message-text"]') || {}).textContent || '' }
+      })()`)
+    const waitFile = async (app, name, test, timeout = 30000) => {
+      const started = Date.now()
+      let last = null
+      while (Date.now() - started < timeout) {
+        last = await fileOf(app, name)
+        if (last !== null && test(last)) return last
+        await sleep(150)
+      }
+      return last
+    }
+    const fileAction = (app, name, action) =>
+      app.eval(`[...document.querySelectorAll('[data-testid="message-file"]')].reverse().find((one) => one.dataset.name === ${JSON.stringify(name)}).querySelector('[data-testid="${action}"]').click()`)
+    const seenFiles = (app) => app.command({ cmd: 'files' })
+
+    // Небольшой файл без места на диске (как из буфера обмена): уходит байтами и скачивается сам
+    const docText = 'Смета проверки\n'.repeat(4000)
+    await a.eval(`(() => {
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([${JSON.stringify(docText)}], 'смета-проверки.txt', { type: 'text/plain' }))
+      const input = ${q('picture-input')}
+      input.files = transfer.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    const docDraft = await fileDraft(a)
+    await a.type('composer-input', 'Смета к пятнице')
+    await a.click('composer-send')
+    const docOwn = await waitFile(a, 'смета-проверки.txt', (f) => f.state === 'ready')
+    const docAtB = await waitFile(b, 'смета-проверки.txt', (f) => f.state === 'ready')
+    report.check(
+      'файл встал над полем, ушёл с подписью; у Б скачался сам',
+      docDraft === 'смета-проверки.txt' && docOwn !== null && docOwn.mine && docAtB !== null && !docAtB.mine && docAtB.caption === 'Смета к пятнице',
+      JSON.stringify(docAtB)
+    )
+    await fileAction(b, 'смета-проверки.txt', 'file-open')
+    const openedDoc = await b.waitFor(`true`, 'пауза', 1000).then(async () => {
+      for (let i = 0; i < 50; i++) {
+        const seen = await seenFiles(b)
+        if (seen.opened.length > 0) return seen
+        await sleep(150)
+      }
+      return seenFiles(b)
+    })
+    const docPath = openedDoc.opened[openedDoc.opened.length - 1] || ''
+    const docBytes = docPath && fs.existsSync(docPath) ? fs.readFileSync(docPath) : Buffer.alloc(0)
+    report.check(
+      '«Открыть» пишет файл в «Загрузки\\Kot» и открывает его; байты те же',
+      path.basename(docPath) === 'смета-проверки.txt' && path.basename(path.dirname(docPath)) === 'Kot' && sha256(docBytes) === sha256(Buffer.from(docText)),
+      docPath
+    )
+    await fileAction(b, 'смета-проверки.txt', 'file-save')
+    const savedDoc = path.join(openedDoc.downloads, 'saved', 'смета-проверки.txt')
+    const saved = await b.waitFor(`true`, 'пауза', 500).then(async () => {
+      for (let i = 0; i < 50 && !fs.existsSync(savedDoc); i++) await sleep(150)
+      return fs.existsSync(savedDoc) && sha256(fs.readFileSync(savedDoc)) === sha256(Buffer.from(docText))
+    })
+    report.check('«Сохранить как…» пишет файл туда, куда скажут', saved, savedDoc)
+    report.check('в списке чатов у Б — скрепка и подпись', (await previewIs(b, '📎 Смета к пятнице')) === true)
+
+    // Исполняемый файл Kot не запускает: только показывает в папке
+    await a.eval(`(() => {
+      const transfer = new DataTransfer()
+      transfer.items.add(new File(['@echo off'], 'запуск.bat', { type: '' }))
+      const input = ${q('picture-input')}
+      input.files = transfer.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await fileDraft(a)
+    await a.click('composer-send')
+    await waitFile(b, 'запуск.bat', (f) => f.state === 'ready')
+    const seenBefore = await seenFiles(b)
+    await fileAction(b, 'запуск.bat', 'file-open')
+    const batNote = await waitFile(b, 'запуск.bat', (f) => /не запускает/.test(f.meta), 10000)
+    const seenAfter = await seenFiles(b)
+    report.check(
+      'исполняемый файл не открывается, а показывается в папке, и окно говорит почему',
+      batNote !== null && /не запускает/.test(batNote.meta) && seenAfter.opened.length === seenBefore.opened.length && seenAfter.shown.length === seenBefore.shown.length + 1,
+      batNote && batNote.meta
+    )
+
+    // Большой файл с диска: выбран скрепкой с настоящим путём, сам у Б не скачивается
+    const bigPath = path.join(DATA, 'selftest-big.bin')
+    const bigBytes = crypto.randomBytes(21 * 1024 * 1024)
+    fs.writeFileSync(bigPath, bigBytes)
+    await a.command({ cmd: 'pick', selector: '[data-testid="picture-input"]', files: [bigPath] })
+    const bigDraft = await a.waitFor(`(() => { const el = ${q('file-draft')}; return !!el && el.dataset.pasted === 'false' && el.dataset.name })()`, 'большой файл над полем', 10000).catch(() => '')
+    await a.click('composer-send')
+    const bigOwn = await waitFile(a, 'selftest-big.bin', (f) => f.state === 'ready', 60000)
+    const bigIdle = await waitFile(b, 'selftest-big.bin', (f) => f.state === 'idle', 30000)
+    report.check(
+      'файл с диска ушёл по ярлыку, без байтов через окно; у Б больше 20 МБ ждёт «Скачать»',
+      bigDraft === 'selftest-big.bin' && bigOwn !== null && bigIdle !== null && bigIdle.state === 'idle' && /сам не скачивается/.test(bigIdle.meta),
+      JSON.stringify(bigIdle)
+    )
+    await fileAction(b, 'selftest-big.bin', 'file-fetch')
+    const bigReady = await waitFile(b, 'selftest-big.bin', (f) => f.state === 'ready', 60000)
+    await fileAction(b, 'selftest-big.bin', 'file-open')
+    let bigOpened = ''
+    for (let i = 0; i < 100 && bigOpened === ''; i++) {
+      const seen = await seenFiles(b)
+      bigOpened = seen.opened.find((one) => path.basename(one) === 'selftest-big.bin') || ''
+      if (bigOpened === '') await sleep(150)
+    }
+    report.check(
+      'по «Скачать» файл скачался; открытый — байт в байт тот, что выбран у А',
+      bigReady !== null && bigReady.state === 'ready' && bigOpened !== '' && sha256(fs.readFileSync(bigOpened)) === sha256(bigBytes),
+      bigOpened
+    )
+    fs.rmSync(bigPath, { force: true })
+
+    // Голосовое с подставного микрофона
+    report.check('пока поле пустое, на месте «Отправить» — микрофон', (await a.has('voice-record')) && !(await a.has('composer-send')))
+    await a.click('voice-record')
+    const recording = await a.waitFor(`(${q('voice-recording')} || { dataset: {} }).dataset.phase === 'recording'`, 'идёт запись', 10000).catch(() => false)
+    await sleep(1800)
+    const shotRecording = await a.shot('2-a-voice-recording')
+    const timer = await a.eval(`(${q('voice-time')} || {}).textContent || ''`)
+    await a.click('voice-send')
+    const voiceAtB = await b
+      .waitFor(
+        `(() => { const el = [...document.querySelectorAll('[data-testid="message-voice"]')].pop(); return !!el && el.dataset.state === 'ready' && { duration: Number(el.dataset.duration), bars: [...el.querySelectorAll('[data-testid="voice-wave"] span')].map((bar) => bar.style.height) } })()`,
+        'голосовое у Б',
+        30000
+      )
+      .catch(() => null)
+    report.check(
+      'запись идёт с таймером; голосовое дошло до Б с длиной и полоской громкости',
+      recording === true && /^0:0[1-9]$/.test(timer) && voiceAtB !== null && voiceAtB.duration >= 1500 && voiceAtB.duration < 15000 && voiceAtB.bars.length >= 24 && new Set(voiceAtB.bars).size > 1,
+      timer + ' ' + JSON.stringify(voiceAtB && { duration: voiceAtB.duration, bars: voiceAtB.bars.length })
+    )
+    report.check('снимок окна А во время записи не пустой', shotRecording.colors > 8, 'цветов ' + shotRecording.colors)
+    await b.eval(`[...document.querySelectorAll('[data-testid="message-voice"]')].pop().querySelector('button').click()`)
+    const playing = await b.waitFor(`([...document.querySelectorAll('[data-testid="message-voice"]')].pop() || { dataset: {} }).dataset.playing === 'true'`, 'голосовое играет', 10000).catch(() => false)
+    await b.eval(`[...document.querySelectorAll('[data-testid="message-voice"]')].pop().querySelector('[data-testid="voice-speed"]').click()`)
+    const speed = await b.eval(`[...document.querySelectorAll('[data-testid="message-voice"]')].pop().querySelector('[data-testid="voice-speed"]').textContent`)
+    await b.eval(`[...document.querySelectorAll('[data-testid="message-voice"]')].pop().querySelector('button').click()`)
+    report.check('у Б голосовое играет, скорость переключается на 1,5×', playing === true && speed === '1,5×', speed)
+    report.check('в списке чатов у Б — микрофон и «Голосовое сообщение»', (await previewIs(b, '🎤 Голосовое сообщение')) === true)
+
+    const voicesBefore = await b.eval(`document.querySelectorAll('[data-testid="message-voice"]').length`)
+    await a.click('voice-record')
+    await a.waitFor(`(${q('voice-recording')} || { dataset: {} }).dataset.phase === 'recording'`, 'идёт запись', 10000).catch(() => false)
+    await sleep(800)
+    await a.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    const cancelled = await a.waitFor(`!${q('voice-recording')} && !!${q('voice-record')}`, 'запись отменена', 5000).catch(() => false)
+    await sleep(1500)
+    const voicesAfter = await b.eval(`document.querySelectorAll('[data-testid="message-voice"]').length`)
+    report.check('Esc отменяет запись: ничего не ушло', cancelled === true && voicesAfter === voicesBefore, voicesBefore + ' → ' + voicesAfter)
+    const shotFiles = await b.shot('2-b-files-feed')
+    report.check('снимок окна Б с файлами и голосовым не пустой', shotFiles.colors > 8, 'цветов ' + shotFiles.colors)
 
     await stop(a)
     await stop(b)
@@ -2005,13 +2177,53 @@ async function main() {
       await a.waitFor(`!!${q('settings')}`, 'окно настроек')
       const tabs = await a.eval(`[...document.querySelectorAll('[data-testid="settings-tab"]')].map((el) => el.dataset.section + ':' + el.textContent.trim()).join()`)
       report.check(
-        'шесть разделов по порядку, открыт «Профиль»',
-        tabs === 'profile:Профиль,devices:Мои устройства,passcode:Код-пароль,look:Оформление,calls:Камера и микрофон,sounds:Звуки' &&
+        'семь разделов по порядку, открыт «Профиль»',
+        tabs === 'profile:Профиль,devices:Мои устройства,passcode:Код-пароль,look:Оформление,calls:Камера и микрофон,sounds:Звуки,update:Обновление' &&
           (await a.eval(`${q('settings')}.dataset.section`)) === 'profile' &&
           (await a.eval(`${q('my-name-input')}.value`)) === 'Алиса Кузнецова',
         tabs
       )
       await a.shot('2-a-settings-profile')
+
+      // Обновление (с 0.17.0). Из проекта Kot не обновляется: новее версии нет, «Проверить сейчас» отвечает тем же.
+      // Заметки о выпусках встроены в сборку: последняя версия открыта, прежние под раскрывающимся блоком
+      await section('update')
+      const ownVersion = require('../package.json').version
+      const updateView = () =>
+        a.eval(`(() => {
+          const latest = ${q('update-notes')}
+          const first = document.querySelector('[data-testid="update-older-version"]')
+          return {
+            state: ${q('update-settings')}.dataset.state,
+            current: ${q('update-current')}.textContent,
+            latest: latest && latest.dataset.version,
+            items: latest ? latest.querySelectorAll('li').length : 0,
+            bold: latest ? latest.querySelectorAll('b').length : 0,
+            older: document.querySelectorAll('[data-testid="update-older-version"]').length,
+            open: ${q('update-older')}.open,
+            // Содержимое закрытого <details> Chromium прячет через content-visibility, offsetParent у него остаётся
+            olderShown: !!first && first.checkVisibility()
+          }
+        })()`)
+      const updateBefore = await updateView()
+      report.check(
+        'раздел «Обновление»: работающая версия, новее нет, заметки о ней открыты, прежние свёрнуты',
+        updateBefore.state === 'none' &&
+          updateBefore.current.includes(ownVersion) &&
+          updateBefore.latest === ownVersion &&
+          updateBefore.items >= 5 &&
+          updateBefore.bold > 0 &&
+          updateBefore.older > 10 &&
+          updateBefore.open === false &&
+          updateBefore.olderShown === false,
+        JSON.stringify(updateBefore)
+      )
+      await a.click('update-check')
+      const checkedText = await a.waitFor(`/Проверено в \\d\\d:\\d\\d/.test(${q('update-status')}.textContent) && ${q('update-status')}.textContent`, 'проверено', 10000).catch(() => '')
+      await a.clickSel('[data-testid="update-older"] summary')
+      const updateAfter = await updateView()
+      report.check('«Проверить сейчас» отвечает, прежние версии раскрываются', checkedText !== '' && updateAfter.open === true && updateAfter.olderShown === true, checkedText)
+      await a.shot('2-a-settings-update')
 
       // Оформление: тема и фон
       await section('look')

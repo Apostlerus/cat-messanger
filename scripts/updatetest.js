@@ -136,6 +136,14 @@ async function main() {
     await reconnect()
   }
   const still = async (version) => ({ shown: await shown(), kot: versionIn('kot'), good: (await shown()) === version && versionIn('kot') === version })
+  // С шага 4 у Kot код-пароль: после запуска и перезапуска окно открывается экраном блокировки
+  const PASSCODE = 'кот 2580'
+  const unlock = async () => {
+    await app.waitFor(`!!${q('unlock-input')}`, 'экран блокировки', 60000)
+    await app.type('unlock-input', PASSCODE)
+    await app.click('unlock-submit')
+    await app.waitFor(`!!${q('app')}`, 'приложение открылось', 60000)
+  }
 
   try {
     // ---------------------------------------------------------------
@@ -222,8 +230,8 @@ async function main() {
     // ---------------------------------------------------------------
     report.step('4. Исправленная версия и код-пароль')
     await app.menu('passcode-button')
-    await app.type('passcode-new', 'кот 2580')
-    await app.type('passcode-repeat', 'кот 2580')
+    await app.type('passcode-new', PASSCODE)
+    await app.type('passcode-repeat', PASSCODE)
     await app.click('passcode-submit')
     await app.waitFor(`!!${q('passcode-on')}`, 'код включён')
     await app.click('dialog-close')
@@ -237,23 +245,67 @@ async function main() {
       if (i < 2) await quit()
     }
     report.check('три запуска без ввода кода прежнюю версию не возвращают', locked === 3 && versionIn('kot') === '1.0.7' && launcherState().trial === '1.0.7', JSON.stringify(launcherState()))
-    await app.type('unlock-input', 'кот 2580')
+    await app.type('unlock-input', PASSCODE)
     await app.click('unlock-submit')
     await app.waitFor(`!!${q('app')}`, 'приложение открылось', 60000)
     report.check('после ввода кода версия признана рабочей, личность та же', (await still('1.0.7')).good && launcherState().trial === undefined && (await app.address()) === address)
 
     // ---------------------------------------------------------------
+    report.step('4а. «Пропустить» и раздел «Обновление» в настройках')
+    const skipFile = path.join(RES, 'kot.skip')
+    const settingsState = (state, version) =>
+      app.waitFor(
+        `(() => { const el = ${q('update-settings')}; return !!el && el.dataset.state === '${state}' && el.textContent.includes('${version}') })()`,
+        'раздел «Обновление»: ' + state + ' ' + version,
+        60000
+      )
+    await publish('1.0.8', undefined, { notes: 'Версия, которую пропустят' })
+    await notice('ready', '1.0.8')
+    await app.click('update-skip')
+    await app.waitFor(`!${q('update-notice')}`, 'плашка убрана')
+    report.check(
+      '«Пропустить»: плашки нет, собранная версия убрана, решение записано',
+      versionIn('kot.next') === null && fs.existsSync(skipFile) && fs.readFileSync(skipFile, 'utf8') === '1.0.8',
+      'kot.next ' + versionIn('kot.next')
+    )
+    await app.menu('update-section')
+    report.check('в настройках видно, что версия пропущена', await settingsState('skipped', '1.0.8'))
+    const notes = await app.eval(`(() => {
+      const latest = ${q('update-notes')}
+      const older = [...document.querySelectorAll('[data-testid="update-older-version"]')]
+      return { latest: latest ? latest.dataset.version : null, items: latest ? latest.querySelectorAll('li').length : 0, older: older.length, open: ${q('update-older')}.open }
+    })()`)
+    report.check(
+      'там же заметки о выпусках: последняя версия открыта, прежние свёрнуты',
+      notes.latest !== null && notes.items > 0 && notes.older > 5 && notes.open === false,
+      JSON.stringify(notes)
+    )
+    await app.click('dialog-close')
+    report.check('приложение закрылось само', await quit())
+    await launch()
+    await unlock()
+    report.check('после запуска пропущенная не встала и плашки о ней нет', (await still('1.0.7')).good && !(await app.has('update-notice')) && versionIn('kot.next') === null)
+    await app.menu('update-section')
+    await settingsState('skipped', '1.0.8')
+    await app.click('update-unskip')
+    report.check('«Всё-таки поставить»: версия собирается снова', (await settingsState('ready', '1.0.8')) && versionIn('kot.next') === '1.0.8' && !fs.existsSync(skipFile))
+    await app.click('update-restart')
+    await reconnect()
+    await unlock()
+    report.check('«Перезапустить» из настроек: работает 1.0.8', (await still('1.0.8')).good)
+
+    // ---------------------------------------------------------------
     report.step('5. Что само не ставится')
-    await publish('1.0.8', undefined, { electron: '99.0.0' })
-    report.check('собрана под другой Electron: окно просит взять сборку целиком', (await notice('manual', '1.0.8')).includes('новую сборку') && versionIn('kot.next') === null)
+    await publish('1.0.9', undefined, { electron: '99.0.0' })
+    report.check('собрана под другой Electron: окно просит взять сборку целиком', (await notice('manual', '1.0.9')).includes('новую сборку') && versionIn('kot.next') === null)
     await app.click('update-later')
     // Запрет на запись в папку программы, как в Program Files. Снимается ниже и при любом сбое
     const acl = (...args) => spawnSync('icacls', [RES, ...args], { encoding: 'utf8', windowsHide: true }).status
     const user = process.env.USERDOMAIN + '\\' + process.env.USERNAME
     const denied = acl('/deny', user + ':(OI)(CI)(WD,AD)')
     try {
-      await publish('1.0.9')
-      const blocked = denied === 0 && (await notice('blocked', '1.0.9').catch((err) => err.message))
+      await publish('1.0.10')
+      const blocked = denied === 0 && (await notice('blocked', '1.0.10').catch((err) => err.message))
       report.check('в папку программы нельзя писать: окно объясняет, что делать', String(blocked).includes('нельзя писать'), String(blocked))
     } finally {
       acl('/remove:d', user)

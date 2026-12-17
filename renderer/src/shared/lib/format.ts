@@ -74,11 +74,13 @@ export function formatDuration(ms: number): string {
   return (hours > 0 ? hours + ':' + two(minutes) : String(minutes)) + ':' + two(total % 60)
 }
 
-// Размер файла: «840 байт», «240 КБ», «1,2 МБ»
+// Размер файла: «840 байт», «240 КБ», «1,2 МБ», «1,5 ГБ»
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return bytes + ' байт'
   if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' КБ'
-  return (bytes / (1024 * 1024)).toFixed(1).replace('.', ',') + ' МБ'
+  const short = (value: number) => value.toFixed(1).replace('.', ',').replace(/,0$/, '')
+  if (bytes < 1024 * 1024 * 1024) return short(bytes / (1024 * 1024)) + ' МБ'
+  return short(bytes / (1024 * 1024 * 1024)) + ' ГБ'
 }
 
 // Адрес длинный, в списках показываем начало и конец

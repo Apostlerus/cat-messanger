@@ -1,24 +1,25 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { cx, Text } from '@/shared/ui'
-import { draggedKind, pictureFromDrop, type Dragged } from '../lib/prepare'
-import s from './PictureDropZone.module.css'
+import { draggedKind, fileFromDrop, type Dragged } from '../lib/prepare'
+import s from './AttachDropZone.module.css'
 
 interface Props {
-  // Почему картинку сейчас не приложить, словами для человека; null — можно
+  // Почему сейчас ничего не приложить, словами для человека; null — можно
   blocked: string | null
-  onPick: (file: File) => void
+  // rest — сколько ещё файлов бросили вместе с этим
+  onPick: (file: File, rest: number) => void
 }
 
 // Что сказать, пока файл держат над чатом
 const SAY: Record<Exclude<Dragged, null>, string> = {
   picture: 'Отпустите, чтобы приложить картинку',
-  file: 'Это не картинка. Подходят JPEG, PNG, WebP и GIF'
+  file: 'Отпустите, чтобы приложить файл'
 }
 
-// Картинку можно бросить мышью на любое место чата: на ленту, шапку или поле ввода.
+// Картинку или файл можно бросить мышью на любое место чата: на ленту, шапку или поле ввода.
 // Зона ставится внутрь чата последней и ждёт, когда над ним появится файл. Тогда она накрывает чат подсказкой
 // и сама ловит бросок. Выделенный текст сюда не попадает: его по-прежнему принимает поле ввода
-export function PictureDropZone({ blocked, onPick }: Props) {
+export function AttachDropZone({ blocked, onPick }: Props) {
   const zone = useRef<HTMLDivElement>(null)
   const [dragged, setDragged] = useState<Dragged>(null)
 
@@ -45,11 +46,11 @@ export function PictureDropZone({ blocked, onPick }: Props) {
     evt.preventDefault()
     setDragged(null)
     if (blocked !== null) return
-    const file = pictureFromDrop(evt.dataTransfer)
-    if (file !== null) onPick(file)
+    const { file, rest } = fileFromDrop(evt.dataTransfer)
+    if (file !== null) onPick(file, rest)
   }
 
-  const tone = blocked !== null ? 'muted' : dragged === 'picture' ? 'accent' : 'warning'
+  const tone = blocked !== null ? 'muted' : 'accent'
   return (
     <div
       ref={zone}

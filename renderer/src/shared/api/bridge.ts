@@ -6,10 +6,26 @@
 
 // Что ядро сообщает окну само: изменились чаты, лента, число устройств на связи, свои устройства;
 // call — ход звонка, signal — сообщение окна собеседника во время звонка, going — групповые звонки, которые идут без нас;
-// update — что известно о новой версии приложения; profile — свой профиль изменился (core/profiles.js).
+// update — что известно о новой версии приложения; profile — свой профиль изменился (core/profiles.js);
+// transfer — ход загрузки файла { id, pos, done, total }; sending — ход записи отправляемого файла { id, ticket, done, total }.
 // Заблокированное окно получает только fatal и ring (звонят или звонок пропущен): их шлёт главный процесс
 export interface CoreEvent {
-  event: 'chats' | 'feed' | 'peers' | 'devices' | 'call' | 'signal' | 'going' | 'warning' | 'fatal' | 'started' | 'going' | 'ring' | 'update' | 'profile'
+  event:
+    | 'chats'
+    | 'feed'
+    | 'peers'
+    | 'devices'
+    | 'call'
+    | 'signal'
+    | 'going'
+    | 'warning'
+    | 'fatal'
+    | 'started'
+    | 'ring'
+    | 'update'
+    | 'profile'
+    | 'transfer'
+    | 'sending'
   data: any
 }
 
@@ -31,6 +47,8 @@ interface Bridge {
   copy(text: string): Promise<void>
   unread(count: number): void
   screen(action: string, payload?: unknown): Promise<Reply>
+  files(action: string, payload?: unknown): Promise<Reply>
+  offerFile(file: File): Promise<Reply>
 }
 
 const native = (window as unknown as { bridge: Bridge }).bridge
@@ -65,3 +83,14 @@ export const copyToClipboard = (text: string) => native.copy(text)
 
 // Сколько непрочитанных во всех чатах: главный процесс ставит по нему точку на значке в трее
 export const reportUnread = (count: number) => native.unread(count)
+
+// Файл сообщения на диске компьютера: сохранить, открыть, показать в папке. Это делает главный процесс
+export const filesRequest = async <T>(action: string, payload: unknown = {}) => unwrap<T>(await native.files(action, payload))
+
+// Выбранный человеком файл: ярлык, имя и размер. null — у файла нет места на диске (вставлен из буфера обмена)
+export interface OfferedFile {
+  ticket: string
+  name: string
+  size: number
+}
+export const offerFile = async (file: File) => unwrap<OfferedFile | null>(await native.offerFile(file))

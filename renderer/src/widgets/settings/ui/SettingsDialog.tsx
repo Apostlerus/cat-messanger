@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { UpdateSettings, type Update } from '@/features/apply-update'
 import { CallDevicesSettings } from '@/features/call'
 import { WallpaperChooser } from '@/features/choose-wallpaper'
 import { AboutForm, AvatarPicker, PresenceChooser, SeenSwitch } from '@/features/edit-profile'
@@ -13,6 +14,7 @@ import {
   CameraIcon,
   DevicesIcon,
   Dialog,
+  DownloadIcon,
   LockIcon,
   MenuMark,
   PaletteIcon,
@@ -26,7 +28,7 @@ import {
 } from '@/shared/ui'
 import { DevicesSection } from './DevicesSection'
 
-export type SettingsSection = 'profile' | 'devices' | 'passcode' | 'look' | 'calls' | 'sounds'
+export type SettingsSection = 'profile' | 'devices' | 'passcode' | 'look' | 'calls' | 'sounds' | 'update'
 
 interface Props {
   // Какой раздел открыть сначала
@@ -40,6 +42,9 @@ interface Props {
   onLock: (settings: LockSettings) => void
   theme: ThemeChoice
   onTheme: (choice: ThemeChoice) => void
+  // Новая версия приложения и какая работает сейчас
+  update: Update
+  version: string
   onClose: () => void
 }
 
@@ -49,12 +54,13 @@ const SECTIONS: { id: SettingsSection; title: string; icon: ReactNode }[] = [
   { id: 'passcode', title: 'Код-пароль', icon: <LockIcon size={20} /> },
   { id: 'look', title: 'Оформление', icon: <PaletteIcon size={20} /> },
   { id: 'calls', title: 'Камера и микрофон', icon: <CameraIcon size={20} /> },
-  { id: 'sounds', title: 'Звуки', icon: <SoundIcon size={20} /> }
+  { id: 'sounds', title: 'Звуки', icon: <SoundIcon size={20} /> },
+  { id: 'update', title: 'Обновление', icon: <DownloadIcon size={20} /> }
 ]
 
 // Настройки: всё о себе и об этом устройстве, по разделам слева.
 // Что выбрано здесь (тема, фон, звуки, камера), запоминается на этом устройстве; профиль и устройства — общие для личности
-export function SettingsDialog({ section: first, profile, devices, attention, lock, onLock, theme, onTheme, onClose }: Props) {
+export function SettingsDialog({ section: first, profile, devices, attention, lock, onLock, theme, onTheme, update, version, onClose }: Props) {
   const [section, setSection] = useState<SettingsSection>(first)
 
   return (
@@ -67,7 +73,10 @@ export function SettingsDialog({ section: first, profile, devices, attention, lo
             icon={icon}
             label={title}
             selected={section === id}
-            trailing={id === 'devices' && attention && <MenuMark title="Есть давно молчащие устройства" />}
+            trailing={
+              (id === 'devices' && attention && <MenuMark title="Есть давно молчащие устройства" />) ||
+              (id === 'update' && update.info.state === 'ready' && <MenuMark title="Готова новая версия" />)
+            }
             data-testid="settings-tab"
             data-section={id}
             onClick={() => setSection(id)}
@@ -101,6 +110,7 @@ export function SettingsDialog({ section: first, profile, devices, attention, lo
           )}
           {section === 'calls' && <CallDevicesSettings />}
           {section === 'sounds' && <SoundSettings />}
+          {section === 'update' && <UpdateSettings update={update} version={version} />}
         </div>
       </Sections>
     </Dialog>

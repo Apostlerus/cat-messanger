@@ -240,6 +240,8 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           onLock={lock.setSettings}
           theme={theme}
           onTheme={chooseTheme}
+          update={update}
+          version={info.version}
           onClose={closeDialog}
         />
       )}

@@ -1,0 +1,37 @@
+.root {
+  display: flex;
+  flex: 1;
+  gap: var(--space-s);
+  align-items: center;
+  min-height: var(--size-control);
+}
+
+/* Мигающая точка: запись идёт */
+.dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-round);
+  background: var(--color-danger);
+  animation: blink 1.2s ease-in-out infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.time {
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+.meter {
+  flex: 1;
+  min-width: 60px;
+}
+
+.hint {
+  white-space: nowrap;
+}

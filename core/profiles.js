@@ -249,6 +249,15 @@ class Profiles {
     if (changed) this.m.emit('chats')
   }
 
+  // Человек на связи, а review его ещё не видел. Следующий review посчитает его сам, а остальное (сказать ему
+  // свой профиль, попросить картинку) сделает через soon
+  _arrived(identity) {
+    this.online.add(identity)
+    this._seen(identity, this.m.now())
+    this.m.emit('chats')
+    this.soon()
+  }
+
   // Профиль, отложенный до того, как устройство признали (core/messenger.js, core/keyring.js)
   _later(link, own) {
     const message = link.profileLater
@@ -266,6 +275,10 @@ class Profiles {
   // Что сказало устройство на другом конце. own — своё устройство (канал kot/devices).
   // Верит ли ему, решил тот, кто зовёт
   heard(link, message, own) {
+    // Сюда приходит только то, чему мы верим. Если этот человек ещё не числится на связи (устройство признали
+    // позже, чем с ним встретились: в группе так бывает сразу после входа), он на связи уже сейчас, а не к
+    // следующему REVIEW: иначе его аватарка в списке появилась бы раньше, чем отметка «в сети»
+    if (!own && !this.online.has(link.identity)) this._arrived(link.identity)
     if (message.type === (own ? 'me' : 'profile')) this._profile(link, message.profile, own)
     else if (message.type === 'avatar-get') this._give(link, message.hash).catch(() => {})
     else if (message.type === 'avatar') this._take(link, message, own).catch(() => {})

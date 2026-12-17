@@ -176,10 +176,11 @@ class Packed {
     await this.waitFor(`!${q('menu')}`, 'меню закрыто')
   }
 
-  // Пункт меню. Имя, устройства и код-пароль с 0.15.0 — разделы окна настроек: открываем его на нужном
+  // Пункт меню. Имя, устройства и код-пароль с 0.15.0 — разделы окна настроек: открываем его на нужном.
+  // update-section — раздел «Обновление» (с 0.17.0)
   async menu(testId) {
     await this.openMenu()
-    const section = { 'my-name-button': 'profile', 'devices-button': 'devices', 'passcode-button': 'passcode' }[testId]
+    const section = { 'my-name-button': 'profile', 'devices-button': 'devices', 'passcode-button': 'passcode', 'update-section': 'update' }[testId]
     if (section === undefined) return this.click(testId)
     await this.click('settings-button')
     await this.waitFor(`!!document.querySelector('[data-testid="settings-tab"][data-section="${section}"]')`, 'раздел настроек ' + section)

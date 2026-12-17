@@ -324,3 +324,32 @@ export const ImageIcon = ({ size }: Props) => (
     <path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4" />
   </Icon>
 )
+
+// Две черты: пауза
+export const PauseIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M9 6v12M15 6v12" />
+  </Icon>
+)
+
+// Лист с загнутым углом: файл
+export const FileIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3.5V8h4.5" />
+  </Icon>
+)
+
+// Стрелка вниз в лоток: скачать
+export const DownloadIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14" />
+  </Icon>
+)
+
+// Папка: показать в папке
+export const FolderIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+  </Icon>
+)

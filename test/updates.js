@@ -183,6 +183,8 @@ module.exports = async function updatesCheck(report) {
   writeCode(source, '0.6.0', { ...v2, 'electron/main.js': 'main 6' })
   await publisher.publish({ code: source, electron: '46.0.0', keyPair: pair })
   report.check('собрана под другой Electron: окну сказано скачать сборку целиком', (await reached(d, 'manual', '0.6.0')) && !fs.existsSync(path.join(root, 'app-d', 'kot.next')), d.seen.join(' → '))
+  await d.skipUpdate('0.6.0')
+  report.check('и такую можно пропустить: о ней больше не напоминают', await reached(d, 'skipped', '0.6.0'), d.seen.join(' → '))
   await d.close()
 
   // ---------------------------------------------------------------
@@ -214,6 +216,31 @@ module.exports = async function updatesCheck(report) {
   report.check('журнал вернулся от приложения, у которого он был', await publisher.recover(20000), 'записей ' + publisher.log.length)
   await publisher.publish({ code: source, electron: ELECTRON, keyPair: pair })
   report.check('выпуск после восстановления доходит', await reached(e, 'ready', '0.8.0'), e.seen.join(' → '))
+
+  // ---------------------------------------------------------------
+  report.step('7. Человек пропускает версию')
+  const nextOf = path.join(root, 'app-e', 'kot.next')
+  const skipFile = path.join(root, 'app-e', 'kot.skip')
+  await e.skipUpdate('0.8.0')
+  report.check(
+    'пропущенная версия убрана из готовых: при запуске она не встанет',
+    stateOf(e).state === 'skipped' && stateOf(e).version === '0.8.0' && !fs.existsSync(nextOf) && fs.readFileSync(skipFile, 'utf8') === '0.8.0',
+    JSON.stringify(stateOf(e))
+  )
+  await e.close()
+  e = await start('e')
+  await until(() => e.updates.log.length === publisher.log.length)
+  report.check(
+    'после перезапуска она так и пропущена и заново не скачивается',
+    (await reached(e, 'skipped', '0.8.0')) && !e.seen.includes('loading') && !fs.existsSync(nextOf),
+    e.seen.join(' → ')
+  )
+  await e.skipUpdate(null)
+  report.check('«всё-таки поставить»: версия собирается снова', (await reached(e, 'ready', '0.8.0')) && versionIn(nextOf) === '0.8.0' && !fs.existsSync(skipFile), e.seen.join(' → '))
+  await e.skipUpdate('0.8.0')
+  writeCode(source, '0.9.0', { ...v2, 'electron/main.js': 'main 9' })
+  await publisher.publish({ code: source, electron: ELECTRON, notes: 'Голосовые', keyPair: pair })
+  report.check('следующая за пропущенной приходит как обычно', (await reached(e, 'ready', '0.9.0')) && versionIn(nextOf) === '0.9.0' && stateOf(e).notes === 'Голосовые', e.seen.join(' → '))
 
   await a.close()
   await e.close()

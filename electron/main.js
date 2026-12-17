@@ -11,7 +11,7 @@
 //
 // Запуск: npm start
 // Второй экземпляр на этом же компьютере: npm start -- --name b
-const { app, BrowserWindow, Menu, Tray, ipcMain, clipboard, dialog, nativeTheme, session, powerMonitor, powerSaveBlocker, utilityProcess } = require('electron')
+const { app, BrowserWindow, Menu, Tray, ipcMain, clipboard, dialog, nativeTheme, session, powerMonitor, powerSaveBlocker, shell, utilityProcess } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
@@ -20,6 +20,7 @@ const pkg = require('../package.json')
 const secretfile = require('./secretfile')
 const { Lock } = require('./lock')
 const { ScreenShare } = require('./screen')
+const { Files } = require('./files')
 const update = require('./update')
 const shortcuts = require('./shortcuts')
 
@@ -195,6 +196,13 @@ const WINDOW_METHODS = new Set([
   'msg.react',
   'picture.send',
   'picture.read',
+  // Файлы и голосовые (с 0.17.0). file.send приходит с ярлыком файла, путь подставляет главный процесс (electron/files.js)
+  'file.send',
+  'file.sendBytes',
+  'file.fetch',
+  'file.stop',
+  'voice.send',
+  'voice.read',
   'call.state',
   'call.start',
   'call.accept',
@@ -220,6 +228,29 @@ function log(line) {
 const deviceName = (args.name === 'a' ? os.hostname() : os.hostname() + ' (' + args.name + ')').slice(0, 64)
 
 let win = null
+// Файлы сообщений и диск (electron/files.js). В самопроверке файлы не открываются программами Windows и не показываются
+// в Проводнике: окно записывает их в свою папку, а что открыли бы и что показали бы, запоминается
+const testFiles = args.selftest && !app.isPackaged
+const filesSeen = { opened: [], shown: [] }
+const files = new Files({
+  call: (method, params) => call(method, params),
+  downloads: () => (testFiles ? path.join(dataDir, 'test-downloads') : app.getPath('downloads')),
+  open: async (where) => {
+    if (!testFiles) return shell.openPath(where)
+    filesSeen.opened.push(where)
+    return ''
+  },
+  show: (where) => {
+    if (testFiles) filesSeen.shown.push(where)
+    else shell.showItemInFolder(where)
+  },
+  ask: async (name) => {
+    if (testFiles) return path.join(dataDir, 'test-downloads', 'saved', name)
+    const parent = win && !win.isDestroyed() ? win : undefined
+    const { canceled, filePath } = await dialog.showSaveDialog(parent, { defaultPath: path.join(app.getPath('downloads'), name) })
+    return canceled || !filePath ? null : filePath
+  }
+})
 // Показ экрана в звонке: что можно показать и что человек выбрал. В самопроверке вместо экрана — подставные окна
 const screenShare = new ScreenShare({ test: args.selftest && !app.isPackaged, own: () => (win && !win.isDestroyed() ? win.getMediaSourceId() : null) })
 let worker = null
@@ -446,8 +477,28 @@ function giveUp() {
 
 //   state     что известно о новой версии
 //   restart   перезапустить приложение: скачанную версию поставит запускатель
+//   state    что известно о новой версии
+//   restart  перезапуститься новой версией
+//   skip     пропустить готовую версию: она не встанет при запуске, и о ней не напоминают
+//   unskip   всё-таки поставить пропущенную
+//   check    посмотреть, нет ли новой, прямо сейчас
 async function updateAction(action) {
   if (action === 'state') return lock.locked ? NO_NEWS : news
+  if (lock.locked || stage !== 'ready') throw new Error('Сейчас это действие недоступно')
+  if (action === 'check') {
+    await call('update.check')
+    return news
+  }
+  if (action === 'skip' && (news.state === 'ready' || news.state === 'manual' || news.state === 'blocked')) {
+    log('пропущена версия ' + news.version)
+    await call('update.skip', { version: news.version })
+    return news
+  }
+  if (action === 'unskip' && news.state === 'skipped') {
+    log('всё-таки ставим версию ' + news.version)
+    await call('update.skip', { version: null })
+    return news
+  }
   if (action !== 'restart' || news.state !== 'ready') throw new Error('Сейчас это действие недоступно')
   if (calling()) throw new Error('Сначала завершите звонок')
   log('перезапуск ради версии ' + news.version)
@@ -606,7 +657,10 @@ ipcMain.handle('rpc', async (evt, method, params) => {
     await started
     if (lock.locked) throw new Error('Приложение заблокировано')
     if (stage !== 'ready') throw new Error('На этом устройстве ещё нет личности')
-    const result = await call(method, params || {})
+    let sent = params || {}
+    if (method === 'file.send') sent = files.resolve(sent)
+    const result = await call(method, sent)
+    if (method === 'file.send') files.done(sent.ticket)
     // Закрыли, пока ядро отвечало
     if (lock.locked) throw new Error('Приложение заблокировано')
     if (method === 'call.state' && result === null && missedCall !== null) {
@@ -621,6 +675,21 @@ ipcMain.handle('rpc', async (evt, method, params) => {
 })
 
 ipcMain.handle('copy', (evt, text) => clipboard.writeText(String(text)))
+
+// Файлы сообщений: action save — «Сохранить как…», open — открыть, show — показать в папке. Ответ { ok, result } или { ok: false, error }
+async function withCore(fn) {
+  try {
+    await started
+    if (lock.locked) throw new Error('Приложение заблокировано')
+    if (stage !== 'ready') throw new Error('На этом устройстве ещё нет личности')
+    return { ok: true, result: await fn() }
+  } catch (err) {
+    return { ok: false, error: err.message }
+  }
+}
+ipcMain.handle('files', (evt, action, payload) => withCore(() => files.action(String(action), payload || {})))
+// Человек выбрал файл или бросил его на окно: путь узнал preload, окно получит ярлык (electron/files.js)
+ipcMain.handle('files-offer', (evt, where) => withCore(() => files.offer(where)))
 
 async function createWindow() {
   allowCallsOnly()
@@ -816,6 +885,19 @@ function listenSelftest() {
         // Значок в трее и окно: есть ли значок, что на нём, спрятано ли окно
         const alive = win !== null && !win.isDestroyed()
         reply({ ok: true, value: { tray: tray !== null, ...trayState, unread, visible: alive && win.isVisible(), destroyed: !alive } })
+      } else if (message.cmd === 'files') {
+        // Файлы: выдать ярлык на файл с диска, как если бы его выбрали; что открыли бы и показали бы в Проводнике
+        if (message.action === 'offer') reply({ ok: true, value: await files.offer(message.path) })
+        else reply({ ok: true, value: { ...filesSeen, downloads: path.join(dataDir, 'test-downloads') } })
+      } else if (message.cmd === 'pick') {
+        // Выбрать файлы в поле выбора файла окна, как это сделал бы человек: у файлов будет настоящий путь
+        const dbg = win.webContents.debugger
+        if (!dbg.isAttached()) dbg.attach('1.3')
+        const { root } = await dbg.sendCommand('DOM.getDocument', { depth: 0 })
+        const { nodeId } = await dbg.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: message.selector })
+        if (!nodeId) throw new Error('Нет поля ' + message.selector)
+        await dbg.sendCommand('DOM.setFileInputFiles', { nodeId, files: message.files })
+        reply({ ok: true })
       } else if (message.cmd === 'quit') {
         reply({ ok: true })
         app.quit()

@@ -87,8 +87,11 @@ function snippet(item, terms) {
 // Попадает ли запись ленты в поиск, и в каком виде
 function itemOf(entry) {
   if (entry.event !== undefined) return null
-  if (typeof entry.text !== 'string' || entry.text === '') return null
-  if (entry.image === undefined && entry.text.startsWith(STICKER)) return null
+  if (typeof entry.text !== 'string') return null
+  // Файл находится и по имени: оно идёт перед подписью, как в списке чатов
+  const text = entry.file !== undefined ? '📎 ' + entry.file.name + (entry.text === '' ? '' : ' ' + entry.text) : entry.text
+  if (text === '') return null
+  if (entry.image === undefined && entry.file === undefined && text.startsWith(STICKER)) return null
   return {
     pos: entry.pos,
     id: entry.id,
@@ -97,8 +100,8 @@ function itemOf(entry) {
     // Время, по которому сообщение стоит в ленте: история — по написанию, остальное — по приходу
     moment: entry.history === true ? entry.ts : entry.at,
     image: entry.image !== undefined,
-    text: entry.text,
-    folded: fold(entry.text)
+    text,
+    folded: fold(text)
   }
 }
 

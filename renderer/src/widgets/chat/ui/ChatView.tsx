@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { GroupInviteNotice } from '@/features/answer-invite'
-import { AttachPictureButton, PictureDraftBar, PictureDropZone, pictureFromClipboard, usePictureDraft } from '@/features/attach-picture'
+import { AttachButton, AttachDraftBar, AttachDropZone, fileFromClipboard, useAttachDraft } from '@/features/attach-file'
 import { ChangeKey } from '@/features/change-key'
 import { ContactDialog } from '@/features/edit-contact'
 import { GroupDialog } from '@/features/manage-group'
 import { useMarkRead } from '@/features/mark-read'
 import { MessageMenu, RemoveDialog, useToggleReaction } from '@/features/message-actions'
 import { EmojiButton, useInsertAtCaret } from '@/features/pick-emoji'
+import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-voice'
 import { ComposeTargetBar, MessageField, SendButton, useSendMessage } from '@/features/send-message'
 import { chatTitle, membersOf, personName, personOf, type ChatInfo } from '@/entities/chat'
 import { editable, locateMessage, type FeedEntry } from '@/entities/message'
-import { shortAddress } from '@/shared/lib'
-import { Bar, Lightbox, Text } from '@/shared/ui'
+import { formatSize, shortAddress } from '@/shared/lib'
+import { Bar, Lightbox, Meter, Text } from '@/shared/ui'
 import { useFeed } from '../model/useFeed'
 import { useStickToBottom } from '../model/useStickToBottom'
 import { ChatHeader } from './ChatHeader'
@@ -55,9 +56,10 @@ const NOT_YET: Partial<Record<ChatInfo['state'], string>> = {
 }
 
 // Открытый чат: шапка, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
-// текст, смайлики, стикеры, картинка (скрепкой, из буфера обмена или броском на чат), отправка и отметка «прочитано»
+// текст, смайлики, стикеры, картинка или файл (скрепкой, из буфера обмена или броском на чат), голосовое,
+// отправка и отметка «прочитано»
 export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoin, jump = null }: Props) {
-  // Отказ ядра или подготовки картинки: одна строка над полем ввода на всё, что в чате может не получиться
+  // Отказ ядра или подготовки вложения: одна строка над полем ввода на всё, что в чате может не получиться
   const [error, setError] = useState<string | null>(null)
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
   const [zoom, setZoom] = useState<string | null>(null) // картинка, открытая во всё окно
@@ -72,8 +74,8 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const lastPos = feed.entries.length > 0 ? feed.entries[feed.entries.length - 1].pos : null
   const markSeen = useMarkRead(chat.id, lastPos, scroll.stick, covered)
 
-  // Выбранная картинка встаёт над полем ввода. Уходит она по «Отправить», текст поля становится подписью
-  const picture = usePictureDraft({
+  // Выбранная картинка или файл встаёт над полем ввода. Уходит по «Отправить», текст поля становится подписью
+  const attach = useAttachDraft({
     onError: setError,
     onReady: () => {
       if (input.current !== null) input.current.focus()
@@ -81,13 +83,25 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   })
   const message = useSendMessage({
     chatId: chat.id,
-    picture: picture.draft,
-    setPicture: picture.setDraft,
+    attachment: attach.draft,
+    setAttachment: attach.setDraft,
     onStart: () => {
       setPicker(false)
       scroll.stick.current = true
     },
     onSent: feed.reload,
+    onError: setError
+  })
+  // Голосовое: пока оно пишется, вместо поля ввода — строка записи. Если отвечали на сообщение, голосовое и есть ответ
+  const voice = useVoiceRecorder({
+    chatId: chat.id,
+    replyTo: () => (message.target?.kind === 'reply' ? message.target.entry.pos : null),
+    onStart: () => setPicker(false),
+    onSent: async () => {
+      scroll.stick.current = true
+      if (message.target?.kind === 'reply') message.cancel()
+      await feed.reload()
+    },
     onError: setError
   })
   // Смайлик встаёт туда, где в поле стоит курсор, и заменяет выделенное
@@ -153,7 +167,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
     input.current?.focus()
   }
   const startEdit = (entry: FeedEntry) => {
-    picture.setDraft(null)
+    attach.setDraft(null)
     message.edit(entry)
     input.current?.focus()
   }
@@ -162,21 +176,22 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
     if (scroll.update()) markSeen()
   }
 
-  // Картинку можно вставить из буфера обмена, например снимок экрана
+  // Картинку или файл можно вставить из буфера обмена: снимок экрана или файл, скопированный в Проводнике
   const onPaste = (evt: ClipboardEvent<HTMLTextAreaElement>) => {
-    const picked = pictureFromClipboard(evt.clipboardData)
+    const picked = fileFromClipboard(evt.clipboardData)
     if (picked === null) return
     evt.preventDefault()
-    picture.attach(picked)
+    if (message.target?.kind === 'edit') return
+    attach.attach(picked)
   }
 
   const onKeyDown = (evt: KeyboardEvent<HTMLTextAreaElement>) => {
     if (evt.key === 'Escape' && picker) setPicker(false)
     else if (evt.key === 'Escape' && message.target !== null) message.cancel()
     // Стрелка вверх в пустом поле — исправить своё последнее сообщение
-    if (evt.key === 'ArrowUp' && message.text === '' && message.target === null && picture.draft === null && canWrite) {
+    if (evt.key === 'ArrowUp' && message.text === '' && message.target === null && attach.draft === null && canWrite) {
       const last = [...feed.entries].reverse().find((entry) => entry.event === null && entry.mine && entry.removed === null)
-      if (last !== undefined && editable(last.text, last.image !== null)) {
+      if (last !== undefined && editable(last)) {
         evt.preventDefault()
         startEdit(last)
       }
@@ -192,23 +207,31 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const canWrite = chat.state === 'ready' && !revoked && (group === null || !group.outdated)
   // Звонить есть кому: собеседник вошёл в чат, а в группе есть кто-то кроме нас
   const someone = group === null ? chat.peerJoined : membersOf(chat).some(({ me }) => !me)
+  const editing = message.target?.kind === 'edit' ? message.target.entry : null
   const placeholder = canWrite
-    ? picture.draft !== null || (message.target?.kind === 'edit' && message.target.entry.image !== null)
+    ? attach.draft?.kind === 'picture' || (editing !== null && editing.image !== null)
       ? 'Подпись к картинке'
-      : 'Написать сообщение…'
+      : attach.draft?.kind === 'file' || (editing !== null && editing.file !== null)
+        ? 'Подпись к файлу'
+        : 'Написать сообщение…'
     : revoked || chat.state === 'revoked'
       ? 'Устройство отозвано'
       : group === null
         ? 'Писать можно будет после входа в чат'
         : (CLOSED[chat.state] ?? 'Нужно обновить Kot')
-  // Почему картинку сейчас не бросить на чат; null — можно. Те же запреты, что у скрепки
+  // Почему сейчас ничего не бросить на чат; null — можно. Те же запреты, что у скрепки
+  const recording = voice.phase !== 'idle'
   const dropBlocked = !canWrite
     ? placeholder
     : message.target?.kind === 'edit'
-      ? 'Пока правите сообщение, картинку не приложить'
-      : picture.preparing
-        ? 'Предыдущая картинка ещё готовится'
-        : null
+      ? 'Пока правите сообщение, ничего не приложить'
+      : attach.preparing
+        ? 'Предыдущий файл ещё готовится'
+        : recording
+          ? 'Сначала закончите голосовое'
+          : null
+  // На месте «Отправить» — микрофон: отправлять нечего, ничего не выбрано и сообщение не правится
+  const showMic = message.empty && attach.draft === null && message.target?.kind !== 'edit' && !message.busy
 
   return (
     <section className={s.root} data-testid="chat" data-chat-id={chat.id}>
@@ -256,22 +279,40 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           onCancel={message.cancel}
         />
       )}
-      {picture.draft !== null && <PictureDraftBar draft={picture.draft} onRemove={() => picture.setDraft(null)} />}
+      {attach.draft !== null && <AttachDraftBar draft={attach.draft} onRemove={() => attach.setDraft(null)} />}
+      {message.writing !== null && (
+        <Bar edge="top" className={s.writing} data-testid="file-writing">
+          <Text as="span" tone="muted" size="s">
+            Файл готовится к отправке: {formatSize(message.writing.done)} из {formatSize(message.writing.total)}
+          </Text>
+          <Meter label="Файл готовится к отправке" value={message.writing.done / Math.max(1, message.writing.total)} className={s.writingMeter} />
+        </Bar>
+      )}
 
       <Bar as="footer" edge="top" align="end" className={s.composer}>
-        <AttachPictureButton disabled={!canWrite || picture.preparing || message.target?.kind === 'edit'} onPick={picture.attach} />
-        <MessageField
-          ref={input}
-          value={message.text}
-          disabled={!canWrite}
-          placeholder={placeholder}
-          onChange={message.setText}
-          onSubmit={message.send}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-        />
-        <EmojiButton open={picker} onOpenChange={setPicker} onPick={insertEmoji} onSticker={message.sendSticker} disabled={!canWrite} />
-        <SendButton disabled={!canWrite || message.busy || picture.preparing || message.empty} onClick={message.send} />
+        {recording ? (
+          <RecordingBar phase={voice.phase} elapsed={voice.elapsed} level={voice.level} onCancel={voice.cancel} onSend={voice.send} />
+        ) : (
+          <>
+            <AttachButton disabled={!canWrite || attach.preparing || message.target?.kind === 'edit'} onPick={(file) => attach.attach(file)} />
+            <MessageField
+              ref={input}
+              value={message.text}
+              disabled={!canWrite}
+              placeholder={placeholder}
+              onChange={message.setText}
+              onSubmit={message.send}
+              onKeyDown={onKeyDown}
+              onPaste={onPaste}
+            />
+            <EmojiButton open={picker} onOpenChange={setPicker} onPick={insertEmoji} onSticker={message.sendSticker} disabled={!canWrite} />
+            {showMic ? (
+              <VoiceButton disabled={!canWrite || attach.preparing} onClick={voice.start} />
+            ) : (
+              <SendButton disabled={!canWrite || message.busy || attach.preparing || message.empty} onClick={message.send} />
+            )}
+          </>
+        )}
       </Bar>
 
       {menu !== null && (
@@ -290,7 +331,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       {removing !== null && (
         <RemoveDialog chatId={chat.id} entry={removing} group={group !== null} canWrite={canWrite} onClose={closeRemoving} onError={setError} />
       )}
-      <PictureDropZone blocked={dropBlocked} onPick={picture.attach} />
+      <AttachDropZone blocked={dropBlocked} onPick={(file, rest) => attach.attach(file, rest)} />
       {zoom !== null && <Lightbox src={zoom} alt="Картинка" onClose={closeZoom} data-testid="lightbox" />}
       {contact && group !== null && <GroupDialog chat={chat} group={group} chats={chats} canWrite={canWrite} onClose={closeContact} />}
       {contact && group === null && (

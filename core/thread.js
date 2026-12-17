@@ -17,6 +17,7 @@ const { ops, hex, unhex } = require('./chat')
 const { readChains, readNode, fetchNode } = require('./base')
 const { Feed } = require('./feed')
 const { Pictures } = require('./pictures')
+const { sniffAudio } = require('./attach')
 const account = require('./account')
 
 // Одна база чата. Поля key, origin и devices читают правила (core/lineage.js)
@@ -91,6 +92,11 @@ class Thread {
     this.picturesRun = null
     this.picturesAgain = false
     this.awaiting = new Map() // место ленты -> ожидание записи из журнала автора (fetchNode)
+    this.fileJobs = new Map() // место ленты -> идущая загрузка файла или голосового: { stop }
+    this.fileBytes = new Map() // место ленты -> сколько байт файла уже здесь, пока он скачивается
+    this.fileTold = new Map() // место ленты -> когда окну последний раз сказали о ходе загрузки
+    this.filesRun = null
+    this.filesAgain = false
     this.notesRun = null
     this.notesAgain = false
   }
@@ -156,6 +162,7 @@ class Thread {
         m.emit('chats') // в списке чатов меняется последнее сообщение
         this.syncPictures().catch(() => {}) // в новых сообщениях могут быть картинки
         this.syncNotes().catch(() => {}) // и ответы с заметками, записей которых на диске ещё нет
+        this.syncFiles().catch(() => {}) // и файлы с голосовыми
         this._fedMore()
       }
     })
@@ -166,6 +173,7 @@ class Thread {
     // Картинки, не скачанные до прошлого выключения, ставятся на загрузку снова. Записи ответов и заметок тоже
     await this.syncPictures()
     await this.syncNotes()
+    await this.syncFiles()
 
     this.opened = true
     await this.refresh()
@@ -315,10 +323,16 @@ class Thread {
   }
 
   // attach — (журналы картинок базы) => ссылка на картинку: картинка лежит рядом со своим сообщением.
-  // extra — лишние поля ответа или заметки (core/notes.js)
+  // extra — лишние поля ответа или заметки (core/notes.js), или (журналы картинок базы) => { text, fields }:
+  // так отправляют файл и голосовое (core/attach.js), их байты тоже лежат рядом с сообщением
   async send(text, ts, attach = null, extra = null) {
     const part = await this.target()
     const image = attach === null ? null : await attach(part.pictures)
+    if (typeof extra === 'function') {
+      const built = await extra(part.pictures)
+      text = built.text
+      extra = built.fields
+    }
     await part.base.append(ops.msg(text, ts, image, extra))
     // К возврату сообщение уже стоит в ленте: окну не нужно гадать, когда её перечитывать
     this.feed.release(part.base)
@@ -372,6 +386,107 @@ class Thread {
     } while (this.picturesAgain)
   }
 
+  // ------------------------------------------------------------------ файлы и голосовые
+
+  // Проходит по сообщениям с файлом или голосовым, которых нет на диске (core/attach.js). Что уже лежит здесь
+  // (своё, или скачанное до выключения), отмечает сразу. Голосовое и небольшой файл ставит на загрузку сам,
+  // большой — только если человек попросил (fetchFile). Вызовы идут по очереди
+  syncFiles() {
+    if (this.filesRun !== null) {
+      this.filesAgain = true
+      return this.filesRun
+    }
+    this.filesRun = this._filesLoop().finally(() => {
+      this.filesRun = null
+    })
+    return this.filesRun
+  }
+
+  async _filesLoop() {
+    do {
+      this.filesAgain = false
+      if (this.closed) return
+      let settled = 0
+      for (const item of await this.feed.attachments()) {
+        if (this.closed) return
+        const part = this.partOf(item.base)
+        if (part === undefined || this.fileJobs.has(item.pos) || item.state === 'bad') continue
+        const ref = item.file || item.voice
+        if (await part.pictures.has(ref)) {
+          await this.feed.settleFile(item.pos, await this._check(part, item))
+          settled++
+          continue
+        }
+        if (item.state === 'idle') continue
+        this._download(part, item)
+      }
+      if (settled > 0) this._pictureChanged()
+    } while (this.filesAgain)
+  }
+
+  // Годно ли скачанное: голосовое должно быть звуком того вида, что в ссылке. Файл годен всякий:
+  // его байты подписаны журналом автора, а что в них, ядро не судит
+  async _check(part, item) {
+    if (item.voice === undefined) return 'ready'
+    const local = await part.pictures.load(item.voice, (bytes) => sniffAudio(bytes) === item.voice.mime)
+    return local.state === 'ready' ? 'ready' : 'bad'
+  }
+
+  // Загрузка идёт в фоне и может ждать долго: пока в сети нет никого, у кого файл есть
+  _download(part, item) {
+    const ref = item.file || item.voice
+    const job = { stop: () => {}, stopped: false }
+    this.fileJobs.set(item.pos, job)
+    part.pictures
+      .download(ref, (bytes) => this._progress(item.pos, bytes, ref.byteLength))
+      .then(async (run) => {
+        job.stop = run.stop
+        if (job.stopped) run.stop()
+        const done = await run.done
+        this.fileJobs.delete(item.pos)
+        this.fileBytes.delete(item.pos)
+        this.fileTold.delete(item.pos)
+        if (!done || this.closed) return
+        await this.feed.settleFile(item.pos, await this._check(part, item))
+        this._pictureChanged()
+      })
+      .catch(() => {
+        this.fileJobs.delete(item.pos)
+        this.fileBytes.delete(item.pos)
+      })
+  }
+
+  // Сколько байт уже здесь. Окну об этом говорится не чаще четырёх раз в секунду, а о конце — всегда
+  _progress(pos, bytes, total) {
+    this.fileBytes.set(pos, bytes)
+    const now = Date.now()
+    if (bytes < total && now - (this.fileTold.get(pos) || 0) < 250) return
+    this.fileTold.set(pos, now)
+    this.messenger.emit('transfer', { id: this.id, pos, done: bytes, total })
+  }
+
+  // Человек попросил скачать файл, который сам не скачивается
+  async fetchFile(pos) {
+    const state = await this.feed.fileState(pos)
+    if (state === 'ready' || state === 'bad' || this.fileJobs.has(pos)) return
+    await this.feed.settleFile(pos, 'asked')
+    this._pictureChanged()
+    await this.syncFiles()
+  }
+
+  // Человек остановил загрузку: файл остаётся недокачанным, скачанное не пропадает
+  async stopFile(pos) {
+    const state = await this.feed.fileState(pos)
+    if (state === 'ready' || state === 'bad') return
+    const job = this.fileJobs.get(pos)
+    if (job !== undefined) {
+      job.stopped = true
+      job.stop()
+    }
+    await this.feed.settleFile(pos, 'idle')
+    this._pictureChanged()
+  }
+
   // ------------------------------------------------------------------ ответы и заметки
 
   // Ответы и заметки (core/notes.js), записей которых из журнала автора на диске ещё нет. Так бывает, когда
@@ -421,6 +536,7 @@ class Thread {
   _noted() {
     this.messenger.emit('feed', { id: this.id, added: 0, removed: 0, fixed: 0, noted: 1 })
     this.messenger.emit('chats')
+    this.syncFiles().catch(() => {}) // ответ или вложение могли принести файл
   }
 
   // Картинка скачалась (или оказалась негодной): окну пора перечитать ленту
@@ -435,6 +551,11 @@ class Thread {
     if (this.running !== null) await this.running.catch(() => {})
     await this.queue
     if (this.picturesRun !== null) await this.picturesRun.catch(() => {})
+    if (this.filesRun !== null) await this.filesRun.catch(() => {})
+    for (const job of this.fileJobs.values()) {
+      job.stopped = true
+      job.stop()
+    }
     for (const wait of this.awaiting.values()) wait.stop()
     if (this.notesRun !== null) await this.notesRun.catch(() => {})
     for (const wait of [...this.awaiting.values()]) await wait.done.catch(() => {})

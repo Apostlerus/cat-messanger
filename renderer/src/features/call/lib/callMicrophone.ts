@@ -1,5 +1,5 @@
 import { Loudness } from './loudness'
-import { closeMicrophone, listMicrophones, openMicrophone, saveMicrophone, savedMicrophone, SYSTEM, type MicrophoneInfo } from './microphone'
+import { closeMicrophone, listMicrophones, openMicrophone, saveMicrophone, savedMicrophone, SYSTEM, type MicrophoneInfo } from '@/shared/lib'
 
 // Что показать о микрофоне
 export interface MicrophoneView {

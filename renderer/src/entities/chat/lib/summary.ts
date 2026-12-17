@@ -5,6 +5,9 @@ import { presenceText } from './presence'
 
 // Значок картинки в списке чатов: рамка и признак цветного вида (без него Windows рисует её одним цветом)
 const PICTURE = '\u{1F5BC}\u{FE0F}'
+// Скрепка и микрофон: файл и голосовое
+const FILE = '\u{1F4CE}'
+const VOICE = '\u{1F3A4}'
 
 // Строка под названием чата: последнее сообщение или то, чего чат ждёт.
 // author — чьё последнее сообщение: «Вы», а в группе ещё и имя участника. null — подписывать нечего
@@ -15,8 +18,14 @@ export function chatPreview(chat: ChatInfo): { author: string | null; text: stri
   }
   if (last !== null) {
     if (group !== null && last.event !== null) return { author: null, text: eventText(last.event, last.author, group.people) }
-    // У картинки показываем подпись, а без подписи — слово «Картинка»
-    const text = last.image ? PICTURE + ' ' + (last.text || 'Картинка') : last.text
+    // У картинки и файла показываем подпись, а без подписи — слово «Картинка» или имя файла. У голосового — слово
+    const text = last.voice
+      ? VOICE + ' Голосовое сообщение'
+      : last.file !== null
+        ? FILE + ' ' + (last.text || last.file)
+        : last.image
+          ? PICTURE + ' ' + (last.text || 'Картинка')
+          : last.text
     const author = group === null ? null : personOf(group.people, last.author)
     return { author: last.mine ? 'Вы' : author === null ? null : personName(author), text }
   }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, ErrorText, Field, LiveVideo, Meter, Select, Text } from '@/shared/ui'
 import { closeCamera, listCameras, openCamera, saveCamera, savedCamera, type CameraInfo } from '../lib/camera'
 import { Loudness } from '../lib/loudness'
-import { closeMicrophone, listMicrophones, openMicrophone, saveMicrophone, savedMicrophone, type MicrophoneInfo } from '../lib/microphone'
+import { closeMicrophone, listMicrophones, openMicrophone, saveMicrophone, savedMicrophone, type MicrophoneInfo } from '@/shared/lib'
 import s from './CallDevicesSettings.module.css'
 
 // Камера и микрофон для звонков: какие брать и проверка, что они работают.

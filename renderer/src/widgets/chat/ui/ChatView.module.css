@@ -16,3 +16,13 @@
   gap: var(--space-2xs);
   padding: 6px var(--space-s);
 }
+
+/* Большой файл готовится к отправке: строка над полем ввода */
+.writing {
+  gap: var(--space-s);
+  padding: var(--space-xs) var(--space-l);
+}
+
+.writingMeter {
+  flex: 1;
+}

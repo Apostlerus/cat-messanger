@@ -32,6 +32,7 @@ const { Groups } = require('./groups')
 const { Handover } = require('./handover')
 const { sniff } = require('./pictures')
 const notes = require('./notes')
+const attach = require('./attach')
 const { openVault } = require('./vault')
 const { Calls } = require('./calls')
 const { Search } = require('./search')
@@ -219,6 +220,16 @@ class Messenger extends EventEmitter {
       })
       await this.updates.open()
     }
+  }
+
+  // Обновление приложения: пропустить версию (null — передумать) и посмотреть, нет ли новой, прямо сейчас.
+  // Без обновлений (приложение запущено из проекта) ничего не делают
+  async skipUpdate(version) {
+    if (this.updates !== null) await this.updates.skip(version === null ? null : String(version))
+  }
+
+  async checkUpdate() {
+    if (this.updates !== null) await this.updates.check()
   }
 
   // Нынешняя личная база
@@ -883,7 +894,7 @@ class Messenger extends EventEmitter {
     this.refuse(chat)
     const entry = await this._message(chat, pos)
     if (entry.identity !== this.identity) throw new Error('Исправить можно только своё сообщение')
-    if (clean.length === 0 && entry.image === undefined) throw new Error('Пустое сообщение')
+    if (clean.length === 0 && !notes.hasAttach(entry)) throw new Error('Пустое сообщение')
     if (clean === entry.text) return
     const note = notes.edit(entry, clean)
     await chat.send(note.text, Date.now(), null, note.fields)
@@ -975,6 +986,91 @@ class Messenger extends EventEmitter {
     return local.state === 'ready' ? { mime: entry.image.mime, bytes: local.bytes } : null
   }
 
+  // Отправляет файл (core/attach.js). Байты уходят в журнал этого устройства, а в чат — сообщение со ссылкой.
+  //   chunks       асинхронный перебор кусков файла: файл бывает до 2 ГБ, целиком в память он не читается
+  //   name, mime   имя файла (без папок) и его вид, если известен ('' — неизвестен)
+  //   size         размер в байтах: записанное с ним сверяется
+  //   text         подпись, может быть пустой
+  //   reply        место в ленте сообщения, на которое это ответ; null — не ответ
+  //   onprogress   (байт записано) — для окна, пока большой файл кладётся в журнал
+  async sendFile(id, { chunks, name, mime = '', size, text = '', reply = null, onprogress = null } = {}) {
+    const chat = this._chat(id)
+    const clean = String(text || '').trim()
+    if (clean.length > MAX_TEXT) throw new Error('Подпись длиннее ' + MAX_TEXT + ' знаков')
+    if (!Number.isSafeInteger(size) || size < 1) throw new Error('Файл пустой')
+    if (size > attach.MAX_FILE_BYTES) throw new Error('Файл больше 2 ГБ')
+    const fileName = attach.cleanName(name)
+    const fileMime = attach.isMime(mime) ? mime.toLowerCase() : ''
+    this.refuse(chat)
+    const to = reply === null ? null : await this._message(chat, reply)
+    await chat.send(clean, Date.now(), null, async (pictures) => {
+      const place = await pictures.putStream(chunks, onprogress)
+      if (place.byteLength !== size) throw new Error('Файл изменился, пока его читали: отправьте его снова')
+      const file = attach.fileRef({ ...place, name: fileName, mime: fileMime })
+      if (file === null) throw new Error('Файл не удалось записать')
+      return notes.attached({ file }, clean, to)
+    })
+    // К возврату файл в ленте и отмечен как лежащий на диске
+    await chat.syncFiles()
+  }
+
+  // Отправляет голосовое сообщение.
+  //   bytes      запись: Opus в WebM или Ogg, как её сделал MediaRecorder окна, не больше MAX_VOICE_BYTES
+  //   mime       'audio/webm' или 'audio/ogg'; сверяется с первыми байтами
+  //   duration   длина в миллисекундах, не больше 15 минут
+  //   wave       громкость по долям записи: до WAVE чисел от 0 до 31
+  async sendVoice(id, { bytes, mime, duration, wave = [], reply = null } = {}) {
+    const chat = this._chat(id)
+    if (!b4a.isBuffer(bytes) || bytes.byteLength === 0) throw new Error('Пустая запись')
+    if (bytes.byteLength > attach.MAX_VOICE_BYTES) throw new Error('Запись слишком большая')
+    if (!attach.VOICE_TYPES.includes(mime) || attach.sniffAudio(bytes) !== mime) throw new Error('Это не запись голоса')
+    if (!Number.isSafeInteger(duration) || duration < 1 || duration > attach.MAX_VOICE_MS + 5000) throw new Error('Голосовое длиннее 15 минут')
+    this.refuse(chat)
+    const to = reply === null ? null : await this._message(chat, reply)
+    await chat.send('', Date.now(), null, async (pictures) => {
+      const voice = attach.voiceRef({ ...(await pictures.put(bytes)), mime, duration, wave })
+      if (voice === null) throw new Error('Запись не удалось сохранить')
+      return notes.attached({ voice }, '', to)
+    })
+    await chat.syncFiles()
+  }
+
+  // Сообщение ленты с файлом или голосовым и база, в которой лежат его байты
+  async _attachOf(id, pos, kind) {
+    const chat = this._chat(id)
+    const entry = await this._message(chat, pos)
+    if (entry[kind] === undefined) throw new Error(kind === 'file' ? 'В этом сообщении нет файла' : 'В этом сообщении нет голосового')
+    const part = chat.partOf(entry.base)
+    if (part === undefined) throw new Error('Чат ещё открывается')
+    return { chat, entry, part, ref: entry[kind] }
+  }
+
+  // Голосовое сообщения на месте pos: { mime, bytes }; null — его здесь ещё нет или оно негодно
+  async readVoice(id, pos) {
+    const { part, ref } = await this._attachOf(id, pos, 'voice')
+    const local = await part.pictures.load(ref, (bytes) => attach.sniffAudio(bytes) === ref.mime)
+    return local.state === 'ready' ? { mime: ref.mime, bytes: local.bytes } : null
+  }
+
+  // Файл сообщения на месте pos по блокам, чтобы записать его на диск: { name, size, blocks }.
+  // Файла здесь ещё нет целиком — ошибка
+  async fileBlocks(id, pos) {
+    const { chat, part, ref } = await this._attachOf(id, pos, 'file')
+    if ((await chat.feed.fileState(pos)) !== 'ready' || !(await part.pictures.has(ref))) throw new Error('Файл ещё не скачан')
+    return { name: ref.name, size: ref.byteLength, blocks: part.pictures.blocks(ref) }
+  }
+
+  // Скачать файл, который сам не скачивается (больше AUTO_FILE_BYTES), и остановить загрузку
+  async fetchFile(id, pos) {
+    const { chat } = await this._attachOf(id, pos, 'file')
+    await chat.fetchFile(pos)
+  }
+
+  async stopFile(id, pos) {
+    const { chat } = await this._attachOf(id, pos, 'file')
+    await chat.stopFile(pos)
+  }
+
   // Лента чата для показа: последние limit записей или limit записей перед местом before
   async readFeed(id, { limit = 100, before = null } = {}) {
     // Приглашение в группу: ленты ещё нет
@@ -1000,6 +1096,16 @@ class Messenger extends EventEmitter {
           m.image === undefined
             ? null
             : { mime: m.image.mime, width: m.image.width, height: m.image.height, size: m.image.byteLength, state: m.picture },
+        // Файл и голосовое (с 0.17.0): что это, и что с ним на этом устройстве (transfer): ready — на диске,
+        // idle — не скачан и сам не скачается, auto или asked — скачивается, bad — негоден. done — сколько байт уже здесь
+        file:
+          m.file === undefined
+            ? null
+            : { name: m.file.name, mime: m.file.mime, size: m.file.byteLength, state: m.transfer, done: chat.fileBytes.get(m.pos) ?? null },
+        voice:
+          m.voice === undefined
+            ? null
+            : { mime: m.voice.mime, size: m.voice.byteLength, duration: m.voice.duration, wave: m.voice.wave, state: m.transfer },
         ts: m.ts,
         at: m.at,
         history: m.history === true,

@@ -26,6 +26,9 @@
 //   b/<база>/t/<имя>  то же для остальных
 //   p/<место>      что с картинкой сообщения: 'wanted' — ещё не скачана, 'bad' — скачана, но негодна.
 //                  Записи нет — картинка лежит на диске. Сами картинки хранит core/pictures.js
+//   f/<место>      что с файлом или голосовым сообщения (core/attach.js): 'idle' — не скачан и сам не скачается
+//                  (большой файл), 'auto' — скачивается сам, 'asked' — человек попросил скачать, 'bad' — негоден.
+//                  Записи нет — лежит на диске
 //   cuts           [[журнал, число]]: сколько записей отозванных устройств считается (cut)
 //   read           первое место ленты, которое человек на этом устройстве ещё не видел
 // Ответы, правка, удаление и реакции (core/notes.js):
@@ -41,6 +44,7 @@
 const { msgKey, hex } = require('./chat')
 const { openLog, nodeAt } = require('./base')
 const notes = require('./notes')
+const { AUTO_FILE_BYTES } = require('./attach')
 
 // На столько часы собеседников могут расходиться, чтобы сообщение не считалось опоздавшим
 const LATE_TOLERANCE = 60 * 1000
@@ -71,6 +75,22 @@ function putNote(batch, prefix, pos, m, note, base) {
   batch.put(prefix + 'a/' + posKey(pos), { of: note.of, ...where })
   batch.put(prefix + 'x/' + note.of + '/' + posKey(pos), { ...value, ...where })
 }
+
+// Сообщение ответа или вложения: что из записи автора идёт в запись ленты. Файлу или голосовому —
+// ещё и отметка, скачивать ли их (f/): голосовое и небольшой файл скачиваются сами, большой — по просьбе
+function putMessage(batch, prefix, pos, record, note) {
+  record.text = note.body
+  if (note.reply !== undefined) record.reply = note.reply
+  if (note.file !== undefined) record.file = note.file
+  if (note.voice !== undefined) record.voice = note.voice
+  if (note.file !== undefined || note.voice !== undefined) {
+    const auto = note.voice !== undefined || note.file.byteLength <= AUTO_FILE_BYTES
+    batch.put(prefix + 'f/' + posKey(pos), auto ? 'auto' : 'idle')
+  }
+}
+
+// Ответ и вложение остаются в ленте сообщениями, остальное — заметки о других сообщениях
+const isMessage = (note) => note.kind === 'reply' || note.kind === 'attach'
 
 // Одна база чата в ленте: что из неё уже просмотрено
 class Source {
@@ -370,7 +390,7 @@ class Feed {
         heard.set(m.writer, Math.max(number, heard.get(m.writer) || this.heard.get(m.writer) || 0))
       }
       if (!isFixed) batch.put(source.prefix + 't/' + m.id, pos)
-      if (note !== null && note.kind !== 'reply') {
+      if (note !== null && !isMessage(note)) {
         putNote(batch, this.prefix, pos, { id: m.id, identity: m.identity, ts }, note, source.first ? null : source.key)
         noted.add(note.of)
         changes.noted++
@@ -393,8 +413,7 @@ class Feed {
       if (!source.first) record.base = source.key
       if (m.event !== undefined) record.event = m.event
       if (note !== null) {
-        record.text = note.body
-        record.reply = note.reply
+        putMessage(batch, this.prefix, pos, record, note)
       } else if (mark && op === null) {
         // Записи из журнала на диске нет: её ждут из сети (pending и resolve)
         record.pending = notes.markOf(m.text)
@@ -482,6 +501,7 @@ class Feed {
           }
           batch.del(this.prefix + 'e/' + posKey(pos))
           batch.del(this.prefix + 'p/' + posKey(pos))
+          batch.del(this.prefix + 'f/' + posKey(pos))
           batch.del(this.prefix + 'q/' + posKey(pos))
           if (this.receipts !== null) batch.del(this.prefix + 'd/' + id)
           lost.push(id)
@@ -579,9 +599,11 @@ class Feed {
       if (earlier) break
     }
     entries.reverse()
-    // У сообщения с картинкой — что с ней на этом устройстве: ready, wanted или bad
+    // У сообщения с картинкой — что с ней на этом устройстве: ready, wanted или bad.
+    // С файлом или голосовым — так же: ready, idle, auto, asked или bad
     for (const entry of entries) {
       if (entry.image !== undefined) entry.picture = (await this.db.get(this.prefix + 'p/' + posKey(entry.pos))) || 'ready'
+      if (entry.file !== undefined || entry.voice !== undefined) entry.transfer = (await this.db.get(this.prefix + 'f/' + posKey(entry.pos))) || 'ready'
     }
     return { entries, earlier }
   }
@@ -608,7 +630,7 @@ class Feed {
   async dress(entry, me) {
     if (entry.event !== undefined) return entry
     if (this.hidden.has(entry.id)) return null
-    if (entry.pending !== undefined && entry.pending !== 'reply') return null
+    if (entry.pending !== undefined && entry.pending !== 'reply' && entry.pending !== 'attach') return null
     if (!this.noted.has(entry.id)) return entry
     const rows = await this.db.range({ gte: this.prefix + 'x/' + entry.id + '/', lt: this.prefix + 'x/' + entry.id + '0' })
     const list = rows.map(({ key, value }) => ({ pos: Number(key.slice(key.lastIndexOf('/') + 1)), ...value }))
@@ -677,8 +699,9 @@ class Feed {
     let of = null
     if (note === null) {
       batch.put(key, rest)
-    } else if (note.kind === 'reply') {
-      batch.put(key, { ...rest, text: note.body, reply: note.reply })
+    } else if (isMessage(note)) {
+      putMessage(batch, this.prefix, pos, rest, note)
+      batch.put(key, rest)
     } else {
       // Заметка: из записей ленты она уходит, место за ней остаётся
       batch.del(key)
@@ -709,6 +732,31 @@ class Feed {
       if (entry !== null && entry.image !== undefined) out.push({ pos: entry.pos, image: entry.image, base: entry.base || null })
     }
     return out
+  }
+
+  // Сообщения с файлом или голосовым, которых на диске ещё нет: [{ pos, file, voice, state, base }].
+  // state — 'idle', 'auto', 'asked' или 'bad' (f/); base — ключ базы, null — первая
+  async attachments() {
+    const out = []
+    for (const { key, value } of await this.db.range({ gte: this.prefix + 'f/', lt: this.prefix + 'f0' })) {
+      const entry = await this.entry(Number(key.slice(this.prefix.length + 2)))
+      if (entry === null || (entry.file === undefined && entry.voice === undefined)) continue
+      out.push({ pos: entry.pos, file: entry.file, voice: entry.voice, state: value, base: entry.base || null })
+    }
+    return out
+  }
+
+  // Что теперь с файлом или голосовым: 'ready' — на диске, остальное — как в attachments
+  async settleFile(pos, state) {
+    const batch = this.db.batch()
+    if (state === 'ready') batch.del(this.prefix + 'f/' + posKey(pos))
+    else batch.put(this.prefix + 'f/' + posKey(pos), state)
+    await batch.flush()
+  }
+
+  // Что с файлом сообщения на месте pos: 'ready' или одно из состояний attachments
+  async fileState(pos) {
+    return (await this.db.get(this.prefix + 'f/' + posKey(pos))) || 'ready'
   }
 
   // Чем кончилась загрузка картинки: 'ready' — она на диске, 'bad' — негодна
@@ -783,7 +831,7 @@ class Feed {
       if (kind === 'e' && !skip.has(value.base || first)) {
         batch.put(at + 'e/' + pos(), { ...value, base: value.base || first })
         total.size++
-      } else if (kind === 'p' || kind === 'q') {
+      } else if (kind === 'p' || kind === 'q' || kind === 'f') {
         const entry = await other.entry(Number(rest[0]))
         if (entry !== null && !skip.has(entry.base || first)) batch.put(at + kind + '/' + pos(), value)
       } else if (kind === 'a' && !skip.has(value.base || first)) {

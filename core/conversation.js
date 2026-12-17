@@ -381,6 +381,9 @@ class Chat extends Thread {
         ? {
             text: last.text,
             image: last.image !== undefined, // в сообщении картинка; текст тогда — подпись, он может быть пустым
+            // Файл (его имя) или голосовое (с 0.17.0); текст тогда — подпись, он может быть пустым
+            file: last.file === undefined ? null : last.file.name,
+            voice: last.voice !== undefined,
             ts: last.ts,
             at: last.at,
             history: last.history === true,

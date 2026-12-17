@@ -1,5 +1,5 @@
-import { request } from '@/shared/api'
-import { type FeedPage, type FoundPage, type PictureDraft, type RemoveScope } from '../model/types'
+import { filesRequest, request } from '@/shared/api'
+import { type FeedPage, type FoundPage, type OutgoingAttachment, type PictureDraft, type RemoveScope } from '../model/types'
 
 // Последние limit записей ленты чата; before — место, раньше которого читать
 export const readFeed = (id: string, limit: number, before: number | null = null) => request<FeedPage>('feed.read', { id, limit, before })
@@ -33,3 +33,35 @@ export const searchMessages = (query: string, limit?: number) => request<FoundPa
 
 // Картинка сообщения, стоящего в ленте на месте pos. null — на этом устройстве её пока нет
 export const readPicture = (id: string, pos: number) => request<{ mime: string; data: string } | null>('picture.read', { id, pos })
+
+// Отправить файл, который человек выбрал: ticket — ярлык от главного процесса (offerFile в shared/api)
+export const sendFile = (id: string, ticket: string, text: string, reply: number | null = null) => request<null>('file.send', { id, ticket, text, reply })
+
+// Отправить небольшой файл без места на диске (вставлен из буфера): байты строкой base64
+export const sendFileBytes = (id: string, file: { data: string; name: string; mime: string }, text: string, reply: number | null = null) =>
+  request<null>('file.sendBytes', { id, data: file.data, name: file.name, mime: file.mime, text, reply })
+
+// Голосовое: запись строкой base64, длина в миллисекундах, громкость по долям 0–31
+export const sendVoice = (id: string, voice: { data: string; mime: string; duration: number; wave: number[] }, reply: number | null = null) =>
+  request<null>('voice.send', { id, ...voice, reply })
+
+// Запись голосового на месте pos. null — на этом устройстве её пока нет
+export const readVoice = (id: string, pos: number) => request<{ mime: string; data: string } | null>('voice.read', { id, pos })
+
+// Скачать файл (он больше 20 МБ и сам не скачивается) или остановить его загрузку
+export const fetchFile = (id: string, pos: number) => request<null>('file.fetch', { id, pos })
+export const stopFile = (id: string, pos: number) => request<null>('file.stop', { id, pos })
+
+// Файл сообщения на диске компьютера. open — открыть программой Windows (исполняемые файлы только показываются
+// в папке); show — показать в папке; save — «Сохранить как…» (null — человек передумал)
+export const openFile = (id: string, pos: number, name: string) => filesRequest<{ opened: boolean; shown: boolean }>('open', { id, pos, name })
+export const showFile = (id: string, pos: number, name: string) => filesRequest<{ opened: boolean; shown: boolean }>('show', { id, pos, name })
+export const saveFile = (id: string, pos: number, name: string) => filesRequest<{ path: string } | null>('save', { id, pos, name })
+
+// Сообщение с картинкой или файлом; text — подпись
+export const sendAttachment = (id: string, attachment: OutgoingAttachment, text: string, reply: number | null = null) => {
+  if (attachment.kind === 'picture') return sendPicture(id, attachment.picture, text, reply)
+  const { file } = attachment
+  if (file.ticket !== null) return sendFile(id, file.ticket, text, reply)
+  return sendFileBytes(id, { data: file.data ?? '', name: file.name, mime: file.mime }, text, reply)
+}

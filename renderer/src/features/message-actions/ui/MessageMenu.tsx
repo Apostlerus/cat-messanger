@@ -47,10 +47,10 @@ export function MessageMenu({ entry, x, y, canWrite, onReact, onReply, onEdit, o
         </MenuTiles>
       )}
       {canWrite && <MenuItem icon={<ReplyIcon />} label="Ответить" data-testid="menu-reply" onClick={act(onReply)} />}
-      {canWrite && entry.mine && editable(entry.text, entry.image !== null) && (
+      {canWrite && entry.mine && editable(entry) && (
         <MenuItem icon={<PencilIcon />} label="Изменить" data-testid="menu-edit" onClick={act(onEdit)} />
       )}
-      {entry.text !== '' && editable(entry.text, entry.image !== null) && (
+      {entry.text !== '' && editable(entry) && (
         <MenuItem icon={<CopyIcon />} label="Копировать текст" data-testid="menu-copy" onClick={act(() => void copyToClipboard(entry.text))} />
       )}
       <MenuItem icon={<TrashIcon />} label="Удалить" data-testid="menu-remove" onClick={act(onRemove)} />

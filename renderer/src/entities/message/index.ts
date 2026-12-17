@@ -3,6 +3,11 @@
 export {
   type FeedEntry,
   type FeedPage,
+  type FileDraft,
+  type FileInfo,
+  type OutgoingAttachment,
+  type TransferState,
+  type VoiceInfo,
   type FoundMessage,
   type FoundPage,
   type PictureDraft,
@@ -11,7 +16,19 @@ export {
   type RemoveScope,
   type ReplyInfo
 } from './model/types'
-export { editMessage, locateMessage, markFeedSeen, reactTo, readFeed, removeMessage, searchMessages, sendPicture, sendText } from './api/messageApi'
+export {
+  editMessage,
+  locateMessage,
+  markFeedSeen,
+  reactTo,
+  readFeed,
+  removeMessage,
+  searchMessages,
+  sendAttachment,
+  sendPicture,
+  sendText,
+  sendVoice
+} from './api/messageApi'
 export { layoutFeed, type FeedRow } from './lib/feed'
 export { STICKER_SETS, STICKERS, type Sticker, type StickerSet } from './config/stickers'
 export { stickerOf, stickerText } from './lib/sticker'
