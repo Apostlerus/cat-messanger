@@ -10,10 +10,11 @@ import { useMarkRead } from '@/features/mark-read'
 import { MessageMenu, useToggleReaction } from '@/features/message-actions'
 import { EmojiButton } from '@/features/pick-emoji'
 import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-voice'
+import { CardDialog, KeptNotice, NewCardButton, SavedCard, SecretGateDialog, useSecretGate, type CardEdit } from '@/features/saved-notes'
 import { ChatSearchBar, useChatSearch, useFoundPaint } from '@/features/search-in-chat'
 import { ComposeTargetBar, MessageField, SendButton, useSendMessage } from '@/features/send-message'
-import { canCallIn, canWriteIn, chatKnown, chatTitle, personName, personOf, type ChatInfo } from '@/entities/chat'
-import { editable, loadPicture, locateMessage, removeMessage, type FeedEntry } from '@/entities/message'
+import { canCallIn, canWriteIn, chatKnown, chatTitle, isSaved, personName, personOf, type ChatInfo } from '@/entities/chat'
+import { addCard, editable, editCard, keepMessage, loadPicture, locateMessage, readSecret, removeMessage, type Card, type FeedEntry } from '@/entities/message'
 import { type EmojiFieldHandle } from '@/shared/emoji'
 import { formatSize, shortAddress } from '@/shared/lib'
 import { Bar, Lightbox, Meter, Text } from '@/shared/ui'
@@ -45,6 +46,8 @@ interface Props {
   // n растёт с каждой просьбой; выполнив её, чат зовёт onAsked
   ask?: { action: ChatAction; n: number } | null
   onAsked?: () => void
+  // Открыть чат «Сохранённые»: туда только что положили сообщение отсюда
+  onSaved: () => void
 }
 
 // Почему в группу сейчас нельзя писать: слова для поля ввода
@@ -58,6 +61,7 @@ const CLOSED: Partial<Record<ChatInfo['state'], string>> = {
 
 // Что сказать в пустой ленте
 const EMPTY = 'Сообщений пока нет.'
+const EMPTY_SAVED = 'Пишите сюда заметки самому себе. Список дел, напоминание и пароль — кнопкой «+». Сообщение из другого чата — правой кнопкой по нему.'
 const NOT_YET: Partial<Record<ChatInfo['state'], string>> = {
   invited: 'Переписка появится, когда вступите.',
   waiting: 'Переписка появится вместе с ключом группы.'
@@ -66,7 +70,7 @@ const NOT_YET: Partial<Record<ChatInfo['state'], string>> = {
 // Открытый чат: шапка, поиск по чату, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
 // текст, смайлики, стикеры, картинка или файл (скрепкой, из буфера обмена или броском на чат), голосовое,
 // отправка и отметка «прочитано»
-export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoin, jump = null, ask = null, onAsked }: Props) {
+export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoin, jump = null, ask = null, onAsked, onSaved }: Props) {
   // Отказ ядра или подготовки вложения: одна строка над полем ввода на всё, что в чате может не получиться
   const [error, setError] = useState<string | null>(null)
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
@@ -78,6 +82,12 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   // Открыто окно рисования: base — картинка под рисунком или null — чистый лист
   const [drawing, setDrawing] = useState<{ base: string | null } | null>(null)
   const input = useRef<EmojiFieldHandle>(null)
+  // Чат «Сохранённые»: окошко карточки (pos: null — новая) и код-пароль, который открывает пароли
+  const saved = isSaved(chat)
+  const [card, setCard] = useState<{ pos: number | null; edit: CardEdit } | null>(null)
+  const gate = useSecretGate()
+  const ensure = gate.ensure
+  const [kept, setKept] = useState(0) // сообщение отсюда положили в «Сохранённые»; 0 — об этом уже не говорим
 
   const feed = useFeed(chat.id, setError)
   const scroll = useStickToBottom(feed.entries)
@@ -196,7 +206,35 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
     message.replyTo(entry)
     input.current?.focus()
   }
+  // Завести карточку. Для пароля сначала должен быть задан код-пароль: без него его потом не открыть
+  const newCard = async (kind: Card['kind']) => {
+    try {
+      if (kind !== 'secret') setCard({ pos: null, edit: { kind, card: null } })
+      else if (await ensure('passcode')) setCard({ pos: null, edit: { kind, card: null, secret: null } })
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+  const changeCard = async (entry: FeedEntry) => {
+    const now = entry.card
+    if (now === null) return
+    try {
+      if (now.kind === 'todo') setCard({ pos: entry.pos, edit: { kind: 'todo', card: now } })
+      else if (now.kind === 'remind') setCard({ pos: entry.pos, edit: { kind: 'remind', card: now } })
+      else if (await ensure('open')) setCard({ pos: entry.pos, edit: { kind: 'secret', card: now, secret: await readSecret(chat.id, entry.pos) } })
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+  const keep = (entry: FeedEntry) => {
+    setError(null)
+    keepMessage(chat.id, entry.pos).then(
+      () => setKept((n) => n + 1),
+      (err: Error) => setError(err.message)
+    )
+  }
   const startEdit = (entry: FeedEntry) => {
+    if (entry.card !== null) return void changeCard(entry)
     attach.setDraft(null)
     message.edit(entry)
     input.current?.focus()
@@ -221,7 +259,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
     // Стрелка вверх в пустом поле — исправить своё последнее сообщение
     if (evt.key === 'ArrowUp' && message.text === '' && message.target === null && attach.draft === null && canWrite) {
       const last = [...feed.entries].reverse().find((entry) => entry.event === null && entry.mine && entry.removed === null)
-      if (last !== undefined && editable(last)) {
+      if (last !== undefined && (editable(last) || last.card !== null)) {
         evt.preventDefault()
         startEdit(last)
       }
@@ -231,6 +269,8 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const closeZoom = useCallback(() => setZoom(null), [])
   const closeContact = useCallback(() => setContact(null), [])
   const closeMenu = useCallback(() => setMenu(null), [])
+  const closeCard = useCallback(() => setCard(null), [])
+  const closeKept = useCallback(() => setKept(0), [])
 
   const { group } = chat
   const canWrite = canWriteIn(chat, revoked)
@@ -254,7 +294,9 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       ? 'Подпись к картинке'
       : attach.draft?.kind === 'file' || (editing !== null && editing.file !== null)
         ? 'Подпись к файлу'
-        : 'Написать сообщение…'
+        : saved
+          ? 'Заметка себе…'
+          : 'Написать сообщение…'
     : revoked || chat.state === 'revoked'
       ? 'Устройство отозвано'
       : group === null
@@ -299,7 +341,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       )}
 
       {canWrite && !chat.peerJoined && <InviteBanner chat={chat} />}
-      {canWrite && (chat.moving || chat.peerBehind) && <KeyNotice key={String(chat.moving)} moving={chat.moving} group={group !== null} />}
+      {canWrite && !saved && (chat.moving || chat.peerBehind) && <KeyNotice key={String(chat.moving)} moving={chat.moving} group={group !== null} />}
       {group !== null && chat.state === 'invited' && <GroupInviteNotice id={chat.id} group={group} canAnswer={!revoked} />}
 
       {onJoin !== null && <GoingNotice group={group !== null} onJoin={onJoin} />}
@@ -308,7 +350,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         chatId={chat.id}
         entries={feed.entries}
         people={group === null ? [] : group.people}
-        empty={group === null ? EMPTY : (NOT_YET[chat.state] ?? EMPTY)}
+        empty={saved ? EMPTY_SAVED : group === null ? EMPTY : (NOT_YET[chat.state] ?? EMPTY)}
         hasEarlier={feed.hasEarlier}
         onEarlier={feed.showEarlier}
         scroller={scroll.scroller}
@@ -321,6 +363,14 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           if (canWrite) toggleReaction(entry.pos, cat, mine)
         }}
         flash={flash}
+        cardOf={
+          saved
+            ? (entry) =>
+                entry.card === null ? null : (
+                  <SavedCard chatId={chat.id} pos={entry.pos} card={entry.card} canWrite={canWrite} gate={gate} onEdit={() => void changeCard(entry)} />
+                )
+            : undefined
+        }
       />
 
       {error !== null && (
@@ -330,6 +380,8 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           </Text>
         </Bar>
       )}
+
+      {kept > 0 && <KeptNotice key={kept} onOpen={onSaved} onClose={closeKept} />}
 
       {message.target !== null && canWrite && (
         <ComposeTargetBar
@@ -357,6 +409,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           <RecordingBar phase={voice.phase} elapsed={voice.elapsed} level={voice.level} onCancel={voice.cancel} onSend={voice.send} />
         ) : (
           <>
+            {saved && <NewCardButton disabled={!canWrite} onPick={(kind) => void newCard(kind)} />}
             <AttachButton disabled={!canWrite || attach.preparing || message.target?.kind === 'edit'} onPick={(file) => attach.attach(file)} />
             <DrawButton disabled={!canWrite || attach.preparing || message.target?.kind === 'edit'} onClick={() => setDrawing({ base: null })} />
             <MessageField
@@ -390,6 +443,8 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           onEdit={() => startEdit(menu.entry)}
           onRemove={(scope) => void removeMessage(chat.id, menu.entry.pos, scope).catch((err: Error) => setError(err.message))}
           group={group !== null}
+          saved={saved}
+          onKeep={saved || revoked ? undefined : () => keep(menu.entry)}
           onDraw={message.target?.kind === 'edit' ? undefined : () => drawOn(menu.entry)}
           onClose={closeMenu}
         />
@@ -406,7 +461,23 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         />
       )}
       {zoom !== null && <Lightbox src={zoom} alt="Картинка" onClose={closeZoom} data-testid="lightbox" />}
-      {contact !== null && group !== null && (
+      {card !== null && (
+        <CardDialog
+          edit={card.edit}
+          onClose={closeCard}
+          onSave={async (draft) => {
+            if (card.pos === null) {
+              scroll.stick.current = true
+              return addCard(draft)
+            }
+            // Пока правили пароль, пять минут могли выйти: код спросим ещё раз, набранное останется
+            if (draft.kind === 'secret' && !(await ensure('open'))) throw new Error('Без код-пароля не записать')
+            await editCard(chat.id, card.pos, draft)
+          }}
+        />
+      )}
+      <SecretGateDialog gate={gate} />
+      {contact !== null && group !== null && !saved && (
         <GroupDialog chat={chat} group={group} chats={chats} canWrite={canWrite} leave={contact === 'leave'} onClose={closeContact} />
       )}
       {contact !== null && group === null && (

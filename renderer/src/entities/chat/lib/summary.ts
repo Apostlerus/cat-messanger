@@ -2,6 +2,7 @@ import { formatDay, formatPeople, formatTime, formatWhen } from '@/shared/lib'
 import { type ChatInfo, type GroupInfo } from '../model/types'
 import { eventText, personName, personOf } from './person'
 import { presenceText } from './presence'
+import { isSaved, SAVED_HINT } from './saved'
 
 // Значок картинки в списке чатов: рамка и признак цветного вида (без него Windows рисует её одним цветом)
 const PICTURE = '\u{1F5BC}\u{FE0F}'
@@ -26,9 +27,12 @@ export function chatPreview(chat: ChatInfo): { author: string | null; text: stri
         : last.image
           ? PICTURE + ' ' + (last.text || 'Картинка')
           : last.text
+    // «Сохранённые» пишет только сам человек: подписывать его незачем
+    if (isSaved(chat)) return { author: null, text }
     const author = group === null ? null : personOf(group.people, last.author)
     return { author: last.mine ? 'Вы' : author === null ? null : personName(author), text }
   }
+  if (isSaved(chat) && chat.state === 'ready') return { author: null, text: SAVED_HINT }
   if (group !== null) return { author: null, text: groupStatus(chat, group) }
   if (chat.state === 'waiting') return { author: null, text: 'Ждём данные чата: никого из него нет в сети' }
   if (chat.state === 'joining') return { author: null, text: 'Входим в чат' }
@@ -51,6 +55,8 @@ export const unreadLabel = (count: number) => (count >= 1000 ? '999+' : String(c
 
 // Состояние группы словами
 function groupStatus(chat: ChatInfo, group: GroupInfo): string {
+  if (group.saved && chat.state === 'ready' && !group.outdated) return chat.moving ? 'ключ сменился, ждём записи с другого вашего устройства' : 'видно только на ваших устройствах'
+  if (group.saved && chat.state === 'waiting') return 'ждём записи: нужно в сети другое ваше устройство'
   if (chat.state === 'invited') return 'вас зовут в группу'
   if (chat.state === 'left') return 'вы вышли из этой группы'
   if (chat.state === 'removed') return 'вас исключили из этой группы'

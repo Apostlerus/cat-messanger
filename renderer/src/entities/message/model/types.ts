@@ -84,6 +84,76 @@ export interface ReactionInfo {
   people: string[]
 }
 
+// Повтор напоминания
+export type Repeat = 'none' | 'day' | 'week' | 'month' | 'year'
+
+// На сколько отложить напоминание: на 10 минут, на час, до завтрашнего утра
+export type Snooze = '10m' | '1h' | 'tomorrow'
+
+export interface TodoItem {
+  id: string
+  text: string
+  done: boolean
+}
+
+// Карточка чата «Сохранённые» (core/cards.js)
+export interface TodoCard {
+  kind: 'todo'
+  // Бывает пустым
+  title: string
+  items: TodoItem[]
+}
+
+export interface RemindCard {
+  kind: 'remind'
+  text: string
+  // Когда напомнить; plan — время по расписанию: если напоминание отложили, они разные
+  at: number
+  plan: number
+  repeat: Repeat
+  // Когда выполнено; null — ещё ждёт. У повторяющегося всегда null: «Готово» сдвигает его к следующему разу
+  done: number | null
+}
+
+// Пароль без самого пароля: его отдаёт главный процесс после код-пароля (readSecret)
+export interface SecretCard {
+  kind: 'secret'
+  title: string
+  login: string
+  site: string
+  // Есть ли к нему заметка
+  noted: boolean
+}
+
+export type Card = TodoCard | RemindCard | SecretCard
+
+// Карточка, какой её заводят или правят: у нового дела id нет, seen — дела, которые человек видел, когда правил
+export type CardDraft =
+  | { kind: 'todo'; title: string; items: { id?: string; text: string }[]; seen: string[] }
+  | { kind: 'remind'; text: string; at: number; repeat: Repeat }
+  | { kind: 'secret'; title: string; login: string; password: string; site: string; note: string }
+
+// Откуда сообщение сохранено: кто написал (пусто, если сам человек), в каком чате или группе и когда
+export interface KeptFrom {
+  who: string
+  mine: boolean
+  chat: string
+  group: boolean
+  ts: number
+}
+
+// Сработавшее напоминание (core/reminders.js): чат и место в ленте, постоянное имя сообщения
+export interface DueReminder {
+  id: string
+  pos: number
+  msg: string
+  text: string
+  at: number
+  repeat: Repeat
+  // Его время прошло, пока Kot был выключен
+  missed: boolean
+}
+
 export interface FeedEntry {
   // Место в ленте этого устройства
   pos: number
@@ -116,6 +186,9 @@ export interface FeedEntry {
   removed: 'others' | null
   // Реакции в порядке котов; пустой список — реакций нет
   reactions: ReactionInfo[]
+  // Только в чате «Сохранённые»: список дел, напоминание или пароль — и откуда сообщение сохранено
+  card: Card | null
+  from: KeptFrom | null
 }
 
 export interface FeedPage {

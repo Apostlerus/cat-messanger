@@ -1,4 +1,4 @@
-import { type RefObject } from 'react'
+import { type ReactNode, type RefObject } from 'react'
 import { eventText, personName, personOf, type GroupPerson, type Person } from '@/entities/chat'
 import { layoutFeed, MessageBubble, type FeedEntry } from '@/entities/message'
 import { Button, cx, IconButton, Pill, SmileIcon } from '@/shared/ui'
@@ -29,11 +29,13 @@ interface Props {
   onReact: (entry: FeedEntry, cat: string, mine: boolean) => void
   // Место сообщения, к которому только что перешли: оно подсвечено. null — такого нет
   flash: number | null
+  // Чат «Сохранённые»: как нарисовать карточку (список дел, напоминание, пароль). Нет — это обычный чат
+  cardOf?: (entry: FeedEntry) => ReactNode
 }
 
 // Лента сообщений: разделители дней, пачки сообщений одного человека и кнопка «Показать более ранние».
 // В группе у чужих сообщений ещё имя и кружок автора, а между ними — события: кто вступил, кто вышел
-export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, scroller, onScroll, onOpenPicture, nameOf, onMenu, onQuote, onReact, flash }: Props) {
+export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, scroller, onScroll, onOpenPicture, nameOf, onMenu, onQuote, onReact, flash, cardOf }: Props) {
   // Своё сообщение и чат на двоих подписи не требуют: там и так видно, чьё оно
   const authorOf = (entry: FeedEntry) => {
     if (entry.author === null || entry.mine) return null
@@ -80,6 +82,8 @@ export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, sc
                   onReact={(cat, mine) => onReact(entry, cat, mine)}
                   onMenu={(x, y) => onMenu(entry, x, y)}
                   flash={flash === entry.pos}
+                  card={cardOf !== undefined && entry.card !== null ? cardOf(entry) : undefined}
+                  ticked={cardOf === undefined}
                   action={
                     <IconButton
                       size="s"

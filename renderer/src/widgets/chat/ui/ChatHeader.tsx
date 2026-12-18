@@ -1,5 +1,5 @@
 import { CallButton } from '@/features/call'
-import { chatKnown, chatStatus, chatTitle, type ChatInfo } from '@/entities/chat'
+import { chatKnown, chatStatus, isSaved, chatTitle, type ChatInfo } from '@/entities/chat'
 import { Bar, Clickable, IconButton, InfoIcon, SearchIcon, Text } from '@/shared/ui'
 import s from './ChatHeader.module.css'
 
@@ -15,10 +15,11 @@ interface Props {
 }
 
 // Шапка чата: название и состояние, справа «Поиск по чату», «Позвонить», «Позвонить с видео» и «Сведения о собеседнике».
-// Нажатие на название тоже открывает сведения. У группы звонок начинается голосом: видео включают уже в звонке
+// Нажатие на название тоже открывает сведения. У «Сохранённых» справа только поиск. У группы звонок начинается голосом: видео включают уже в звонке
 export function ChatHeader({ chat, canCall, onCall, onContact, onSearch }: Props) {
   // Пока данные чата не получены, собеседник неизвестен и показать о нём нечего
-  const known = chatKnown(chat)
+  const saved = isSaved(chat)
+  const known = chatKnown(chat) && !saved
   const info = chat.group !== null ? 'Сведения о группе' : 'Сведения о собеседнике'
   return (
     <Bar as="header" edge="bottom" height="bar" className={s.root}>
@@ -39,11 +40,13 @@ export function ChatHeader({ chat, canCall, onCall, onContact, onSearch }: Props
       <IconButton label="Поиск по чату (Ctrl+F)" data-testid="chat-find-open" onClick={onSearch}>
         <SearchIcon />
       </IconButton>
-      <CallButton disabled={!canCall} onClick={() => onCall(false)} />
+      {!saved && <CallButton disabled={!canCall} onClick={() => onCall(false)} />}
       {chat.group === null && <CallButton video disabled={!canCall} onClick={() => onCall(true)} />}
-      <IconButton label={info} data-testid="chat-info" disabled={!known} onClick={onContact}>
-        <InfoIcon />
-      </IconButton>
+      {!saved && (
+        <IconButton label={info} data-testid="chat-info" disabled={!known} onClick={onContact}>
+          <InfoIcon />
+        </IconButton>
+      )}
     </Bar>
   )
 }

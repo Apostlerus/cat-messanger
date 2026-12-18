@@ -8,6 +8,7 @@ export {
   reportUnread,
   request,
   screenRequest,
+  secretRequest,
   setupRequest,
   updateRequest,
   type AppInfo,

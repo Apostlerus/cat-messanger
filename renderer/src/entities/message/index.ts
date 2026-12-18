@@ -1,6 +1,16 @@
 // Сообщение в ленте чата: каким оно приходит от ядра, как лента раскладывается по дням и пачкам,
 // как сообщение, картинка и стикер в нём выглядят
 export {
+  type Card,
+  type CardDraft,
+  type DueReminder,
+  type KeptFrom,
+  type RemindCard,
+  type Repeat,
+  type SecretCard,
+  type Snooze,
+  type TodoCard,
+  type TodoItem,
   type FeedEntry,
   type FeedPage,
   type FileDraft,
@@ -30,6 +40,21 @@ export {
   sendText,
   sendVoice
 } from './api/messageApi'
+export {
+  addCard,
+  copySecret,
+  editCard,
+  fetchReminders,
+  fetchSecretState,
+  finishReminder,
+  keepMessage,
+  openSaved,
+  openSecrets,
+  readSecret,
+  snoozeReminder,
+  tickItem,
+  type SecretState
+} from './api/savedApi'
 export { layoutFeed, type FeedRow } from './lib/feed'
 export { STICKER_SETS, STICKERS, type Sticker, type StickerSet } from './config/stickers'
 export { stickerOf, stickerText } from './lib/sticker'

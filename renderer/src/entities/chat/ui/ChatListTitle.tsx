@@ -1,6 +1,7 @@
 import { shortAddress } from '@/shared/lib'
 import { GroupIcon, ListItemNote } from '@/shared/ui'
 import { chatTitle } from '../lib/name'
+import { isGroup } from '../lib/saved'
 import { type ChatInfo } from '../model/types'
 import s from './ChatListTitle.module.css'
 
@@ -18,7 +19,7 @@ interface Props {
 export function ChatListTitle({ chat, twin, testId, twinTestId }: Props) {
   return (
     <span data-testid={testId}>
-      {chat.group !== null && (
+      {isGroup(chat) && (
         <span className={s.group} title="Группа">
           <GroupIcon size={16} />
         </span>

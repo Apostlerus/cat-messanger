@@ -473,3 +473,42 @@ export const HideIcon = ({ size }: Props) => (
     <path d="M4.5 4.5l15 15" />
   </Icon>
 )
+
+// Закладка: чат «Сохранённые»
+export const BookmarkIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M7 4.5h10v15l-5-4-5 4z" />
+  </Icon>
+)
+
+// Список с галочками: список дел
+export const ChecklistIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M3.5 7l1.8 1.8L8.8 5M3.5 16l1.8 1.8 3.5-3.8" />
+    <path d="M12.5 7.5h8M12.5 16.5h8" />
+  </Icon>
+)
+
+// Колокольчик: напоминание
+export const BellIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5z" />
+    <path d="M10.3 20.5a2 2 0 0 0 3.4 0M12 5.5V3.8" />
+  </Icon>
+)
+
+// Ключ: пароль
+export const KeyIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="8" cy="15.5" r="4" />
+    <path d="M11 12.5l8.5-8.5M16 7.5l3 3M13.5 10l2 2" />
+  </Icon>
+)
+
+// Глаз: показать пароль
+export const ShowIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6Z" />
+    <circle cx="12" cy="12" r="2.5" />
+  </Icon>
+)

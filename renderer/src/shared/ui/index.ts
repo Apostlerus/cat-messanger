@@ -22,7 +22,7 @@ export { Avatar, PresenceDot } from './Avatar/Avatar'
 export { Badge, Counter } from './Badge/Badge'
 export { Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, Quote, Reaction } from './Bubble/Bubble'
 export { Button, Choice, type ButtonProps } from './Button/Button'
-export { CheckItem } from './CheckItem/CheckItem'
+export { CheckItem, CheckLine } from './CheckItem/CheckItem'
 export { Clickable, TileButton } from './Clickable/Clickable'
 export { ColorPick, ColorSwatch } from './ColorSwatch/ColorSwatch'
 export { Disclosure } from './Disclosure/Disclosure'
@@ -104,6 +104,11 @@ export {
   PlusIcon,
   TabsIcon,
   HideIcon,
+  BookmarkIcon,
+  ChecklistIcon,
+  BellIcon,
+  KeyIcon,
+  ShowIcon,
   ChevronDownIcon,
   QrIcon
 } from './icons'

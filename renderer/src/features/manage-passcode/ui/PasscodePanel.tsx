@@ -1,17 +1,14 @@
 import { useState } from 'react'
-import { changePasscode, removePasscode, setAutoLock, setPasscode, type LockSettings } from '@/entities/identity'
+import { changePasscode, PASSCODE_HINT, PasscodeFields, removePasscode, setAutoLock, setPasscode, type LockSettings } from '@/entities/identity'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Field, Row, Select, Text } from '@/shared/ui'
 import { formatAutoLock } from '../lib/spans'
-import { PasscodeFields } from './PasscodeFields'
 import s from './PasscodePanel.module.css'
 
 interface Props {
   settings: LockSettings
   onSettings: (settings: LockSettings) => void
 }
-
-const STRENGTH = 'Не меньше 4 знаков: цифры, буквы, что угодно. Чем длиннее, тем надёжнее: четыре цифры можно перебрать меньше чем за сутки.'
 
 // Код-пароль: что он даёт, включить или сменить, срок автоблокировки. Раздел окна настроек
 export function PasscodePanel({ settings, onSettings }: Props) {
@@ -40,7 +37,7 @@ export function PasscodePanel({ settings, onSettings }: Props) {
             askCurrent={false}
             askNew
             submit="Включить"
-            hint={STRENGTH}
+            hint={PASSCODE_HINT}
             action={(_current, passcode) => setPasscode(passcode)}
             onDone={done}
           />
@@ -86,7 +83,7 @@ export function PasscodePanel({ settings, onSettings }: Props) {
       )}
 
       {settings.enabled && form === 'change' && (
-        <PasscodeFields key="change" askCurrent askNew submit="Сменить" hint={STRENGTH} action={changePasscode} onDone={done} onCancel={back} />
+        <PasscodeFields key="change" askCurrent askNew submit="Сменить" hint={PASSCODE_HINT} action={changePasscode} onDone={done} onCancel={back} />
       )}
       {settings.enabled && form === 'remove' && (
         <>

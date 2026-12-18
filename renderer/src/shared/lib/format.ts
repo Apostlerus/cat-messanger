@@ -19,6 +19,13 @@ export function formatDay(ms: number, now = Date.now()): string {
   return date.getFullYear() === today.getFullYear() ? day.format(date) : dayWithYear.format(date)
 }
 
+// Момент целиком, и прошлый и будущий: «сегодня, 15:00», «завтра, 9:00», «24 декабря, 18:30»
+export function formatMoment(ms: number, now = Date.now()): string {
+  const tomorrow = new Date(now)
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  return (sameDay(new Date(ms), tomorrow) ? 'завтра' : formatDay(ms, now)) + ', ' + formatTime(ms)
+}
+
 // Когда: время, если сегодня, иначе день. Так подписаны чаты и найденные сообщения в списке слева
 export function formatWhen(ms: number, now = Date.now()): string {
   const shown = formatDay(ms, now)

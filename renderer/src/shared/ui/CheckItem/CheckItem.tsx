@@ -31,3 +31,22 @@ export function CheckItem({ leading, label, hint, checked, onChange, ...rest }: 
     </button>
   )
 }
+
+interface LineProps {
+  children: ReactNode
+  checked: boolean
+  disabled?: boolean
+  onChange: (checked: boolean) => void
+  'data-testid'?: string
+  'data-item'?: string
+}
+
+// Дело из списка: отметка слева, текст в сколько угодно строк. Сделанное зачёркнуто и бледнее
+export function CheckLine({ children, checked, onChange, ...rest }: LineProps) {
+  return (
+    <button type="button" role="checkbox" aria-checked={checked} className={cx(s.line, checked && s.done)} onClick={() => onChange(!checked)} {...rest}>
+      <span className={cx(s.mark, s.small, checked && s.on)}>{checked && <CheckIcon size={14} />}</span>
+      <span className={s.words}>{children}</span>
+    </button>
+  )
+}

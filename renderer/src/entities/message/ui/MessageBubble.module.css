@@ -2,3 +2,9 @@
 .ticks {
   display: inline-flex;
 }
+
+/* Откуда сохранено: строка над сообщением */
+.from {
+  margin-bottom: 2px;
+  font-weight: var(--font-weight-medium);
+}

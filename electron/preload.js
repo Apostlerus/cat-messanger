@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('bridge', {
   setup: (action, payload) => ipcRenderer.invoke('setup', action, payload),
   // Код-пароль и блокировка. action: state, set, change, remove, autolock, lock, unlock, erase. Ответ такой же
   lock: (action, payload) => ipcRenderer.invoke('lock', action, payload),
+  // Пароли чата «Сохранённые». action: state, open, read, copy. Ответ такой же
+  secret: (action, payload) => ipcRenderer.invoke('secret', action, payload),
   // Обновление приложения. action: state, restart. Ответ такой же
   update: (action) => ipcRenderer.invoke('update', action),
   // Запрос к ядру. Возвращает { ok: true, result } или { ok: false, error }

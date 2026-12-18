@@ -1,4 +1,4 @@
-import { chatTitle, MAX_TABS, saveTab, type ChatInfo, type TabLayout } from '@/entities/chat'
+import { chatTitle, isGroup, MAX_TABS, saveTab, type ChatInfo, type TabLayout } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
 import { Button, CheckItem, Dialog, DialogActions, ErrorText, Text } from '@/shared/ui'
 import s from './TabsDialog.module.css'
@@ -27,7 +27,7 @@ export function ChatTabsDialog({ chat, layout, onClose, onNew }: Props) {
       <div className={s.flags} data-testid="chat-tabs" data-chat-id={chat.id}>
         {key !== null &&
           tabs.map((tab) => {
-            const byFlag = (tab.personal && chat.group === null) || (tab.groups && chat.group !== null)
+            const byFlag = (tab.personal && chat.group === null) || (tab.groups && isGroup(chat))
             const checked = byFlag || tab.chats.includes(key)
             return (
               <CheckItem

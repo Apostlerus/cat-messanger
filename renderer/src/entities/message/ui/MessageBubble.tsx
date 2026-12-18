@@ -1,12 +1,12 @@
 import { type ReactNode } from 'react'
 import { type AvatarRef, usePhoto } from '@/shared/api'
 import { bigEmoji, EmojiText } from '@/shared/emoji'
-import { formatTime, formatWritten } from '@/shared/lib'
+import { formatMoment, formatTime, formatWritten } from '@/shared/lib'
 import { Avatar, Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, CheckIcon, DoubleCheckIcon, Quote, Reaction, Text } from '@/shared/ui'
 import { reactionOf } from '../config/reactions'
 import { quoteText } from '../lib/quote'
 import { stickerOf } from '../lib/sticker'
-import { type FeedEntry } from '../model/types'
+import { type FeedEntry, type KeptFrom } from '../model/types'
 import { MessageFile } from './MessageFile'
 import { MessagePicture } from './MessagePicture'
 import { MessageVoice } from './MessageVoice'
@@ -29,6 +29,13 @@ const TICKS = {
     sent: 'Сообщения пока нет ни у кого, кроме вас: дойдёт, когда в сети окажется кто-нибудь из группы',
     fixed: 'Сообщение есть хотя бы у одного участника: до остальных оно дойдёт и без вас'
   }
+}
+
+// Откуда сообщение сохранено: «Анна · 12 декабря, 14:05», «Анна, группа «Дача» · …»
+function fromText(from: KeptFrom) {
+  const who = from.mine ? 'Вы' : from.who
+  const place = from.group ? ', группа «' + from.chat + '»' : from.mine ? ', чат: ' + from.chat : ''
+  return who + place + ' · ' + formatMoment(from.ts)
 }
 
 interface Props {
@@ -54,13 +61,17 @@ interface Props {
   action: ReactNode
   // Подсветить: к сообщению только что перешли
   flash: boolean
+  // Чат «Сохранённые»: вместо текста — карточка (список дел, напоминание, пароль); undefined — обычное сообщение
+  card?: ReactNode
+  // Там же галочек доставки нет: доставлять некому
+  ticked?: boolean
 }
 
 // Одно сообщение в ленте: цитата, если это ответ, текст, стикер, картинка или файл с подписью, голосовое,
 // время, отметка доставки и реакции
-export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture, nameOf, onQuote, onReact, onMenu, action, flash }: Props) {
+export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture, nameOf, onQuote, onReact, onMenu, action, flash, card, ticked = true }: Props) {
   // Есть вложение: картинка, файл или голосовое. Текст тогда — подпись к нему
-  const attached = entry.image !== null || entry.file !== null || entry.voice !== null
+  const attached = entry.image !== null || entry.file !== null || entry.voice !== null || card !== undefined
   // Сообщение из одних смайликов (до трёх, «:)» тоже считается) рисуется крупно. К подписи под вложением это не относится
   const big = !attached && bigEmoji(entry.text)
   // У картинки без подписи время стоит поверх неё
@@ -125,6 +136,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
       data-reply={reply?.id}
       data-edited={entry.edited !== null}
       data-removed={entry.removed ?? undefined}
+      data-card={entry.card?.kind}
     >
       {author !== null && head && (
         <BubbleAuthor seed={author.address} overlay={plain} data-testid="message-author">
@@ -141,6 +153,11 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
           написано {formatWritten(entry.ts, entry.at)}, пришло позже
         </Text>
       )}
+      {entry.from !== null && (
+        <Text as="div" tone="accent" size="s" className={s.from} title="Откуда сохранено" data-testid="message-from">
+          {fromText(entry.from)}
+        </Text>
+      )}
       {reply !== null && (
         <Quote
           seed={group ? reply.author : null}
@@ -153,7 +170,9 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
       {entry.image !== null && <MessagePicture chatId={chatId} entry={entry} flush={bare} onOpen={onOpenPicture} />}
       {entry.file !== null && <MessageFile chatId={chatId} entry={entry} file={entry.file} />}
       {entry.voice !== null && <MessageVoice chatId={chatId} entry={entry} voice={entry.voice} />}
-      {sticker !== null ? (
+      {card !== undefined ? (
+        card
+      ) : sticker !== null ? (
         <StickerImage sticker={sticker} size="chat" />
       ) : (
         <BubbleText jumbo={big} data-testid="message-text">
@@ -167,7 +186,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
           </span>
         )}
         {formatTime(entry.ts)}
-        {entry.mine && (
+        {entry.mine && ticked && (
           <span
             className={s.ticks}
             title={entry.fixed ? ticks.fixed : ticks.sent}

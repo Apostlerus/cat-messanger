@@ -10,6 +10,12 @@
   user-select: none;
 }
 
+/* Кружок со значком: цвет не от зерна, а главный цвет темы */
+.special {
+  background: var(--avatar-bg, var(--color-accent-fill));
+  color: var(--avatar-text, var(--color-on-accent));
+}
+
 /* Кольцо снаружи кружка: размер строки от него не меняется */
 .active {
   box-shadow:

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchLock, lockNow, type LockSettings } from '@/entities/identity'
+import { onCoreEvent } from '@/shared/api'
 
 // Код-пароль для страницы: настройки, «заблокировать сейчас» и клавиши Ctrl+L.
 // notice — почему заблокировать не вышло; пропадает само
@@ -11,7 +12,12 @@ export function useLock() {
   const enabled = settings !== null && settings.enabled
 
   useEffect(() => {
-    fetchLock().then(setSettings, () => {})
+    const read = () => void fetchLock().then(setSettings, () => {})
+    read()
+    // Код-пароль могли задать и не в настройках, а заводя первый пароль в «Сохранённых»
+    return onCoreEvent(({ event }) => {
+      if (event === 'secrets') read()
+    })
   }, [])
 
   const lock = useCallback(() => {

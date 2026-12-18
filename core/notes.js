@@ -18,10 +18,15 @@
 //                                                не осталось ни одного — null. Без cats (сборка до 0.16.0): cats = [cat]
 //   file, body / voice, body                     файл или голосовое и подпись к ним (с 0.17.0, core/attach.js).
 //                                                Могут стоять и в ответе: тогда это ответ файлом или голосом
+//   card                                         список дел, напоминание или пароль (с 0.21.0, core/cards.js).
+//                                                В правке (edit) — карточка целиком, какой она стала
+//   from, body                                   сохранённое из другого чата (с 0.21.0): откуда оно. Бывает
+//                                                и у вложения
 // id — постоянное имя сообщения: журнал устройства и номер записи в нём (см. putEntry в core/chat.js)
 const { isKey } = require('./base')
 const { MAX_TEXT } = require('./chat')
 const attach = require('./attach')
+const cards = require('./cards')
 
 // Реакции: шесть котов. Имя уходит по сети, поэтому его не меняют; смайлик — для текста старым сборкам
 const REACTIONS = [
@@ -36,15 +41,18 @@ const CATS = REACTIONS.map(({ cat }) => cat)
 
 // С чего начинается текст записи каждого вида. Человек может набрать такое и сам: тогда в журнале
 // лишних полей не найдётся, и запись останется обычным сообщением
-const MARKS = { reply: '↩️ «', edit: '✏️ ', drop: '🗑 ', react: '🐱 Реакция', file: '📎 ', voice: '🎤 ' }
+const MARKS = { reply: '↩️ «', edit: '✏️ ', drop: '🗑 ', react: '🐱 Реакция', file: '📎 ', voice: '🎤 ', ...cards.MARKS }
 
 // Сколько текста исходного сообщения хранит ответ
 const QUOTE = 300
 
 const marked = (text) => typeof text === 'string' && Object.values(MARKS).some((mark) => text.startsWith(mark))
-// Ответ, вложение (файл или голосовое) или заметка — по метке, пока самой записи из журнала ещё нет.
-// Ответ и вложение стоят в ленте и до того, как запись придёт; заметка — нет
-const markOf = (text) => (text.startsWith(MARKS.reply) ? 'reply' : text.startsWith(MARKS.file) || text.startsWith(MARKS.voice) ? 'attach' : 'note')
+// Метки того, что стоит в ленте само, а не меняет другое сообщение: карточки и сохранённое (core/cards.js)
+const carded = (text) => typeof text === 'string' && Object.values(cards.MARKS).some((mark) => text.startsWith(mark))
+// Ответ, вложение (файл или голосовое), карточка или заметка — по метке, пока самой записи из журнала ещё нет.
+// Всё, кроме заметки, стоит в ленте и до того, как запись придёт
+const markOf = (text) =>
+  text.startsWith(MARKS.reply) ? 'reply' : text.startsWith(MARKS.file) || text.startsWith(MARKS.voice) ? 'attach' : carded(text) ? 'card' : 'note'
 
 const isId = (id) => {
   if (typeof id !== 'string' || id.length > 90) return false
@@ -94,6 +102,8 @@ function attachOf(op) {
 //   drop    { kind: 'drop', of, scope }
 //   react   { kind: 'react', of, cat, cats }   cats — всегда, у записи сборки до 0.16.0 из cat
 //   attach  { kind: 'attach', body, file } или { kind: 'attach', body, voice }; у ответа file или voice тоже бывают
+//   card    { kind: 'card', card, body }       body — карточка одним текстом; у правки карточки — поле card
+//   kept    { kind: 'kept', from, body }       сохранённое из другого чата; у вложения — поле from
 // Записи из сети не доверяем: всё, что составлено неверно, считается обычным сообщением
 function read(op) {
   if (op === null || typeof op !== 'object' || op.type !== 'msg') return null
@@ -105,13 +115,19 @@ function read(op) {
     if (typeof r.text !== 'string' || r.text.length > QUOTE || typeof r.image !== 'boolean' || !isBody(op.body)) return null
     return { kind: 'reply', reply: { id: r.id, identity: r.identity, text: r.text, image: r.image }, body: op.body, ...extra }
   }
-  if (extra !== undefined) return isBody(op.body) ? { kind: 'attach', body: op.body, ...extra } : null
-  if (op.edit !== undefined) return isId(op.edit) && isBody(op.body) ? { kind: 'edit', of: op.edit, body: op.body } : null
+  const from = op.from === undefined ? null : cards.fromRef(op.from)
+  if (extra !== undefined) return isBody(op.body) ? { kind: 'attach', body: op.body, ...extra, ...(from === null ? {} : { from }) } : null
+  const card = op.card === undefined ? null : cards.cardRef(op.card)
+  if (op.edit !== undefined) {
+    return isId(op.edit) && isBody(op.body) ? { kind: 'edit', of: op.edit, body: op.body, ...(card === null ? {} : { card }) } : null
+  }
   if (op.drop !== undefined) return isId(op.drop) && (op.scope === 'others' || op.scope === 'all') ? { kind: 'drop', of: op.drop, scope: op.scope } : null
   if (op.react !== undefined) {
     if (!isId(op.react) || (op.cat !== null && !CATS.includes(op.cat))) return null
     return { kind: 'react', of: op.react, cat: op.cat, cats: catsOf(op.cats, op.cat) }
   }
+  if (card !== null) return { kind: 'card', card, body: cards.textOf(card) }
+  if (from !== null) return isBody(op.body) ? { kind: 'kept', from, body: op.body } : null
   return null
 }
 
@@ -139,15 +155,30 @@ function reply(entry, body, shown = body) {
 }
 
 // Сообщение с файлом или голосовым. what — { file } или { voice } с готовой ссылкой (core/attach.js),
-// body — подпись, to — сообщение ленты, на которое это ответ, или null
-function attached(what, body, to = null) {
+// body — подпись, to — сообщение ленты, на которое это ответ, или null; from — откуда сохранено (core/cards.js)
+function attached(what, body, to = null, from = null) {
   const label = what.file !== undefined ? attach.fileText(what.file) : attach.voiceText(what.voice)
   const shown = label + (body === '' ? '' : '\n' + body)
   if (to !== null) {
     const note = reply(to, body, shown)
     return { text: note.text, fields: { ...note.fields, ...what } }
   }
-  return { text: fallback(shown), fields: { ...what, body } }
+  return { text: fallback(shown), fields: { ...what, body, ...(from === null ? {} : { from }) } }
+}
+
+// Новая карточка чата «Сохранённые» и правка прежней (core/cards.js)
+function carding(card) {
+  return { text: fallback(cards.textFor(card)), fields: { card } }
+}
+
+function recard(entry, card) {
+  const body = fallback(cards.textFor(card))
+  return { text: fallback(MARKS.edit + 'Исправлено: ' + body), fields: { edit: entry.id, body, card } }
+}
+
+// Сообщение, сохранённое из другого чата: body — его текст или подпись к картинке
+function kept(from, body) {
+  return { text: fallback(cards.MARKS.kept + cards.fromText(from) + (body === '' ? '' : '\n' + body)), fields: { from, body } }
 }
 
 function edit(entry, body) {
@@ -171,6 +202,7 @@ function react(entry, cat, cats = cat === null ? [] : [cat]) {
 //   edited     когда исправлено, по часам автора
 //   removed    'others' — автор убрал его у остальных; так его видит только сам автор
 //   reactions  [{ cat, who: [личность] }] в порядке REACTIONS; только если реакции есть
+// Карточка (core/cards.js) сводится из всех своих правок, и отметки «исправлено» у неё нет.
 // Править и убирать сообщение может только его автор, реагировать — кто угодно, у каждого свой набор реакций.
 // Из нескольких правок, как и из нескольких записей о реакциях одного человека, действует поздняя: по времени
 // написания, а при равном — по месту в ленте. Запись о реакциях несёт весь набор, поэтому поздняя заменяет прежние
@@ -187,11 +219,17 @@ function apply(entry, notes, identity) {
       continue
     }
     if (note.identity !== entry.identity) continue
+    if (note.kind === 'edit' && entry.card !== undefined) continue
     if (note.kind === 'edit' && later(note, edited) && (note.body !== '' || hasAttach(entry))) edited = note
     if (note.kind === 'drop') scope = scope === 'all' || note.scope === 'all' ? 'all' : 'others'
   }
   if (scope === 'all' || (scope === 'others' && entry.identity !== identity)) return null
   const out = { ...entry }
+  if (entry.card !== undefined) {
+    const edits = notes.filter((note) => note.kind === 'edit' && note.identity === entry.identity)
+    out.card = cards.merge(entry.card, edits)
+    out.text = cards.textOf(out.card)
+  }
   if (edited !== null) {
     out.text = edited.body
     out.edited = edited.ts
@@ -205,4 +243,7 @@ function apply(entry, notes, identity) {
   return out
 }
 
-module.exports = { REACTIONS, CATS, MARKS, QUOTE, marked, markOf, read, reply, attached, attachLabel, hasAttach, edit, drop, react, apply, short, cut, isId }
+module.exports = {
+  ...{ REACTIONS, CATS, MARKS, QUOTE, marked, markOf, carded, read, reply, attached, attachLabel, hasAttach },
+  ...{ carding, recard, kept, edit, drop, react, apply, short, cut, isId }
+}

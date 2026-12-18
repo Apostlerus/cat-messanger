@@ -103,6 +103,8 @@ const api = {
     messenger.on('going', (data) => emit('going', data))
     messenger.on('warning', (text) => emit('warning', { text }))
     messenger.on('update', (data) => emit('update', data))
+    // Какие напоминания сработали (core/reminders.js)
+    messenger.on('reminders', (data) => emit('reminders', data))
     try {
       await messenger.ready()
     } catch (err) {
@@ -153,6 +155,17 @@ const api = {
   'chats.join': ({ invite }) => core().acceptInvite(invite),
   'chats.invite': ({ id }) => core().getInvite(id),
   'chats.rekey': ({ id }) => core().rekeyChat(id),
+  // Чат «Сохранённые» (core/saved.js). card — { kind: 'todo' | 'remind' | 'secret', … }
+  'saved.open': () => core().saved.open(),
+  'saved.keep': ({ id, pos }) => core().saved.keep(id, pos),
+  'saved.add': ({ card }) => core().saved.add(card),
+  'saved.edit': ({ id, pos, card }) => core().saved.edit(id, pos, card),
+  'saved.tick': ({ id, pos, item, on }) => core().saved.tick(id, pos, item, on === true),
+  'saved.done': ({ id, pos }) => core().saved.done(id, pos),
+  'saved.snooze': ({ id, pos, until }) => core().saved.snooze(id, pos, until),
+  'saved.reminders': () => core().reminders.state(),
+  // Пароль и заметка к нему. Окно этого не зовёт: только главный процесс, после код-пароля
+  'saved.reveal': ({ id, pos }) => core().saved.reveal(id, pos),
   'feed.read': ({ id, limit, before }) => core().readFeed(id, { limit, before }),
   // Человек видел ленту до места pos: для счётчика непрочитанных
   'feed.seen': ({ id, pos }) => core().markRead(id, pos),

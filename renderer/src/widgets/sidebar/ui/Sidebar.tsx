@@ -11,8 +11,10 @@ import {
   ChatRow,
   chatsInTab,
   emptyTabText,
+  isSaved,
   MAX_TABS,
   moveTab,
+  SavedRow,
   TAB_ALL,
   tabRow,
   tabUnread,
@@ -40,6 +42,8 @@ interface Props {
   revoked: boolean
   calling: boolean
   onSelect: (id: string) => void
+  // Открыть «Сохранённые», когда такого чата ещё нет: ядро его заведёт
+  onSaved: () => void
   // Пункт меню чата, который делает сам чат: открыть его и позвонить, показать сведения, спросить о выходе
   onChatAction: (id: string, action: ChatAction) => void
   // Открыть найденное сообщение: чат и место в его ленте
@@ -55,7 +59,7 @@ interface Props {
 // переставить мышью, а у вкладки по правой кнопке — меню. Поиск находит и чаты по названию, и сообщения в
 // переписке, во всех чатах, какая бы вкладка ни была открыта: на время поиска вкладок нет, а список делится на
 // «Чаты» и «Сообщения». Правая кнопка мыши на чате открывает его меню
-export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoked, calling, onSelect, onChatAction, onOpenMessage, onMenu, onDevices, onLock }: Props) {
+export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoked, calling, onSelect, onSaved, onChatAction, onOpenMessage, onMenu, onDevices, onLock }: Props) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useChatTab()
   const row = tabRow(tabs)
@@ -103,6 +107,8 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
   // Вкладки делят список, только пока не ищут
   const inTab = searching ? chats : chatsInTab(chats, current, kept !== null && kept.tab === current.id && kept.id === activeId ? activeId : null)
   const shown = filterChats(inTab, query)
+  // Чата «Сохранённые» ещё нет: в «Все» и «Личные» на его месте строка, которая его откроет
+  const offerSaved = tabs !== null && !waiting && !revoked && !searching && (current.id === TAB_ALL || current.id === 'personal') && !chats.some(isSaved)
   const twin = twinFinder(chats)
   const search = useMessageSearch(query)
   const chatOf = (id: string) => chats.find((chat) => chat.id === id || chat.formerly.includes(id)) ?? null
@@ -192,12 +198,13 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
         data-found={search.found === null ? 'none' : search.found.total}
         data-found-for={search.found === null ? undefined : search.found.query}
       >
+        {offerSaved && <SavedRow onOpen={onSaved} />}
         {chats.length === 0 && !waiting && (
           <Text tone="muted" className={s.note} data-testid="chat-list-empty">
             Чатов пока нет. Новый чат и вход по приглашению — в меню слева вверху.
           </Text>
         )}
-        {chats.length > 0 && !searching && inTab.length === 0 && (
+        {chats.length > 0 && !searching && inTab.length === 0 && !offerSaved && (
           <Text tone="muted" className={s.note} data-testid="chat-tab-empty">
             {emptyTabText(current)}
           </Text>

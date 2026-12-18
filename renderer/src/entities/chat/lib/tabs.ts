@@ -1,5 +1,6 @@
 import { type ChatInfo } from '../model/types'
 import { type CustomTab, type TabLayout } from '../model/tabs'
+import { isGroup } from './saved'
 
 // Вкладки над списком чатов: готовые «Все», «Личные», «Группы» и свои (core/tabs.js)
 
@@ -40,13 +41,15 @@ export const chatFresh = (chat: ChatInfo) => chat.unread > 0 || chat.state === '
 // из одной галочки «только непрочитанные»)
 function picked(chat: ChatInfo, tab: CustomTab) {
   if (tab.chats.length === 0 && !tab.personal && !tab.groups) return true
-  return (chat.key !== null && tab.chats.includes(chat.key)) || (tab.personal && chat.group === null) || (tab.groups && chat.group !== null)
+  // «Сохранённые» — не чат на двоих и не группа: в свою вкладку они попадают, только если их выбрали
+  return (chat.key !== null && tab.chats.includes(chat.key)) || (tab.personal && chat.group === null) || (tab.groups && isGroup(chat))
 }
 
 // Чаты вкладки. keep — чат, открытый из этой вкладки: во вкладке «только непрочитанные» он не пропадает, пока его читают
 export function chatsInTab(chats: ChatInfo[], entry: TabEntry, keep: string | null = null) {
   if (entry.id === TAB_ALL) return chats
-  if (entry.custom === null) return chats.filter((chat) => (chat.group !== null) === (entry.id === 'groups'))
+  // «Сохранённые» стоят среди личных
+  if (entry.custom === null) return chats.filter((chat) => isGroup(chat) === (entry.id === 'groups'))
   const tab = entry.custom
   return chats.filter((chat) => picked(chat, tab) && (!tab.unread || chatFresh(chat) || chat.id === keep))
 }

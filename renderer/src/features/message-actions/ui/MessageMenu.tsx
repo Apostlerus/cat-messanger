@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { editable, REACTIONS, type FeedEntry, type RemoveScope } from '@/entities/message'
 import { copyToClipboard } from '@/shared/api'
-import { BrushIcon, ContextMenu, CopyIcon, MenuItem, MenuTiles, PencilIcon, ReplyIcon, Text, TileButton, TrashIcon } from '@/shared/ui'
+import { BookmarkIcon, BrushIcon, ContextMenu, CopyIcon, MenuItem, MenuTiles, PencilIcon, ReplyIcon, Text, TileButton, TrashIcon } from '@/shared/ui'
 import s from './MessageMenu.module.css'
 
 interface Props {
@@ -18,6 +18,10 @@ interface Props {
   onRemove: (scope: RemoveScope) => void
   // Группа: «у участников», а не «у собеседника»
   group: boolean
+  // Чат «Сохранённые»: там только сам человек, поэтому удаляют сразу у себя на всех устройствах
+  saved?: boolean
+  // Положить копию в «Сохранённые». Нет — пункта нет
+  onKeep?: () => void
   // Дорисовать на картинке сообщения: рисунок встанет над полем ввода. Нет — пункта нет
   onDraw?: () => void
   onClose: () => void
@@ -25,13 +29,25 @@ interface Props {
 
 // Меню сообщения: реакции строкой котов, ниже — ответить, исправить, скопировать, удалить.
 // «Удалить» не закрывает меню, а показывает на его месте, у кого убрать
-export function MessageMenu({ entry, x, y, canWrite, onReact, onReply, onEdit, onRemove, group, onDraw, onClose }: Props) {
+export function MessageMenu({ entry, x, y, canWrite, onReact, onReply, onEdit, onRemove, group, saved = false, onKeep, onDraw, onClose }: Props) {
   const [removing, setRemoving] = useState(false)
   // Свои реакции: их может быть несколько, каждая отмечена
   const mine = entry.reactions.filter((one) => one.mine).map((one) => one.cat)
   const act = (fn: () => void) => () => {
     onClose()
     fn()
+  }
+
+  if (removing && saved) {
+    return (
+      <ContextMenu key="remove" x={x} y={y} onClose={onClose} data-testid="remove-menu" data-pos={entry.pos}>
+        <Text as="div" tone="muted" size="s" className={s.title}>
+          Удалить безвозвратно?
+        </Text>
+        {canWrite && <MenuItem icon={<TrashIcon />} tone="danger" label="Удалить на всех моих устройствах" data-testid="remove-all" onClick={act(() => onRemove('all'))} />}
+        <MenuItem icon={<TrashIcon />} label="Только на этом устройстве" data-testid="remove-me" onClick={act(() => onRemove('me'))} />
+      </ContextMenu>
+    )
   }
 
   if (removing) {
@@ -79,13 +95,14 @@ export function MessageMenu({ entry, x, y, canWrite, onReact, onReply, onEdit, o
         </MenuTiles>
       )}
       {canWrite && <MenuItem icon={<ReplyIcon />} label="Ответить" data-testid="menu-reply" onClick={act(onReply)} />}
-      {canWrite && entry.mine && editable(entry) && (
+      {canWrite && entry.mine && (editable(entry) || entry.card !== null) && (
         <MenuItem icon={<PencilIcon />} label="Изменить" data-testid="menu-edit" onClick={act(onEdit)} />
       )}
       {canWrite && onDraw !== undefined && entry.image !== null && entry.image.state === 'ready' && entry.image.mime !== 'image/gif' && (
         <MenuItem icon={<BrushIcon />} label="Дорисовать" data-testid="menu-draw" onClick={act(onDraw)} />
       )}
-      {entry.text !== '' && editable(entry) && (
+      {onKeep !== undefined && <MenuItem icon={<BookmarkIcon />} label="В сохранённые" data-testid="menu-keep" onClick={act(onKeep)} />}
+      {entry.text !== '' && (editable(entry) || (entry.card !== null && entry.card.kind !== 'secret')) && (
         <MenuItem icon={<CopyIcon />} label="Копировать текст" data-testid="menu-copy" onClick={act(() => void copyToClipboard(entry.text))} />
       )}
       <MenuItem icon={<TrashIcon />} label="Удалить" data-testid="menu-remove" onClick={() => setRemoving(true)} />

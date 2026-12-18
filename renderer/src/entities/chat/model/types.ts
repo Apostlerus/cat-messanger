@@ -78,6 +78,8 @@ export interface GroupInfo {
   successor: string | null
   // Группу ведут в более новой версии Kot: здесь её не продолжить
   outdated: boolean
+  // Это чат «Сохранённые» (core/saved.js): для ядра он группа из одного человека, для окна — свой отдельный вид
+  saved: boolean
 }
 
 export interface ChatInfo {

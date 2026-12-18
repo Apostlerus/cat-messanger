@@ -39,6 +39,8 @@ const { Search } = require('./search')
 const { Profiles } = require('./profiles')
 const { Pins } = require('./pins')
 const { Tabs } = require('./tabs')
+const { Saved } = require('./saved')
+const { Reminders } = require('./reminders')
 const { Updates } = require('./updates')
 const { openSecret, attestPairing } = require('./identity')
 const { encodeAddress, decodeAddress, encodeInvite, decodeInvite } = require('./codec')
@@ -139,6 +141,8 @@ class Messenger extends EventEmitter {
     this.pins = new Pins(this) // какие чаты закреплены сверху списка, одинаково на всех своих устройствах
     this.tabs = new Tabs(this) // свои вкладки над списком чатов, тоже на всех своих устройствах
     this.groups = new Groups(this) // группы человека: приглашения и свои устройства
+    this.saved = new Saved(this) // чат «Сохранённые»: заметки, списки дел, напоминания и пароли
+    this.reminders = new Reminders(this) // какие напоминания сработали и когда следующее
     this.calls = new Calls(this, call) // звонки: состояние и обмен с собеседником
     this.search = new Search(this) // поиск по переписке: указатель только в памяти
     this.updateOptions = update
@@ -215,6 +219,8 @@ class Messenger extends EventEmitter {
     await this.reconcile()
     await this.unite()
     this.groups.review()
+    await this.saved.start()
+    await this.reminders.start()
     this.timer = setInterval(() => this.reconcile().catch(() => {}), this.tick)
 
     if (this.updateOptions !== null) {
@@ -794,16 +800,23 @@ class Messenger extends EventEmitter {
 
   // Чаты и группы. Сверху закреплённые, последний закреплённый первым (core/pins.js), под ними — те, где что-то
   // происходило последним. У чата на двоих group — null. pinned — когда чат закрепили; null — не закреплён.
+  // Выше всех — «Сохранённые» (core/saved.js); второй, пустой такой же чат в список не попадает.
   // key — ключ чата, один на всех своих устройствах (им чаты названы в своих вкладках); null — собеседник неизвестен
   async listChats() {
     const list = this.groups.waiting()
-    for (const chat of [...this.chats.values()]) list.push(await chat.info())
+    for (const chat of [...this.chats.values()]) {
+      if (chat.group && (await this.saved.spare(chat))) continue
+      list.push(await chat.info())
+    }
     for (const info of list) {
       info.key = this._pinKey(info)
       info.pinned = this.pins.at(info.key)
     }
     const activity = (c) => Math.max(c.last ? moment(c.last) : c.createdAt, c.group === null ? 0 : c.group.askedAt || 0)
-    return list.sort((a, b) => (b.pinned || 0) - (a.pinned || 0) || activity(b) - activity(a))
+    const saved = (c) => (c.group !== null && c.group.saved ? 1 : 0)
+    // Если их всё же два, верный — созданный раньше (core/saved.js)
+    const elder = (a, b) => (saved(a) + saved(b) === 2 ? a.createdAt - b.createdAt || (a.key < b.key ? -1 : 1) : 0)
+    return list.sort((a, b) => saved(b) - saved(a) || elder(a, b) || (b.pinned || 0) - (a.pinned || 0) || activity(b) - activity(a))
   }
 
   // Ключ чата для закрепления, один на всех своих устройствах (core/pins.js). null — собеседник ещё неизвестен
@@ -936,6 +949,7 @@ class Messenger extends EventEmitter {
     this.refuse(chat)
     const entry = await this._message(chat, pos)
     if (entry.identity !== this.identity) throw new Error('Исправить можно только своё сообщение')
+    if (entry.card !== undefined) throw new Error('Списки, напоминания и пароли правят в их собственном окошке')
     if (clean.length === 0 && !notes.hasAttach(entry)) throw new Error('Пустое сообщение')
     if (clean === entry.text) return
     const note = notes.edit(entry, clean)
@@ -1120,11 +1134,13 @@ class Messenger extends EventEmitter {
     const chat = this._chat(id)
     const { entries, earlier } = await chat.feed.page({ limit, before, me: this.identity })
     const address = (identity) => encodeAddress(unhex(identity))
+    const saved = chat.group && this.saved.holds(chat)
     return {
       size: chat.feed.size,
       // Есть ли раньше показанных ещё записи. По size этого не понять: убранные сообщения в нём тоже есть
       earlier,
-      entries: entries.map((m) => ({
+      // События группы в «Сохранённых» ни к чему: там никого нет
+      entries: entries.filter((m) => !saved || m.event === undefined).map((m) => ({
         pos: m.pos,
         id: m.id,
         mine: m.identity === this.identity,
@@ -1158,6 +1174,10 @@ class Messenger extends EventEmitter {
           m.reply === undefined
             ? null
             : { id: m.reply.id, mine: m.reply.identity === this.identity, author: address(m.reply.identity), text: m.reply.text, image: m.reply.image },
+        // Карточка чата «Сохранённые» (с 0.21.0): список дел, напоминание или пароль — без самого пароля.
+        // from — откуда сохранено сообщение. В остальных чатах карточка — обычный текст
+        card: saved ? this.saved.view(m) : null,
+        from: saved && m.from !== undefined ? m.from : null,
         // Когда исправлено, по часам автора; null — не исправлялось
         edited: m.edited === undefined ? null : m.edited,
         // 'others' — своё сообщение, убранное у остальных
@@ -1221,6 +1241,8 @@ class Messenger extends EventEmitter {
     await this.profiles.close()
     await this.pins.close()
     await this.tabs.close()
+    this.reminders.close()
+    await this.saved.close()
     if (this.updates !== null) await this.updates.close()
     await this.calls.close()
     this.handover.close()

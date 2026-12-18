@@ -41,6 +41,9 @@
   --item-opacity: 0.85;
   --counter-bg: var(--color-on-selected);
   --counter-text: var(--color-selected);
+  /* Кружок со значком того же цвета, что и выбранная строка: в ней его цвета меняются местами */
+  --avatar-bg: var(--color-on-selected);
+  --avatar-text: var(--color-selected);
 
   background: var(--color-selected);
   color: var(--color-on-selected);

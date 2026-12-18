@@ -11,7 +11,7 @@
 //
 // Запуск: npm start
 // Второй экземпляр на этом же компьютере: npm start -- --name b
-const { app, BrowserWindow, Menu, Tray, ipcMain, clipboard, dialog, nativeTheme, session, powerMonitor, powerSaveBlocker, shell, utilityProcess } = require('electron')
+const { app, BrowserWindow, ClipboardItem, Menu, Notification, Tray, ipcMain, clipboard, dialog, nativeTheme, session, powerMonitor, powerSaveBlocker, shell, utilityProcess } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
@@ -21,6 +21,8 @@ const secretfile = require('./secretfile')
 const { Lock } = require('./lock')
 const { ScreenShare } = require('./screen')
 const { Files } = require('./files')
+const { Secrets, privateClipboard } = require('./secrets')
+const { Toasts } = require('./toasts')
 const update = require('./update')
 const shortcuts = require('./shortcuts')
 
@@ -45,6 +47,15 @@ function programIcon(root, install) {
   }
   fs.copyFileSync(path.join(__dirname, '..', 'build', 'icon.ico'), icon)
   displayIcon(icon)
+}
+
+// Номер, под которым Electron записывает Kot в реестр, чтобы работали кнопки уведомлений. Не менять: он один на все версии
+const TOAST_CLSID = '{7C1B7E0A-3E5D-4F0C-9B57-2A6D4C90E21B}'
+
+// Удаление программы: эту запись сам Electron не убирает
+function removeToastActivator() {
+  const reg = path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'reg.exe')
+  spawnSync(reg, ['delete', ['HKCU', 'Software', 'Classes', 'CLSID', TOAST_CLSID].join(path.sep), '/f'], { stdio: 'ignore', windowsHide: true })
 }
 
 function displayIcon(icon) {
@@ -85,6 +96,7 @@ function squirrelRun() {
   const action = flag === '--squirrel-uninstall' ? '--removeShortcut' : '--createShortcut'
   try {
     programIcon(root, flag !== '--squirrel-uninstall')
+    if (flag === '--squirrel-uninstall') removeToastActivator()
   } catch {}
   try {
     const child = spawn(update, [action, path.basename(process.execPath)], { detached: true, stdio: 'ignore' })
@@ -151,6 +163,9 @@ if (!installerRun) fs.mkdirSync(dataDir, { recursive: true })
 app.setPath('userData', path.join(dataDir, 'electron'))
 // По этому имени Windows связывает окно с ярлыком, который поставил установщик
 if (app.isPackaged && process.platform === 'win32') app.setAppUserModelId('com.squirrel.' + PACKAGE_ID + '.' + pkg.productName)
+// По этому номеру Windows находит Kot, когда в уведомлении нажали кнопку. Без него номер был бы новым при каждом запуске.
+// Только у собранного приложения: запуск из папки проекта записал бы под этим номером путь к своему electron.exe
+if (app.isPackaged && process.platform === 'win32' && !installerRun) app.setToastActivatorCLSID(TOAST_CLSID)
 
 const secretFile = path.join(dataDir, 'identity.secret')
 // Заготовка подключаемого устройства: его ключ есть, ответа от первого устройства ещё нет
@@ -191,6 +206,15 @@ const WINDOW_METHODS = new Set([
   'groups.leave',
   'groups.stay',
   'groups.reach',
+  // Чат «Сохранённые» (с 0.21.0). Пароль окну отдаёт не ядро, а electron/secrets.js, поэтому saved.reveal здесь нет
+  'saved.open',
+  'saved.keep',
+  'saved.add',
+  'saved.edit',
+  'saved.tick',
+  'saved.done',
+  'saved.snooze',
+  'saved.reminders',
   'feed.read',
   'feed.seen',
   'feed.locate',
@@ -282,6 +306,34 @@ const lock = new Lock({
 })
 let testIdle = null // самопроверка подставляет свой счётчик: сколько секунд никого нет
 
+// Пароли чата «Сохранённые»: открываются код-паролем на 5 минут. В самопроверке буфер обмена подставной:
+// настоящий она не трогает
+const testClip = { text: '', readText: async () => testClip.text, write: async (text) => void (testClip.text = text), clear: () => void (testClip.text = '') }
+const secrets = new Secrets({
+  lock,
+  call,
+  clipboard: testFiles ? testClip : privateClipboard({ clipboard, ClipboardItem }),
+  onchange: (state) => toWindow({ event: 'secrets', data: state })
+})
+
+// Уведомления Windows о напоминаниях. Самопроверка их на экран не выводит: запоминает, что показала бы
+const testToasts = []
+const toasts = new Toasts({
+  create: (options) => {
+    if (!testFiles) return new Notification({ icon: path.join(__dirname, '..', 'build', 'icon.ico'), ...options })
+    const toast = { options, open: false, on: (name, fn) => void (toast[name] = fn), show: () => void (toast.open = true), close: () => void (toast.open = false) }
+    testToasts.push(toast)
+    return toast
+  },
+  call,
+  locked: () => lock.locked,
+  open: (reminder) => {
+    showWindow()
+    if (reminder !== null) toWindow({ event: 'remind', data: reminder })
+  },
+  onerror: (err) => log('уведомление: ' + err.message)
+})
+
 const send = (message) => {
   if (win && !win.isDestroyed()) win.webContents.send('event', message)
 }
@@ -311,6 +363,7 @@ function startWorker() {
     if (message.event) {
       if (message.event === 'warning') log('предупреждение ядра: ' + message.data.text)
       if (message.event === 'call') onCall(message.data)
+      if (message.event === 'reminders') toasts.update(message.data.due)
       if (message.event === 'update') {
         news = message.data
         if (news.version !== null) log('обновление ' + news.version + ': ' + news.state)
@@ -563,6 +616,8 @@ async function lockNow() {
   if (!lock.enabled || lock.locked || stage !== 'ready') return
   if (calling()) throw new Error('Сначала завершите звонок')
   lock.locked = true
+  secrets.close()
+  toasts.cover()
   ring = null
   missedCall = null
   log('заблокировано')
@@ -592,6 +647,8 @@ async function erase() {
     stopping = false
   }
   lock.reset()
+  secrets.close()
+  toasts.clear()
   profile = null
   ring = null
   missedCall = null
@@ -626,7 +683,10 @@ async function lockAction(action, payload) {
   if (stage !== 'ready' || lock.locked) throw new Error('Приложение заблокировано')
   if (action === 'set') await lock.set(payload.passcode)
   else if (action === 'change') await lock.change(payload.current, payload.passcode)
-  else if (action === 'remove') await lock.remove(payload.current)
+  else if (action === 'remove') {
+    await lock.remove(payload.current)
+    secrets.close()
+  }
   else if (action === 'autolock') await lock.setAutoLock(payload.autoLock)
   else if (action === 'lock') await lockNow()
   else if (action !== 'state') throw new Error('Сейчас это действие недоступно')
@@ -647,6 +707,14 @@ function inTurn(action) {
 ipcMain.handle('setup', (evt, action, payload) => inTurn(() => setup(String(action), payload || {})))
 ipcMain.handle('lock', (evt, action, payload) => inTurn(() => lockAction(String(action), payload || {})))
 
+// Пароли чата «Сохранённые» (electron/secrets.js). action: state, open, read, copy
+async function secretAction(action, payload) {
+  await started
+  if (stage !== 'ready' || lock.locked) throw new Error('Приложение заблокировано')
+  return secrets.action(action, payload)
+}
+ipcMain.handle('secret', (evt, action, payload) => inTurn(() => secretAction(String(action), payload || {})))
+
 // ------------------------------------------------------------------ окно
 
 // Страница спрашивает это первым делом: раз спросила, её код работает
@@ -664,6 +732,7 @@ ipcMain.handle('rpc', async (evt, method, params) => {
     if (lock.locked) throw new Error('Приложение заблокировано')
     if (stage !== 'ready') throw new Error('На этом устройстве ещё нет личности')
     let sent = params || {}
+    secrets.check(method, sent)
     if (method === 'file.send') sent = files.resolve(sent)
     const result = await call(method, sent)
     if (method === 'file.send') files.done(sent.ticket)
@@ -900,6 +969,17 @@ function listenSelftest() {
         const alive = win !== null && !win.isDestroyed()
         const exists = fs.existsSync(trayFile(typeof message.image === 'string' ? message.image : trayState.image))
         reply({ ok: true, value: { tray: tray !== null, ...trayState, unread, quiet: unreadQuiet, exists, visible: alive && win.isVisible(), destroyed: !alive } })
+      } else if (message.cmd === 'toasts') {
+        // Напоминания: какие уведомления сейчас показаны. click и action — нажать на уведомление или на его кнопку
+        const shown = testToasts.filter((toast) => toast.open)
+        if (message.action === 'click') shown[message.index].click()
+        else if (message.action === 'button') shown[message.index].action({ actionIndex: message.button })
+        reply({ ok: true, value: shown.map(({ options }) => ({ title: options.title, body: options.body, buttons: (options.actions || []).map(({ text }) => text) })) })
+      } else if (message.cmd === 'secrets') {
+        // Пароли: что в буфере обмена; expire — прошло 5 минут; wipe — прошло 30 секунд после копирования
+        if (message.action === 'expire') secrets.close()
+        else if (message.action === 'wipe') await secrets.wipe()
+        reply({ ok: true, value: { ...secrets.state(), clipboard: testClip.text } })
       } else if (message.cmd === 'files') {
         // Файлы: выдать ярлык на файл с диска, как если бы его выбрали; что открыли бы и показали бы в Проводнике
         if (message.action === 'offer') reply({ ok: true, value: await files.offer(message.path) })
@@ -964,6 +1044,12 @@ if (installerRun) {
     if (quitting || worker === null) return
     quitting = true
     evt.preventDefault()
-    stopWorker().then(() => app.quit())
+    toasts.clear()
+    // Скопированный пароль не переживает Kot
+    secrets
+      .wipe()
+      .catch(() => {})
+      .then(stopWorker)
+      .then(() => app.quit())
   })
 }

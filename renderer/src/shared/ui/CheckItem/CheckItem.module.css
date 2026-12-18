@@ -55,3 +55,55 @@
   background: var(--color-accent-fill);
   box-shadow: none;
 }
+
+/* Дело из списка в пузыре: текст переносится, отметка стоит у первой строки */
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-s);
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-s);
+  padding: var(--space-2xs) 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.line:disabled {
+  cursor: default;
+}
+
+.line:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.small {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+
+.line:hover:not(:disabled) .small:not(.on) {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+
+/* У отметки в пузыре рамка цвета подписи времени: рамка из темы на цветном пузыре не видна */
+.line .small:not(.on) {
+  box-shadow: inset 0 0 0 2px var(--bubble-meta, var(--color-border));
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.done .words {
+  color: var(--bubble-meta, var(--color-text-muted));
+  text-decoration: line-through;
+}

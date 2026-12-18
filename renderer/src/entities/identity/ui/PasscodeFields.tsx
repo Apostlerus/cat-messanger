@@ -1,23 +1,25 @@
 import { useState, type FormEvent } from 'react'
-import { type LockSettings } from '@/entities/identity'
 import { useAction } from '@/shared/lib'
 import { Button, DialogActions, ErrorText, Field, Input } from '@/shared/ui'
 
-interface Props {
+interface Props<T> {
   // Спрашивать ли нынешний код и новый (новый — дважды)
   askCurrent: boolean
   askNew: boolean
   submit: string
   danger?: boolean
   hint?: string
-  action: (current: string, passcode: string) => Promise<LockSettings>
-  onDone: (settings: LockSettings) => void
+  action: (current: string, passcode: string) => Promise<T>
+  onDone: (result: T) => void
   // Вернуться назад; нет — и кнопки «Отмена» нет
   onCancel?: () => void
 }
 
-// Форма для всех трёх действий с кодом: задать, сменить, убрать
-export function PasscodeFields({ askCurrent, askNew, submit, danger = false, hint, action, onDone, onCancel }: Props) {
+// Какой код годится: подсказка под формой, где его придумывают
+export const PASSCODE_HINT = 'Не меньше 4 знаков: цифры, буквы, что угодно. Чем длиннее, тем надёжнее: четыре цифры можно перебрать меньше чем за сутки.'
+
+// Форма для действий с кодом: задать, сменить, убрать
+export function PasscodeFields<T>({ askCurrent, askNew, submit, danger = false, hint, action, onDone, onCancel }: Props<T>) {
   const [current, setCurrent] = useState('')
   const [passcode, setPasscode] = useState('')
   const [repeat, setRepeat] = useState('')

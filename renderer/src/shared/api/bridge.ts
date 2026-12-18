@@ -8,6 +8,8 @@
 // call — ход звонка, signal — сообщение окна собеседника во время звонка, going — групповые звонки, которые идут без нас;
 // update — что известно о новой версии приложения; profile — свой профиль изменился (core/profiles.js);
 // transfer — ход загрузки файла { id, pos, done, total }; sending — ход записи отправляемого файла { id, ticket, done, total }.
+// reminders — какие напоминания сработали (core/reminders.js); remind — нажали на уведомление: показать это напоминание;
+// secrets — пароли чата «Сохранённые» открылись или закрылись (electron/secrets.js).
 // Заблокированное окно получает только fatal и ring (звонят или звонок пропущен): их шлёт главный процесс
 export interface CoreEvent {
   event:
@@ -26,6 +28,9 @@ export interface CoreEvent {
     | 'profile'
     | 'transfer'
     | 'sending'
+    | 'reminders'
+    | 'remind'
+    | 'secrets'
   data: any
 }
 
@@ -41,6 +46,7 @@ interface Bridge {
   info(): Promise<AppInfo>
   setup(action: string, payload?: unknown): Promise<Reply>
   lock(action: string, payload?: unknown): Promise<Reply>
+  secret(action: string, payload?: unknown): Promise<Reply>
   update(action: string): Promise<Reply>
   request(method: string, params?: unknown): Promise<Reply>
   onEvent(listener: (message: CoreEvent) => void): () => void
@@ -66,6 +72,9 @@ export const setupRequest = async <T>(action: string, payload: unknown = {}) => 
 
 // Запрос о код-пароле и блокировке: их ведёт тоже главный процесс
 export const lockRequest = async <T>(action: string, payload: unknown = {}) => unwrap<T>(await native.lock(action, payload))
+
+// Запрос о паролях чата «Сохранённые»: отдаёт их главный процесс, и только после код-пароля
+export const secretRequest = async <T>(action: string, payload: unknown = {}) => unwrap<T>(await native.secret(action, payload))
 
 // Запрос об обновлении приложения: его обслуживает тоже главный процесс
 export const updateRequest = async <T>(action: string) => unwrap<T>(await native.update(action))

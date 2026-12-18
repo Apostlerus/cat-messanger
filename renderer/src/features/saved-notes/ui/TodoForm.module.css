@@ -1,0 +1,13 @@
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.line {
+  display: flex;
+  gap: var(--space-2xs);
+  align-items: center;
+}

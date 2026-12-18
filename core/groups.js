@@ -28,6 +28,7 @@
 //   clear                свои устройства, отозванные раньше, чем человек узнал ключи группы: они их не знают;
 //                        null — ключей ещё не просили
 //   invites              кого зовёт этот человек: { личность: { state, stamp, at } }, те же состояния
+//   saved                true — это чат «Сохранённые» (с 0.21.0, core/saved.js). Раз поставленная, отметка не снимается
 const crypto = require('hypercore-crypto')
 
 const { hex, unhex, isKey, isName, cleanName, MAX_NAME } = require('./base')
@@ -165,6 +166,8 @@ class Groups {
       // Имя группы, одно у всех её участников: по нему окно красит кружок
       key: record.gid,
       title: record.title,
+      // Чат «Сохранённые» (core/saved.js)
+      saved: this.messenger.saved.is(record),
       outdated: false,
       leading: false,
       heir: null,
@@ -255,10 +258,12 @@ class Groups {
     const record = this._byId(id)
     const chat = record === null ? null : this.chat(record)
     if (chat === null) throw new Error('Такой группы нет')
+    if (this.messenger.saved.is(record)) throw new Error('«Сохранённые» — не группа: здесь только вы')
     return { record, chat }
   }
 
-  create(title, addresses) {
+  // saved — это чат «Сохранённые»: зовёт такое только core/saved.js
+  create(title, addresses, { saved = false } = {}) {
     const m = this.messenger
     const clean = this._title(title)
     const people = this._people(addresses)
@@ -271,7 +276,8 @@ class Groups {
       await this._save({
         ...{ gid: chat.gid, id: chat.id, createdAt: record.createdAt, encryptionKey: record.encryptionKey },
         ...{ state: 'in', stamp: null, at: m.now(), stamps: [], by: null, title: clean, clear: this._clear() },
-        invites: this._invite({}, people)
+        invites: this._invite({}, people),
+        ...(saved ? { saved: true } : {})
       })
       m.chats.set(chat.id, chat)
       m.calls.addChat(chat)
@@ -292,7 +298,9 @@ class Groups {
 
   async invite(id, addresses) {
     const people = this._people(addresses)
-    const { chat } = this._leading(id)
+    const { record: asking, chat } = this._leading(id)
+    // Бывший чат «Сохранённые», в который кого-то позвали со сборки до 0.21.0: в нём могут лежать пароли
+    if (asking.saved === true) throw new Error('В «Сохранённые» никого не зовут')
     await chat.refresh()
     if (!chat.leading) throw new Error('Звать в группу может только тот, кто её ведёт')
     await this._locked(() => {
@@ -583,11 +591,13 @@ class Groups {
     const title = isName(theirs.title) ? theirs.title : ''
     const invites = Object.entries(theirs.invites || {}).filter(([identity, invite]) => isKey(identity) && isDecision(invite))
     const bases = (Array.isArray(theirs.bases) ? theirs.bases : []).filter(isBase)
+    const saved = theirs.saved === true
 
     let record = this.get(theirs.group)
     if (record === null) {
       const fresh = { gid: theirs.group, id: hex(crypto.randomBytes(8)), createdAt: theirs.createdAt, encryptionKey: null, ...decision(theirs) }
       record = { ...fresh, stamps, by, title, clear, invites: Object.fromEntries(invites.map(([key, invite]) => [key, decision(invite)])) }
+      if (saved) record.saved = true
       await this._change(record, {})
     } else {
       const next = { ...record, stamps: [...new Set([...record.stamps, ...stamps])].slice(-MAX_STAMPS) }
@@ -600,12 +610,15 @@ class Groups {
       }
       // Выход, ждущий, кому передать группу: верно более позднее решение (сборки до 0.16.0 его не присылают)
       if (isLeave(theirs.leave) && (!isLeave(record.leave) || theirs.leave.ts > record.leave.ts)) next.leave = { on: theirs.leave.on, ts: theirs.leave.ts }
+      // Сборка до 0.21.0 отметки не знает и присылает запись без неё
+      if (saved && record.saved !== true) next.saved = true
       if (JSON.stringify(next) !== JSON.stringify(record)) await this._change(next, {})
       record = next
     }
     if (bases.length > 0) await this._receive(record, bases, { own: true })
     const chat = this.chat(record)
     if (chat !== null) await chat.refresh()
+    if (saved) await this.messenger.saved.found(record)
   }
 }
 

@@ -1,4 +1,4 @@
-import { type CSSProperties } from 'react'
+import { type CSSProperties, type ReactNode } from 'react'
 import { MailIcon } from '../icons'
 import { cx } from '../lib/cx'
 import { hue } from '../lib/hue'
@@ -28,6 +28,8 @@ interface Props {
   state?: State | null
   // Конверт вверху справа: пришло новое. Точка состояния стоит внизу, они не мешают друг другу
   mail?: boolean
+  // Значок вместо букв, на главном цвете темы: кружок не человека, а места («Сохранённые»)
+  icon?: ReactNode
 }
 
 const STATE_TITLES: Record<State, string> = { online: 'в сети', away: 'нет на месте', busy: 'много дел', dnd: 'не беспокоить' }
@@ -60,25 +62,27 @@ export function PresenceDot({ state, size = 12 }: { state: State; size?: number 
 
 // Кружок человека: фотография, а без неё — цвет от зерна и буквы от имени. Точка внизу справа — его состояние,
 // конверт вверху справа — пришло новое
-export function Avatar({ seed, name, size = 48, active = false, photo = null, state = null, mail = false }: Props) {
+export function Avatar({ seed, name, size = 48, active = false, photo = null, state = null, mail = false, icon }: Props) {
   const color = hue(seed)
   const dot = Math.max(8, Math.round(size * 0.26))
   const badge = Math.max(14, Math.round(size * 0.44))
   return (
     <span
-      className={cx(s.root, active && s.active)}
+      className={cx(s.root, active && s.active, icon !== undefined && s.special)}
       style={{
         width: size,
         height: size,
         fontSize: Math.round(size * 0.38),
-        background: `linear-gradient(180deg, hsl(${color} 62% 62%), hsl(${color} 58% 46%))`
+        ...(icon === undefined ? { background: `linear-gradient(180deg, hsl(${color} 62% 62%), hsl(${color} 58% 46%))` } : {})
       }}
       aria-hidden="true"
       data-testid="avatar"
       data-photo={photo === null ? undefined : 'yes'}
       data-state={state ?? undefined}
     >
-      {photo === null ? (
+      {icon !== undefined ? (
+        icon
+      ) : photo === null ? (
         letters(name, seed)
       ) : (
         <span className={s.photo}>

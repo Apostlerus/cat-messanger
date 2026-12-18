@@ -1,4 +1,4 @@
-import { chatKnown, markChatRead, pinChat, type ChatInfo } from '@/entities/chat'
+import { chatKnown, isGroup, isSaved, markChatRead, pinChat, type ChatInfo } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
 import { CameraIcon, ContextMenu, DoubleCheckIcon, ErrorText, InfoIcon, LeaveIcon, MenuItem, PhoneIcon, PinIcon, TabsIcon, UnpinIcon } from '@/shared/ui'
 import s from './ChatMenu.module.css'
@@ -24,7 +24,9 @@ interface Props {
 // У группы звонок только голосом, как и в шапке; видео включают уже в звонке
 export function ChatMenu({ chat, x, y, canCall, canWrite, onAction, onClose }: Props) {
   const { busy, error, run } = useAction()
-  const group = chat.group !== null
+  const group = isGroup(chat)
+  // «Сохранённые»: звонить некому, смотреть сведения не о ком, а в списке они и так первые
+  const saved = isSaved(chat)
   // Ключ для закрепления — собеседник; пока он неизвестен, закреплять нечего
   const pinnable = group || chat.peer !== null
   const act = (action: ChatAction) => () => {
@@ -34,15 +36,17 @@ export function ChatMenu({ chat, x, y, canCall, canWrite, onAction, onClose }: P
 
   return (
     <ContextMenu x={x} y={y} onClose={onClose} data-testid="chat-menu" data-chat-id={chat.id}>
-      <MenuItem icon={<PhoneIcon />} label="Позвонить" disabled={!canCall} data-testid="chat-menu-call" onClick={act('call')} />
-      {!group && <MenuItem icon={<CameraIcon />} label="Видеозвонок" disabled={!canCall} data-testid="chat-menu-video" onClick={act('video')} />}
-      <MenuItem
-        icon={<InfoIcon />}
-        label={group ? 'Сведения о группе' : 'Сведения о собеседнике'}
-        disabled={!chatKnown(chat)}
-        data-testid="chat-menu-info"
-        onClick={act('info')}
-      />
+      {!saved && <MenuItem icon={<PhoneIcon />} label="Позвонить" disabled={!canCall} data-testid="chat-menu-call" onClick={act('call')} />}
+      {!group && !saved && <MenuItem icon={<CameraIcon />} label="Видеозвонок" disabled={!canCall} data-testid="chat-menu-video" onClick={act('video')} />}
+      {!saved && (
+        <MenuItem
+          icon={<InfoIcon />}
+          label={group ? 'Сведения о группе' : 'Сведения о собеседнике'}
+          disabled={!chatKnown(chat)}
+          data-testid="chat-menu-info"
+          onClick={act('info')}
+        />
+      )}
       {pinnable && (
         <MenuItem
           icon={chat.pinned !== null ? <UnpinIcon /> : <PinIcon />}

@@ -23,6 +23,7 @@ import {
   Card,
   CheckIcon,
   CheckItem,
+  CheckLine,
   Choice,
   Clickable,
   CloseIcon,
@@ -109,6 +110,11 @@ import {
   PlusIcon,
   TabsIcon,
   HideIcon,
+  BookmarkIcon,
+  ChecklistIcon,
+  BellIcon,
+  KeyIcon,
+  ShowIcon,
   UnpinIcon,
   LeaveIcon,
   ChevronUpIcon,
@@ -179,6 +185,11 @@ const ICONS: [string, ReactNode][] = [
   ['PlusIcon', <PlusIcon />],
   ['TabsIcon', <TabsIcon />],
   ['HideIcon', <HideIcon />],
+  ['BookmarkIcon', <BookmarkIcon />],
+  ['ChecklistIcon', <ChecklistIcon />],
+  ['BellIcon', <BellIcon />],
+  ['KeyIcon', <KeyIcon />],
+  ['ShowIcon', <ShowIcon />],
   ['UnpinIcon', <UnpinIcon />],
   ['LeaveIcon', <LeaveIcon />],
   ['ChevronUpIcon', <ChevronUpIcon />],
@@ -435,6 +446,7 @@ export function Samples() {
           <Avatar seed="dave" name="Глеб" size={32} />
           <Avatar seed="alice" name="Алиса Кузнецова" size={32} active />
           <Avatar seed="bob" name="Борис" state="online" mail />
+          <Avatar seed={null} name="Сохранённые" icon={<BookmarkIcon />} />
         </Row>
       </Sample>
 
@@ -447,6 +459,15 @@ export function Samples() {
           onChange={setChecked}
         />
         <CheckItem leading={<Avatar seed="bob" name="Борис" size={36} />} label="Борис" hint="выбрать нельзя" checked={false} disabled onChange={() => {}} />
+      </Sample>
+
+      <Sample name="CheckLine">
+        <CheckLine checked={checked} onChange={setChecked}>
+          Дело из списка: текст переносится на столько строк, сколько нужно, а сделанное зачёркнуто
+        </CheckLine>
+        <CheckLine checked={!checked} onChange={(on) => setChecked(!on)}>
+          Другое дело
+        </CheckLine>
       </Sample>
 
       <Sample name="ListItem">

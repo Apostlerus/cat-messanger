@@ -1,0 +1,36 @@
+.todo {
+  min-width: 220px;
+}
+
+.title {
+  margin-bottom: var(--space-2xs);
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-m);
+  align-items: baseline;
+  margin-top: var(--space-2xs);
+}
+
+/* Второстепенная строка карточки: цвета времени в пузыре */
+.count {
+  color: var(--bubble-meta, var(--color-text-muted));
+  font-size: var(--font-size-s);
+}
+
+/* Текст выполненного напоминания */
+.done {
+  color: var(--bubble-meta, var(--color-text-muted));
+  text-decoration: line-through;
+}
+
+.password {
+  margin: var(--space-2xs) 0;
+}
+
+.note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -17,19 +17,22 @@ export function useStickToBottom(content: unknown) {
     if (el !== null && stick.current) el.scrollTop = el.scrollHeight
   }, [content])
 
-  // Лента сжалась: выросло поле ввода или окно стало ниже. Стоявшая внизу остаётся внизу, иначе последние
-  // сообщения ушли бы под поле
+  // Лента сжалась: выросло поле ввода или окно стало ниже. Или выросло само сообщение: в «Сохранённых» показали
+  // пароль. Стоявшая внизу остаётся внизу, иначе последние сообщения ушли бы под поле
   // Первое уведомление наблюдателя приходит сразу, без всякой смены размера: его пропускаем по высоте
   useEffect(() => {
     const el = scroller.current
     if (el === null) return
     let height = el.clientHeight
+    let full = el.scrollHeight
     const observer = new ResizeObserver(() => {
-      if (el.clientHeight === height) return
+      if (el.clientHeight === height && el.scrollHeight === full) return
       height = el.clientHeight
+      full = el.scrollHeight
       if (stick.current) el.scrollTop = el.scrollHeight
     })
     observer.observe(el)
+    if (el.firstElementChild !== null) observer.observe(el.firstElementChild)
     return () => observer.disconnect()
   }, [])
 

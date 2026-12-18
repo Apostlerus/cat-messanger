@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { ChatAvatar, chatTitle, MAX_TAB_NAME, removeTab, saveTab, twinFinder, type ChatInfo, type CustomTab } from '@/entities/chat'
+import { ChatAvatar, chatTitle, isGroup, MAX_TAB_NAME, removeTab, saveTab, twinFinder, type ChatInfo, type CustomTab } from '@/entities/chat'
 import { shortAddress, useAction } from '@/shared/lib'
 import { Button, CheckItem, DialogActions, ErrorText, Field, Input, Text } from '@/shared/ui'
 import s from './TabsDialog.module.css'
@@ -64,7 +64,7 @@ export function TabEditor({ chats, tab, onSaved, onRemoved, onList }: Props) {
             const key = chat.key
             const checked = key !== null && picked.includes(key)
             // Чат уже во вкладке галочкой: отмечать его ещё и вручную незачем, но можно
-            const byFlag = (personal && chat.group === null) || (groups && chat.group !== null)
+            const byFlag = (personal && chat.group === null) || (groups && isGroup(chat))
             return (
               <CheckItem
                 key={chat.id}

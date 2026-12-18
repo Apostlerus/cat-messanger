@@ -341,8 +341,11 @@ class GroupChat extends Thread {
   }
 
   async info() {
-    const [last] = await this.feed.read({ limit: 1, me: this.messenger.identity })
     const record = this.messenger.groups.get(this.gid)
+    // В «Сохранённых» событий группы не показывают, в списке чатов — тоже
+    const saved = record !== null && this.messenger.saved.is(record)
+    const recent = await this.feed.read({ limit: saved ? 20 : 1, me: this.messenger.identity })
+    const last = recent.filter((entry) => !saved || entry.event === undefined).pop()
     const everyone = new Set(this.attached.flatMap((part) => [...part.people, ...part.profiles].map(({ key }) => key)))
     for (const part of this.attached) for (const out of part.outs) everyone.add(out.identity)
     const address = (identity) => (identity === null ? null : encodeAddress(unhex(identity)))

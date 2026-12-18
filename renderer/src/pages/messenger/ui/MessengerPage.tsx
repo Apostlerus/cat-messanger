@@ -11,11 +11,13 @@ import { CreateChatDialog } from '@/features/create-chat'
 import { CreateGroupDialog } from '@/features/create-group'
 import { AvatarDialog } from '@/features/edit-profile'
 import { JoinChatDialog } from '@/features/join-chat'
+import { ReminderNotice, useReminders } from '@/features/saved-notes'
 import { useTheme } from '@/features/switch-theme'
 import { type ChatInfo } from '@/entities/chat'
+import { openSaved } from '@/entities/message'
 import { silentDevices } from '@/entities/device'
 import { RevokedNotice } from '@/entities/viewer'
-import { type AppInfo } from '@/shared/api'
+import { onCoreEvent, type AppInfo } from '@/shared/api'
 import { Banner, cx, Notice, Pill, Wallpaper } from '@/shared/ui'
 import { useLock } from '../model/useLock'
 import { useMessageSound } from '../model/useMessageSound'
@@ -32,6 +34,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   const { state: call, session } = useCallSession()
   const lock = useLock()
   const update = useUpdate()
+  const reminders = useReminders()
   const [activeId, setActiveId] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
   const [avatarFile, setAvatarFile] = useState<File | null>(null) // новая аватарка, выбранная из меню
@@ -50,6 +53,36 @@ export function MessengerPage({ info }: { info: AppInfo }) {
       setActiveId(id)
     },
     [reloadChats]
+  )
+
+  // «Сохранённые»: есть ли уже этот чат, знает ядро — если нет, заведёт
+  const [savedError, setSavedError] = useState<string | null>(null)
+  const openSavedChat = () => {
+    session.collapse()
+    setSavedError(null)
+    openSaved().then(
+      ({ id }) => openChat(id),
+      (err: Error) => setSavedError(err.message)
+    )
+  }
+  useEffect(() => {
+    if (savedError === null) return
+    const timer = window.setTimeout(() => setSavedError(null), 6000)
+    return () => window.clearTimeout(timer)
+  }, [savedError])
+
+  // Открыть чат на этом месте ленты: нашли поиском или нажали на напоминание
+  const openAt = useCallback((chatId: string, pos: number) => {
+    setActiveId(chatId)
+    setJump((last) => ({ chatId, pos, n: last === null ? 1 : last.n + 1 }))
+  }, [])
+  // Нажали на уведомление Windows о напоминании
+  useEffect(
+    () =>
+      onCoreEvent((message) => {
+        if (message.event === 'remind') openAt(message.data.id, message.data.pos)
+      }),
+    [openAt]
   )
 
   const closeMenu = useCallback(() => setMenu(false), [])
@@ -129,9 +162,9 @@ export function MessengerPage({ info }: { info: AppInfo }) {
         }}
         onOpenMessage={(chatId, pos) => {
           session.collapse()
-          setActiveId(chatId)
-          setJump((last) => ({ chatId, pos, n: last === null ? 1 : last.n + 1 }))
+          openAt(chatId, pos)
         }}
+        onSaved={openSavedChat}
         onMenu={() => setMenu(true)}
         onDevices={() => openSettings('devices')}
         onLock={lock.enabled ? lock.lock : null}
@@ -147,6 +180,18 @@ export function MessengerPage({ info }: { info: AppInfo }) {
               {lock.notice}
             </Notice>
           )}
+          {savedError !== null && (
+            <Notice tone="warning" data-testid="saved-error">
+              {savedError}
+            </Notice>
+          )}
+          <ReminderNotice
+            due={reminders}
+            onOpen={({ id, pos }) => {
+              session.collapse()
+              openAt(id, pos)
+            }}
+          />
           {active !== null ? (
             <ChatView
               key={active.id}
@@ -160,6 +205,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
               jump={jump !== null && jump.chatId === active.id ? jump : null}
               ask={ask !== null && ask.chatId === active.id ? ask : null}
               onAsked={() => setAsk(null)}
+              onSaved={openSavedChat}
             />
           ) : (
             <div className={s.empty} data-testid="empty">

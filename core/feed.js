@@ -29,6 +29,8 @@
 //   f/<место>      что с файлом или голосовым сообщения (core/attach.js): 'idle' — не скачан и сам не скачается
 //                  (большой файл), 'auto' — скачивается сам, 'asked' — человек попросил скачать, 'bad' — негоден.
 //                  Записи нет — лежит на диске
+//   c/<место>      вид карточки сообщения (core/cards.js): todo, remind или secret. По этим отметкам
+//                  напоминания находятся, не читая всю ленту
 //   cuts           [[журнал, число]]: сколько записей отозванных устройств считается (cut)
 //   read           первое место ленты, которое человек на этом устройстве ещё не видел
 // Ответы, правка, удаление и реакции (core/notes.js):
@@ -65,7 +67,10 @@ const range = (view, from, to) => view.createReadStream({ gte: msgKey(from), lt:
 //   m     { id, identity, ts } заметки; base — ключ её базы, null — первая
 function putNote(batch, prefix, pos, m, note, base) {
   const value = { id: m.id, identity: m.identity, ts: m.ts, kind: note.kind }
-  if (note.kind === 'edit') value.body = note.body
+  if (note.kind === 'edit') {
+    value.body = note.body
+    if (note.card !== undefined) value.card = note.card
+  }
   if (note.kind === 'drop') value.scope = note.scope
   if (note.kind === 'react') {
     value.cat = note.cat
@@ -76,21 +81,28 @@ function putNote(batch, prefix, pos, m, note, base) {
   batch.put(prefix + 'x/' + note.of + '/' + posKey(pos), { ...value, ...where })
 }
 
-// Сообщение ответа или вложения: что из записи автора идёт в запись ленты. Файлу или голосовому —
-// ещё и отметка, скачивать ли их (f/): голосовое и небольшой файл скачиваются сами, большой — по просьбе
+// Сообщение ответа, вложения или карточки: что из записи автора идёт в запись ленты. Файлу или голосовому —
+// ещё и отметка, скачивать ли их (f/): голосовое и небольшой файл скачиваются сами, большой — по просьбе.
+// Карточке — отметка её вида (c/)
 function putMessage(batch, prefix, pos, record, note) {
   record.text = note.body
   if (note.reply !== undefined) record.reply = note.reply
   if (note.file !== undefined) record.file = note.file
   if (note.voice !== undefined) record.voice = note.voice
+  if (note.from !== undefined) record.from = note.from
+  if (note.card !== undefined) {
+    record.card = note.card
+    batch.put(prefix + 'c/' + posKey(pos), note.card.kind)
+  }
   if (note.file !== undefined || note.voice !== undefined) {
     const auto = note.voice !== undefined || note.file.byteLength <= AUTO_FILE_BYTES
     batch.put(prefix + 'f/' + posKey(pos), auto ? 'auto' : 'idle')
   }
 }
 
-// Ответ и вложение остаются в ленте сообщениями, остальное — заметки о других сообщениях
-const isMessage = (note) => note.kind === 'reply' || note.kind === 'attach'
+// Ответ, вложение, карточка и сохранённое остаются в ленте сообщениями, остальное — заметки о других сообщениях
+const MESSAGES = ['reply', 'attach', 'card', 'kept']
+const isMessage = (note) => MESSAGES.includes(note.kind)
 
 // Одна база чата в ленте: что из неё уже просмотрено
 class Source {
@@ -502,6 +514,7 @@ class Feed {
           batch.del(this.prefix + 'e/' + posKey(pos))
           batch.del(this.prefix + 'p/' + posKey(pos))
           batch.del(this.prefix + 'f/' + posKey(pos))
+          batch.del(this.prefix + 'c/' + posKey(pos))
           batch.del(this.prefix + 'q/' + posKey(pos))
           if (this.receipts !== null) batch.del(this.prefix + 'd/' + id)
           lost.push(id)
@@ -630,7 +643,7 @@ class Feed {
   async dress(entry, me) {
     if (entry.event !== undefined) return entry
     if (this.hidden.has(entry.id)) return null
-    if (entry.pending !== undefined && entry.pending !== 'reply' && entry.pending !== 'attach') return null
+    if (entry.pending === 'note') return null
     if (!this.noted.has(entry.id)) return entry
     const rows = await this.db.range({ gte: this.prefix + 'x/' + entry.id + '/', lt: this.prefix + 'x/' + entry.id + '0' })
     const list = rows.map(({ key, value }) => ({ pos: Number(key.slice(key.lastIndexOf('/') + 1)), ...value }))
@@ -706,6 +719,7 @@ class Feed {
       // Заметка: из записей ленты она уходит, место за ней остаётся
       batch.del(key)
       batch.del(this.prefix + 'p/' + posKey(pos))
+      batch.del(this.prefix + 'c/' + posKey(pos))
       putNote(batch, this.prefix, pos, entry, note, entry.base || null)
       of = note.of
       this.state = { ...this.state, size: this.state.size - 1 }
@@ -714,6 +728,95 @@ class Feed {
     await batch.flush()
     if (of !== null) this.noted.add(of)
     return true
+  }
+
+  // Карточки одного вида (core/cards.js), какими их видит человек me, по порядку ленты; убранных нет
+  async cards(kind, me) {
+    const out = []
+    for (const { key, value } of await this.db.range({ gte: this.prefix + 'c/', lt: this.prefix + 'c0' })) {
+      if (value !== kind) continue
+      const entry = await this.entry(Number(key.slice(this.prefix.length + 2)))
+      const seen = entry === null || entry.card === undefined ? null : await this.dress(entry, me)
+      if (seen !== null) out.push(seen)
+    }
+    return out
+  }
+
+  // Перечитывает то, что приняла сборка до 0.21.0: карточки и сохранённое для неё обычный текст, а в правках
+  // карточек она запомнила только текст. Записи берутся из журналов авторов. Нужно чату «Сохранённые»
+  // (core/saved.js), и только после обновления Kot. Возвращает, сколько записей изменилось
+  async recheck() {
+    while (this.running !== null) await this.running.catch(() => {})
+    if (this.closed) return 0
+    const run = this._recheck()
+    this.running = run
+      .catch(() => {})
+      .finally(() => {
+        this.running = null
+        if (this.again && !this.closed) this.update().catch(() => {})
+      })
+    const found = await run
+    if (found > 0 && this.onchange !== null) this.onchange({ added: 0, removed: 0, fixed: 0, noted: found })
+    return found
+  }
+
+  async _recheck() {
+    const logs = new Map()
+    const nodeOf = async (id, base) => {
+      const source = this.sources.find((one) => (base === undefined ? one.first : one.key === base))
+      if (source === undefined) return null
+      const writer = id.slice(0, id.indexOf(':'))
+      if (!logs.has(writer)) logs.set(writer, openLog(source.base, writer))
+      try {
+        await logs.get(writer).ready()
+        return await nodeAt(logs.get(writer), Number(id.slice(writer.length + 1)))
+      } catch {
+        return null
+      }
+    }
+    const batch = this.db.batch()
+    let found = 0
+    try {
+      const known = new Set()
+      for (const { key, value } of await this.db.range({ gte: this.prefix + 'e/', lt: this.prefix + 'e0' })) {
+        if (value.card !== undefined) known.add(value.id)
+        if (value.event !== undefined || value.pending !== undefined || value.card !== undefined || value.from !== undefined) continue
+        const pos = Number(key.slice(this.prefix.length + 2))
+        const plain = value.file === undefined && value.voice === undefined
+        if (plain && !notes.carded(value.text)) continue
+        const op = await nodeOf(value.id, value.base)
+        if (op === null) continue
+        const note = notes.read(op)
+        if (note === null || !isMessage(note) || (note.card === undefined && note.from === undefined)) continue
+        const record = { ...value, text: note.body }
+        if (note.from !== undefined) record.from = note.from
+        if (note.card !== undefined) {
+          record.card = note.card
+          batch.put(this.prefix + 'c/' + posKey(pos), note.card.kind)
+          known.add(value.id)
+        }
+        batch.put(key, record)
+        found++
+      }
+      for (const id of known) {
+        for (const { key, value } of await this.db.range({ gte: this.prefix + 'x/' + id + '/', lt: this.prefix + 'x/' + id + '0' })) {
+          if (value.kind !== 'edit' || value.card !== undefined) continue
+          const op = await nodeOf(value.id, value.base)
+          const note = op === null ? null : notes.read(op)
+          if (note === null || note.card === undefined) continue
+          batch.put(key, { ...value, card: note.card })
+          found++
+        }
+      }
+    } catch (err) {
+      batch.discard()
+      throw err
+    } finally {
+      for (const core of logs.values()) await core.close().catch(() => {})
+    }
+    if (found > 0) await batch.flush()
+    else batch.discard()
+    return found
   }
 
   // Одна запись ленты по её месту; null, если такой нет

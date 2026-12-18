@@ -10,8 +10,10 @@ export function quoteText(text: string, image: boolean): string {
   return image ? 'Картинка: ' + line : line
 }
 
-// Можно ли исправить сообщение: не стикер и не голосовое. У картинки и файла правится подпись
-export function editable(entry: { text: string; image: unknown; file?: unknown; voice?: unknown }): boolean {
+// Можно ли исправить текст сообщения: это не стикер, не голосовое и не карточка чата «Сохранённые» (её правят
+// в своём окошке). У картинки и файла правится подпись
+export function editable(entry: { text: string; image: unknown; file?: unknown; voice?: unknown; card?: unknown }): boolean {
+  if (entry.card !== null && entry.card !== undefined) return false
   if (entry.voice !== null && entry.voice !== undefined) return false
   if ((entry.image !== null && entry.image !== undefined) || (entry.file !== null && entry.file !== undefined)) return true
   return stickerOf(entry.text) === null
