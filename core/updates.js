@@ -14,25 +14,56 @@
 //   root/kot.next   готова и ждёт запуска
 //   root/kot.skip   версия, которую человек решил пропустить: её не ставим и о ней не напоминаем.
 //                   Запускатель про этот файл не знает: пропущенную версию мы просто не держим в kot.next
+//
+// Выпуск мог принести и новый Electron (с 0.23.0). Он собирается так же, только весь: у себя взять нечего.
+//   root/shell.part   собирается сейчас
+//   root/shell.next   готов, проверен пробным запуском и ждёт. Ставит его код Kot (electron/shell.js),
+//                     а не запускатель: тот обновлениями не меняется и про Electron не знает
+//   root/shell.bad    версия Electron, которая на этом компьютере не заработала: второй раз её не берём
+//
+// Запасной ключ (с 0.23.0). Рядом с журналом выпусков открыт журнал запасного ключа, обычно пустой. Появилась
+// в нём запись — верим только тому журналу выпусков, который она называет, а собранное из прежнего выбрасываем:
+// от него могли отказаться как раз потому, что ключ украли.
+const crypto = require('hypercore-crypto')
 const path = require('path')
 const fs = require('fs')
 const b4a = require('b4a')
-const { newer, parseRelease, Digest, eachChunk, hashFile, blocksOf, FILE_BLOCK } = require('./releases')
+const { newer, fits, parseRelease, parseSwitch, Digest, eachChunk, hashFile, blocksOf, FILE_BLOCK } = require('./releases')
 
 // Через столько ещё раз пробуем то, что не вышло из-за диска: нет места, файл занят
 const RETRY = 10 * 60 * 1000
+// Столько раз пробуем запустить новый Electron, прежде чем от него отказаться, и столько ждём между попытками
+const PROBES = 3
+const PROBE_PAUSE = 5000
+// Столько ждём, не скажут ли те, кто на связи, о записи запасного ключа, прежде чем брать новую версию
+const RESERVE_WAIT = 3000
+// Дольше этого человек не ждёт ответа на «Проверить сейчас»
+const LOOK = 5000
+// Не чаще этого говорим окну, сколько скачано
+const PROGRESS_STEP = 500
+
+// Сказать окну нечего: новее ничего нет
+const NOTHING = { state: 'none', version: null, notes: '', shell: false, done: 0, total: 0 }
 
 class Updates {
   // store     хранилище журналов (Corestore) этого устройства
   // swarm     сеть, в которой искать раздающего
   // key       адрес журнала выпусков (hex)
+  // reserve   адрес журнала запасного ключа (hex); null — запасного ключа у этой сборки нет
   // root      папка, где лежит kot; version и electron — что работает сейчас
   // bad       версия, от которой запускатель уже отказался: её не ставим
+  // unpack    разжать файл Electron: получает перебор блоков, отдаёт перебор кусков. Ядро работает и в Bare,
+  //           а сжатие есть только в Node, поэтому его даёт worker/main.js
+  // probe     попробовать собранный Electron: получает его папку, отвечает, работает ли он на этом компьютере
   // onchange  вызывается, когда меняется state()
-  constructor({ store, swarm, key, root, version, electron, bad = null, retry = RETRY, onchange }) {
+  constructor({ store, swarm, key, reserve = null, root, version, electron, bad = null, retry = RETRY, unpack = (blocks) => blocks, probe = async () => true, probePause = PROBE_PAUSE, onchange }) {
     this.store = store.namespace('updates')
     this.swarm = swarm
     this.key = key
+    this.reserveKey = reserve
+    this.unpack = unpack
+    this.probe = probe
+    this.probePause = probePause
     this.root = root
     this.version = version
     this.electron = electron
@@ -42,9 +73,12 @@ class Updates {
 
     this.target = null // выпуск, которым сейчас занимаемся
     this.log = null
+    this.reserve = null // журнал запасного ключа
     this.files = null // журнал файлов выпуска, который скачиваем
+    this.topics = [] // по каким адресам ищем раздающего
     this.discovery = null
     this.ranges = new Set()
+    this.looking = new Set() // кто ждёт ответа, есть ли новая версия
     this.timer = null
     this.running = null
     this.again = false
@@ -52,17 +86,18 @@ class Updates {
     // none     новее ничего нет
     // loading  скачивается
     // ready    собрана, встанет при следующем запуске
-    // manual   собрана под другой Electron: его эта часть не меняет, нужна полная сборка
+    // manual   в этом Electron не работает, а взять вместе с ней новый нельзя: нужна полная сборка
     // blocked  в папку программы нельзя писать
     // skipped  человек решил эту версию пропустить; следующая придёт как обычно
-    this.current = { state: 'none', version: null, notes: '' }
-    this.skipped = readSkip(root)
+    // shell        код этой версии уже работает, ждёт только новый Electron
+    // done, total  сколько байтов Electron скачано и сколько всего; total 0 — скачивается один код, он маленький
+    this.current = { ...NOTHING }
+    this.skipped = readVersion(root, 'kot.skip')
   }
 
   // Нашлось ли соединение только ради обновлений: на том конце раздающий, а не собеседник
   isService({ topics }) {
-    const own = this.log === null ? null : this.log.discoveryKey
-    return own !== null && topics.length > 0 && topics.every((topic) => b4a.equals(topic, own))
+    return topics.length > 0 && topics.every((topic) => this.topics.some((own) => b4a.equals(topic, own)))
   }
 
   state() {
@@ -70,12 +105,59 @@ class Updates {
   }
 
   async open() {
-    this.log = this.store.get({ key: b4a.from(this.key, 'hex') })
-    await this.log.ready()
-    this.log.on('append', () => this.check())
-    // Только ищем. Объявить себя (server: true) значило бы показать адрес этого компьютера любому, кто знает журнал
-    this.discovery = this.swarm.join(this.log.discoveryKey, { server: false, client: true })
+    let key = this.key
+    if (this.reserveKey !== null) {
+      this.reserve = this.store.get({ key: b4a.from(this.reserveKey, 'hex') })
+      await this.reserve.ready()
+      // Ключ могли сменить ещё при прошлом запуске
+      key = (await this._appointed()) || key
+      this.reserve.on('append', () => {
+        // То, что качается по прежнему журналу, бросаем сразу
+        if (this.files !== null) this.files.close().catch(() => {})
+        this.files = null
+        this.check()
+      })
+    }
+    // По адресу, с которым собрано приложение, ищем всегда: раздающий после смены ключа объявляет себя и на нём
+    this._find(this.key)
+    await this._openLog(key)
     this.check()
+  }
+
+  async _openLog(key) {
+    const log = this.store.get({ key: b4a.from(key, 'hex') })
+    await log.ready()
+    log.on('append', () => this.check())
+    this.log = log
+    this._find(key)
+  }
+
+  // Только ищем. Объявить себя (server: true) значило бы показать адрес этого компьютера любому, кто знает журнал
+  _find(key) {
+    const topic = crypto.discoveryKey(b4a.from(key, 'hex'))
+    if (this.topics.some((own) => b4a.equals(topic, own))) return
+    this.topics.push(topic)
+    this.discovery = this.swarm.join(topic, { server: false, client: true })
+  }
+
+  // Какой ключ выпуска назначил запасной. null — никакой: верим тому, с которым собраны
+  async _appointed() {
+    if (this.reserve === null || this.reserve.length === 0) return null
+    const block = await this.reserve.get(0, { timeout: RESERVE_WAIT }).catch(() => null)
+    return block === null ? null : parseSwitch(block)
+  }
+
+  // Переходит на ключ, который назначил запасной. Отвечает, пришлось ли.
+  // ask — сначала спросить тех, кто на связи, нет ли такой записи: она важнее новой версии
+  async _follow(ask) {
+    if (this.reserve === null) return false
+    if (ask && this.reserve.length === 0) await Promise.race([this.reserve.update({ wait: true }).catch(() => {}), pause(RESERVE_WAIT)])
+    const key = await this._appointed()
+    if (key === null || this.closed || key === b4a.toString(this.log.key, 'hex')) return false
+    await this.log.close().catch(() => {})
+    for (const name of ['kot.next', 'shell.next']) removeDir(path.join(this.root, name))
+    await this._openLog(key)
+    return true
   }
 
   // Смотрит последний выпуск. Вызовы идут по одному; пришедшее по ходу изменение даёт ещё один проход
@@ -90,6 +172,18 @@ class Updates {
     return this.running
   }
 
+  // То же по просьбе человека. Отвечает, как только видно, есть ли новая: конца скачивания не ждёт, оно может
+  // идти и минуты, и часы, а за этим ответом в главном процессе стоят другие действия, даже «Заблокировать»
+  async look() {
+    let answer = null
+    const started = new Promise((resolve) => (answer = resolve))
+    this.looking.add(answer)
+    const timer = setTimeout(answer, LOOK)
+    await Promise.race([this.check(), started])
+    clearTimeout(timer)
+    this.looking.delete(answer)
+  }
+
   async _loop() {
     while (this.again && !this.closed) {
       this.again = false
@@ -97,6 +191,8 @@ class Updates {
         await this._check()
       } catch (err) {
         if (this.closed) return
+        // Вышло что-то новее, пока качали это: смотрим заново, скачанное не пропадает
+        if (err.stale || this.again) continue
         this._set(err.blocked ? 'blocked' : 'none', this.target)
         if (!err.blocked) this._later()
       }
@@ -108,48 +204,66 @@ class Updates {
     this.timer = setTimeout(() => this.check(), this.retry)
   }
 
-  _set(state, release = null) {
-    const next = { state, version: null, notes: '' }
-    if (state !== 'none' && release !== null) Object.assign(next, { version: release.version, notes: release.notes })
+  _set(state, release = null, progress = null) {
+    const next = { ...NOTHING, state }
+    if (state !== 'none' && release !== null) Object.assign(next, { version: release.version, notes: release.notes, shell: release.version === this.version }, progress)
     if (JSON.stringify(next) === JSON.stringify(this.current)) return
     this.current = next
     this.onchange(next)
+    if (state === 'loading') for (const answer of this.looking) answer()
   }
 
   async _check() {
     this.target = null
-    if (this.log.length === 0) return
+    await this._follow(false)
+    if (this.closed || this.log.length === 0) return
     const block = await this.log.get(this.log.length - 1)
     if (block === null) return
     const release = parseRelease(block)
-    if (release === null || !newer(release.version, this.version) || release.version === this.bad) return this._set('none')
+    const code = release !== null && newer(release.version, this.version) && release.version !== this.bad
+    // Electron меняем и тогда, когда код этой версии уже работает: он мог прийти раньше
+    const current = code || (release !== null && release.version === this.version)
+    const shell = current && release.shell !== null && release.shell.version !== this.electron && release.shell.version !== readVersion(this.root, 'shell.bad') ? release.shell : null
+    const next = path.join(this.root, 'shell.next')
+    if (shell === null) removeDir(next)
+    if (!code && shell === null) return this._set('none')
     this.target = release
     if (release.version === this.skipped) {
       // Собранная раньше пропущенная версия не должна встать при следующем запуске
       if (this._staged() === release.version) removeDir(path.join(this.root, 'kot.next'))
+      removeDir(next)
       return this._set('skipped', release)
     }
 
-    if (release.electron !== this.electron) return this._set('manual', release)
-    if (this._staged() !== release.version) {
+    const works = fits(release, this.electron)
+    if (!works && shell === null) return this._set('manual', release)
+    const steps = []
+    if (code && this._staged() !== release.version) steps.push(() => this._stage(release))
+    if (shell !== null && readVersion(next, 'version') !== shell.version) steps.push(() => this._stageShell(release))
+    if (steps.length > 0) {
+      if (await this._follow(true)) {
+        this.again = true
+        return
+      }
       this._set('loading', release)
-      await this._stage(release)
-      // Пока собирали, вышла ещё одна: собранная останется, если новую не успеем
-      if (this.closed) return
+      // Код маленький и приходит первым. Но если в нынешнем Electron он не работает, без нового он не нужен
+      if (!works) steps.reverse()
+      for (const step of steps) {
+        await step()
+        // Пока собирали, вышла ещё одна: собранная останется, если новую не успеем
+        if (this.closed) return
+      }
+      await this._trim(release)
     }
     this._set('ready', release)
   }
 
   // Пропустить версию (version) или передумать (null). Решение переживает перезапуск: оно в root/kot.skip
   skip(version) {
-    const file = path.join(this.root, 'kot.skip')
-    if (version === null) fs.rmSync(file, { force: true })
-    else {
-      fs.writeFileSync(file + '.tmp', String(version))
-      fs.renameSync(file + '.tmp', file)
-    }
+    if (version === null) fs.rmSync(path.join(this.root, 'kot.skip'), { force: true })
+    else writeText(this.root, 'kot.skip', String(version))
     this.skipped = version
-    return this.check()
+    return this.look()
   }
 
   // Какая версия уже собрана и ждёт запуска
@@ -161,28 +275,130 @@ class Updates {
     }
   }
 
-  async _stage(release) {
-    const part = path.join(this.root, 'kot.part')
-    const next = path.join(this.root, 'kot.next')
-    const remove = removeDir
+  // Пустая папка, в которой собираем. Нельзя писать — так и скажем: ошибка с blocked
+  _emptyDir(dir) {
     try {
-      remove(part)
+      removeDir(dir)
       // Без recursive: с ним Bare на запрет записи отвечает «нет такой папки», и причина теряется
-      fs.mkdirSync(part)
+      fs.mkdirSync(dir)
     } catch (err) {
       err.blocked = ['EACCES', 'EPERM', 'EROFS'].includes(err.code)
       throw err
     }
+  }
 
+  async _openFiles(release) {
     const key = b4a.from(release.store, 'hex')
     if (this.files !== null && !b4a.equals(this.files.key, key)) {
       await this.files.close()
       this.files = null
     }
     if (this.files === null) {
-      this.files = this.store.get({ key })
-      await this.files.ready()
+      const files = this.store.get({ key })
+      await files.ready()
+      this.files = files
     }
+    return this.files
+  }
+
+  // Блоки файла один за другим; недостающие приходят по сети
+  async *_blocks(files, file, count, limit) {
+    for (let i = 0; i < count; i++) {
+      if (limit && this.again) throw Object.assign(new Error('Вышла версия новее'), { stale: true })
+      const chunk = await files.get(file.at + i)
+      if (chunk === null || chunk.byteLength > FILE_BLOCK) throw new Error('Файл выпуска повреждён: ' + file.path)
+      yield chunk
+    }
+  }
+
+  // Собирает новый Electron целиком. Не заработал на этом компьютере — запоминаем и больше не берём
+  async _stageShell(release) {
+    const { shell } = release
+    const part = path.join(this.root, 'shell.part')
+    const next = path.join(this.root, 'shell.next')
+    this._emptyDir(part)
+    const files = await this._openFiles(release)
+
+    const total = shell.files.reduce((sum, file) => sum + file.bytes, 0)
+    const missing = new Map()
+    for (const file of shell.files) {
+      for (let i = 0; i < file.blocks; i++) if (!(await files.has(file.at + i))) missing.set(file.at + i, Math.min(FILE_BLOCK, file.bytes - i * FILE_BLOCK))
+    }
+    let left = 0
+    for (const bytes of missing.values()) left += bytes
+    let told = 0
+    const tell = () => this._set('loading', release, { done: total - left, total })
+    const onblock = (index) => {
+      if (!missing.has(index)) return
+      left -= missing.get(index)
+      missing.delete(index)
+      if (Date.now() - told < PROGRESS_STEP && left > 0) return
+      told = Date.now()
+      tell()
+    }
+    tell()
+    files.on('download', onblock)
+    try {
+      for (const file of shell.files) if (file.blocks > 0) this.ranges.add(files.download({ start: file.at, end: file.at + file.blocks }))
+      for (const file of shell.files) {
+        if (this.closed) return
+        const to = path.join(part, ...file.path.split('/'))
+        fs.mkdirSync(path.dirname(to), { recursive: true })
+        await this._write(to, file, async (onchunk) => {
+          for await (const chunk of this.unpack(this._blocks(files, file, file.blocks, true))) await onchunk(chunk)
+        })
+      }
+      if (this.closed) return
+      let works = false
+      for (let i = 0; i < PROBES && !works && !this.closed; i++) {
+        if (i > 0) await pause(this.probePause)
+        works = await this.probe(part)
+      }
+      if (this.closed) return
+      if (!works) {
+        writeText(this.root, 'shell.bad', shell.version)
+        throw Object.assign(new Error('Electron ' + shell.version + ' на этом компьютере не запустился'), { stale: true })
+      }
+      removeDir(next)
+      await this._rename(part, next)
+      // Пока собирали, версию пропустили: собранное не должно встать при запуске
+      if (this.skipped === release.version) removeDir(next)
+    } catch (err) {
+      // Распакованный Electron велик: недоделанный на диске не оставляем. Скачанное лежит в журнале
+      removeDir(part)
+      if (err.stale) this.again = true
+      throw err
+    } finally {
+      files.off('download', onblock)
+      this._stopRanges()
+    }
+  }
+
+  _stopRanges() {
+    for (const range of this.ranges) range.destroy()
+    this.ranges.clear()
+  }
+
+  // Выбрасывает из журнала файлов то, чего в этом выпуске уже нет: один Electron занимает 130 МБ, и копить
+  // прежние незачем. То, что в выпуске есть, остаётся: отсюда его возьмут собеседники
+  async _trim(release) {
+    const files = this.files
+    if (files === null) return
+    const used = [...release.files.map((file) => [file.at, file.at + blocksOf(file.size)]), ...(release.shell === null ? [] : release.shell.files.map((file) => [file.at, file.at + file.blocks]))]
+    used.sort((a, b) => a[0] - b[0])
+    let free = 0
+    for (const [start, end] of [...used, [files.length, files.length]]) {
+      if (start > free) await files.clear(free, start)
+      free = Math.max(free, end)
+    }
+  }
+
+  async _stage(release) {
+    const part = path.join(this.root, 'kot.part')
+    const next = path.join(this.root, 'kot.next')
+    const remove = removeDir
+    this._emptyDir(part)
+    await this._openFiles(release)
 
     // Сначала просим всё недостающее сразу, потом собираем по одному файлу
     const wanted = []
@@ -199,16 +415,11 @@ class Updates {
     }
     for (const { file, to } of wanted) {
       await this._write(to, file, async (onchunk) => {
-        for (let i = 0; i < blocksOf(file.size); i++) {
-          const chunk = await this.files.get(file.at + i)
-          if (chunk === null || chunk.byteLength > FILE_BLOCK) throw new Error('Файл выпуска повреждён: ' + file.path)
-          await onchunk(chunk)
-        }
+        for await (const chunk of this._blocks(this.files, file, blocksOf(file.size), false)) await onchunk(chunk)
       })
       if (this.closed) return
     }
-    for (const range of this.ranges) range.destroy()
-    this.ranges.clear()
+    this._stopRanges()
     // Папка появляется под этим именем, только когда в ней всё
     remove(next)
     await this._rename(part, next)
@@ -251,6 +462,7 @@ class Updates {
       await source(async (chunk) => {
         digest.update(chunk)
         size += chunk.byteLength
+        if (size > file.size) throw new Error('Файл выпуска больше обещанного: ' + file.path)
         for (let done = 0; done < chunk.byteLength; ) {
           const { bytesWritten } = await handle.write(chunk, done, chunk.byteLength - done)
           done += bytesWritten
@@ -265,10 +477,9 @@ class Updates {
   async close() {
     this.closed = true
     clearTimeout(this.timer)
-    for (const range of this.ranges) range.destroy()
+    this._stopRanges()
     // Закрытый журнал отпускает тех, кто ждёт его блоков
-    if (this.files !== null) await this.files.close().catch(() => {})
-    if (this.log !== null) await this.log.close().catch(() => {})
+    for (const core of [this.files, this.reserve, this.log]) if (core !== null) await core.close().catch(() => {})
     if (this.running !== null) await this.running.catch(() => {})
     await this.store.close().catch(() => {})
   }
@@ -278,14 +489,22 @@ function removeDir(dir) {
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
-// Какую версию человек решил пропустить: null, если никакую
-function readSkip(root) {
+// Версия, записанная в файле одной строкой: null, если файла нет или в нём не версия
+function readVersion(dir, name) {
   try {
-    const text = b4a.toString(fs.readFileSync(path.join(root, 'kot.skip'))).trim()
+    const text = b4a.toString(fs.readFileSync(path.join(dir, name))).trim()
     return /^\d+\.\d+\.\d+$/.test(text) ? text : null
   } catch {
     return null
   }
 }
+
+function writeText(dir, name, text) {
+  const file = path.join(dir, name)
+  fs.writeFileSync(file + '.tmp', text)
+  fs.renameSync(file + '.tmp', file)
+}
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 module.exports = { Updates }

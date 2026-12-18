@@ -8,7 +8,9 @@
 // Первая запись журнала — { kind: 'start' }, дальше по записи на выпуск:
 //   kind      'release'
 //   version   три числа через точку
-//   electron  версия Electron, под которую он собран
+//   electron  самая ранняя версия Electron, в которой этот код работает
+//   shell     сам Electron (с 0.23.0), если он новее названного выше: { version, files }. Сборки до 0.23.0
+//             этого поля не знают и берут один код: он работает и в их Electron
 //   notes     что нового, для человека; может быть пустой строкой
 //   date      когда выпущен, мс
 //   store     ключ журнала, в котором лежат файлы
@@ -16,6 +18,13 @@
 //
 // Файлы режутся на блоки так же, как картинки. Файл, не изменившийся с прошлого выпуска, второй раз
 // в журнал не кладётся: новая запись показывает на прежнее место.
+//
+// Файлы Electron лежат в том же журнале сжатыми (Brotli): так их около 130 МБ вместо 360. У них есть ещё два поля:
+// blocks — сколько блоков занимает сжатый файл, bytes — сколько в нём байтов. Размер и отпечаток — у несжатого.
+//
+// Запасной ключ (с 0.23.0). Его адрес тоже записан в package.json (reserveKey). Выпускать версии он не может:
+// в его журнале бывает одна запись — { kind: 'key', releaseKey, date }, «с этих пор верьте вот этому ключу
+// выпуска, а прежнему не верьте». Нужен он, если основной ключ потерян или украден.
 const Hypercore = require('hypercore')
 const sodium = require('sodium-universal')
 const b4a = require('b4a')
@@ -25,6 +34,7 @@ const FILE_BLOCK = 64 * 1024
 const MAX_FILES = 20000
 const MAX_FILE = 512 * 1024 * 1024
 const MAX_NOTES = 500
+const MAX_SHELL_FILES = 1000
 
 const HEX = /^[0-9a-f]{64}$/
 const VERSION = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})$/
@@ -44,6 +54,12 @@ function newer(a, b) {
     if (Number(left[i]) !== Number(right[i])) return Number(left[i]) > Number(right[i])
   }
   return false
+}
+
+// Работает ли код выпуска в этом Electron: в том, под который собран, в самом раннем и во всех между ними
+function fits(release, electron) {
+  if (electron === release.electron) return true
+  return release.shell !== null && newer(electron, release.electron) && !newer(electron, release.shell.version)
 }
 
 // Путь внутри папки кода: части через «/», без выхода наружу и без знаков, которых не бывает в именах Windows
@@ -71,7 +87,36 @@ function parseRelease(block) {
   }
   // По package.json запускатель узнаёт, что запускать: без него выпуск не запустится
   if (!seen.has('package.json')) return null
-  return { version, electron, notes, date, store, files }
+  return { version, electron, notes, date, store, files, shell: parseShell(data.shell) }
+}
+
+// Electron в записи о выпуске. null — его там нет или он записан неверно: такой не ставим, а код — как обычно
+function parseShell(shell) {
+  if (shell === null || typeof shell !== 'object' || !VERSION.test(shell.version)) return null
+  const { version, files } = shell
+  if (!Array.isArray(files) || files.length === 0 || files.length > MAX_SHELL_FILES) return null
+  const seen = new Set()
+  for (const file of files) {
+    if (file === null || typeof file !== 'object' || !isInnerPath(file.path) || seen.has(file.path.toLowerCase())) return null
+    // В resources лежит сам Kot: файлы Electron туда попасть не должны
+    if (file.path.toLowerCase().split('/')[0] === 'resources') return null
+    if (!isCount(file.size, MAX_FILE) || !HEX.test(file.hash) || !isCount(file.at, Number.MAX_SAFE_INTEGER)) return null
+    if (!isCount(file.blocks, blocksOf(MAX_FILE)) || !isCount(file.bytes, MAX_FILE)) return null
+    seen.add(file.path.toLowerCase())
+  }
+  // По файлу version видно, какой Electron лежит в папке
+  if (!seen.has('version')) return null
+  return { version, files }
+}
+
+// Запись запасного ключа: адрес журнала, которому верить вместо прежнего. null — это не она
+function parseSwitch(block) {
+  try {
+    const { kind, releaseKey } = JSON.parse(b4a.toString(block))
+    return kind === 'key' && HEX.test(releaseKey) ? releaseKey : null
+  } catch {
+    return null
+  }
 }
 
 // Отпечаток файла, который приходит кусками
@@ -118,4 +163,4 @@ async function hashFile(file) {
   return digest.final()
 }
 
-module.exports = { logManifest, logKey, newer, isInnerPath, parseRelease, Digest, eachChunk, hashFile, blocksOf, FILE_BLOCK, MAX_NOTES }
+module.exports = { logManifest, logKey, newer, fits, isInnerPath, parseRelease, parseSwitch, Digest, eachChunk, hashFile, blocksOf, FILE_BLOCK, MAX_NOTES }

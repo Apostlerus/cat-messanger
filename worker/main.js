@@ -18,6 +18,7 @@ const b4a = require('b4a')
 const Messenger = require('../core/messenger')
 const { createSecret, createPairing, pairingRequest, finishPairing } = require('../core/identity')
 const { sealSecret, unsealSecret } = require('../core/passcode')
+const { unpack, createProbe } = require('./shell')
 
 const storage = process.argv[2]
 const bootstrap = parseBootstrap(process.argv[3])
@@ -90,7 +91,7 @@ const api = {
       deviceName: deviceName || undefined,
       silentAfter: silentAfter || undefined,
       leadAfter: leadAfter || undefined,
-      update: update || null
+      update: update ? { ...update, unpack, probe: createProbe(update.root) } : null
     })
     messenger.on('chats', batched('chats'))
     messenger.on('devices', batched('devices'))

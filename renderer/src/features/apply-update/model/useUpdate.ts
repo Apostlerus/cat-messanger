@@ -3,7 +3,7 @@ import { onCoreEvent } from '@/shared/api'
 import { checkUpdate, fetchUpdate, restartToUpdate, skipUpdate, unskipUpdate } from '../api/updateApi'
 import { type UpdateInfo } from './types'
 
-const NOTHING: UpdateInfo = { state: 'none', version: null, notes: '' }
+const NOTHING: UpdateInfo = { state: 'none', version: null, notes: '', shell: false, done: 0, total: 0 }
 
 // «Позже»: о какой версии и до какого времени не напоминать. Хранится на этом устройстве и переживает перезапуск
 const LATER_KEY = 'kot.update.later'

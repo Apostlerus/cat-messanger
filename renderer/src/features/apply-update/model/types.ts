@@ -8,4 +8,9 @@ export interface UpdateInfo {
   version: string | null
   // Что нового, словами того, кто выпустил; может быть пустой строкой
   notes: string
+  // Версия уже работает, а ждёт только новый Electron — программа, в которой открыто окно Kot
+  shell: boolean
+  // Сколько байтов Electron скачано и сколько всего. total 0 — скачивается один код Kot, он маленький
+  done: number
+  total: number
 }

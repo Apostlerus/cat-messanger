@@ -53,8 +53,9 @@ const SUITES = {
   updates: ['Обновления по сети', () => require('./updates')]
 }
 
-// Набор, который завис, не должен держать проверку вечно
-const LIMIT = 15 * 60 * 1000
+// Набор, который завис, не должен держать проверку вечно. Время своё у каждого: на занятом компьютере
+// все вместе идут и дольше четверти часа
+const LIMIT = 10 * 60 * 1000
 
 async function main() {
   const argv = isBare ? Bare.argv.slice(2) : process.argv.slice(2)
@@ -63,17 +64,16 @@ async function main() {
 
   const where = isBare ? 'Bare ' + Bare.version : (process.versions.electron ? 'Electron ' + process.versions.electron + ', ' : '') + 'Node ' + process.version
   const report = createReport('Проверки ядра, ' + where)
-  let current = ''
-  setTimeout(() => {
-    console.error('\nПроверки не уложились в ' + LIMIT / 60000 + ' минут. Остановились на наборе «' + current + '»')
-    exit(3)
-  }, LIMIT)
 
   for (const name of names) {
     const [title, load] = SUITES[name]
-    current = title
     report.step('--- ' + title + ' ---')
+    const timer = setTimeout(() => {
+      console.error('\nНабор «' + title + '» не уложился в ' + LIMIT / 60000 + ' минут')
+      exit(3)
+    }, LIMIT)
     await load()(report)
+    clearTimeout(timer)
   }
   exit(report.finish() === 0 ? 0 : 1)
 }

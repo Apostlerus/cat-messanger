@@ -1,4 +1,5 @@
-import { Button, Code, Disclosure, ErrorText, Row, SectionHeading, Text } from '@/shared/ui'
+import { formatSize } from '@/shared/lib'
+import { Button, Code, Disclosure, ErrorText, Meter, Row, SectionHeading, Text } from '@/shared/ui'
 import { RELEASE_NOTES } from '../config/releaseNotes'
 import { pieces, type ReleaseNote } from '../lib/notes'
 import { type Update } from '../model/useUpdate'
@@ -38,21 +39,34 @@ export function UpdateSettings({ update, version }: Props) {
           </>
         )}
         {info.state === 'loading' && (
-          <Text size="s">
-            Скачивается версия {info.version}. Когда она будет готова, Kot предложит перезапуститься.
-          </Text>
+          <>
+            <Text size="s">
+              {info.shell ? 'Скачивается новый Electron — программа, в которой работает Kot.' : 'Скачивается версия ' + info.version + '.'} Когда всё будет готово, Kot
+              предложит перезапуститься.
+            </Text>
+            {info.total > 0 && (
+              <>
+                <Text tone="muted" size="s" data-testid="update-progress">
+                  {info.shell ? '' : 'С ней приходит новый Electron — программа, в которой работает Kot. '}
+                  Скачано {formatSize(info.done)} из {formatSize(info.total)}.
+                </Text>
+                <Meter label="Сколько скачано" value={info.done / info.total} />
+              </>
+            )}
+          </>
         )}
         {info.state === 'ready' && (
           <>
             <Text size="s">
-              <b>Готова версия {info.version}.</b> {info.notes} Она встанет при следующем запуске Kot или сейчас, по «Перезапустить».
+              {info.shell ? <b>Готов новый Electron.</b> : <b>Готова версия {info.version}.</b>} {info.shell ? '' : info.notes + ' '}Обновление встанет при следующем запуске
+              Kot или сейчас, по «Перезапустить».
             </Text>
             <Row className={s.actions}>
               <Button size="s" data-testid="update-restart" disabled={busy} onClick={restart}>
                 Перезапустить
               </Button>
               <Button size="s" variant="soft" data-testid="update-skip" disabled={busy} onClick={skip}>
-                Пропустить эту версию
+                {info.shell ? 'Пропустить' : 'Пропустить эту версию'}
               </Button>
             </Row>
           </>
@@ -72,7 +86,15 @@ export function UpdateSettings({ update, version }: Props) {
         {info.state === 'skipped' && (
           <>
             <Text size="s">
-              <b>Версия {info.version} пропущена.</b> Она не встанет, и Kot о ней не напоминает. Следующая версия придёт как обычно.
+              {info.shell ? (
+                <>
+                  <b>Новый Electron пропущен.</b> Он не встанет, и Kot о нём не напоминает. Следующая версия придёт как обычно.
+                </>
+              ) : (
+                <>
+                  <b>Версия {info.version} пропущена.</b> Она не встанет, и Kot о ней не напоминает. Следующая версия придёт как обычно.
+                </>
+              )}
             </Text>
             <Row className={s.actions}>
               <Button size="s" variant="soft" data-testid="update-unskip" disabled={busy} onClick={unskip}>

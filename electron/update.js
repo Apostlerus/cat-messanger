@@ -47,7 +47,7 @@ function claim() {
 // собрано без запускателя, ключ выпуска ещё не создан или обновлением занят другой экземпляр
 function options() {
   if (!installed || !pkg.releaseKey || !claim()) return null
-  return { key: pkg.releaseKey, root: ROOT, version: pkg.version, electron: process.versions.electron, bad: read().bad || null }
+  return { key: pkg.releaseKey, reserve: pkg.reserveKey || null, root: ROOT, version: pkg.version, electron: process.versions.electron, bad: read().bad || null }
 }
 
 // Новая версия дошла до рабочего окна с работающим ядром: возвращать прежнюю не понадобится
@@ -74,4 +74,4 @@ function fail() {
   return true
 }
 
-module.exports = { options, confirm, pause, fail }
+module.exports = { ROOT, installed, options, confirm, pause, fail }

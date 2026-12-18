@@ -11,11 +11,33 @@ const fs = require('fs')
 const b4a = require('b4a')
 const Messenger = require('../core/messenger')
 const { createSecret } = require('../core/identity')
-const { newer, isInnerPath, parseRelease } = require('../core/releases')
+const { newer, fits, isInnerPath, parseRelease, parseSwitch, logKey, FILE_BLOCK } = require('../core/releases')
 const { Publisher } = require('../scripts/release/publisher')
 const h = require('./helpers')
 
 const ELECTRON = '45.0.0'
+
+// Сжатие файлов Electron есть только в Node: в Bare те же проверки идут с несжатыми
+const packing = h.isBare
+  ? { pack: (file) => [fs.readFileSync(file)], unpack: (blocks) => blocks }
+  : { pack: undefined, unpack: require('../worker/shell').unpack }
+
+// Папка собранного приложения: Electron рядом с resources
+function writeShell(dir, version, files) {
+  fs.rmSync(dir, { recursive: true, force: true })
+  for (const [file, data] of Object.entries({ version, 'resources/kot/package.json': '{}', ...files })) {
+    const full = path.join(dir, ...file.split('/'))
+    fs.mkdirSync(path.dirname(full), { recursive: true })
+    fs.writeFileSync(full, data)
+  }
+}
+const textOf = (file) => {
+  try {
+    return b4a.toString(fs.readFileSync(file))
+  } catch {
+    return null
+  }
+}
 
 // Папка кода: { путь: содержимое }
 function writeCode(dir, version, files) {
@@ -68,7 +90,11 @@ module.exports = async function updatesCheck(report) {
       update: { key: publisher.key, root: path.join(root, 'app-' + name), version: versionIn(codeOf(name)), electron: ELECTRON, ...update }
     })
     app.seen = []
-    app.on('update', (state) => app.seen.push(state.state))
+    app.progress = []
+    app.on('update', (state) => {
+      app.seen.push(state.state)
+      app.progress.push(state)
+    })
     await app.ready()
     return app
   }
@@ -88,6 +114,25 @@ module.exports = async function updatesCheck(report) {
     'запись с неверным полем, путём, двойным именем или без package.json — не выпуск',
     parses({}) && !parses({ version: '1' }) && !parses({ files: [] }) && !parses({ files: [file, { ...file, path: '../x' }] }) &&
       !parses({ files: [file, { ...file, path: 'Package.json' }] }) && !parses({ files: [{ ...file, path: 'a.js' }] }) && !parses({ kind: 'start' })
+  )
+  const part = { path: 'version', size: 6, hash: 'b'.repeat(64), at: 1, blocks: 1, bytes: 9 }
+  const shellOf = (shell) => (parseRelease(b4a.from(JSON.stringify({ ...entry, shell }))) || {}).shell
+  report.check(
+    'Electron в записи: лишние поля, путь в resources, без файла version — не берётся, а код выпуска остаётся',
+    shellOf({ version: '46.0.0', files: [part] }).version === '46.0.0' && shellOf(undefined) === null && shellOf({ version: '46', files: [part] }) === null && shellOf({ version: '46.0.0', files: [] }) === null &&
+      shellOf({ version: '46.0.0', files: [part, { ...part, path: 'resources/kot/package.json' }] }) === null && shellOf({ version: '46.0.0', files: [part, { ...part, path: '../x' }] }) === null &&
+      shellOf({ version: '46.0.0', files: [{ ...part, path: 'Kot.exe' }] }) === null && shellOf({ version: '46.0.0', files: [{ ...part, blocks: -1 }] }) === null
+  )
+  const plain = { electron: '45.0.0', shell: null }
+  const both = { electron: '45.0.0', shell: { version: '46.1.0' } }
+  report.check(
+    'код работает в своём Electron, в самом раннем и между ними, а в более старом и более новом — нет',
+    fits(plain, '45.0.0') && !fits(plain, '45.0.1') && fits(both, '45.0.0') && fits(both, '45.9.9') && fits(both, '46.1.0') && !fits(both, '44.9.9') && !fits(both, '46.1.1')
+  )
+  report.check(
+    'запись запасного ключа читается, чужая и испорченная — нет',
+    parseSwitch(b4a.from(JSON.stringify({ kind: 'key', releaseKey: 'a'.repeat(64) }))) === 'a'.repeat(64) && parseSwitch(b4a.from(JSON.stringify({ kind: 'key', releaseKey: 'a' }))) === null &&
+      parseSwitch(b4a.from(JSON.stringify(entry))) === null && parseSwitch(b4a.from('{')) === null
   )
 
   // ---------------------------------------------------------------
@@ -245,5 +290,170 @@ module.exports = async function updatesCheck(report) {
   await a.close()
   await e.close()
   await publisher.close()
+
+  // ---------------------------------------------------------------
+  report.step('8. Вместе с версией приходит новый Electron')
+  const releaseOf = (options) => new Publisher({ publicKey: pair.publicKey, bootstrap: testnet.bootstrap, pack: packing.pack, ...options })
+  publisher = releaseOf({ dir: release })
+  await publisher.open()
+  await publisher.serve()
+  const built = path.join(root, 'built')
+  // Часть файла сжимается, часть нет: и то и другое должно дойти байт в байт
+  const engine = { 'Kot.exe': b4a.concat([crypto.randomBytes(400000), b4a.alloc(3000000, 'кот')]), 'locales/ru.pak': 'слова', 'пусто.bin': '' }
+  writeShell(built, '46.0.0', engine)
+  const shellNext = (name) => path.join(root, 'app-' + name, 'shell.next')
+  const dirs = (name) => fs.readdirSync(path.join(root, 'app-' + name)).sort().join()
+  const probes = []
+  const probing = (answer) => ({ unpack: packing.unpack, probePause: 50, probe: async (dir) => (probes.push(names(dir)), answer) })
+  const startNew = (name, options) => start(name, { ...probing(true), ...options })
+
+  writeCode(codeOf('f'), '0.9.0', v2)
+  let f = await startNew('f')
+  writeCode(source, '1.0.0', { ...v2, 'electron/main.js': 'main 10' })
+  const noDir = await refusal(() => publisher.publish({ code: source, electron: '46.0.0', base: ELECTRON, keyPair: pair }))
+  report.check('Electron сменился, а папки сборки нет: издатель отказывается', /Electron сменился/.test(noDir), noDir)
+  const tenth = await publisher.publish({ code: source, electron: '46.0.0', base: ELECTRON, shell: built, keyPair: pair })
+  report.check('издатель положил Electron в журнал, папку resources не взял', tenth.shell.version === '46.0.0' && tenth.shell.bytes > 0 && (h.isBare || tenth.shell.bytes < 500000), JSON.stringify(tenth.shell))
+  const readyF = await reached(f, 'ready', '1.0.0')
+  const inNext = filesIn(shellNext('f')).map((one) => path.relative(shellNext('f'), one).split(path.sep).join('/'))
+  report.check(
+    'собраны и код, и Electron: файлы те же, чужого нет, проба была до того, как он объявлен готовым',
+    readyF && versionIn(path.join(root, 'app-f', 'kot.next')) === '1.0.0' && inNext.sort().join() === ['Kot.exe', 'locales/ru.pak', 'version', 'пусто.bin'].sort().join() &&
+      inNext.every((one) => sameFile(path.join(built, ...one.split('/')), path.join(shellNext('f'), ...one.split('/')))) && probes.length === 1,
+    inNext.join() + ', проб ' + probes.length
+  )
+  const loads = f.progress.filter((one) => one.state === 'loading' && one.total > 0)
+  report.check(
+    'окну говорят, сколько скачано из скольких',
+    loads.length > 0 && loads.every((one, i) => one.total === tenth.shell.bytes && one.done <= one.total && (i === 0 || one.done >= loads[i - 1].done)) && loads[loads.length - 1].done === tenth.shell.bytes,
+    loads.map((one) => one.done).join(' → ') + ' из ' + tenth.shell.bytes
+  )
+  await f.close()
+  f = await startNew('f')
+  report.check('после перезапуска готовое не собирается заново', (await reached(f, 'ready', '1.0.0')) && !f.seen.includes('loading') && probes.length === 1, f.seen.join(' → '))
+  await f.close()
+
+  // Сборка до 0.23.0 про Electron в выпуске не знает: для неё это обычная версия под её Electron
+  const asOld = JSON.parse(b4a.toString(await publisher.log.get(publisher.log.length - 1)))
+  report.check('прежняя сборка видит версию под свой Electron и берёт один код', asOld.electron === ELECTRON && asOld.files.length === tenth.total)
+
+  // Код встал, а Electron остался прежним: так будет у пришедших со старых сборок
+  writeCode(codeOf('g'), '1.0.0', { ...v2, 'electron/main.js': 'main 10' })
+  let g = await startNew('g')
+  report.check(
+    'код этой версии уже работает: приходит только Electron',
+    (await reached(g, 'ready', '1.0.0')) && stateOf(g).shell === true && versionIn(path.join(root, 'app-g', 'kot.next')) === null && textOf(path.join(shellNext('g'), 'version')) === '46.0.0',
+    JSON.stringify(stateOf(g)) + ' ' + dirs('g')
+  )
+  await g.skipUpdate('1.0.0')
+  report.check('пропустить можно и его: готовый убран', (await reached(g, 'skipped', '1.0.0')) && !fs.existsSync(shellNext('g')), dirs('g'))
+  // Проба нарочно не кончается: ответ человеку её ждать не должен
+  let finishProbe = null
+  g.updates.probe = () => new Promise((resolve) => (finishProbe = resolve))
+  const asked = Date.now()
+  await g.skipUpdate(null)
+  await g.checkUpdate()
+  report.check('ответ на нажатие не ждёт, пока Electron соберётся', stateOf(g).state === 'loading' && Date.now() - asked < 9000, stateOf(g).state + ', ' + (Date.now() - asked) + ' мс')
+  await until(() => finishProbe !== null)
+  g.updates.probe = async () => true
+  finishProbe(true)
+  report.check('передумали: собирается снова, из скачанного', await reached(g, 'ready', '1.0.0'), g.seen.join(' → '))
+  await g.close()
+  g = await startNew('g', { electron: '46.0.0' })
+  await until(() => g.updates.log.length === publisher.log.length)
+  await h.sleep(500)
+  report.check('Electron встал: новее ничего нет, готовой папки не осталось', stateOf(g).state === 'none' && !fs.existsSync(shellNext('g')), dirs('g'))
+
+  // Следующая версия с тем же Electron заново его в журнал не кладёт
+  writeCode(source, '1.1.0', { ...v2, 'electron/main.js': 'main 11' })
+  const eleventh = await publisher.publish({ code: source, electron: '46.0.0', base: ELECTRON, shell: built, keyPair: pair })
+  report.check('следующий выпуск Electron заново не кладёт', eleventh.shell.version === '46.0.0' && eleventh.shell.bytes === 0, JSON.stringify(eleventh))
+  report.check('у кого этот Electron уже стоит, тот берёт один код', (await reached(g, 'ready', '1.1.0')) && !stateOf(g).shell && !fs.existsSync(shellNext('g')), g.seen.join(' → '))
+  await g.close()
+
+  // ---------------------------------------------------------------
+  report.step('9. Electron, который на этом компьютере не работает')
+  writeCode(codeOf('i'), '1.0.0', v2)
+  probes.length = 0
+  const i = await start('i', probing(false))
+  report.check('три пробы не удались: код ставится без него', (await reached(i, 'ready', '1.1.0')) && probes.length === 3 && !fs.existsSync(shellNext('i')) && textOf(path.join(root, 'app-i', 'shell.bad')) === '46.0.0', 'проб ' + probes.length + ', ' + dirs('i'))
+  report.check('недоделанной папки на диске нет', !fs.existsSync(path.join(root, 'app-i', 'shell.part')), dirs('i'))
+  writeShell(built, '47.0.0', { ...engine, 'locales/ru.pak': 'новые слова' })
+  writeCode(source, '1.2.0', { ...v2, 'electron/main.js': 'main 12' })
+  await publisher.publish({ code: source, electron: '47.0.0', base: '46.0.0', shell: built, keyPair: pair })
+  report.check('коду нужен Electron новее, чем есть: негодный не мешает взять следующий, но он и здесь не пошёл — нужна полная сборка', await reached(i, 'manual', '1.2.0'), i.seen.join(' → '))
+  await i.close()
+  writeCode(codeOf('j'), '1.0.0', v2)
+  const order = []
+  const j = await start('j', { ...probing(true), probe: async () => (order.push(versionIn(path.join(root, 'app-j', 'kot.next'))), true) })
+  report.check('у кого пошёл, тот получает оба, и Electron — первым', (await reached(j, 'ready', '1.2.0')) && order.join() === '' && order.length === 1 && textOf(path.join(shellNext('j'), 'version')) === '47.0.0', JSON.stringify(order))
+  // В журнале у приложения остаётся только то, что есть в последнем выпуске
+  writeShell(built, '48.0.0', { 'Kot.exe': crypto.randomBytes(FILE_BLOCK * 3) })
+  writeCode(source, '1.3.0', { ...v2, 'electron/main.js': 'main 13' })
+  await publisher.publish({ code: source, electron: '48.0.0', base: ELECTRON, shell: built, keyPair: pair })
+  await reached(j, 'ready', '1.3.0')
+  const last = await publisher.last()
+  const held = new Set()
+  for (const one of last.shell.files) for (let n = 0; n < one.blocks; n++) held.add(one.at + n)
+  for (const one of last.files) for (let n = 0; n < Math.ceil(one.size / FILE_BLOCK); n++) held.add(one.at + n)
+  let extra = 0
+  for (let n = 0; n < j.updates.files.length; n++) if (!held.has(n) && (await j.updates.files.has(n))) extra++
+  let kept = 0
+  for (const one of last.shell.files) for (let n = 0; n < one.blocks; n++) if (await j.updates.files.has(one.at + n)) kept++
+  report.check('прежний Electron из хранилища выброшен, нынешний остался: его возьмут собеседники', extra === 0 && kept >= 4, 'лишних блоков ' + extra + ', нужных ' + kept)
+
+  // ---------------------------------------------------------------
+  report.step('10. Запасной ключ')
+  const reserve = crypto.keyPair()
+  const reserveKey = b4a.toString(logKey(reserve.publicKey), 'hex')
+  const heir = crypto.keyPair()
+  const heirKey = b4a.toString(logKey(heir.publicKey), 'hex')
+  writeCode(codeOf('k'), '1.2.0', v2)
+  let k = await startNew('k', { reserve: reserveKey, electron: '48.0.0' })
+  report.check('запасной ключ молчит: версии приходят от основного', await reached(k, 'ready', '1.3.0'), k.seen.join(' → '))
+
+  // Основной ключ украден: вор выпускает свою версию, а Владимир запасным ключом назначает новый
+  const oldKey = publisher.key
+  await publisher.close()
+  const dir2 = path.join(root, 'release-2')
+  const publisher2 = new Publisher({ dir: dir2, publicKey: heir.publicKey, bootstrap: testnet.bootstrap, pack: packing.pack, old: [{ log: oldKey, reserve: b4a.toString(reserve.publicKey, 'hex') }] })
+  await publisher2.open()
+  await publisher2.start(heir)
+  await publisher2.appoint(reserve, heirKey)
+  report.check('второй раз тем же запасным ключом замену не назначить', /уже назначали/.test(await refusal(() => publisher2.appoint(reserve, oldKey))))
+  report.check('чужим ключом — тоже: адрес журнала выведен из ключа', b4a.toString(logKey(crypto.keyPair().publicKey), 'hex') !== reserveKey)
+  await publisher2.serve()
+  await k.updates.discovery.refresh()
+  report.check('Kot узнал о замене и выбросил собранное из прежнего журнала', await until(() => k.updates.log.discoveryKey !== null && b4a.toString(k.updates.log.key, 'hex') === heirKey && !fs.existsSync(path.join(root, 'app-k', 'kot.next'))), dirs('k'))
+  writeCode(source, '1.4.0', { ...v2, 'electron/main.js': 'main 14' })
+  await publisher2.publish({ code: source, electron: '48.0.0', keyPair: heir })
+  report.check('версия, подписанная новым ключом, приходит', await reached(k, 'ready', '1.4.0'), k.seen.join(' → '))
+  report.check('раздающий и после замены не считается собеседником', k.peers().count === 0)
+  await k.close()
+
+  const thief = releaseOf({ dir: release })
+  await thief.open()
+  writeCode(source, '6.6.6', { ...v2, 'electron/main.js': 'зло' })
+  await thief.publish({ code: source, electron: '48.0.0', keyPair: pair })
+  await thief.serve()
+  k = await startNew('k', { reserve: reserveKey, electron: '48.0.0' })
+  await until(() => k.links.size === 2)
+  await h.sleep(1500)
+  report.check('версию, подписанную прежним ключом, Kot больше не берёт, и после перезапуска тоже', stateOf(k).state === 'ready' && stateOf(k).version === '1.4.0' && versionIn(path.join(root, 'app-k', 'kot.next')) === '1.4.0', JSON.stringify(stateOf(k)))
+  await k.close()
+
+  // Только что включённый Kot встречает и вора, и Владимира сразу
+  writeCode(codeOf('l'), '1.2.0', v2)
+  const l = await startNew('l', { reserve: reserveKey, electron: '48.0.0' })
+  report.check('кто был не в сети и встретил обоих, получает версию от нового ключа', await reached(l, 'ready', '1.4.0'), l.seen.join(' → '))
+  await l.close()
+  writeCode(codeOf('m'), '1.2.0', v2)
+  const m = await startNew('m', { electron: '48.0.0' })
+  report.check('сборка без запасного ключа замены не видит: она верит прежнему', await reached(m, 'ready', '6.6.6'), m.seen.join(' → '))
+  await m.close()
+
+  await j.close()
+  await thief.close()
+  await publisher2.close()
   await testnet.destroy()
 }

@@ -24,6 +24,7 @@ const { Files } = require('./files')
 const { Secrets, privateClipboard } = require('./secrets')
 const { Toasts } = require('./toasts')
 const update = require('./update')
+const engine = require('./shell')
 const shortcuts = require('./shortcuts')
 
 // Установщик Windows (Squirrel) при установке, обновлении и удалении запускает приложение с особым
@@ -304,7 +305,7 @@ let stopping = false // фоновый процесс останавливаем
 let stage = 'starting'
 let profile = null
 // Что ядро знает о новой версии приложения (core/updates.js, state)
-const NO_NEWS = { state: 'none', version: null, notes: '' }
+const NO_NEWS = { state: 'none', version: null, notes: '', shell: false, done: 0, total: 0 }
 let news = NO_NEWS
 
 const lock = new Lock({
@@ -375,8 +376,10 @@ function startWorker() {
       if (message.event === 'call') onCall(message.data)
       if (message.event === 'reminders') toasts.update(message.data.due)
       if (message.event === 'update') {
+        // Пока качается Electron, событий много: в журнал идёт только смена состояния
+        const same = news.state === message.data.state && news.version === message.data.version
         news = message.data
-        if (news.version !== null) log('обновление ' + news.version + ': ' + news.state)
+        if (news.version !== null && !same) log('обновление ' + news.version + ': ' + news.state)
       }
       toWindow(message)
       return
@@ -528,6 +531,8 @@ async function start() {
 let pageAlive = false
 function judgeUpdate() {
   if (!pageAlive) return
+  // Новому Electron код-пароль не помеха: окно есть, а ядро в нём уже запускали (worker/shell.js)
+  if (stage !== 'starting') engine.confirm()
   if (stage === 'locked') update.pause()
   else if (stage !== 'starting') update.confirm()
 }
@@ -536,6 +541,13 @@ function judgeUpdate() {
 let leaving = false
 function giveUp() {
   if (leaving) return true
+  // Сначала под подозрением новый Electron: прежний вернёт страж (electron/guard.js), и с ним код попробует ещё раз
+  if (engine.fail()) {
+    leaving = true
+    log('в новом Electron Kot не запустился, возвращаю прежний')
+    app.exit(1)
+    return true
+  }
   if (!update.fail()) return false
   leaving = true
   log('новая версия не запустилась, возвращаю прежнюю')
@@ -544,10 +556,8 @@ function giveUp() {
   return true
 }
 
-//   state     что известно о новой версии
-//   restart   перезапустить приложение: скачанную версию поставит запускатель
 //   state    что известно о новой версии
-//   restart  перезапуститься новой версией
+//   restart  перезапуститься: скачанную версию поставит запускатель, новый Electron — electron/shell.js
 //   skip     пропустить готовую версию: она не встанет при запуске, и о ней не напоминают
 //   unskip   всё-таки поставить пропущенную
 //   check    посмотреть, нет ли новой, прямо сейчас

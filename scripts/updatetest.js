@@ -5,6 +5,9 @@
 // для неё версии одну за другой. Сеть — местные узлы DHT. Всё лежит в .data/updatetest, данные приложения
 // тоже: настоящих данных и настоящего ключа проверка не видит.
 //
+// Отдельно — обновление Electron: вторая копия собрана с прежним, а по сети ей приходит нынешний. Прежний берётся
+// из того, что npm уже скачивал на этот компьютер (%LOCALAPPDATA%\electron\Cache); сама проверка ничего не качает.
+//
 // Запуск: npm run updatetest                после npm run package; около двух минут
 //   npm run updatetest -- --show            показать окна и снять плашку о новой версии
 require('../core/guard')
@@ -16,6 +19,7 @@ const fs = require('fs')
 const { createReport, sleep } = require('../test/helpers')
 const { Packed, processesIn, freePort, q } = require('./packed')
 const { Publisher, listFiles } = require('./release/publisher')
+const { newer } = require('../core/releases')
 const pkg = require('../package.json')
 
 const ROOT = path.join(__dirname, '..')
@@ -26,7 +30,10 @@ const RES = path.join(APP, 'resources')
 const SOURCE = path.join(DIR, 'source')
 const EXE = path.join(APP, pkg.productName + '.exe')
 const DATA = path.join(DIR, 'data')
-const TIMEOUT = 8 * 60 * 1000
+// Копия на прежнем Electron
+const OLD_APP = path.join(DIR, 'app-old')
+const OLD_RES = path.join(OLD_APP, 'resources')
+const TIMEOUT = 12 * 60 * 1000
 const show = process.argv.includes('--show')
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -55,11 +62,26 @@ async function until(test, timeout = 60000) {
 }
 // Остановить можно только то, что запущено из папки проверки: другого Kot это не касается
 function killAll() {
-  for (const { pid } of processesIn(APP)) {
+  for (const { pid } of [...processesIn(APP), ...processesIn(OLD_APP)]) {
     try {
       process.kill(pid)
     } catch {}
   }
+}
+
+// Самый новый Electron старше нынешнего из скачанных раньше: { version, zip }. null — такого нет
+function olderElectron(than) {
+  const cache = path.join(process.env.LOCALAPPDATA || '', 'electron', 'Cache')
+  const found = []
+  for (const dir of fs.existsSync(cache) ? fs.readdirSync(cache) : []) {
+    const inner = path.join(cache, dir)
+    if (!fs.statSync(inner).isDirectory()) continue
+    for (const name of fs.readdirSync(inner)) {
+      const match = /^electron-v(\d+\.\d+\.\d+)-win32-x64\.zip$/.exec(name)
+      if (match !== null && newer(than, match[1])) found.push({ version: match[1], zip: path.join(inner, name) })
+    }
+  }
+  return found.sort((a, b) => (newer(a.version, b.version) ? -1 : 1))[0] || null
 }
 
 async function main() {
@@ -316,6 +338,126 @@ async function main() {
     const errors = app.errors
     report.check('приложение закрылось само, процессов не осталось', await quit())
     report.check('ошибок в окне не было', errors.length === 0, errors.join(' | '))
+
+    // ---------------------------------------------------------------
+    const older = olderElectron(electron)
+    report.step('7. Вместе с версией приходит новый Electron' + (older === null ? '' : ': ' + older.version + ' → ' + electron))
+    if (older === null) report.note('ПРОПУЩЕНО: на этом компьютере нет скачанного Electron старше ' + electron)
+    else {
+      const exe = path.basename(EXE)
+      const inOld = (name) => path.join(OLD_RES, name)
+      const oldVersion = (name) => {
+        try {
+          return readJson(path.join(inOld(name), 'package.json')).version
+        } catch {
+          return null
+        }
+      }
+      const shellState = () => {
+        try {
+          return readJson(inOld('shell.json'))
+        } catch {
+          return {}
+        }
+      }
+      const electronIn = (dir) => {
+        try {
+          return fs.readFileSync(path.join(dir, 'version'), 'utf8').trim()
+        } catch {
+          return null
+        }
+      }
+      // Копия того же Kot на прежнем Electron. Рядом — чужой файл: обновление не должно его тронуть
+      fs.mkdirSync(OLD_APP)
+      const unzip = spawnSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', older.zip, '-C', OLD_APP], { windowsHide: true })
+      if (unzip.status !== 0) throw new Error('не распаковался ' + older.zip)
+      fs.renameSync(path.join(OLD_APP, 'electron.exe'), path.join(OLD_APP, exe))
+      fs.rmSync(OLD_RES, { recursive: true })
+      fs.cpSync(path.join(BUILT, 'resources'), OLD_RES, { recursive: true })
+      fs.writeFileSync(path.join(OLD_APP, 'моё.txt'), 'чужой файл')
+      makeSource('1.1.0')
+      fs.copyFileSync(path.join(SOURCE, 'package.json'), path.join(OLD_RES, 'kot', 'package.json'))
+
+      const oldOptions = { ...options, exe: path.join(OLD_APP, exe) }
+      const open = async () => {
+        app = new Packed('w', await freePort(), oldOptions)
+        await app.connect()
+      }
+      const engine = () => app.eval(`(navigator.userAgent.match(/Electron\\/([\\d.]+)/) || [])[1]`)
+      const closed = () => until(() => processesIn(OLD_APP).length === 0, 30000)
+      const close = () => {
+        app.command('Runtime.evaluate', { expression: 'window.close()' }).catch(() => {})
+        return closed()
+      }
+      await open()
+      await app.click('setup-create')
+      const owner = await app.address()
+      report.check('Kot работает на прежнем Electron', (await engine()) === older.version && electronIn(OLD_APP) === older.version, await engine())
+
+      const started = Date.now()
+      const sent = await publish('1.1.1', undefined, { base: older.version, shell: BUILT, notes: 'Новый Electron' })
+      report.check('выпущена версия с Electron ' + electron, sent.shell.version === electron && sent.shell.bytes > 50e6, Math.round(sent.shell.bytes / 1e6) + ' МБ, выпуск занял ' + Math.round((Date.now() - started) / 1000) + ' с')
+      await app.menu('update-section')
+      const progress = await app.waitFor(`(() => { const el = ${q('update-progress')}; return el && el.textContent })()`, 'сколько скачано', 120000).catch(() => null)
+      report.check('в настройках видно, сколько уже скачано', /\d+.* из \d+.*МБ/.test(progress || ''), progress)
+      await app.click('dialog-close')
+      await notice('ready', '1.1.1', 180000)
+      report.check('готовы и код, и Electron, а работает ещё прежнее', oldVersion('kot.next') === '1.1.1' && electronIn(inOld('shell.next')) === electron && electronIn(OLD_APP) === older.version && !fs.existsSync(inOld('shell.part')))
+
+      // Файл в папке языков держит другая программа: часть файлов уже переехала, и всё должно вернуться
+      const held = fs.openSync(path.join(OLD_APP, 'locales', 'ru.pak'), 'r')
+      const filesBefore = listFiles(OLD_APP).filter((file) => !file.startsWith('resources/')).join()
+      await app.click('update-restart')
+      await reconnect()
+      report.check(
+        'один файл занят: замена отменена целиком, Kot открылся на прежнем Electron и предложит ещё раз',
+        (await engine()) === older.version && listFiles(OLD_APP).filter((file) => !file.startsWith('resources/')).join() === filesBefore && shellState().tries === 1 && electronIn(inOld('shell.next')) === electron,
+        JSON.stringify({ ...shellState(), names: undefined, fresh: undefined })
+      )
+      fs.closeSync(held)
+      await app.waitFor(`!!${q('update-restart')}`, 'плашка снова на месте', 60000)
+
+      const pressed = Date.now()
+      await app.click('update-restart')
+      await reconnect()
+      report.check('«Перезапустить»: открылся тот же Kot уже на новом Electron', (await engine()) === electron && oldVersion('kot') === '1.1.1' && electronIn(OLD_APP) === electron, (await engine()) + ', за ' + ((Date.now() - pressed) / 1000).toFixed(1) + ' с')
+      report.check('личность та же, путь к Kot.exe тот же, чужой файл на месте', (await app.address()) === owner && processesIn(OLD_APP).some((p) => p.file.toLowerCase() === oldOptions.exe.toLowerCase()) && fs.readFileSync(path.join(OLD_APP, 'моё.txt'), 'utf8') === 'чужой файл')
+      const wanted = listFiles(BUILT).filter((file) => !file.startsWith('resources/')).join()
+      const present = listFiles(OLD_APP).filter((file) => !file.startsWith('resources/') && file !== 'моё.txt').join()
+      report.check('рядом с Kot.exe ровно файлы нового Electron, от прежнего ничего не осталось', wanted === present)
+      report.check('страж ушёл, прежний Electron убран с диска', await until(() => !fs.existsSync(inOld('shell.prev')) && !fs.existsSync(inOld('shell.next')), 60000), fs.readdirSync(OLD_RES).join(', '))
+      report.check('новый признан рабочим', shellState().confirmed === electron && !(await app.has('update-notice')), JSON.stringify({ ...shellState(), names: undefined }))
+      report.check('закрылся и открылся снова', (await close()) && (await open().then(() => true)) && (await engine()) === electron && (await app.address()) === owner)
+      const oldErrors = app.errors
+      report.check('ошибок в окне не было', (await close()) && oldErrors.length === 0, oldErrors.join(' | '))
+
+      // Новый Electron прошёл пробу, но сам Kot в нём не открывается: страж должен вернуть прежний
+      const back = async () => {
+        fs.rmSync(path.join(OLD_APP), { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
+        fs.mkdirSync(OLD_APP)
+        spawnSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', older.zip, '-C', OLD_APP], { windowsHide: true })
+        fs.renameSync(path.join(OLD_APP, 'electron.exe'), path.join(OLD_APP, exe))
+        fs.rmSync(OLD_RES, { recursive: true })
+        fs.cpSync(path.join(BUILT, 'resources'), OLD_RES, { recursive: true })
+        makeSource('1.1.1')
+        fs.copyFileSync(path.join(SOURCE, 'package.json'), path.join(OLD_RES, 'kot', 'package.json'))
+      }
+      await back()
+      await open()
+      await publish('1.1.2', () => prepend('electron/main.js', `if (process.versions.electron === '${electron}') process.exit(7)`), { base: older.version, shell: BUILT })
+      await notice('ready', '1.1.2', 180000)
+      const again2 = Date.now()
+      await app.click('update-restart')
+      await reconnect()
+      report.check(
+        'в новом Electron Kot не открылся: страж вернул прежний, и Kot работает в нём',
+        (await engine()) === older.version && electronIn(OLD_APP) === older.version && oldVersion('kot') === '1.1.2' && fs.readFileSync(inOld('shell.bad'), 'utf8') === electron,
+        (await engine()) + ', за ' + ((Date.now() - again2) / 1000).toFixed(1) + ' с'
+      )
+      report.check('личность та же, второй раз этот Electron не берётся', (await app.address()) === owner && !(await app.has('update-notice')) && !fs.existsSync(inOld('shell.next')))
+      report.check('от неудачной попытки на диске ничего не осталось', await until(() => !fs.existsSync(inOld('shell.prev')) && !fs.existsSync(inOld('shell.old')), 60000), fs.readdirSync(OLD_RES).join(', '))
+      report.check('приложение закрылось само, процессов не осталось', await close())
+    }
   } catch (err) {
     report.check('проверка дошла до конца', false, err.message)
     if (app !== null) report.note('вывод: ' + app.lines.join('').trim().split(/\r?\n/).slice(-8).join(' / '))

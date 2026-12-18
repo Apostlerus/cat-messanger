@@ -81,7 +81,8 @@ class Messenger extends EventEmitter {
   // call           пределы ожидания в звонке (core/calls.js): { ringTime, ringGrace }, мс
   // rekeyWait      сколько ждать смены ключа чата другим своим устройством, мс; проверки сокращают
   // leadAfter      сколько помощник ждёт ведущего группы, прежде чем вести её самому, мс (core/groupchat.js)
-  // update         что работает сейчас и откуда брать новое (core/updates.js): { key, root, version, electron, bad };
+  // update         что работает сейчас и откуда брать новое (core/updates.js): { key, reserve, root, version, electron, bad,
+  //                unpack, probe };
   //                null — приложение запущено не из сборки, и обновлять нечего
   constructor({
     storage,
@@ -246,7 +247,7 @@ class Messenger extends EventEmitter {
   }
 
   async checkUpdate() {
-    if (this.updates !== null) await this.updates.check()
+    if (this.updates !== null) await this.updates.look()
   }
 
   // Нынешняя личная база

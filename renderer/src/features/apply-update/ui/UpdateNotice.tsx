@@ -12,17 +12,25 @@ export function UpdateNotice({ update }: { update: Update }) {
     return (
       <Notice as="section" tone="accent" className={s.root} data-testid="update-notice" data-state={info.state}>
         <Text size="s">
-          <b>Готова новая версия {info.version}.</b> {info.notes}
+          {info.shell ? (
+            <>
+              <b>Обновление почти готово.</b> Осталось перезапустить Kot: встанет новый Electron — программа, в которой он работает.
+            </>
+          ) : (
+            <>
+              <b>Готова новая версия {info.version}.</b> {info.notes}
+            </>
+          )}
         </Text>
         <Row className={s.actions}>
-          <Button size="s" data-testid="update-restart" title="Kot закроется и сразу откроется новой версией" disabled={busy} onClick={restart}>
+          <Button size="s" data-testid="update-restart" title="Kot закроется и через пару секунд откроется обновлённым" disabled={busy} onClick={restart}>
             Перезапустить
           </Button>
           <Button
             size="s"
             variant="soft"
             data-testid="update-later"
-            title="Напомню через неделю. Новая версия встанет сама при следующем запуске Kot"
+            title="Напомню через неделю. Обновление встанет само при следующем запуске Kot"
             onClick={postpone}
           >
             Позже
@@ -31,7 +39,7 @@ export function UpdateNotice({ update }: { update: Update }) {
             size="s"
             variant="soft"
             data-testid="update-skip"
-            title="Эта версия не встанет, и о ней больше не напомню. Следующая придёт как обычно; передумать можно в настройках"
+            title="Это обновление не встанет, и о нём больше не напомню. Следующее придёт как обычно; передумать можно в настройках"
             disabled={busy}
             onClick={skip}
           >
