@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { leaveGroup, personName, stayInGroup, type Person } from '@/entities/chat'
+import { leaveGroup, personName, stayInGroup, type GroupPerson } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Row, Text } from '@/shared/ui'
 import s from './LeaveGroup.module.css'
@@ -12,15 +12,15 @@ interface Props {
   alone: boolean
   // Мы уже вышли бы, но ждём, кому передать группу
   leaving: boolean
-  // Кому перейдёт группа, если выйти сейчас: участник на связи. null — никого нет
-  successor: Person | null
+  // Кому перейдёт группа, если выйти сейчас: помощник, а без него — участник на связи. null — некому
+  successor: GroupPerson | null
   // Сразу задать вопрос «Выйти?», без кнопки «Выйти из группы»
   ask?: boolean
   onLeft: () => void
 }
 
-// Выйти из группы: кнопка и вопрос «точно?». Кто ведёт группу, выходя, передаёт её участнику на связи,
-// а если на связи никого — первому, кто появится
+// Выйти из группы: кнопка и вопрос «точно?». Кто ведёт группу, выходя, передаёт её помощнику, а без него —
+// участнику на связи; если и таких нет — первому, кто появится
 export function LeaveGroup({ id, leading, alone, leaving, successor, ask = false, onLeft }: Props) {
   const [confirm, setConfirm] = useState(ask)
   const { busy, error, run } = useAction()
@@ -46,7 +46,7 @@ export function LeaveGroup({ id, leading, alone, leaving, successor, ask = false
   const question = !handing
     ? 'Выйти из группы?'
     : successor !== null
-      ? `Выйти из группы? Вести её дальше будет ${personName(successor)}: сейчас в сети.`
+      ? `Выйти из группы? Вести её дальше будет ${personName(successor)}: ${successor.helper ? 'это ваш помощник' : 'сейчас в сети'}.`
       : 'Выйти из группы? Сейчас никого из участников нет в сети. Группу примет тот, кто появится первым, и тогда вы выйдете.'
   const after = alone ? 'Вернуться в эту группу будет нельзя: звать в неё больше некому.' : 'Вернуться можно, если вас позовут снова.'
   // Передать некому — выход ждёт; окно при этом остаётся открытым и показывает, что ждём

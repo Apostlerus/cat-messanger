@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { UpdateSettings, type Update } from '@/features/apply-update'
 import { CallDevicesSettings } from '@/features/call'
 import { WallpaperChooser } from '@/features/choose-wallpaper'
-import { AboutForm, AvatarPicker, PresenceChooser, SeenSwitch } from '@/features/edit-profile'
+import { AboutForm, AvatarPicker, PresenceChooser, ReadsSwitch, SeenSwitch } from '@/features/edit-profile'
 import { PasscodePanel } from '@/features/manage-passcode'
 import { RenameSelfForm } from '@/features/rename-self'
 import { ThemeChooser } from '@/features/switch-theme'
@@ -96,6 +96,8 @@ export function SettingsDialog({ section: first, profile, devices, attention, lo
                 <PresenceChooser state={profile.state} />
                 <SectionHeading>Время в сети</SectionHeading>
                 <SeenSwitch showSeen={profile.showSeen} />
+                <SectionHeading>Прочитанное</SectionHeading>
+                <ReadsSwitch showReads={profile.showReads} />
               </>
             ))}
           {section === 'devices' && <DevicesSection list={devices} />}

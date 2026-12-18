@@ -54,6 +54,8 @@ const DAY = 24 * HOUR
 const SILENT_AFTER = 14 * DAY
 // Сколько ждать, что ключ чата сменит то устройство, которое отзывало, прежде чем взяться самим
 const REKEY_WAIT = 15 * 1000
+// Столько помощник ждёт ведущего группы, прежде чем ему предложат вести её самому
+const LEAD_AFTER = 30 * DAY
 // Больше баз за раз собеседник предложить не может: столько раз подряд ключ не меняют
 const MAX_OFFER = 64
 
@@ -78,6 +80,7 @@ class Messenger extends EventEmitter {
   // now            часы для отметок «я в сети»; проверки подставляют свои
   // call           пределы ожидания в звонке (core/calls.js): { ringTime, ringGrace }, мс
   // rekeyWait      сколько ждать смены ключа чата другим своим устройством, мс; проверки сокращают
+  // leadAfter      сколько помощник ждёт ведущего группы, прежде чем вести её самому, мс (core/groupchat.js)
   // update         что работает сейчас и откуда брать новое (core/updates.js): { key, root, version, electron, bad };
   //                null — приложение запущено не из сборки, и обновлять нечего
   constructor({
@@ -91,6 +94,7 @@ class Messenger extends EventEmitter {
     now = Date.now,
     call = {},
     rekeyWait = REKEY_WAIT,
+    leadAfter = LEAD_AFTER,
     update = null
   }) {
     super()
@@ -125,6 +129,7 @@ class Messenger extends EventEmitter {
     this.owners = new Map()
     this.united = new Map() // чаты, слитые с другими за этот запуск: прежний id -> нынешний
     this.rekeyWait = rekeyWait
+    this.leadAfter = leadAfter
     this.rekeys = Promise.resolve() // ключи чатов меняются по одному
     // Канал к устройствам собеседников: по нему отдают ключи чатов. Кто из них чей собеседник, видно
     // не сразу (чат мог ещё не открыться), поэтому представиться может любой, а отбирает review в чате
@@ -521,10 +526,24 @@ class Messenger extends EventEmitter {
   }
 
   _met(link) {
+    this.review(link)
+    this.profiles.soon()
+  }
+
+  // Что сказать этому устройству, могло измениться
+  review(link) {
     const chat = this._byKey(link.key)
     if (chat !== null) chat.review()
     this.groups.review()
-    this.profiles.soon()
+  }
+
+  // Сообщать о прочтении включили или выключили (core/reads.js): ✓✓ и списки «Прочитали» в окне уже другие,
+  // и собеседникам, которые на связи, есть что сказать
+  readsSwitched() {
+    for (const chat of this.chats.values()) {
+      chat.review()
+      this.emit('feed', { id: chat.id, added: 0, removed: 0, fixed: 0, noted: 0 })
+    }
   }
 
   // Верит ли чат этому устройству собеседника: оно его, принято и не отозвано
@@ -550,6 +569,8 @@ class Messenger extends EventEmitter {
         .map(({ key, encryptionKey }) => ({ key, encryptionKey }))
     } else if (message.type === 'got' && message.logs !== null && typeof message.logs === 'object') {
       link.got = message.logs
+    } else if (message.type === 'read' && message.marks !== null && typeof message.marks === 'object') {
+      link.read = message.marks
     } else if (GROUP_TALK.has(message.type)) {
       // Приглашение и его отзыв — об одном: последнее сказанное заменяет прежнее
       link.inbox.set(GROUP_TALK.get(message.type) + message.group, message)
@@ -1140,7 +1161,7 @@ class Messenger extends EventEmitter {
       // Есть ли раньше показанных ещё записи. По size этого не понять: убранные сообщения в нём тоже есть
       earlier,
       // События группы в «Сохранённых» ни к чему: там никого нет
-      entries: entries.filter((m) => !saved || m.event === undefined).map((m) => ({
+      entries: entries.filter((m) => !saved || m.event === undefined).map((m) => [m, chat.readOf(m)]).map(([m, read]) => ({
         pos: m.pos,
         id: m.id,
         mine: m.identity === this.identity,
@@ -1168,7 +1189,10 @@ class Messenger extends EventEmitter {
         at: m.at,
         history: m.history === true,
         late: m.late,
-        fixed: chat.fixed(m),
+        fixed: read !== null || chat.fixed(m),
+        // Своё сообщение, которое прочитали (с 0.22.0, core/reads.js): сколько людей и когда первый из них,
+        // { count, at }. at = null — время неизвестно. Кто именно, говорит readers
+        read,
         // Ответ: на что. author — адрес автора того сообщения, text — начало его текста, image — была ли картинка
         reply:
           m.reply === undefined
@@ -1222,11 +1246,22 @@ class Messenger extends EventEmitter {
     return this.search.findIn(this._chat(id), query)
   }
 
-  // Человек видел ленту чата до места pos включительно: счётчик непрочитанных это учитывает.
-  // Отметка лежит на этом устройстве и на другие не передаётся
+  // Человек видел ленту чата до места pos включительно: счётчик непрочитанных это учитывает. На другие свои
+  // устройства отметка не передаётся, а авторам сообщений говорим, что их прочитали (core/reads.js)
   async markRead(id, pos) {
     const chat = this._chat(id)
-    if (await chat.feed.markRead(pos)) this.emit('chats')
+    if (!(await chat.feed.markRead(pos, { reader: this.profiles.tellsReads ? this.identity : null }))) return
+    this.emit('chats')
+    chat.review()
+  }
+
+  // Кто прочитал своё сообщение на месте pos: [{ address, at }], новые первыми; at = null — время неизвестно
+  async readers(id, pos) {
+    const chat = this._chat(id)
+    const entry = await chat.feed.entry(pos)
+    if (entry === null) return []
+    const list = chat.readersOf(entry).sort((a, b) => (b.at || 0) - (a.at || 0) || (a.identity < b.identity ? -1 : 1))
+    return list.map(({ identity, at }) => ({ address: encodeAddress(unhex(identity)), at }))
   }
 
   close() {
@@ -1237,6 +1272,7 @@ class Messenger extends EventEmitter {
   async _close() {
     this.closed = true
     if (this.timer !== null) clearInterval(this.timer)
+    this.groups.close()
     this.search.close()
     await this.profiles.close()
     await this.pins.close()

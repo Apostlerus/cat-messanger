@@ -32,6 +32,24 @@ export function PresenceChooser({ state }: { state: PresenceState }) {
   )
 }
 
+// Сообщать ли собеседникам, что их сообщения прочитаны. Кто не сообщает, тот и сам этого не видит
+export function ReadsSwitch({ showReads }: { showReads: boolean }) {
+  const { busy, error, run } = useAction()
+  return (
+    <>
+      <SwitchItem
+        label="Сообщать, что вы прочитали сообщение"
+        hint="Если выключить, собеседники не узнают, прочитали ли вы их сообщения. Кто прочитал ваши, вы тогда тоже не увидите."
+        checked={showReads}
+        disabled={busy}
+        data-testid="reads-switch"
+        onChange={(checked) => run(() => updateProfile({ showReads: checked }))}
+      />
+      {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
+    </>
+  )
+}
+
 // Показывать ли собеседникам, когда вы были в сети. Кто не показывает своё время, тот не видит и чужого
 export function SeenSwitch({ showSeen }: { showSeen: boolean }) {
   const { busy, error, run } = useAction()

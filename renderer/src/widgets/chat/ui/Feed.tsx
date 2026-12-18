@@ -18,7 +18,7 @@ interface Props {
   scroller: RefObject<HTMLDivElement | null>
   onScroll: () => void
   // Нажали на картинку в сообщении
-  onOpenPicture: (url: string) => void
+  onOpenPicture: (entry: FeedEntry, url: string) => void
   // Как назвать человека по адресу: «Вы», имя собеседника, имя в группе
   nameOf: (address: string) => string
   // Меню сообщения: открыть у точки (x, y)

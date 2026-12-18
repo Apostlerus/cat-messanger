@@ -511,6 +511,7 @@ class Chat extends Thread {
     const m = this.messenger
     if (m.revoked !== null || this.revoked !== null || this.peer === null) return
     const parts = this.attached
+    const told = new Set() // каналов к одному устройству столько, сколько у нас общих баз: о прочтении — по одному
     for (const link of m.handover.met()) {
       if (!this._knows(link)) continue
       for (const offer of link.offer || []) if (!this.has(offer.key)) this.consider(offer).catch(() => {})
@@ -518,6 +519,9 @@ class Chat extends Thread {
         .filter((p) => lineage.entitled(p, parts, link, this.lost))
         .map(({ key, encryptionKey }) => ({ key, encryptionKey }))
       if (bases.length > 0) link.say({ type: 'keys', bases })
+      if (told.has(link.device) || !this.trusts(link)) continue
+      told.add(link.device)
+      this._shareReads(link)
     }
   }
 

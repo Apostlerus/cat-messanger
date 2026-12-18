@@ -1,10 +1,14 @@
 import { useState } from 'react'
-import { editable, REACTIONS, type FeedEntry, type RemoveScope } from '@/entities/message'
+import { type GroupPerson } from '@/entities/chat'
+import { copyPicture, editable, REACTIONS, savePicture, type FeedEntry, type RemoveScope } from '@/entities/message'
 import { copyToClipboard } from '@/shared/api'
-import { BookmarkIcon, BrushIcon, ContextMenu, CopyIcon, MenuItem, MenuTiles, PencilIcon, ReplyIcon, Text, TileButton, TrashIcon } from '@/shared/ui'
+import { formatMoment } from '@/shared/lib'
+import { BookmarkIcon, BrushIcon, ContextMenu, CopyIcon, DoubleCheckIcon, DownloadIcon, MenuItem, MenuTiles, PencilIcon, ReplyIcon, Text, TileButton, TrashIcon } from '@/shared/ui'
+import { ReadersList } from './ReadersList'
 import s from './MessageMenu.module.css'
 
 interface Props {
+  chatId: string
   entry: FeedEntry
   // Где открыть меню: точка в окне
   x: number
@@ -16,26 +20,42 @@ interface Props {
   onEdit: () => void
   // Убрать сообщение: у себя, у остальных или у всех
   onRemove: (scope: RemoveScope) => void
-  // Группа: «у участников», а не «у собеседника»
-  group: boolean
+  // Люди группы; null — это чат на двоих
+  people: GroupPerson[] | null
   // Чат «Сохранённые»: там только сам человек, поэтому удаляют сразу у себя на всех устройствах
   saved?: boolean
   // Положить копию в «Сохранённые». Нет — пункта нет
   onKeep?: () => void
   // Дорисовать на картинке сообщения: рисунок встанет над полем ввода. Нет — пункта нет
   onDraw?: () => void
+  // Картинку не получилось скопировать или сохранить
+  onError: (text: string) => void
   onClose: () => void
 }
 
 // Меню сообщения: реакции строкой котов, ниже — ответить, исправить, скопировать, удалить.
-// «Удалить» не закрывает меню, а показывает на его месте, у кого убрать
-export function MessageMenu({ entry, x, y, canWrite, onReact, onReply, onEdit, onRemove, group, saved = false, onKeep, onDraw, onClose }: Props) {
+// «Удалить» не закрывает меню, а показывает на его месте, у кого убрать. Так же и «Прочитали»: кто и когда
+export function MessageMenu({ chatId, entry, x, y, canWrite, onReact, onReply, onEdit, onRemove, people, saved = false, onKeep, onDraw, onError, onClose }: Props) {
   const [removing, setRemoving] = useState(false)
+  const [reading, setReading] = useState(false)
   // Свои реакции: их может быть несколько, каждая отмечена
   const mine = entry.reactions.filter((one) => one.mine).map((one) => one.cat)
   const act = (fn: () => void) => () => {
     onClose()
     fn()
+  }
+  const shown = entry.image !== null && entry.image.state === 'ready'
+  const withPicture = (fn: typeof copyPicture | typeof savePicture) => act(() => void fn(chatId, entry).catch((err: Error) => onError(err.message)))
+
+  if (reading && people !== null) {
+    return (
+      <ContextMenu key="readers" x={x} y={y} onClose={onClose} data-testid="readers-menu" data-pos={entry.pos}>
+        <Text as="div" tone="muted" size="s" className={s.title}>
+          Прочитали
+        </Text>
+        <ReadersList chatId={chatId} pos={entry.pos} people={people} />
+      </ContextMenu>
+    )
   }
 
   if (removing && saved) {
@@ -62,7 +82,7 @@ export function MessageMenu({ entry, x, y, canWrite, onReact, onReply, onEdit, o
         {own && entry.removed === null && (
           <MenuItem
             icon={<TrashIcon />}
-            label={group ? 'Удалить у участников' : 'Удалить у собеседника'}
+            label={people !== null ? 'Удалить у участников' : 'Удалить у собеседника'}
             title="У вас останется с пометкой"
             data-testid="remove-others"
             onClick={act(() => onRemove('others'))}
@@ -98,14 +118,24 @@ export function MessageMenu({ entry, x, y, canWrite, onReact, onReply, onEdit, o
       {canWrite && entry.mine && (editable(entry) || entry.card !== null) && (
         <MenuItem icon={<PencilIcon />} label="Изменить" data-testid="menu-edit" onClick={act(onEdit)} />
       )}
-      {canWrite && onDraw !== undefined && entry.image !== null && entry.image.state === 'ready' && entry.image.mime !== 'image/gif' && (
+      {canWrite && onDraw !== undefined && shown && entry.image?.mime !== 'image/gif' && (
         <MenuItem icon={<BrushIcon />} label="Дорисовать" data-testid="menu-draw" onClick={act(onDraw)} />
       )}
       {onKeep !== undefined && <MenuItem icon={<BookmarkIcon />} label="В сохранённые" data-testid="menu-keep" onClick={act(onKeep)} />}
       {entry.text !== '' && (editable(entry) || (entry.card !== null && entry.card.kind !== 'secret')) && (
         <MenuItem icon={<CopyIcon />} label="Копировать текст" data-testid="menu-copy" onClick={act(() => void copyToClipboard(entry.text))} />
       )}
+      {shown && <MenuItem icon={<CopyIcon />} label="Копировать картинку" data-testid="menu-copy-picture" onClick={withPicture(copyPicture)} />}
+      {shown && <MenuItem icon={<DownloadIcon />} label="Сохранить картинку как…" data-testid="menu-save-picture" onClick={withPicture(savePicture)} />}
       <MenuItem icon={<TrashIcon />} label="Удалить" data-testid="menu-remove" onClick={() => setRemoving(true)} />
+      {entry.read !== null && people !== null && (
+        <MenuItem icon={<DoubleCheckIcon size={24} />} label={'Прочитали: ' + entry.read.count} data-testid="menu-readers" onClick={() => setReading(true)} />
+      )}
+      {entry.read !== null && people === null && (
+        <Text as="div" tone="muted" size="s" className={s.title} data-testid="menu-read">
+          {entry.read.at === null ? 'Прочитано' : 'Прочитано: ' + formatMoment(entry.read.at)}
+        </Text>
+      )}
     </ContextMenu>
   )
 }

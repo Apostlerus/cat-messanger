@@ -12,7 +12,7 @@
 //   { type: 'avatar', hash, data }  она сама, base64. Отдаём только свою нынешнюю аватарку
 // Сборки до 0.16.0 этих сообщений не знают и их не замечают.
 //
-// Профиль — четыре поля, у каждого своё время. Поле меняют с разных устройств и не всегда на связи, поэтому
+// Профиль — пять полей, у каждого своё время. Поле меняют с разных устройств и не всегда на связи, поэтому
 // из двух значений верно более позднее, а при равном времени — большее по записи (так же, как у имени).
 // Итог не зависит от того, в каком порядке дошли сообщения.
 //   about   { text, ts }    строка о себе, до 70 знаков; пустая — нет
@@ -22,6 +22,7 @@
 //                           она уже квадратная. Анимацию (GIF, WebP) не пережимаем, и круг из неё вырезает окно
 //                           по crop; неподвижную картинку окно обрезает и уменьшает само, до отправки
 //   seen    { show, ts }    показывать ли собеседникам точное время, когда был на связи
+//   reads   { show, ts }    сообщать ли авторам, что их сообщения прочитаны (с 0.22.0, core/reads.js)
 //
 // «Был в сети» — когда это устройство последний раз было на связи с каким-то устройством человека. Сервера нет,
 // и больше этого не знает никто. Кто скрыл своё время, о том говорим только «недавно», «на этой неделе» и так далее.
@@ -29,7 +30,8 @@
 //
 // На диске, в хранилище устройства (core/localdb.js):
 //   me/profile          мой профиль
-//   people/<личность>   { profile, seen }: что сказал о себе человек и когда последний раз были на связи
+//   people/<личность>   { profile, seen }: что сказал о себе человек и когда последний раз были на связи.
+//                       bases — базы групп какого вида читает его сборка (с 0.22.0); нет — не знаем или 1
 //   avatar/<hash>       картинка аватарки, base64. Лишние стираются, когда аватарку сменили
 //
 // Файл не зависит ни от Electron, ни от Node: он работает и в Node 22, и в Bare.
@@ -91,7 +93,8 @@ const FIELDS = {
     },
     empty: { ref: null }
   },
-  seen: { check: (v) => (typeof v.show === 'boolean' ? { show: v.show } : null), empty: { show: true } }
+  seen: { check: (v) => (typeof v.show === 'boolean' ? { show: v.show } : null), empty: { show: true } },
+  reads: { check: (v) => (typeof v.show === 'boolean' ? { show: v.show } : null), empty: { show: true } }
 }
 
 // Приводит пришедший профиль к виду: годные поля остаются, остальные — как будто их не прислали
@@ -157,7 +160,8 @@ class Profiles {
     this.mine = clean(await this.m.db.get('me/profile'))
     for (const { key, value } of await this.m.db.range({ gte: 'people/', lt: 'people0' })) {
       if (!value || !isKey(key.slice(7))) continue
-      this.people.set(key.slice(7), { profile: clean(value.profile), seen: isCount(value.seen, 1, Number.MAX_SAFE_INTEGER) ? value.seen : null })
+      const seen = isCount(value.seen, 1, Number.MAX_SAFE_INTEGER) ? value.seen : null
+      this.people.set(key.slice(7), { profile: clean(value.profile), seen, bases: isCount(value.bases, 1, 1000) ? value.bases : 1 })
     }
     for (const { key } of await this.m.db.range({ gte: 'avatar/', lt: 'avatar0' })) this.stored.add(key.slice(7))
     this.timer = setInterval(() => this.review(), REVIEW)
@@ -193,15 +197,15 @@ class Profiles {
   _person(identity) {
     let person = this.people.get(identity)
     if (person === undefined) {
-      person = { profile: {}, seen: null }
+      person = { profile: {}, seen: null, bases: 1 }
       this.people.set(identity, person)
     }
     return person
   }
 
   _savePerson(identity) {
-    const { profile, seen } = this._person(identity)
-    return this._put('people/' + identity, { profile, seen })
+    const { profile, seen, bases } = this._person(identity)
+    return this._put('people/' + identity, bases > 1 ? { profile, seen, bases } : { profile, seen })
   }
 
   // Сверить скоро: встреча, уход и новости приходят пачками
@@ -218,10 +222,16 @@ class Profiles {
     if (this.closed || this.m.closed || this.m.db === null) return
     const now = this.m.now()
     const here = new Set()
+    let changed = false
     for (const link of this.m.handover.met()) {
       if (!this.m._trustedPeer(link)) continue
       here.add(link.identity)
       this._later(link, false)
+      if (link.bases > this._person(link.identity).bases) {
+        this._person(link.identity).bases = link.bases
+        this._savePerson(link.identity).catch(() => {})
+        changed = true
+      }
       link.say({ type: 'profile', profile: this.mine }, 'profile')
       // Картинки ещё нет: прежняя просьба могла потеряться (канал закрылся, нас ещё не признали участником группы)
       const person = this.people.get(link.identity)
@@ -233,7 +243,6 @@ class Profiles {
       link.say({ type: 'me', profile: this.mine }, 'me')
       this._want(link, field(this.mine, 'avatar').ref)
     }
-    let changed = false
     // Ушедшие: время, когда были на связи, — сейчас
     for (const identity of this.online) {
       if (here.has(identity)) continue
@@ -290,20 +299,24 @@ class Profiles {
       const { profile, changed } = merge(this.mine, next)
       this._want(link, field(profile, 'avatar').ref)
       if (!changed) return
+      const { tellsReads } = this
       this.mine = profile
       this._put('me/profile', profile).catch(() => {})
       this.review()
       this.m.emit('profile')
+      if (this.tellsReads !== tellsReads) this.m.readsSwitched()
       return
     }
     const person = this._person(link.identity)
     const { profile, changed } = merge(person.profile, next)
     this._want(link, field(profile, 'avatar').ref)
     if (!changed) return
+    const told = this.wantsReads(link.identity)
     person.profile = profile
     this._savePerson(link.identity).catch(() => {})
     this._collect()
     this.m.emit('chats')
+    if (this.wantsReads(link.identity) !== told) this.m.review(link)
   }
 
   // Попросить картинку аватарки, если её у нас нет. У одного устройства — не чаще раза в 15 секунд:
@@ -369,8 +382,19 @@ class Profiles {
       about: field(this.mine, 'about').text,
       state: field(this.mine, 'state').value,
       avatar: this._shown(field(this.mine, 'avatar').ref),
-      showSeen: field(this.mine, 'seen').show
+      showSeen: field(this.mine, 'seen').show,
+      showReads: this.tellsReads
     }
+  }
+
+  // Говорим ли мы авторам, что прочитали их сообщения. Кто не говорит, тот и сам чужих отметок не видит
+  get tellsReads() {
+    return field(this.mine, 'reads').show
+  }
+
+  // Видит ли такие отметки этот человек. Если нет, ему о них и не говорим
+  wantsReads(identity) {
+    return field(this._person(identity).profile, 'reads').show
   }
 
   // Время своей записи: не раньше прежней, даже если часы ушли назад
@@ -387,8 +411,8 @@ class Profiles {
     return this._put('me/profile', this.mine)
   }
 
-  // Строка о себе, состояние, показывать ли время. Чего нет в изменениях, то не трогаем
-  async setMine({ about, state, showSeen } = {}) {
+  // Строка о себе, состояние, показывать ли время, сообщать ли о прочтении. Чего нет в изменениях, то не трогаем
+  async setMine({ about, state, showSeen, showReads } = {}) {
     const next = {}
     if (about !== undefined) {
       const text = String(about === null ? '' : about).replace(/\s+/gu, ' ').trim()
@@ -400,7 +424,10 @@ class Profiles {
       next.state = { value: state, ts: this._ts('state') }
     }
     if (showSeen !== undefined) next.seen = { show: showSeen === true, ts: this._ts('seen') }
+    if (showReads !== undefined) next.reads = { show: showReads === true, ts: this._ts('reads') }
+    const { tellsReads } = this
     await this._setMine(next)
+    if (this.tellsReads !== tellsReads) this.m.readsSwitched()
     return this.me()
   }
 
@@ -430,6 +457,19 @@ class Profiles {
     if (typeof data !== 'string') return null
     const bytes = b4a.from(data, 'base64')
     return { mime: sniff(bytes), bytes }
+  }
+
+  // Когда это устройство последний раз было на связи с человеком; 0 — никогда. Скрывает ли он своё время, здесь
+  // неважно: это для решений самого Kot, а не для показа
+  lastSeen(identity) {
+    const person = this.people.get(identity)
+    return person === undefined || person.seen === null ? 0 : person.seen
+  }
+
+  // Базы групп какого вида читает сборка человека; 1 — прежнего или с ним ещё не встречались
+  basesOf(identity) {
+    const person = this.people.get(identity)
+    return person === undefined ? 1 : person.bases
   }
 
   // Ссылка для окна: только на картинку, которая у нас уже есть

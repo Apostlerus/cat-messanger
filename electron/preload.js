@@ -27,7 +27,7 @@ contextBridge.exposeInMainWorld('bridge', {
   unread: (count, quiet) => ipcRenderer.send('unread', count, quiet === true),
   // Показ экрана в звонке. action: sources, choose. Ответ такой же
   screen: (action, payload) => ipcRenderer.invoke('screen', action, payload),
-  // Файлы сообщений. action: save, open, show. Ответ такой же
+  // Файлы сообщений. action: save, open, show; у картинок — savePicture, copyPicture. Ответ такой же
   files: (action, payload) => ipcRenderer.invoke('files', action, payload),
   // Файл, который человек выбрал или бросил на окно. Путь к нему знает только этот файл и главный процесс:
   // окно получает ярлык { ticket, name, size }. result null — у файла нет места на диске (его вставили из буфера)

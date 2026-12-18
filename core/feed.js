@@ -43,9 +43,13 @@
 // Только в группе, где «дошло» считается не по закреплению, а по ответам других устройств (receipts):
 //   d/<имя>        место своего сообщения, которого ещё никто не подтвердил
 //   w/<журнал>     до какой записи чужого журнала лента дошла: это и есть ответ его хозяину
+// Кто прочитал (core/reads.js):
+//   y/<журнал>     { identity, steps }: что из чужого журнала человек на этом устройстве увидел и когда
+//   z/<журнал>/<личность>  шаги [[from, to, ts], …]: что из своего журнала прочитал этот человек
 const { msgKey, hex } = require('./chat')
 const { openLog, nodeAt } = require('./base')
 const notes = require('./notes')
+const reads = require('./reads')
 const { AUTO_FILE_BYTES } = require('./attach')
 
 // На столько часы собеседников могут расходиться, чтобы сообщение не считалось опоздавшим
@@ -162,6 +166,8 @@ class Feed {
     this.unheard = new Map() // своё сообщение, которого ещё никто не подтвердил -> его место
     this.noted = new Set() // имена сообщений, о которых есть заметки
     this.hidden = new Set() // имена сообщений, убранных только у себя
+    this.watched = new Map() // чужой журнал -> { identity, steps }: что из него увидел человек на этом устройстве
+    this.readers = new Map() // свой журнал -> Map «личность -> шаги»: кто его прочитал
 
     this.state = null
     this.sources = []
@@ -188,6 +194,13 @@ class Feed {
     for (const { key } of await this.db.range({ gte: this.prefix + 'h/', lt: this.prefix + 'h0' })) {
       this.hidden.add(key.slice(this.prefix.length + 2))
     }
+    for (const { key, value } of await this.db.range({ gte: this.prefix + 'y/', lt: this.prefix + 'y0' })) {
+      this.watched.set(key.slice(this.prefix.length + 2), value)
+    }
+    for (const { key, value } of await this.db.range({ gte: this.prefix + 'z/', lt: this.prefix + 'z0' })) {
+      const [writer, identity] = key.slice(this.prefix.length + 2).split('/')
+      this._readersOf(writer).set(identity, value)
+    }
     if (this.receipts === null) return
     for (const { key, value } of await this.db.range({ gte: this.prefix + 'w/', lt: this.prefix + 'w0' })) {
       this.heard.set(key.slice(this.prefix.length + 2), value)
@@ -195,6 +208,26 @@ class Feed {
     for (const { key, value } of await this.db.range({ gte: this.prefix + 'd/', lt: this.prefix + 'd0' })) {
       this.unheard.set(key.slice(this.prefix.length + 2), value)
     }
+  }
+
+  _readersOf(writer) {
+    if (!this.readers.has(writer)) this.readers.set(writer, new Map())
+    return this.readers.get(writer)
+  }
+
+  // Делает с записями ленты то, что нельзя делать вместе с обновлением: ждёт его конца, а следующее — нашего.
+  // Лента уже закрыта — ничего не делает и возвращает otherwise
+  async _alone(fn, otherwise) {
+    while (this.running !== null) await this.running.catch(() => {})
+    if (this.closed) return otherwise
+    const run = fn()
+    this.running = run
+      .catch(() => {})
+      .finally(() => {
+        this.running = null
+        if (this.again && !this.closed) this.update().catch(() => {})
+      })
+    return run
   }
 
   // Какие из своих сообщений теперь подтверждены
@@ -208,18 +241,8 @@ class Feed {
   // Чужое устройство сказало, до какой записи каждого нашего журнала оно дошло: { журнал: число }.
   // Отмечает свои сообщения, которые до него дошли, и возвращает, сколько их
   async got(logs) {
-    // Записи ленты правит и обновление, поэтому вместе они не идут
     if (this._confirmed(logs).length === 0) return 0
-    while (this.running !== null) await this.running.catch(() => {})
-    if (this.closed) return 0
-    const run = this._got(logs)
-    this.running = run
-      .catch(() => {})
-      .finally(() => {
-        this.running = null
-        if (this.again && !this.closed) this.update().catch(() => {})
-      })
-    return run
+    return this._alone(() => this._got(logs), 0)
   }
 
   async _got(logs) {
@@ -660,6 +683,20 @@ class Feed {
     return null
   }
 
+  // Писал ли этот человек что-нибудь после этого времени: сообщение или событие группы. Пришло раньше — значит,
+  // и написано раньше, поэтому дальше таких записей не читаем
+  async wrote(identity, since) {
+    for (let lt = this.prefix + 'e0'; ; ) {
+      const rows = await this.db.range({ gte: this.prefix + 'e/', lt, reverse: true, limit: 200 })
+      for (const { value } of rows) {
+        if (value.at < since) return false
+        if (value.identity === identity && value.ts >= since) return true
+      }
+      if (rows.length < 200) return false
+      lt = rows[rows.length - 1].key
+    }
+  }
+
   // Убирает сообщение только у себя, на этом устройстве. На другие устройства это не передаётся
   async hide(id) {
     if (this.hidden.has(id)) return
@@ -685,17 +722,8 @@ class Feed {
   // Запись из журнала автора для сообщения на месте pos пришла (op). Ответ становится ответом, заметка уходит
   // из ленты и меняет то сообщение, о котором написана, а остальное остаётся обычным сообщением.
   // Возвращает, изменилась ли лента
-  async resolve(pos, op) {
-    while (this.running !== null) await this.running.catch(() => {})
-    if (this.closed) return false
-    const run = this._resolve(pos, op)
-    this.running = run
-      .catch(() => {})
-      .finally(() => {
-        this.running = null
-        if (this.again && !this.closed) this.update().catch(() => {})
-      })
-    return run
+  resolve(pos, op) {
+    return this._alone(() => this._resolve(pos, op), false)
   }
 
   async _resolve(pos, op) {
@@ -746,16 +774,7 @@ class Feed {
   // карточек она запомнила только текст. Записи берутся из журналов авторов. Нужно чату «Сохранённые»
   // (core/saved.js), и только после обновления Kot. Возвращает, сколько записей изменилось
   async recheck() {
-    while (this.running !== null) await this.running.catch(() => {})
-    if (this.closed) return 0
-    const run = this._recheck()
-    this.running = run
-      .catch(() => {})
-      .finally(() => {
-        this.running = null
-        if (this.again && !this.closed) this.update().catch(() => {})
-      })
-    const found = await run
+    const found = await this._alone(() => this._recheck(), 0)
     if (found > 0 && this.onchange !== null) this.onchange({ added: 0, removed: 0, fixed: 0, noted: found })
     return found
   }
@@ -894,16 +913,88 @@ class Feed {
   }
 
   // Человек видел ленту до места pos включительно. Назад отметка не двигается.
-  // Возвращает, изменилась ли она
-  async markRead(pos) {
+  // Возвращает, изменилась ли она.
+  //   reader  личность читателя, если о прочтении нужно будет сказать авторам (core/reads.js); null — не нужно
+  async markRead(pos, { reader = null } = {}) {
     if (!Number.isSafeInteger(pos) || pos < 0 || this.state === null) return false
+    if (pos < ((await this.db.get(this.prefix + 'read')) || 0)) return false
+    return this._alone(() => this._markRead(pos, reader), false)
+  }
+
+  async _markRead(pos, reader) {
     const next = Math.min(pos + 1, this.state.next)
     const mark = (await this.db.get(this.prefix + 'read')) || 0
     if (next <= mark) return false
+    const watched = reader === null ? new Map() : await this._watch(mark, next, reader)
     const batch = this.db.batch()
     batch.put(this.prefix + 'read', next)
+    for (const [writer, value] of watched) batch.put(this.prefix + 'y/' + writer, value)
     await batch.flush()
+    for (const [writer, value] of watched) this.watched.set(writer, value)
     return true
+  }
+
+  // Что станет с отметками о чужих журналах, когда человек увидел места ленты с from до to (не включая)
+  async _watch(from, to, reader) {
+    const now = this.now()
+    const seen = new Map() // журнал и история ли это -> шаг
+    for (let gte = this.prefix + 'e/' + posKey(from); ; ) {
+      const rows = await this.db.range({ gte, lt: this.prefix + 'e/' + posKey(to), limit: 500 })
+      for (const { value } of rows) {
+        if (value.identity === reader || value.event !== undefined) continue
+        const number = Number(value.id.slice(value.writer.length + 1))
+        const key = value.writer + (value.history === true ? '/h' : '')
+        const step = seen.get(key) || { writer: value.writer, identity: value.identity, from: number, to: number, ts: value.history === true ? 0 : now }
+        seen.set(key, { ...step, from: Math.min(step.from, number), to: Math.max(step.to, number) })
+      }
+      if (rows.length < 500) break
+      gte = this.prefix + 'e/' + posKey(Number(rows[rows.length - 1].key.slice(this.prefix.length + 2)) + 1)
+    }
+    const out = new Map()
+    for (const { writer, identity, from, to, ts } of seen.values()) {
+      const old = out.get(writer) || this.watched.get(writer) || { steps: [] }
+      out.set(writer, { identity, steps: reads.join(old.steps, [[from, to, ts]]) })
+    }
+    return out
+  }
+
+  // Что сказать этому человеку о прочтении написанного им (telling в core/reads.js)
+  watchedOf(identity) {
+    return reads.telling([...this.watched].filter(([, value]) => value.identity === identity).map(([writer, value]) => [writer, value.steps]))
+  }
+
+  // Человек identity сказал, что прочитал в наших журналах. own — (журнал) => наш ли он.
+  // Возвращает, узнали ли мы что-то новое
+  async readBy(identity, marks, own) {
+    const news = () =>
+      reads
+        .clean(marks, this.now())
+        .filter(([writer]) => own(writer))
+        .map(([writer, steps]) => {
+          const old = (this.readers.get(writer) || new Map()).get(identity) || []
+          return [writer, reads.join(old, steps), old]
+        })
+        .filter(([, steps, old]) => JSON.stringify(steps) !== JSON.stringify(old))
+    if (news().length === 0) return false
+    return this._alone(async () => {
+      const list = news()
+      const batch = this.db.batch()
+      for (const [writer, steps] of list) batch.put(this.prefix + 'z/' + writer + '/' + identity, steps)
+      await batch.flush()
+      for (const [writer, steps] of list) this._readersOf(writer).set(identity, steps)
+      return list.length > 0
+    }, false)
+  }
+
+  // Кто прочитал своё сообщение entry: [{ identity, at }]; at = null — время неизвестно
+  readersOf(entry) {
+    const number = Number(entry.id.slice(entry.writer.length + 1))
+    const out = []
+    for (const [identity, steps] of this.readers.get(entry.writer) || []) {
+      const at = reads.when(steps, number)
+      if (at !== undefined) out.push({ identity, at })
+    }
+    return out
   }
 
   // Принимает в себя другую ленту: оказалось, что это один и тот же чат (unite в core/messenger.js). Её записи
@@ -927,6 +1018,8 @@ class Feed {
     const end = other.prefix.slice(0, -1) + '0' // знак «0» идёт сразу после «/»
     const noted = []
     const hidden = []
+    const watched = new Map()
+    const readers = []
     for (const { key, value } of await this.db.range({ gte: other.prefix, lt: end })) {
       batch.del(key)
       const [kind, ...rest] = key.slice(other.prefix.length).split('/')
@@ -945,6 +1038,15 @@ class Feed {
       } else if (kind === 'h') {
         batch.put(at + 'h/' + rest[0], value)
         hidden.push(rest[0])
+      } else if (kind === 'y') {
+        const own = this.watched.get(rest[0])
+        watched.set(rest[0], own === undefined ? value : { ...own, steps: reads.join(own.steps, value.steps) })
+        batch.put(at + 'y/' + rest[0], watched.get(rest[0]))
+      } else if (kind === 'z') {
+        const own = (this.readers.get(rest[0]) || new Map()).get(rest[1]) || []
+        const steps = reads.join(own, value)
+        readers.push([rest[0], rest[1], steps])
+        batch.put(at + 'z/' + rest.join('/'), steps)
       } else if (kind === 't' && !skip.has(first)) {
         batch.put(at + 'b/' + first + '/t/' + rest.join('/'), value + shift)
       } else if (kind === 'b' && !skip.has(rest[0])) {
@@ -965,6 +1067,8 @@ class Feed {
     this.state = state
     for (const id of noted) this.noted.add(id)
     for (const id of hidden) this.hidden.add(id)
+    for (const [writer, value] of watched) this.watched.set(writer, value)
+    for (const [writer, identity, steps] of readers) this._readersOf(writer).set(identity, steps)
   }
 
   get size() {

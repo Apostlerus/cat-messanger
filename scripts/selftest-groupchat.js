@@ -12,12 +12,14 @@ const PEOPLE = [
   { id: 'h4', name: 'Глеб' }
 ]
 const NAMES = PEOPLE.map(({ id }) => id)
+// Сколько помощник ждёт ведущего группы: секунды вместо 30 дней
+const LEAD_MS = 9000
 
 module.exports = async function groupChatPass({ report, launch, create, stop, q, chatItem }) {
   const apps = {}
   const address = {}
-  const open = async (id, first = false) => {
-    const app = launch(id)
+  const open = async (id, first = false, extra = []) => {
+    const app = launch(id, extra)
     const profile = first ? await create(app) : await app.ready
     address[id] = profile.address
     await app.waitFor(`!!${q('menu-button')}`, 'окно открыто')
@@ -636,8 +638,94 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   const leadCanLeave = await c.eval(`!!${q('group-leave')}`)
   if (leadCanLeave) await c.click('group-leave')
   const question = leadCanLeave ? await c.text('group-leave-question') : ''
-  report.check('ведущая видит кнопку выхода, и окно называет, кому перейдёт группа: Глебу, он в сети', leadCanLeave && /Вести её дальше будет Глеб/.test(question), question)
+  report.check('ведущая видит кнопку выхода, и окно называет, кому перейдёт группа: Глебу, он в сети', leadCanLeave && /Вести её дальше будет Глеб: сейчас в сети/.test(question), question)
   await closeDialog(c)
+
+  // ---------------------------------------------------------------
+  report.step('28а. Помощник: назначить, что он может, кто прочитал')
+  {
+    await c.click('chat-head')
+    await c.clickSel(person('h4', 'button'))
+    const offered = await c.eval(`(${'document.querySelector(' + JSON.stringify(person('h4', '[data-testid="person-help"]')) + ')'} || {}).textContent`)
+    await c.clickSel(person('h4', '[data-testid="person-help"]'))
+    await c.waitFor(`!!document.querySelector(${JSON.stringify(person('h4', '[data-testid="person-confirm"]'))})`, 'вопрос о помощнике')
+    // У всех в группе Kot один и тот же, поэтому предупреждать не о ком
+    const warned = await c.has('person-outdated')
+    await c.shot('6-c-group-help')
+    await c.clickSel(person('h4', '[data-testid="person-confirm"]'))
+    const helped = await waitRows(c, 'group-person', (list) => list.some((p) => p.state === 'helper'))
+    report.check('Вера сделала Глеба помощником: у него пометка, строка — сразу под ведущей', offered === 'Сделать помощником' && !warned && names(helped) === 'Вера,Глеб' && helped[1].state === 'helper', brief(helped) + ' ' + warned)
+    const label = await c.eval(`document.querySelector(${JSON.stringify(person('h4', ''))}).textContent`)
+    report.check('пометка так и называется, а пункт теперь «Снять помощника»', /помощник/.test(label) && /Снять помощника/.test(label), label)
+    await c.click('group-leave')
+    const toHelper = await c.text('group-leave-question')
+    report.check('если ведущая выйдет, группа перейдёт помощнику', /будет Глеб: это ваш помощник/.test(toHelper), toHelper)
+    await closeDialog(c)
+    report.check('у Глеба в ленте строка об этом', (await waitFeed(d, happened('Вера назначает вас помощником'))) !== null)
+
+    // Глеб зовёт Анну, с которой знаком только он и Вера
+    await d.clickSel(GROUP)
+    await d.click('chat-head')
+    await d.waitFor(`!!${q('group-invite-open')} && !!${q('group-rename')}`, 'кнопки помощника')
+    await d.clickSel(person('h3', 'button'))
+    const overLead = await d.eval(`['person-remove', 'person-help', 'person-hand'].some((id) => document.querySelector('[data-testid="' + id + '"]') !== null)`)
+    report.check('помощник может звать и менять название, а ведущую — ни исключить, ни сместить', !overLead && !(await d.has('group-vacant')))
+    await d.shot('6-d-group-helper')
+    await d.click('group-invite-open')
+    await pick(d, 'h1')
+    await d.click('group-invite-submit')
+    report.check('Глеб позвал Анну обратно — она вступила', inState('ready')(await join(a)) && (await waitFeed(c, happened('Глеб добавляет в группу: Анна'))) !== null)
+    await waitRows(d, 'group-person', (list) => names(list) === 'Вера,Глеб,Анна')
+    await closeDialog(d)
+
+    // Кто прочитал
+    await c.focus(true)
+    await c.send('Кто прочитал?')
+    for (const app of [a, d]) {
+      await waitFeed(app, said('Кто прочитал?'))
+      await app.focus(true)
+    }
+    const ticks = `(() => { const el = ${bubble('Кто прочитал?')}; return el ? { read: Number(el.dataset.read || 0), title: el.querySelector('[data-testid="message-ticks"]').title } : null })()`
+    const both = await c.waitFor(`(() => { const one = ${ticks}; return one !== null && one.read === 2 && one })()`, 'прочитали двое', 30000).catch(() => null)
+    report.check('прочитали двое: галочки у Веры это показывают', both !== null && /^Прочитали: 2/.test(both.title), both && both.title)
+    await menuOn(c, 'Кто прочитал?')
+    const readers = await c.text('menu-readers')
+    await c.click('menu-readers')
+    const list = await c.waitFor(`(() => { const all = [...document.querySelectorAll('[data-testid="reader"]')]; return all.length === 2 && all.map((el) => el.textContent) })()`, 'кто прочитал', 10000).catch(() => [])
+    report.check('в меню «Прочитали: 2», в нём — кто и когда', /Прочитали: 2/.test(readers) && list.some((t) => /Анна.*сегодня, \d/.test(t)) && list.some((t) => /Глеб.*сегодня, \d/.test(t)) && !(await c.has('readers-note')), list.join(' | '))
+    await sleep(300)
+    await c.shot('6-c-group-readers')
+    await c.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    await menuOn(d, 'Кто прочитал?')
+    report.check('у чужого сообщения такого пункта нет', !(await d.has('menu-readers')))
+    await d.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+
+    // Помощник исключает: ключ меняет он сам
+    await d.click('chat-head')
+    await d.clickSel(person('h1', 'button'))
+    await d.clickSel(person('h1', '[data-testid="person-remove"]'))
+    await d.clickSel(person('h1', '[data-testid="person-confirm"]'))
+    report.check('Глеб исключил Анну, и это видят все', inState('removed')(await waitItem(a, inState('removed'))) && (await waitFeed(c, happened('Глеб исключает из группы: Анна'))) !== null)
+    await closeDialog(d)
+
+    // Сняли и назначили снова: следующий шаг проверит, что помощник остаётся им и после перезапуска
+    const turn = async (text) => {
+      await c.clickSel(person('h4', '[data-testid="person-help"]'))
+      await c.clickSel(person('h4', '[data-testid="person-confirm"]'))
+      return waitFeed(d, happened(text))
+    }
+    await c.click('chat-head')
+    await c.clickSel(person('h4', 'button'))
+    const fired = await turn('Вера снимает вас с помощников')
+    await waitRows(c, 'group-person', (rows) => rows.every((p) => p.state !== 'helper'))
+    await d.click('chat-head')
+    const plain = await d.waitFor(`!${q('group-invite-open')} && !${q('group-rename')}`, 'кнопок помощника нет', 20000).catch(() => false)
+    await closeDialog(d)
+    report.check('сняли помощника: у Глеба строка об этом, кнопок больше нет', fired !== null && plain === true)
+    await turn('Вера назначает вас помощником')
+    await waitRows(c, 'group-person', (rows) => rows.some((p) => p.state === 'helper'))
+    await closeDialog(c)
+  }
 
   // ---------------------------------------------------------------
   report.step('29. После перезапуска и в теме «Буся»')
@@ -652,9 +740,46 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   await c.send('Нас двое')
   const two2 = (await waitFeed(d, said('Нас двое'))) || []
   report.check('и работает дальше', (two2.find((m) => m.text === 'Нас двое') || {}).author === 'Вера')
+  await d.click('chat-head')
+  const still = await waitRows(d, 'group-person', (list) => list.length === 2)
+  report.check('Глеб по-прежнему помощник', still.map((p) => p.name + ':' + p.state).join() === 'Вера:admin,Глеб:helper' && (await d.has('group-invite-open')), still.map((p) => p.name + ':' + p.state).join())
+  await closeDialog(d)
   await d.chooseTheme('busya')
   await d.closeMenu()
   await d.shot('6-d-group-busya')
+
+  // ---------------------------------------------------------------
+  report.step('30. Ведущей давно не видно: помощник ведёт группу сам')
+  await stop(d)
+  d = await open('h4', false, ['--lead-ms', String(LEAD_MS)])
+  await waitItem(d, inState('ready'))
+  await d.clickSel(GROUP)
+  await d.click('chat-head')
+  await waitRows(d, 'group-person', (list) => list.length === 2)
+  await sleep(LEAD_MS + 3000)
+  report.check('пока Вера в сети, вести группу Глебу не предлагают, сколько бы ни прошло', !(await d.has('group-vacant')))
+  await stop(c)
+  const vacant = await d.waitFor(`!!${q('group-vacant')} && ${q('group-vacant')}.textContent`, 'предложение вести группу', LEAD_MS + 30000).catch(() => '')
+  report.check('Веры нет дольше срока — окно предлагает вести группу', /больше 30 дней/.test(vacant), vacant)
+  await d.click('group-takeover')
+  await d.waitFor(`!!${q('group-takeover-confirm')}`, 'вопрос')
+  await sleep(300)
+  await d.shot('6-d-group-vacant')
+  await d.click('group-takeover-confirm')
+  const taken = await waitRows(d, 'group-person', (list) => list.some((p) => p.name === 'Глеб' && p.state === 'admin'))
+  const roles = (list) => list.map((p) => p.name + ':' + p.state).join()
+  report.check('теперь группу ведёт Глеб, а Вера — помощник', roles(taken) === 'Глеб:admin,Вера:helper' && !(await d.has('group-vacant')), roles(taken))
+  await closeDialog(d)
+  report.check('в ленте об этом строка', (await waitFeed(d, (list) => list.some((m) => m.event === 'took' && /Вера/.test(m.text)))) !== null, ((await feed(d)).filter((m) => m.event).pop() || {}).text)
+  c = await open('h3')
+  await waitItem(c, inState('ready'))
+  await c.clickSel(GROUP)
+  await c.click('chat-head')
+  const back = await waitRows(c, 'group-person', (list) => list.some((p) => p.name === 'Глеб' && p.state === 'admin'))
+  report.check('Вера вернулась — и видит то же', roles(back) === 'Глеб:admin,Вера:helper' && (await c.has('group-invite-open')), roles(back))
+  await closeDialog(c)
+  await c.send('Я вернулась')
+  report.check('и переписка идёт дальше', (await waitFeed(d, said('Я вернулась'))) !== null)
   for (const app of [a, b, c, d]) await stop(app)
 }
 

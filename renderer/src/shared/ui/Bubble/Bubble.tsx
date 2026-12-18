@@ -1,4 +1,5 @@
 import { type ComponentProps, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
+import { CheckIcon, DoubleCheckIcon } from '../icons'
 import { cx } from '../lib/cx'
 import { hue } from '../lib/hue'
 import s from './Bubble.module.css'
@@ -69,6 +70,20 @@ interface BubbleMetaProps extends HTMLAttributes<HTMLSpanElement> {
 // Время и отметки доставки: в правом нижнем углу пузыря
 export function BubbleMeta({ overlay = false, className, ...rest }: BubbleMetaProps) {
   return <span className={cx(s.meta, overlay && s.metaOverlay, className)} {...rest} />
+}
+
+interface BubbleTicksProps extends HTMLAttributes<HTMLSpanElement> {
+  // sent — ещё не дошло (✓), fixed — дошло (✓✓), read — прочитано (✓✓ другого цвета)
+  state: 'sent' | 'fixed' | 'read'
+}
+
+// Отметка доставки у своего сообщения: стоит в BubbleMeta после времени. Что она значит, говорит title
+export function BubbleTicks({ state, className, ...rest }: BubbleTicksProps) {
+  return (
+    <span className={cx(s.ticks, state === 'read' && s.ticksRead, className)} {...rest}>
+      {state === 'sent' ? <CheckIcon /> : <DoubleCheckIcon />}
+    </span>
+  )
 }
 
 interface QuoteProps extends Omit<ComponentProps<'button'>, 'title'> {

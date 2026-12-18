@@ -1,0 +1,27 @@
+.root {
+  width: 260px;
+}
+
+/* В группе бывает 30 человек: список прокручивается внутри меню */
+.list {
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 0 var(--space-m);
+}
+
+.reader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+  padding: var(--space-xs) 0;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.note {
+  padding: var(--space-xs) var(--space-m) var(--space-s);
+}

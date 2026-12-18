@@ -7,7 +7,7 @@ export const fetchProfile = () => request<Profile>('profile')
 export const renameSelf = (name: string) => request<null>('profile.rename', { name })
 
 // О себе, состояние, показывать ли время в сети. Чего нет в запросе, то не меняется. Ответ — профиль после правки
-export const updateProfile = (change: { about?: string; state?: PresenceState; showSeen?: boolean }) => request<unknown>('profile.update', change)
+export const updateProfile = (change: { about?: string; state?: PresenceState; showSeen?: boolean; showReads?: boolean }) => request<unknown>('profile.update', change)
 
 // Аватарка: картинка строкой base64. crop — квадрат, который показывать (у анимации); null — показывать всю
 export interface AvatarUpload {

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { handGroup, personPresence, removeFromGroup, type GroupPerson } from '@/entities/chat'
+import { handGroup, helpInGroup, personName, personPresence, removeFromGroup, type GroupPerson } from '@/entities/chat'
 import { CopyButton } from '@/shared/clipboard'
 import { shortAddress, useAction } from '@/shared/lib'
 import { Badge, Button, Code, ErrorText, Row, Text } from '@/shared/ui'
@@ -8,14 +8,19 @@ import { PersonLine } from './PersonLine'
 interface Props {
   id: string
   person: GroupPerson
-  // Можно ли исключить его или передать ему группу
-  canManage: boolean
+  // Можно ли передать ему группу, назначить его помощником или снять: это решает тот, кто ведёт группу
+  canLead: boolean
+  // Можно ли исключить: это могут и помощники
+  canRemove: boolean
+  // Участники, чей Kot ещё не знает о помощниках: назначая первого, о них предупреждают
+  outdated: GroupPerson[]
 }
 
-// Участник группы. Нажатие раскрывает его профиль: на связи ли, строку о себе, адрес, а у того, кто группу ведёт, — ещё и действия с вопросом «точно?»
-export function MemberRow({ id, person, canManage }: Props) {
+// Участник группы. Нажатие раскрывает его профиль: на связи ли, строку о себе, адрес, а у того, кто группу ведёт,
+// и у помощников — ещё и действия с вопросом «точно?»
+export function MemberRow({ id, person, canLead, canRemove, outdated }: Props) {
   const [open, setOpen] = useState(false)
-  const [ask, setAsk] = useState<'hand' | 'remove' | null>(null)
+  const [ask, setAsk] = useState<'hand' | 'help' | 'remove' | null>(null)
   const { busy, error, run } = useAction()
   // У человека без имени адрес уже стоит вместо имени
   const named = person.contactName !== '' || person.name !== ''
@@ -24,10 +29,10 @@ export function MemberRow({ id, person, canManage }: Props) {
   return (
     <PersonLine
       data-testid="group-person"
-      data-state={person.admin ? 'admin' : 'member'}
+      data-state={person.admin ? 'admin' : person.helper ? 'helper' : 'member'}
       person={person}
       hint={hint}
-      trailing={person.admin && <Badge>ведёт группу</Badge>}
+      trailing={(person.admin || person.helper) && <Badge>{person.admin ? 'ведёт группу' : 'помощник'}</Badge>}
       onToggle={() => {
         setOpen(!open)
         setAsk(null)
@@ -48,15 +53,20 @@ export function MemberRow({ id, person, canManage }: Props) {
           {ask === null && (
             <Row>
               <CopyButton text={person.address} label="Скопировать адрес" />
-              {canManage && (
+              {canLead && (
                 <>
+                  <Button variant="soft" size="s" data-testid="person-help" disabled={!person.joined} onClick={() => setAsk('help')}>
+                    {person.helper ? 'Снять помощника' : 'Сделать помощником'}
+                  </Button>
                   <Button variant="soft" size="s" data-testid="person-hand" disabled={!person.joined} onClick={() => setAsk('hand')}>
                     Передать группу
                   </Button>
-                  <Button variant="dangerOutline" size="s" data-testid="person-remove" onClick={() => setAsk('remove')}>
-                    Исключить
-                  </Button>
                 </>
+              )}
+              {canRemove && (
+                <Button variant="dangerOutline" size="s" data-testid="person-remove" onClick={() => setAsk('remove')}>
+                  Исключить
+                </Button>
               )}
             </Row>
           )}
@@ -76,11 +86,43 @@ export function MemberRow({ id, person, canManage }: Props) {
               </Row>
             </>
           )}
+          {ask === 'help' && (
+            <>
+              {person.helper ? (
+                <p>Снять помощника? Этот человек останется обычным участником: звать, исключать и менять название он больше не сможет.</p>
+              ) : (
+                <p>
+                  Сделать помощником? Этот человек сможет звать людей, исключать участников и менять название. Назначать помощников,
+                  исключать их и передавать группу по-прежнему будете только вы. Если вас не будет в сети 30 дней, помощник сможет
+                  вести группу сам.
+                </p>
+              )}
+              {!person.helper && outdated.length > 0 && (
+                <Text tone="warning" data-testid="person-outdated">
+                  Помощники есть только в Kot 0.22.0 и новее. У этих людей он старее или Kot ещё не знает, обновились ли они:{' '}
+                  {outdated.map(personName).join(', ')}. Пока они не обновятся, новых сообщений группы они не увидят.
+                </Text>
+              )}
+              <Row>
+                <Button
+                  size="s"
+                  data-testid="person-confirm"
+                  disabled={busy}
+                  onClick={() => run(() => helpInGroup(id, person.address, !person.helper), () => setAsk(null))}
+                >
+                  {person.helper ? 'Снять' : 'Сделать помощником'}
+                </Button>
+                <Button variant="soft" size="s" disabled={busy} onClick={() => setAsk(null)}>
+                  Отмена
+                </Button>
+              </Row>
+            </>
+          )}
           {ask === 'hand' && (
             <>
               <p>
-                Передать группу этому человеку? Звать, исключать и переименовывать сможет только он, и вернуть группу вам — тоже
-                только он. Вы останетесь участником.
+                Передать группу этому человеку? Кто в группе и кто помощник, дальше будет решать он, и вернуть группу вам сможет только
+                он. Вы останетесь участником.
               </p>
               <Row>
                 <Button size="s" data-testid="person-confirm" disabled={busy} onClick={() => run(() => handGroup(id, person.address), () => setOpen(false))}>

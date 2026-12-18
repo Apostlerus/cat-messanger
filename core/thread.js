@@ -182,6 +182,37 @@ class Thread {
   // Лента изменилась. Чату на двоих добавить нечего, группа отвечает авторам (core/groupchat.js)
   _fedMore() {}
 
+  // ------------------------------------------------------------------ кто прочитал (core/reads.js)
+
+  // Говорит устройству на том конце, что мы прочитали из написанного его хозяином, и слушает то же о себе.
+  // Верит ли ему чат, решил тот, кто зовёт
+  _shareReads(link) {
+    const m = this.messenger
+    if (!m.profiles.tellsReads || !m.profiles.wantsReads(link.identity)) return
+    link.say({ type: 'read', marks: this.feed.watchedOf(link.identity) }, 'read')
+    if (link.read === null) return
+    const own = (writer) => this.attached.some((part) => part.devices.some((d) => d.key === writer && d.identity === m.identity))
+    this.feed
+      .readBy(link.identity, link.read, own)
+      .then((news) => {
+        if (news && !this.closed) m.emit('feed', { id: this.id, added: 0, removed: 0, fixed: 0, noted: 0 })
+      })
+      .catch(() => {})
+  }
+
+  // Кто прочитал своё сообщение: [{ identity, at }]. Сами отметок не даём — и чужих не видим
+  readersOf(entry) {
+    const { identity, profiles } = this.messenger
+    return entry.identity === identity && entry.event === undefined && profiles.tellsReads ? this.feed.readersOf(entry) : []
+  }
+
+  // Сколько их и когда прочитал первый: { count, at }; at = null — время неизвестно. null — никто
+  readOf(entry) {
+    const list = this.readersOf(entry)
+    const times = list.map((one) => one.at).filter((at) => at !== null)
+    return list.length === 0 ? null : { count: list.length, at: times.length === 0 ? null : Math.min(...times) }
+  }
+
   // Чем лента этой переписки отличается от обычной (параметры Feed)
   get feedOptions() {
     return {}

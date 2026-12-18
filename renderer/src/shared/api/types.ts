@@ -8,8 +8,10 @@ export type Revoke = null | 'pending' | 'done'
 //   created   создана; renamed — названа иначе: title — как
 //   added     добавлен who; removed — исключён who; left — вышел сам автор
 //   heir      ведёт группу теперь who
+//   helper    помощником назначен who; unhelper — who больше не помощник
+//   took      автор, помощник, ведёт группу вместо who, которого давно не видно
 export interface GroupEvent {
-  kind: 'created' | 'added' | 'removed' | 'left' | 'renamed' | 'heir'
+  kind: 'created' | 'added' | 'removed' | 'left' | 'renamed' | 'heir' | 'helper' | 'unhelper' | 'took'
   // Адрес человека, о котором речь
   who: string | null
   title: string | null

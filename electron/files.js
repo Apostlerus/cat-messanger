@@ -7,6 +7,9 @@
 // Получение. Ядро держит файл в своём журнале (core/pictures.js). «Сохранить как…» спрашивает место и пишет туда;
 // «Открыть» пишет в «Загрузки\Kot» и открывает программой Windows. Исполняемые файлы Kot сам не открывает
 // никогда: только показывает в папке. Их мог прислать кто угодно, а двойной щелчок по ним — это запуск.
+//
+// Картинки сообщений (с 0.22.0). «Сохранить как…» пишет на диск те же байты, что пришли. «Копировать» кладёт картинку
+// в буфер обмена: окно рисует её и отдаёт уже в PNG, так же копируется и первый кадр анимации.
 const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
@@ -14,6 +17,10 @@ const path = require('path')
 const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
 // Ярлык живёт, пока окно собирает сообщение: человек может долго писать подпись
 const TICKET_TTL = 6 * 60 * 60 * 1000
+
+// Расширение файла картинки по её виду. Других картинок в чатах не бывает (IMAGE_TYPES в core/chat.js)
+const PICTURE_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif' }
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 // Что Windows запускает, а не открывает. Список с запасом: лишнее просто откроется через папку
 const RUNNABLE = new Set(
@@ -50,13 +57,14 @@ function freePath(dir, name) {
 
 class Files {
   // call(method, params) — команда ядру; downloads() — папка «Загрузки»; open, show — открыть файл и показать в папке;
-  // ask(name) — спросить, куда сохранить (null — передумали)
-  constructor({ call, downloads, open, show, ask }) {
+  // ask(name) — спросить, куда сохранить (null — передумали); copy(png) — картинка в буфер обмена
+  constructor({ call, downloads, open, show, ask, copy }) {
     this.call = call
     this.downloads = downloads
     this.open = open
     this.show = show
     this.ask = ask
+    this.copy = copy
     this.tickets = new Map() // ярлык -> { path, name, size, at }
     this.written = new Map() // 'чат:место' -> куда файл уже записан в «Загрузки\Kot» в этот запуск
   }
@@ -133,6 +141,29 @@ class Files {
       const written = await this._local(String(payload.id), Number(payload.pos), diskName(payload.name))
       this.show(written)
       return { opened: false, shown: true }
+    }
+    if (action === 'savePicture') {
+      const picture = await this.call('picture.read', { id: String(payload.id), pos: Number(payload.pos) })
+      if (picture === null) throw new Error('Картинка ещё не загрузилась')
+      const to = await this.ask(diskName(payload.name) + (PICTURE_EXT[picture.mime] || ''))
+      if (to === null) return null
+      // Как и файл: сначала рядом, потом под своим именем. Недописанной картинки под ним не бывает
+      const part = to + '.kot-part'
+      await fs.promises.mkdir(path.dirname(to), { recursive: true })
+      try {
+        await fs.promises.writeFile(part, Buffer.from(picture.data, 'base64'))
+        await fs.promises.rename(part, to)
+      } catch (err) {
+        await fs.promises.rm(part, { force: true }).catch(() => {})
+        throw err
+      }
+      return { path: to }
+    }
+    if (action === 'copyPicture') {
+      const png = Buffer.from(String(payload.data || ''), 'base64')
+      if (!png.subarray(0, PNG.length).equals(PNG)) throw new Error('Картинку не удалось скопировать')
+      await this.copy(png)
+      return null
     }
     throw new Error('Неизвестная команда: ' + action)
   }

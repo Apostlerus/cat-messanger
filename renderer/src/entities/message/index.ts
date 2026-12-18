@@ -15,6 +15,7 @@ export {
   type FeedPage,
   type FileDraft,
   type FileInfo,
+  type MessageReader,
   type OutgoingAttachment,
   type TransferState,
   type VoiceInfo,
@@ -28,6 +29,7 @@ export {
 } from './model/types'
 export {
   editMessage,
+  fetchReaders,
   locateMessage,
   markFeedSeen,
   reactTo,
@@ -60,6 +62,7 @@ export { STICKER_SETS, STICKERS, type Sticker, type StickerSet } from './config/
 export { stickerOf, stickerText } from './lib/sticker'
 export { editable, quoteText } from './lib/quote'
 export { loadPicture } from './lib/pictureCache'
+export { copyPicture, savePicture } from './lib/pictureFile'
 export { REACTIONS, reactionOf, type ReactionCat } from './config/reactions'
 export { MessageBubble } from './ui/MessageBubble'
 export { StickerImage } from './ui/StickerImage'

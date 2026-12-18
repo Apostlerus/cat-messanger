@@ -1,11 +1,15 @@
 import { filesRequest, request } from '@/shared/api'
-import { type FeedPage, type FoundPage, type OutgoingAttachment, type PictureDraft, type RemoveScope } from '../model/types'
+import { type FeedPage, type FoundPage, type MessageReader, type OutgoingAttachment, type PictureDraft, type RemoveScope } from '../model/types'
 
 // Последние limit записей ленты чата; before — место, раньше которого читать
 export const readFeed = (id: string, limit: number, before: number | null = null) => request<FeedPage>('feed.read', { id, limit, before })
 
-// Человек видел ленту до места pos включительно: по этому считается число непрочитанных
+// Человек видел ленту до места pos включительно: по этому считается число непрочитанных, а авторы узнают,
+// что их сообщения прочитаны
 export const markFeedSeen = (id: string, pos: number) => request<null>('feed.seen', { id, pos })
+
+// Кто прочитал своё сообщение на месте pos, новые первыми
+export const fetchReaders = (id: string, pos: number) => request<MessageReader[]>('feed.readers', { id, pos })
 
 // reply — место в ленте сообщения, на которое это ответ; null — не ответ
 export const sendText = (id: string, text: string, reply: number | null = null) => request<null>('msg.send', { id, text, reply })

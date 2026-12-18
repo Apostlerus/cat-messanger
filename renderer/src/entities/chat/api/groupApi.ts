@@ -20,6 +20,12 @@ export const removeFromGroup = (id: string, address: string) => request<null>('g
 // Передать группу другому участнику: дальше её ведёт он
 export const handGroup = (id: string, address: string) => request<null>('groups.hand', { id, address })
 
+// Назначить участника помощником (on) или снять
+export const helpInGroup = (id: string, address: string, on: boolean) => request<null>('groups.help', { id, address, on })
+
+// Вести группу вместо того, кого давно не видно: это может помощник
+export const takeOverGroup = (id: string) => request<null>('groups.takeover', { id })
+
 export const renameGroup = (id: string, title: string) => request<null>('groups.rename', { id, title })
 
 // Выйти из группы. Кто её ведёт, передаёт её heir; heir = null — первому участнику, кто появится на связи

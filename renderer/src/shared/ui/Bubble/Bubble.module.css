@@ -8,6 +8,7 @@
 .out {
   --bubble-bg: var(--color-bubble-out);
   --bubble-meta: var(--color-bubble-meta-out);
+  --bubble-read: var(--color-bubble-read);
 
   justify-content: flex-end;
 }
@@ -119,7 +120,23 @@
   white-space: nowrap;
 }
 
+/* Галочки стоят в одной строке со временем */
+.ticks {
+  display: inline-flex;
+}
+
+/* Не только другого цвета, но и толще: цвет различают не все */
+.ticksRead {
+  color: var(--bubble-read);
+}
+
+.ticksRead svg {
+  stroke-width: 2.6;
+}
+
 .metaOverlay {
+  --bubble-read: var(--color-read-on-dark);
+
   position: absolute;
   top: auto;
   right: 16px;

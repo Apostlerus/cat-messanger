@@ -37,6 +37,8 @@
   --color-bubble-out: #eeffde;
   --color-bubble-meta-in: #8b98a5;
   --color-bubble-meta-out: #5aa957;
+  /* Галочки прочитанного: в пузыре и (read-on-dark) на тёмной подложке поверх картинки */
+  --color-bubble-read: #1a7fe0;
   /* Имя автора в пузыре: насыщенность и светлота, сам цвет у каждого человека свой */
   --color-author: 62% 38%;
 
@@ -50,6 +52,7 @@
   --color-service: rgb(0 0 0 / 32%);
   --color-scrim: rgb(0 0 0 / 45%);
   --color-on-dark: #ffffff;
+  --color-read-on-dark: #6cc8ff;
   /* Место под видео: то, что вокруг картинки */
   --color-stage: #0b1016;
 
@@ -191,6 +194,7 @@
   --color-bubble-out: #2b5278;
   --color-bubble-meta-in: #6d7f8f;
   --color-bubble-meta-out: #8fb9de;
+  --color-bubble-read: #55e0ff;
   --color-author: 62% 70%;
 
   --color-danger: #ec6a5e;
@@ -240,6 +244,7 @@
   --color-bubble-out: #f7ebcd;
   --color-bubble-meta-in: #9b8f80;
   --color-bubble-meta-out: #a27a2c;
+  --color-bubble-read: #1a7fe0;
   --color-author: 55% 36%;
 
   --color-danger: #c63f2e;
@@ -290,6 +295,7 @@
   --color-bubble-out: #47505f;
   --color-bubble-meta-in: #858d98;
   --color-bubble-meta-out: #e6bb72;
+  --color-bubble-read: #6cc8ff;
   --color-author: 62% 70%;
 
   --color-danger: #ef6c60;

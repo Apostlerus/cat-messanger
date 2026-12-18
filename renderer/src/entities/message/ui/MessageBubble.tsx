@@ -2,7 +2,7 @@ import { type ReactNode } from 'react'
 import { type AvatarRef, usePhoto } from '@/shared/api'
 import { bigEmoji, EmojiText } from '@/shared/emoji'
 import { formatMoment, formatTime, formatWritten } from '@/shared/lib'
-import { Avatar, Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, CheckIcon, DoubleCheckIcon, Quote, Reaction, Text } from '@/shared/ui'
+import { Avatar, Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, BubbleTicks, Quote, Reaction, Text } from '@/shared/ui'
 import { reactionOf } from '../config/reactions'
 import { quoteText } from '../lib/quote'
 import { stickerOf } from '../lib/sticker'
@@ -31,6 +31,14 @@ const TICKS = {
   }
 }
 
+// Подсказка у галочек своего сообщения
+function ticksTitle(entry: FeedEntry, group: boolean) {
+  const { read } = entry
+  if (read === null) return TICKS[group ? 'group' : 'pair'][entry.fixed ? 'fixed' : 'sent']
+  if (group) return 'Прочитали: ' + read.count + '. Кто именно — в меню сообщения'
+  return read.at === null ? 'Прочитано' : 'Прочитано: ' + formatMoment(read.at)
+}
+
 // Откуда сообщение сохранено: «Анна · 12 декабря, 14:05», «Анна, группа «Дача» · …»
 function fromText(from: KeptFrom) {
   const who = from.mine ? 'Вы' : from.who
@@ -48,7 +56,7 @@ interface Props {
   // Кто написал: только у чужих сообщений в группе. short — имя для кружка, в нём адреса вместо имени не бывает
   author: { address: string; name: string; short: string; avatar?: AvatarRef | null } | null
   // Нажали на картинку в сообщении
-  onOpenPicture: (url: string) => void
+  onOpenPicture: (entry: FeedEntry, url: string) => void
   // Как назвать человека по адресу: «Вы», имя в контактах, имя в группе
   nameOf: (address: string) => string
   // Нажали на цитату: показать сообщение, на которое ответ
@@ -79,7 +87,6 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
   // Стикер стоит без пузыря. У пришедшего позже пузырь остаётся: на фоне чата его пометку не прочесть
   const sticker = !attached ? stickerOf(entry.text) : null
   const plain = sticker !== null && !entry.late
-  const ticks = TICKS[entry.author === null ? 'pair' : 'group']
   const group = entry.author !== null
   const { reply } = entry
   const reactions = entry.reactions.flatMap((one) => {
@@ -127,6 +134,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
       data-late={entry.late}
       data-history={entry.history}
       data-fixed={entry.fixed}
+      data-read={entry.read === null ? undefined : entry.read.count}
       data-emoji-only={big}
       data-picture={entry.image !== null}
       data-file={entry.file !== null}
@@ -167,7 +175,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
           onClick={onQuote}
         />
       )}
-      {entry.image !== null && <MessagePicture chatId={chatId} entry={entry} flush={bare} onOpen={onOpenPicture} />}
+      {entry.image !== null && <MessagePicture chatId={chatId} entry={entry} flush={bare} onOpen={(url) => onOpenPicture(entry, url)} />}
       {entry.file !== null && <MessageFile chatId={chatId} entry={entry} file={entry.file} />}
       {entry.voice !== null && <MessageVoice chatId={chatId} entry={entry} voice={entry.voice} />}
       {card !== undefined ? (
@@ -187,12 +195,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
         )}
         {formatTime(entry.ts)}
         {entry.mine && ticked && (
-          <span
-            className={s.ticks}
-            title={entry.fixed ? ticks.fixed : ticks.sent}
-          >
-            {entry.fixed ? <DoubleCheckIcon /> : <CheckIcon />}
-          </span>
+          <BubbleTicks state={entry.read !== null ? 'read' : entry.fixed ? 'fixed' : 'sent'} title={ticksTitle(entry, group)} data-testid="message-ticks" />
         )}
       </BubbleMeta>
     </Bubble>

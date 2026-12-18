@@ -87,6 +87,10 @@ function judge(report) {
       device: by[0],
       chain: fields.chain || [by[0]],
       group: gid,
+      version: 1,
+      lead: by[1],
+      term: 0,
+      helpers: [],
       after: fields.after || from,
       from: from.map((k) => ({ key: k, count: 0 })),
       gone: fields.known || [],
@@ -97,6 +101,8 @@ function judge(report) {
     people: (fields.people || ['А', 'Б', 'В']).map((name) => ({ key: name })),
     outs: fields.outs || [],
     gone: fields.gone || [],
+    helpers: [],
+    fired: [],
     devices: []
   })
   const lost = (list, me = 'А', own = new Map()) => rules.lostIn(list, me, own)
@@ -379,6 +385,14 @@ async function leaving(report) {
   report.check('и может выйти: ключ меняет Гена', (await until(() => keyOf(d, atD) !== key)) && (await together([[b, atB], [d, atD]])))
   await d.send(atD, 'без Алисы')
   report.check('Алиса нового не прочтёт', (await until(() => has(b, atB, 'без Алисы'))) && !(await reads(a2, id)).includes('без Алисы'))
+
+  await d.groups.invite(atD, [a2.profile().address])
+  await until(async () => (await stateIn(a2, 'Дом')) === 'invited')
+  await a2.groups.answer(id, true)
+  await until(async () => (await stateIn(a2, 'Дом')) === 'ready' && (await has(a2, id, 'без Алисы')))
+  await d.groups.remove(atD, a2.profile().address)
+  await until(async () => (await stateIn(a2, 'Дом')) !== 'ready')
+  report.check('вышла, вернулась и исключена: Алиса видит, что её исключили, а не прежний свой выход', (await stateIn(a2, 'Дом')) === 'removed' && (await refused(() => a2.send(id, 'эй'))) === 'Вас исключили из этой группы', await stateIn(a2, 'Дом'))
   report.check('предупреждений не было', w.warnings.length === 0, w.warnings.join('; '))
   await w.end()
 }
@@ -547,7 +561,7 @@ async function apart(report) {
   // Своя сборка участника могла бы завести базу от имени группы: остальные обязаны её отвергнуть
   const evil = core(b, atB)
   const forged = { key: chat.hex(crypto.randomBytes(32)), encryptionKey: chat.hex(crypto.randomBytes(32)) }
-  for (const link of b.handover.met()) if (link.key === evil.gid) link.say({ type: 'keys', bases: [...evil.keys, forged] })
+  for (const link of b.handover.met()) if (link.key === evil.gid) link.say({ type: 'keys', bases: [...evil.keys(2), forged] })
   await h.sleep(3000)
   report.check('базу, которую выдумал участник, остальные не приняли', keyOf(a1, id) === key && keyOf(a2, atA2) === key)
   const started = Date.now()

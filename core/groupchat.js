@@ -9,11 +9,16 @@
 //     заводит устройство админа: сразу, если исключал он сам, иначе как только узнает.
 //   - Передал группу — новую базу заводит устройство того, кому передали.
 //
+// Помощники (с 0.22.0). Всё это, кроме передачи, может и помощник: кого он может исключить и чего не может,
+// записано в core/groupbase.js. Если ведущего на связи нет, следующую базу заводит помощник. Первое назначение
+// переводит группу на базу вида 2: сборки до 0.22.0 писать в неё не смогут, пока не обновятся.
+// Если ведущего не видно leadAfter (30 дней), помощник может стать ведущим сам (takeover).
+//
 // Участники находят друг друга по первой базе группы: она есть у всех. По каналу kot/chats (core/handover.js)
 // они передают друг другу ключи баз и говорят, какие сообщения дошли: этим в группе и отличается ✓✓.
 const crypto = require('hypercore-crypto')
 
-const { openGroup, readStart, readGroup, blankGroup, countMessages, join, ops, MAX_PEOPLE } = require('./groupbase')
+const { openGroup, readStart, readGroup, blankGroup, countMessages, join, ops, VERSION, PLAIN, MAX_PEOPLE } = require('./groupbase')
 const { logLength, deviceState, nameNewer, hex, unhex } = require('./base')
 const { encodeAddress } = require('./codec')
 const { Thread, Part } = require('./thread')
@@ -37,7 +42,11 @@ class GroupChat extends Thread {
     this.names = new Map() // личность -> { name, ts }: как человек называет себя
     this.title = ''
     this.heir = null // кому передали группу, а новой базы ещё нет
-    this.duty = null // что это устройство должно сделать как ведущее группу
+    this.helpers = new Map() // помощники: личность -> номер назначения
+    this.duty = null // что это устройство должно сделать как ведущее группу или как помощник
+    this.noticed = '' // какую табличку для прежних сборок это устройство уже держит (или ждёт)
+    this.notice = null // её журнал
+    this.vacant = false // ведущего давно не видно, и мы, помощник, можем вести группу сами
     this.outdated = false // группу перевели на базу, которой эта сборка не знает
     this.told = new Set() // какие свои отзывы уже дописаны, и в какую базу
     this.by = new Map() // ключ ожидающей базы -> кто её предложил
@@ -54,6 +63,10 @@ class GroupChat extends Thread {
   // База попадает в список раньше, чем её прочтёт _refresh: до этого состав у неё пустой, а не undefined
   _openPart(part) {
     if (part.profiles === undefined) Object.assign(part, blankGroup())
+    // Начало базы, каким его запомнили сборки до 0.22.0. База новее их — табличка: что в ней, читаем заново
+    if (part.origin !== null && part.origin.version === undefined) {
+      part.origin = part.origin.newer ? null : { ...part.origin, version: PLAIN, lead: part.origin.identity, term: 0, helpers: [], notice: null }
+    }
     return super._openPart(part)
   }
 
@@ -118,8 +131,10 @@ class GroupChat extends Thread {
     await this.feed.cut(rules.cutsOf(parts, this.lost))
     for (const part of parts) if (part.origin !== null || part.broken || part.key === this.gid) await this._feed(part)
 
+    const before = this.member
     this.member = now.people.some((person) => person.key === me)
     this.heir = rules.heirOf(now, parts)
+    this.helpers = new Map(rules.helpersOf(now, parts).map(({ identity, id }) => [identity, id]))
     this.revoked = null
     const mine = this._mine(now)
     if (this.lost.get(me).has(m.deviceKey) || parts.some((part) => part.gone.some((d) => d.identity === me && d.device === m.deviceKey))) this.revoked = 'done'
@@ -145,7 +160,11 @@ class GroupChat extends Thread {
     this._schedule()
 
     if (changed) await this._store()
+    this._readNotice(parts)
     if (this.member) m.groups.entered(this)
+    if (inside && mine !== null && now.admin !== null && !this.moving) m.groups.settled(this)
+    if (before && !this.member) m.groups.review() // нас исключили и, может быть, уже снова позвали
+    await this.look()
     this.review()
     m.calls.recheck(this) // участника могли исключить, а его устройство — отозвать
     this._notify(parts)
@@ -166,6 +185,12 @@ class GroupChat extends Thread {
       for (const part of [...this.parts.values()]) {
         if (!part.waiting) continue
         const foreign = part.origin !== null && part.origin.group !== this.gid
+        // Табличку о новом виде базы нам дали, пока этот вид был нам не знаком. Теперь знаком, и дадут саму базу
+        if (part.origin !== null && part.origin.notice === true && !part.origin.newer) {
+          await this._remove(part)
+          changed = true
+          continue
+        }
         if (part.broken || foreign) {
           await this._drop(part, foreign ? 'предложенная база — от другой группы' : 'начало предложенной базы не читается')
           changed = true
@@ -241,7 +266,7 @@ class GroupChat extends Thread {
   _notify(parts) {
     const m = this.messenger
     const people = parts.map((part) => part.people.map((person) => person.key + (person.devices > 0 ? '+' : '-')).join())
-    const shown = JSON.stringify([this.state, this.moving, this.outdated, this.now.key, this.now.admin, this.heir, this.title, people, [...this.names]])
+    const shown = JSON.stringify([this.state, this.moving, this.outdated, this.now.key, this.now.admin, this.heir, [...this.helpers.keys()], this.vacant, this.title, people, [...this.names]])
     if (shown !== this.shown) {
       this.shown = shown
       m.emit('chats')
@@ -276,9 +301,18 @@ class GroupChat extends Thread {
     if (this.revoked !== null) return 'revoked'
     if (this.choice === 'left') return 'left'
     if (this.member) return this.since !== null ? 'ready' : 'joining'
-    const out = this.attached.flatMap((part) => part.outs).find((one) => one.identity === this.messenger.identity)
+    const out = this._lastOut()
     if (this.now === null || this.now.admin === null || (out === undefined && this.since === null)) return 'waiting'
     return out !== undefined && out.reason === 'left' ? 'left' : 'removed'
+  }
+
+  // Наш последний уход. Их бывает несколько: вышел, позвали снова, исключили. Прежние уходы уже учла одна из
+  // следующих баз
+  _lastOut() {
+    const mine = (parts) => parts.flatMap((part) => part.outs).filter((one) => one.identity === this.messenger.identity)
+    const past = new Set(this.attached.flatMap((part) => (part.origin === null ? [] : part.origin.outs.map((one) => one.id))))
+    const all = mine(this.attached)
+    return mine(this.now === null ? [] : [this.now])[0] || all.find((one) => !past.has(one.id)) || all[0]
   }
 
   // Почему отсюда сейчас нельзя писать; null — можно
@@ -293,6 +327,54 @@ class GroupChat extends Thread {
   // Ведём ли группу мы
   get leading() {
     return this.member && this.now.admin === this.messenger.identity && this.heir === null
+  }
+
+  // Помогаем ли мы её вести
+  get helping() {
+    return this.member && this.helpers.has(this.messenger.identity)
+  }
+
+  // Можем ли звать и исключать: ведущий или помощник
+  get managing() {
+    return this.leading || this.helping
+  }
+
+  // ------------------------------------------------------------------ ведущего давно не видно
+
+  // Можем ли мы, помощник, вести группу вместо ведущего: не видно его leadAfter (30 дней). Судит об этом только наше
+  // устройство, и проверить его остальные не могут. Видно — значит, было на связи любое его устройство или пришло
+  // что-то, написанное им в группе. Если не в сети были мы сами, ведущий ни при чём, поэтому Kot должен был
+  // за это время поработать хотя бы в три разных дня (awake в core/groups.js)
+  async _vacant() {
+    const m = this.messenger
+    if (!this.helping || this.heir !== null || this.state !== 'ready' || this.moving || this.outdated) return false
+    const lead = this.now.admin
+    const since = m.now() - m.leadAfter
+    if (lead === null || m.profiles.online.has(lead)) return false
+    const term = rules.termOf(this.now)
+    // С каких пор группу ведёт именно он: раньше ждать его никто не мог
+    const bases = this.attached.filter((part) => part.admin === lead && part.origin !== null && rules.termOf(part) === term)
+    const seen = Math.max(m.profiles.lastSeen(lead), this.since || 0, Math.min(...bases.map((part) => part.origin.at || 0)))
+    if (seen > since || m.groups.awake(seen) < 3) return false
+    return !(await this.feed.wrote(lead, since))
+  }
+
+  // Пересчитывает это. Возвращает, изменилось ли
+  async look() {
+    const vacant = await this._vacant()
+    if (vacant === this.vacant) return false
+    this.vacant = vacant
+    return true
+  }
+
+  // Кому перейдёт группа, если выйти сейчас: помощнику на связи, потом помощнику, которого видели недавно, потом
+  // участнику на связи. null — некому
+  get successor() {
+    const { identity, profiles, leadAfter } = this.messenger
+    const online = this._online()
+    const helpers = this.now.people.map((person) => person.key).filter((key) => key !== identity && this.helpers.has(key))
+    const recent = (key) => profiles.lastSeen(key) > this.messenger.now() - leadAfter
+    return online.find((key) => this.helpers.has(key)) || helpers.find(recent) || online[0] || null
   }
 
   // Состояние своего устройства в группе, для экрана «Мои устройства»: те же, что у чата.
@@ -312,7 +394,7 @@ class GroupChat extends Thread {
   // Дошло ли сообщение хотя бы до одного чужого устройства. Закреплённое видело устройство того, кто завёл базу
   fixed(entry) {
     const part = this.partOf(entry.base)
-    return entry.got === true || (entry.fixed && part !== undefined && part.admin !== null && part.admin !== this.messenger.identity)
+    return entry.got === true || (entry.fixed && part !== undefined && part.admin !== null && (part.origin === null ? part.admin : part.origin.identity) !== this.messenger.identity)
   }
 
   // Человек группы для окна
@@ -327,6 +409,9 @@ class GroupChat extends Thread {
       contactName: this.messenger._contactName(identity),
       member: here !== undefined,
       admin: here !== undefined && here.role === 'admin',
+      helper: here !== undefined && this.helpers.has(identity),
+      // Прочтёт ли его Kot группу с помощниками: false — нет или с ним ещё не встречались (сборки до 0.22.0)
+      ready: identity === this.messenger.identity || this.messenger.profiles.basesOf(identity) >= VERSION,
       // Вошло ли в группу хотя бы одно его устройство, в любую из её баз
       joined: this.attached.some((part) => part.people.some((person) => person.key === identity && person.devices > 0)),
       // Аватарка, на связи ли, в каком состоянии, строка о себе (core/profiles.js). Состояние зовётся presence:
@@ -377,8 +462,10 @@ class GroupChat extends Thread {
         title: record !== null && record.state === 'asked' ? record.title : this.title,
         outdated: this.outdated,
         leading: this.leading,
+        helping: this.helping,
+        vacant: this.vacant,
         heir: address(this.heir),
-        successor: this.leading ? address(this._online()[0] || null) : null,
+        successor: this.leading ? address(this.successor) : null,
         // Все, кого группа знает, и те, кто уже ушёл: их сообщения в ленте остались
         people: [...everyone].map((identity) => this.person(identity))
       }
@@ -410,17 +497,24 @@ class GroupChat extends Thread {
       const refusal = this._cannot()
       if (refusal !== null) throw new Error(refusal)
       if (this.duty.rekey) return this._rekey()
-      await this.now.base.append(this.duty.add.map((identity) => ops.addMember(identity, this.messenger.now(), true)))
+      const { add, dismiss, appoint } = this.duty
+      const ts = this.messenger.now()
+      await this.now.base.append([
+        ...add.map((identity) => ops.addMember(identity, ts, true)),
+        ...dismiss.map((identity) => ops.unhelper(identity, ts, true)),
+        ...appoint.map(({ identity, id }) => ops.helper(identity, id, ts, true))
+      ])
     })
     await this.refresh()
   }
 
-  async _rekey() {
+  // Заводит следующую базу. take — вести её будем мы, а не прежний ведущий; upgrade — перейти на базу с помощниками
+  async _rekey({ take = false, upgrade = false } = {}) {
     const m = this.messenger
     const me = m.identity
     const parts = this.attached
     const { now } = this
-    const { outs, add } = this.duty
+    const { outs, add, lead } = { outs: [], add: [], lead: now.admin, ...this.duty, ...(take ? { lead: me } : {}) }
 
     // Сколько записей этих журналов считать: столько, сколько видим сейчас
     const logsOf = async (match) => {
@@ -443,15 +537,19 @@ class GroupChat extends Thread {
     const people = [...now.people.map((person) => person.key), ...add].filter((key) => key !== me && !away.has(key))
     const from = []
     for (const part of rules.latest(parts)) from.push({ key: part.key, count: await countMessages(part.base) })
+    const former = take ? { identity: now.admin, id: hex(crypto.randomBytes(16)) } : null
+    const helped = rules.helpedStart(now, parts, lead, { inside: new Set([me, ...people]), former, upgrade })
+    if (helped !== null) helped.notice = this._notice() || (await this._makeNotice())
+    if (take) Object.assign(helped, { took: true, former: now.admin })
 
     const part = new Part({ key: null, encryptionKey: hex(crypto.randomBytes(32)), ns: this._ns(), live: true, own: true })
     await this._openPart(part)
     try {
-      const start = { group: this.gid, title: this.titled, people, after: parts.map((p) => p.key), from, gone, outs: left, at: Date.now() }
+      const start = { group: this.gid, title: this.titled, people, after: parts.map((p) => p.key), from, gone, outs: left, at: Date.now(), helped }
       await part.base.append(ops.next(part.base, m.device, start))
       part.origin = await readStart(part.base)
       Object.assign(part, await readGroup(part.base))
-      if (part.admin !== me) throw new Error('новая база группы не создана')
+      if (part.admin !== lead) throw new Error('новая база группы не создана')
     } catch (err) {
       this.parts.delete(part.key)
       await part.close()
@@ -463,8 +561,26 @@ class GroupChat extends Thread {
     m.groups.changed(this)
   }
 
+  // Кто должен сменить ключ, по порядку: кто исключил человека, из-за которого его меняют, потом ведущий (или тот,
+  // кому группу передали), потом помощники
+  _turns() {
+    const { lead, outs } = this.duty
+    const helpers = [...this.helpers.keys()].sort()
+    const devices = this.attached.flatMap((part) => part.devices)
+    const authors = outs.map(({ id }) => (devices.find((d) => d.key === id.split(':')[0]) || { identity: null }).identity)
+    return [...new Set([...authors.filter((key) => key === lead || helpers.includes(key)), lead, ...helpers])]
+  }
+
+  // Сколько из них на связи и раньше нас
+  _ahead() {
+    const online = this._online()
+    const list = this._turns()
+    return list.slice(0, Math.max(0, list.indexOf(this.messenger.identity))).filter((key) => online.includes(key)).length
+  }
+
   // Ключ меняет то устройство, которое завело нынешнюю базу, остальные свои ждут своей очереди: если все сменят
-  // его разом, баз будет столько же, сколько устройств. Кто не в сети, того очередь и обходит
+  // его разом, баз будет столько же, сколько устройств. Кто не в сети, того очередь и обходит. Помощник ждёт
+  // ещё и тех, кто должен сделать это раньше него, и хотя бы одну очередь: ведущий мог как раз появиться
   _schedule() {
     const m = this.messenger
     if (this.duty === null || m.keyring.moving || this._cannot() !== null) {
@@ -477,11 +593,13 @@ class GroupChat extends Thread {
     const lost = this.lost.get(m.identity)
     const list = [...new Set(this.now.devices.filter((d) => d.identity === m.identity && !d.revoked && !lost.has(d.device)).map((d) => d.device))]
     list.sort((a, b) => Number(b === creator) - Number(a === creator) || (a < b ? -1 : 1))
+    const first = this.duty.lead === m.identity || this._turns()[0] === m.identity
+    const people = Math.max(first ? 0 : 1, this._ahead() * 2)
     this.timer = setTimeout(() => {
       m.rekeyInTurn(this).finally(() => {
         this.timer = null
       })
-    }, Math.max(0, list.indexOf(m.deviceKey)) * m.rekeyWait)
+    }, (Math.max(0, list.indexOf(m.deviceKey)) + people) * m.rekeyWait)
   }
 
   // О базе сказали: участник (by — его личность) или другое своё устройство (own)
@@ -509,9 +627,51 @@ class GroupChat extends Thread {
     return this.attached.some((part) => part.devices.some((d) => d.device === link.device && d.identity === link.identity))
   }
 
-  // Ключи всех баз группы: для новичка, для участника и для своего устройства
-  get keys() {
-    return this.attached.map(({ key, encryptionKey }) => ({ key, encryptionKey }))
+  // Ключи баз группы: для новичка, для участника и для своего устройства. bases — базы какого вида читает сборка
+  // на том конце: вместо остальных ей дают табличку (core/groupbase.js)
+  keys(bases) {
+    const out = this.attached.filter((part) => part.origin === null || part.origin.version <= bases).map(({ key, encryptionKey }) => ({ key, encryptionKey }))
+    const notice = this._notice()
+    if (notice !== null && bases < VERSION) out.push(notice)
+    return out
+  }
+
+  // Где табличка для сборок, которые нынешнюю базу не прочтут: { key, encryptionKey }; null — она не нужна
+  _notice() {
+    const part = this.attached.find((one) => one.origin !== null && one.origin.notice)
+    return part === undefined ? null : part.origin.notice
+  }
+
+  // Заводит табличку. Её база нам больше не нужна: единственную запись отдаёт хранилище
+  async _makeNotice() {
+    const m = this.messenger
+    const encryptionKey = crypto.randomBytes(32)
+    const base = await openGroup(m.store.namespace(this._ns()), { encryptionKey, ackInterval: 0 })
+    try {
+      await base.append(ops.notice(base, m.device, { group: this.gid, after: this.attached.map((part) => part.key), at: Date.now() }))
+      return { key: hex(base.key), encryptionKey: hex(encryptionKey) }
+    } finally {
+      await base.close()
+    }
+  }
+
+  // Держит табличку на этом устройстве: того, кто её завёл, может не быть в сети, когда её спросит прежняя сборка
+  _readNotice(parts) {
+    const notice = parts.length === 0 ? null : this._notice()
+    if (notice === null || this.noticed === notice.key) return
+    this.noticed = notice.key
+    const core = this.messenger.store.get({ key: unhex(notice.key) })
+    this.notice = core
+    core
+      .get(0)
+      .catch(() => {})
+      .finally(() => core.close().catch(() => {}))
+  }
+
+  async close() {
+    // Записи таблички можно ждать из сети сколько угодно
+    if (this.notice !== null) await this.notice.close().catch(() => {})
+    return super.close()
   }
 
   // Говорит с участниками, которые сейчас на связи: отдаёт им ключи, берёт те, которых нет здесь, и сообщает,
@@ -523,7 +683,7 @@ class GroupChat extends Thread {
     for (const link of m.handover.met()) {
       if (link.key !== this.gid || !this._trusts(link)) continue
       for (const offer of link.offer || []) if (!this.has(offer.key)) this.consider(offer, { by: link.identity }).catch(() => {})
-      link.say({ type: 'keys', bases: this.keys })
+      link.say({ type: 'keys', bases: this.keys(link.bases) })
       const logs = {}
       for (const part of this.attached) {
         for (const d of part.devices) {
@@ -531,6 +691,7 @@ class GroupChat extends Thread {
         }
       }
       link.say({ type: 'got', logs }, 'got')
+      this._shareReads(link)
       if (link.got === null) continue
       this.feed
         .got(link.got)
@@ -539,9 +700,8 @@ class GroupChat extends Thread {
         })
         .catch(() => {})
     }
-    // Мы ведём группу и ждём, кому её передать, чтобы выйти: первый участник на связи её и примет
-    const online = this._online()
-    if (online.length > 0) m.groups.depart(this, online[0])
+    // Мы ведём группу и ждём, кому её передать, чтобы выйти: примет её помощник или первый участник на связи
+    if (this.leading && this.successor !== null) m.groups.depart(this, this.successor)
   }
 
   // Участники на связи с этим устройством, кроме нас самих и ушедших, — по порядку списка участников
@@ -563,7 +723,7 @@ class GroupChat extends Thread {
       await this.refresh()
       if (this.messenger.closed) throw new Error('Kot закрывается')
       this.messenger.refuse(this)
-      if (this.duty !== null && this.duty.rekey && !renewed && this._cannot() === null) {
+      if (this.duty !== null && this.duty.rekey && !renewed && this._ahead() === 0 && this._cannot() === null) {
         renewed = true
         await this.rekey()
         continue
@@ -576,14 +736,20 @@ class GroupChat extends Thread {
     }
   }
 
-  // Запись того, кто ведёт группу. check — что проверить перед ней
-  async _lead(make, check = () => {}) {
+  // Запись того, кто ведёт группу. check — что проверить перед ней, helper — это может и помощник
+  async _lead(make, check = () => {}, { helper = false } = {}) {
     await this.target()
-    if (!this.leading) throw new Error(this.heir !== null ? 'Вы передали эту группу: её ведёт уже другой' : 'Это может только тот, кто ведёт группу')
+    this._needLead(helper)
     check()
     await this.now.base.append(make(this.messenger.now()))
     await this.refresh()
     await this.feed.update()
+  }
+
+  _needLead(helper = false) {
+    if (this.leading || (helper && this.helping)) return
+    if (this.heir !== null && this.now.admin === this.messenger.identity) throw new Error('Вы передали эту группу: её ведёт уже другой')
+    throw new Error(helper ? 'Это может только тот, кто ведёт группу, или его помощник' : 'Это может только тот, кто ведёт группу')
   }
 
   isMember(identity) {
@@ -597,13 +763,57 @@ class GroupChat extends Thread {
 
   async add(identity) {
     if (this.isMember(identity)) return
-    await this._lead((ts) => ops.addMember(identity, ts))
+    await this._lead((ts) => ops.addMember(identity, ts), () => {}, { helper: true })
     if (!this.isMember(identity)) throw new Error('В группе уже ' + MAX_PEOPLE + ' человек: больше нельзя')
   }
 
   async remove(identity) {
-    await this._lead((ts) => ops.remove(identity, ts), () => this._needMember(identity))
+    const check = () => {
+      this._needMember(identity)
+      if (this.leading) return
+      if (identity === this.now.admin) throw new Error('Того, кто ведёт группу, исключить нельзя')
+      if (this.helpers.has(identity)) throw new Error('Помощника может исключить только тот, кто ведёт группу')
+    }
+    await this._lead((ts) => ops.remove(identity, ts), check, { helper: true })
     await this.rekey()
+  }
+
+  // Назначает помощника (on) или снимает его. Если группа ещё без помощников, сначала переводит её на базу,
+  // где они бывают
+  async help(identity, on) {
+    await this.target()
+    this._needLead()
+    this._needMember(identity)
+    if (on === this.helpers.has(identity)) return
+    if (!rules.isHelped(this.now)) {
+      await this._locked(async () => {
+        await this._refresh()
+        if (this.closed || rules.isHelped(this.now)) return
+        this._needLead()
+        const refusal = this._cannot()
+        if (refusal !== null) throw new Error(refusal)
+        await this._rekey({ upgrade: true })
+      })
+      await this.refresh()
+    }
+    const id = hex(crypto.randomBytes(16))
+    await this._lead((ts) => (on ? ops.helper(identity, id, ts) : ops.unhelper(identity, ts)), () => this._needMember(identity))
+  }
+
+  // Помощник ведёт группу дальше вместо ведущего, которого давно не видно. Тот становится помощником
+  async takeover() {
+    await this.target()
+    await this._locked(async () => {
+      await this._refresh()
+      if (this.leading) return
+      if (!this.helping) throw new Error('Вести группу вместо ведущего может только помощник')
+      if (!(await this._vacant())) throw new Error('Тот, кто ведёт группу, недавно был на связи')
+      const refusal = this._cannot()
+      if (refusal !== null) throw new Error(refusal)
+      await this._rekey({ take: true })
+    })
+    await this.refresh()
+    await this.feed.update()
   }
 
   async hand(identity) {
@@ -613,7 +823,7 @@ class GroupChat extends Thread {
   async rename(title) {
     if (title === this.title) return
     // Позже прежнего названия, даже если часы этого устройства отстают
-    await this._lead((ts) => ops.title(title, Math.max(ts, this.titled.ts + 1)))
+    await this._lead((ts) => ops.title(title, Math.max(ts, this.titled.ts + 1)), () => {}, { helper: true })
   }
 
   async leave() {

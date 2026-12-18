@@ -30,6 +30,10 @@ const SUITES = {
   search: ['Поиск по переписке', () => require('./search')],
   // группы
   groupchat: ['Групповой чат', () => require('./groupchat')],
+  // помощники ведущего в группе
+  grouphelp: ['Помощники в группе', () => require('./grouphelp')],
+  // кто прочитал
+  reads: ['Кто прочитал', () => require('./reads')],
   // звонок
   calls: ['Звонок: сигнализация', () => require('./calls')],
   group: ['Групповой звонок: сигнализация', () => require('./group')],

@@ -1,8 +1,8 @@
 // Группы человека: в каких он состоит, кто его зовёт, кого зовёт он сам, и как об этом узнают другие его устройства.
 // Сама группа — её базы, состав и переписка — в core/groupchat.js.
 //
-// Приглашение. Зовёт админ, и только тех, с кем у него уже есть чат на двоих: по этому чату и идёт разговор
-// (канал kot/chats, core/handover.js). Ключей в приглашении нет: пока человек не согласился, ни он не видит
+// Приглашение. Зовёт админ или его помощник, и только тех, с кем у него самого уже есть чат на двоих: по этому
+// чату и идёт разговор (канал kot/chats, core/handover.js). Своих приглашённых каждый видит только сам. Ключей в приглашении нет: пока человек не согласился, ни он не видит
 // переписки, ни группа — его адреса.
 //   { type: 'invite', group, stamp, title }   вас зовут; stamp — номер приглашения
 //   { type: 'uninvite', group, stamp }        приглашение отозвано
@@ -29,6 +29,9 @@
 //                        null — ключей ещё не просили
 //   invites              кого зовёт этот человек: { личность: { state, stamp, at } }, те же состояния
 //   saved                true — это чат «Сохранённые» (с 0.21.0, core/saved.js). Раз поставленная, отметка не снимается
+//
+// Под ключом me/days — в какие дни Kot на этом устройстве работал: [номер дня]. По ним видно, что ведущего группы
+// не видно потому, что его нет, а не потому, что не в сети были мы сами (с 0.22.0)
 const crypto = require('hypercore-crypto')
 
 const { hex, unhex, isKey, isName, cleanName, MAX_NAME } = require('./base')
@@ -42,6 +45,11 @@ const STAGES = ['asked', 'no', 'yes', 'off', 'in', 'left']
 const MAX_ASKED = 20
 // Больше номеров приглашений в одну группу не помним
 const MAX_STAMPS = 100
+// Ведущего ждут столько дней (leadAfter в core/messenger.js). Проверки сокращают срок, и дни вместе с ним
+const LEAD_DAYS = 30
+// Номеров дней храним с запасом: срок отсчитывают от последней встречи, а она могла быть и раньше
+const MAX_DAYS = 400
+const HOUR = 60 * 60 * 1000
 
 const isStamp = (text) => typeof text === 'string' && /^[0-9a-f]{32}$/.test(text)
 const isTime = (ts) => Number.isSafeInteger(ts) && ts >= 0
@@ -68,6 +76,8 @@ class Groups {
     this.queue = Promise.resolve()
     this.reached = '' // кто из приглашённых на связи: по этой строке видно, что пора перечитать список
     this.departing = new Set() // группы, которые мы как раз передаём, чтобы выйти
+    this.days = [] // в какие дни Kot здесь работал
+    this.timer = null
   }
 
   get(gid) {
@@ -93,11 +103,40 @@ class Groups {
   // Открывает группы с диска. Вызывается при запуске ядра
   async open() {
     const m = this.messenger
+    const days = await m.db.get('me/days')
+    if (Array.isArray(days)) this.days = days.filter(isTime)
+    this.timer = setInterval(() => this.beat().catch(() => {}), Math.min(HOUR, Math.max(100, Math.floor(m.leadAfter / LEAD_DAYS / 4))))
+    this.timer.unref?.()
+    await this.beat()
     for (const { key, value } of await m.db.range({ gte: 'group/', lt: 'group0' })) {
       const record = { ...value, gid: key.slice('group/'.length) }
       this.records.set(record.gid, record)
       if (record.encryptionKey !== null) await this._openChat(record, false)
     }
+  }
+
+  close() {
+    clearInterval(this.timer)
+  }
+
+  // Отмечает, что сегодня Kot работает, и пересчитывает, не пора ли помощнику вести группу вместо ведущего
+  async beat() {
+    const m = this.messenger
+    if (m.closed) return
+    const today = Math.floor(m.now() / (m.leadAfter / LEAD_DAYS))
+    if (!this.days.includes(today)) {
+      this.days = [...this.days, today].slice(-MAX_DAYS)
+      await m._put('me/days', this.days)
+    }
+    for (const chat of m.chats.values()) {
+      if (chat.group && chat.opened && (await chat.look()) && !m.closed) m.emit('chats')
+    }
+  }
+
+  // Сколько разных дней Kot здесь работал после этого времени
+  awake(since) {
+    const from = Math.floor(since / (this.messenger.leadAfter / LEAD_DAYS))
+    return this.days.filter((day) => day > from).length
   }
 
   async _openChat(record, fresh) {
@@ -170,10 +209,13 @@ class Groups {
       saved: this.messenger.saved.is(record),
       outdated: false,
       leading: false,
+      // Помощник ли мы и может ли он сейчас вести группу вместо ведущего: того давно не видно (с 0.22.0)
+      helping: false,
+      vacant: false,
       heir: null,
       // Мы ведём группу и вышли бы, но на связи никого не было: примет первый, кто появится
       leaving: isLeaving(record),
-      // Кому перейдёт группа, если выйти сейчас: участник на связи. null — никого
+      // Кому перейдёт группа, если выйти сейчас: помощник или участник на связи. null — никого
       successor: null,
       people: [],
       // Кто зовёт и когда позвал. У своей группы такого человека нет
@@ -302,7 +344,7 @@ class Groups {
     // Бывший чат «Сохранённые», в который кого-то позвали со сборки до 0.21.0: в нём могут лежать пароли
     if (asking.saved === true) throw new Error('В «Сохранённые» никого не зовут')
     await chat.refresh()
-    if (!chat.leading) throw new Error('Звать в группу может только тот, кто её ведёт')
+    if (!chat.managing) throw new Error('Звать в группу может только тот, кто её ведёт, или его помощник')
     await this._locked(() => {
       const { record } = this._leading(id)
       const asked = Object.entries(record.invites).filter(([identity, { state }]) => state === 'asked' && !people.includes(identity) && !chat.isMember(identity))
@@ -357,6 +399,34 @@ class Groups {
   async rename(id, title) {
     const clean = this._title(title)
     await this._leading(id).chat.rename(clean)
+  }
+
+  // Назначить помощника (on) или снять его
+  async help(id, address, on) {
+    await this._leading(id).chat.help(hex(decodeAddress(address)), on)
+  }
+
+  // Вести группу вместо ведущего, которого давно не видно
+  async takeover(id) {
+    await this._leading(id).chat.takeover()
+  }
+
+  // Группа прочла, кто в ней. Наши приглашения без ответа больше не нужны, если мы в ней уже не ведущий и не
+  // помощник или если человек в группе: его позвал и добавил кто-то ещё
+  settled(chat) {
+    const stale = (record) => {
+      const asked = Object.entries(record.invites).filter(([, { state }]) => state === 'asked')
+      return asked.filter(([identity]) => !chat.managing || chat.isMember(identity))
+    }
+    const record = this.get(chat.gid)
+    if (record === null || record.state !== 'in' || stale(record).length === 0) return
+    this._locked(() => {
+      const now = this.get(chat.gid)
+      const list = stale(now)
+      if (list.length === 0) return
+      const done = list.map(([identity, invite]) => [identity, this._decide(invite, chat.isMember(identity) ? 'in' : 'off')])
+      return this._change(now, { invites: { ...now.invites, ...Object.fromEntries(done) } })
+    }).catch(() => {})
   }
 
   // Выйти из группы. Тот, кто её ведёт, сначала передаёт её: heir — адрес участника, которому. null — тому,
@@ -484,7 +554,7 @@ class Groups {
   async _hear(identity, message, link) {
     if (this.messenger.closed || !isKey(message.group)) return
     const record = this.get(message.group)
-    if (message.type === 'invite') return this._invited(identity, message, record)
+    if (message.type === 'invite') return this._invited(identity, message, record, link)
     if (record === null) return
     if (message.type === 'uninvite') {
       if (record.by !== identity || record.stamp !== message.stamp || (record.state !== 'asked' && record.state !== 'yes')) return
@@ -497,7 +567,7 @@ class Groups {
     }
   }
 
-  async _invited(identity, { group, stamp, title }, record) {
+  async _invited(identity, { group, stamp, title }, record, link) {
     if (!isStamp(stamp) || !isName(title)) return
     const m = this.messenger
     if (record === null) {
@@ -513,8 +583,14 @@ class Groups {
       return
     }
     const chat = this.chat(record)
-    if (chat !== null && chat.member && record.state === 'in') return
-    await this._change(record, { ...this._decide(record, 'asked', stamp), stamps: [...record.stamps, stamp].slice(-MAX_STAMPS), by: identity, title })
+    if (chat !== null && chat.member && record.state === 'in') {
+      // Мы и так в группе. Или уже нет, а запись об этом ещё не пришла: вернёмся к приглашению, когда придёт
+      link.inbox.set('invite' + group, { type: 'invite', group, stamp, title })
+      return
+    }
+    // Вступить в эту группу человек уже согласился, а зовут его и ведущий, и помощник: второй раз не спрашиваем
+    const state = record.state === 'yes' ? 'yes' : 'asked'
+    await this._change(record, { ...this._decide(record, state, stamp), stamps: [...record.stamps, stamp].slice(-MAX_STAMPS), by: identity, title })
   }
 
   // Ответ того, кого звали. Согласился — добавляем его в группу и отдаём ключи
@@ -527,7 +603,7 @@ class Groups {
       return
     }
     if (invite.state === 'asked') {
-      if (!chat.leading) return
+      if (!chat.managing) return
       try {
         await chat.add(identity)
       } catch (err) {
@@ -540,7 +616,7 @@ class Groups {
       await this._change(now, { invites: { ...now.invites, [identity]: this._decide(invite, 'in') } })
     }
     // Ключи могли не дойти: человек в группе, а его устройство всё ещё спрашивает
-    if (chat.isMember(identity)) link.say({ type: 'group', group: record.gid, bases: chat.keys }, 'group' + record.gid)
+    if (chat.isMember(identity)) link.say({ type: 'group', group: record.gid, bases: chat.keys(link.bases) }, 'group' + record.gid)
   }
 
   // Ключи баз группы: от того, кто звал, или от другого своего устройства
@@ -579,7 +655,7 @@ class Groups {
     for (const record of this.records.values()) {
       const { gid, id, encryptionKey, ...rest } = record
       const chat = this.chat(record)
-      link.say({ type: 'group', group: gid, ...rest, bases: chat === null ? [] : chat.keys }, 'group' + gid)
+      link.say({ type: 'group', group: gid, ...rest, bases: chat === null ? [] : chat.keys(link.bases) }, 'group' + gid)
     }
   }
 

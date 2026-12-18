@@ -6,6 +6,7 @@ import { InviteDialog } from './InviteDialog'
 import { LeaveGroup } from './LeaveGroup'
 import { MemberRow } from './MemberRow'
 import { RenameGroup } from './RenameGroup'
+import { TakeOver } from './TakeOver'
 import s from './GroupDialog.module.css'
 
 interface Props {
@@ -20,14 +21,16 @@ interface Props {
   onClose: () => void
 }
 
-// Сведения о группе: кто в ней, кого зовут, когда менялся ключ. Тому, кто её ведёт, — ещё и управление составом
+// Сведения о группе: кто в ней, кого зовут, когда менялся ключ. Тому, кто её ведёт, и его помощникам — ещё
+// и управление составом; что из этого можно помощнику, решает ядро (core/groupbase.js), здесь — только кнопки
 export function GroupDialog({ chat, group, chats, canWrite, leave = false, onClose }: Props) {
   const [inviting, setInviting] = useState(false)
   const members = membersOf(chat)
   const leading = group.leading && canWrite
+  const managing = leading || (group.helping && canWrite)
   const heir = personOf(group.people, group.heir)
 
-  if (inviting && leading) return <InviteDialog chat={chat} group={group} chats={chats} onBack={() => setInviting(false)} onClose={onClose} />
+  if (inviting && managing) return <InviteDialog chat={chat} group={group} chats={chats} onBack={() => setInviting(false)} onClose={onClose} />
 
   return (
     <Dialog title="Группа" onClose={onClose}>
@@ -42,7 +45,7 @@ export function GroupDialog({ chat, group, chats, canWrite, leave = false, onClo
           </Text>
         </div>
       </div>
-      {leading && <RenameGroup id={chat.id} title={group.title} />}
+      {managing && <RenameGroup id={chat.id} title={group.title} />}
 
       {heir !== null && (
         <Text tone="warning" data-testid="group-heir">
@@ -51,21 +54,30 @@ export function GroupDialog({ chat, group, chats, canWrite, leave = false, onClo
         </Text>
       )}
 
+      {group.vacant && canWrite && <TakeOver id={chat.id} />}
+
       <section className={s.section}>
         <Label>Участники</Label>
         <div className={s.list}>
           {members.map((person) => (
-            <MemberRow key={person.address} id={chat.id} person={person} canManage={leading && !person.me} />
+            <MemberRow
+              key={person.address}
+              id={chat.id}
+              person={person}
+              canLead={leading && !person.me}
+              canRemove={managing && !person.me && !person.admin && (leading || !person.helper)}
+              outdated={members.filter((one) => !one.ready)}
+            />
           ))}
         </div>
-        {leading && (
+        {managing && (
           <Button variant="soft" size="s" data-testid="group-invite-open" onClick={() => setInviting(true)}>
             Позвать людей
           </Button>
         )}
       </section>
 
-      {leading && group.invites.length > 0 && (
+      {managing && group.invites.length > 0 && (
         <section className={s.section}>
           <Label>Приглашения</Label>
           <div className={s.list}>

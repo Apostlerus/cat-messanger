@@ -7,7 +7,7 @@ import { DrawButton, DrawDialog } from '@/features/draw-picture'
 import { ContactDialog } from '@/features/edit-contact'
 import { GroupDialog } from '@/features/manage-group'
 import { useMarkRead } from '@/features/mark-read'
-import { MessageMenu, useToggleReaction } from '@/features/message-actions'
+import { MessageMenu, PictureView, useToggleReaction } from '@/features/message-actions'
 import { EmojiButton } from '@/features/pick-emoji'
 import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-voice'
 import { CardDialog, KeptNotice, NewCardButton, SavedCard, SecretGateDialog, useSecretGate, type CardEdit } from '@/features/saved-notes'
@@ -17,7 +17,7 @@ import { canCallIn, canWriteIn, chatKnown, chatTitle, isSaved, personName, perso
 import { addCard, editable, editCard, keepMessage, loadPicture, locateMessage, readSecret, removeMessage, type Card, type FeedEntry } from '@/entities/message'
 import { type EmojiFieldHandle } from '@/shared/emoji'
 import { formatSize, shortAddress } from '@/shared/lib'
-import { Bar, Lightbox, Meter, Text } from '@/shared/ui'
+import { Bar, Meter, Text } from '@/shared/ui'
 import { useFeed } from '../model/useFeed'
 import { useStickToBottom } from '../model/useStickToBottom'
 import { ChatHeader } from './ChatHeader'
@@ -74,7 +74,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   // Отказ ядра или подготовки вложения: одна строка над полем ввода на всё, что в чате может не получиться
   const [error, setError] = useState<string | null>(null)
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
-  const [zoom, setZoom] = useState<string | null>(null) // картинка, открытая во всё окно
+  const [zoom, setZoom] = useState<{ entry: FeedEntry; url: string } | null>(null) // картинка, открытая во всё окно
   // Окно сведений о собеседнике или о группе: info — просто открыто, leave — и сразу с вопросом «Выйти из группы?»
   const [contact, setContact] = useState<'info' | 'leave' | null>(null)
   const [menu, setMenu] = useState<{ entry: FeedEntry; x: number; y: number } | null>(null) // меню сообщения
@@ -355,7 +355,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         onEarlier={feed.showEarlier}
         scroller={scroll.scroller}
         onScroll={onScroll}
-        onOpenPicture={setZoom}
+        onOpenPicture={(entry, url) => setZoom({ entry, url })}
         nameOf={nameOf}
         onMenu={(entry, x, y) => setMenu({ entry, x, y })}
         onQuote={showQuoted}
@@ -434,6 +434,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
 
       {menu !== null && (
         <MessageMenu
+          chatId={chat.id}
           entry={menu.entry}
           x={menu.x}
           y={menu.y}
@@ -442,10 +443,11 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           onReply={() => startReply(menu.entry)}
           onEdit={() => startEdit(menu.entry)}
           onRemove={(scope) => void removeMessage(chat.id, menu.entry.pos, scope).catch((err: Error) => setError(err.message))}
-          group={group !== null}
+          people={group === null ? null : group.people}
           saved={saved}
           onKeep={saved || revoked ? undefined : () => keep(menu.entry)}
           onDraw={message.target?.kind === 'edit' ? undefined : () => drawOn(menu.entry)}
+          onError={setError}
           onClose={closeMenu}
         />
       )}
@@ -460,7 +462,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           }}
         />
       )}
-      {zoom !== null && <Lightbox src={zoom} alt="Картинка" onClose={closeZoom} data-testid="lightbox" />}
+      {zoom !== null && <PictureView chatId={chat.id} entry={zoom.entry} url={zoom.url} onClose={closeZoom} />}
       {card !== null && (
         <CardDialog
           edit={card.edit}

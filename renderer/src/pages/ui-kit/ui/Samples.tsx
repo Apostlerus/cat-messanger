@@ -8,6 +8,7 @@ import {
   Bubble,
   BubbleAuthor,
   BubbleMeta,
+  BubbleTicks,
   BubbleReactions,
   BubbleText,
   Button,
@@ -34,6 +35,7 @@ import {
   Dialog,
   DialogActions,
   DoubleCheckIcon,
+  DownloadIcon,
   Drawer,
   ErrorText,
   ExpandIcon,
@@ -527,7 +529,7 @@ export function Samples() {
         </div>
       </Sample>
 
-      <Sample name="Bubble, BubbleAuthor, BubbleText, BubbleMeta, ImageFrame" wide>
+      <Sample name="Bubble, BubbleAuthor, BubbleText, BubbleMeta, BubbleTicks, ImageFrame" wide>
         <Wallpaper className={s.feed}>
           <div className={s.day}>
             <Pill>сегодня</Pill>
@@ -541,10 +543,10 @@ export function Samples() {
             <BubbleMeta>14:02</BubbleMeta>
           </Bubble>
           <Bubble side="out">
-            <BubbleText>Своё сообщение</BubbleText>
+            <BubbleText>Своё сообщение: ещё не дошло</BubbleText>
             <BubbleMeta>
               14:03
-              <CheckIcon />
+              <BubbleTicks state="sent" />
             </BubbleMeta>
           </Bubble>
           <Bubble side="out" tail marked>
@@ -554,7 +556,14 @@ export function Samples() {
             <BubbleText>Своё, с пометкой слева (marked)</BubbleText>
             <BubbleMeta>
               14:04
-              <DoubleCheckIcon />
+              <BubbleTicks state="fixed" />
+            </BubbleMeta>
+          </Bubble>
+          <Bubble side="out" tail>
+            <BubbleText>Прочитано: галочки другого цвета</BubbleText>
+            <BubbleMeta>
+              14:04
+              <BubbleTicks state="read" />
             </BubbleMeta>
           </Bubble>
           <Bubble side="in" leading={null}>
@@ -581,7 +590,17 @@ export function Samples() {
             <BubbleText>Картинка с подписью</BubbleText>
             <BubbleMeta>
               14:06
-              <DoubleCheckIcon />
+              <BubbleTicks state="fixed" />
+            </BubbleMeta>
+          </Bubble>
+          <Bubble side="out" tail>
+            <ImageFrame width={240} ratio="320 / 200" flush>
+              <img src={PICTURE} alt="Образец" onClick={() => setLightbox(true)} />
+            </ImageFrame>
+            <BubbleText />
+            <BubbleMeta overlay>
+              14:06
+              <BubbleTicks state="read" />
             </BubbleMeta>
           </Bubble>
           <Bubble side="in" tail>
@@ -775,7 +794,25 @@ export function Samples() {
           <MenuItem icon={<InfoIcon />} label="И ещё" onClick={closeDrawer} />
         </Drawer>
       )}
-      {lightbox && <Lightbox src={PICTURE} alt="Образец" onClose={closeLightbox} data-testid="kit-lightbox" />}
+      {lightbox && (
+        <Lightbox
+          src={PICTURE}
+          alt="Образец"
+          onClose={closeLightbox}
+          data-testid="kit-lightbox"
+          actions={
+            <>
+              <Pill>Что получилось</Pill>
+              <IconButton tone="scrim" size="l" label="Копировать картинку">
+                <CopyIcon />
+              </IconButton>
+              <IconButton tone="scrim" size="l" label="Сохранить как…">
+                <DownloadIcon />
+              </IconButton>
+            </>
+          }
+        />
+      )}
     </div>
   )
 }

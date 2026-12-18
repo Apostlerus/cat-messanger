@@ -178,6 +178,9 @@ export interface FeedEntry {
   late: boolean
   // В чате на двоих — порядок закреплён большинством устройств; в группе — сообщение есть хотя бы у одного участника
   fixed: boolean
+  // Своё сообщение, которое прочитали: сколько человек и когда первый из них; at = null — время неизвестно.
+  // null — никто или Kot об этом ещё не знает
+  read: { count: number; at: number | null } | null
   // Ответ: на какое сообщение; null — не ответ
   reply: ReplyInfo | null
   // Когда исправлено, по часам автора; null — не исправлялось
@@ -189,6 +192,12 @@ export interface FeedEntry {
   // Только в чате «Сохранённые»: список дел, напоминание или пароль — и откуда сообщение сохранено
   card: Card | null
   from: KeptFrom | null
+}
+
+// Кто прочитал сообщение; at = null — время неизвестно
+export interface MessageReader {
+  address: string
+  at: number | null
 }
 
 export interface FeedPage {

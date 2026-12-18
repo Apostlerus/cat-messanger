@@ -120,13 +120,16 @@ const installerRun = squirrelRun()
 //                     (по умолчанию минута; самопроверка ставит меньше, чтобы не ждать)
 // --silent-ms <мс>    через сколько молчания своё устройство считается заброшенным
 //                     (по умолчанию 14 дней; самопроверка ставит секунды)
+// --lead-ms <мс>      сколько не должно быть видно ведущего группы, чтобы её мог вести помощник
+//                     (по умолчанию 30 дней; самопроверка ставит секунды)
 function readArgs(argv) {
-  const args = { name: 'a', bootstrap: '', hidden: false, tray: false, selftest: false, lateMs: '', silentMs: '' }
+  const args = { name: 'a', bootstrap: '', hidden: false, tray: false, selftest: false, lateMs: '', silentMs: '', leadMs: '' }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--name') args.name = String(argv[++i] || '')
     else if (argv[i] === '--bootstrap') args.bootstrap = String(argv[++i] || '')
     else if (argv[i] === '--late-ms') args.lateMs = String(argv[++i] || '')
     else if (argv[i] === '--silent-ms') args.silentMs = String(argv[++i] || '')
+    else if (argv[i] === '--lead-ms') args.leadMs = String(argv[++i] || '')
     else if (argv[i] === '--hidden') args.hidden = true
     else if (argv[i] === '--tray') args.tray = true
     else if (argv[i] === '--selftest') args.selftest = true
@@ -202,6 +205,8 @@ const WINDOW_METHODS = new Set([
   'groups.answer',
   'groups.remove',
   'groups.hand',
+  'groups.help',
+  'groups.takeover',
   'groups.rename',
   'groups.leave',
   'groups.stay',
@@ -217,6 +222,7 @@ const WINDOW_METHODS = new Set([
   'saved.reminders',
   'feed.read',
   'feed.seen',
+  'feed.readers',
   'feed.locate',
   'search.messages',
   'search.chat',
@@ -261,7 +267,7 @@ let win = null
 // Файлы сообщений и диск (electron/files.js). В самопроверке файлы не открываются программами Windows и не показываются
 // в Проводнике: окно записывает их в свою папку, а что открыли бы и что показали бы, запоминается
 const testFiles = args.selftest && !app.isPackaged
-const filesSeen = { opened: [], shown: [] }
+const filesSeen = { opened: [], shown: [], copied: [] }
 const files = new Files({
   call: (method, params) => call(method, params),
   downloads: () => (testFiles ? path.join(dataDir, 'test-downloads') : app.getPath('downloads')),
@@ -279,6 +285,10 @@ const files = new Files({
     const parent = win && !win.isDestroyed() ? win : undefined
     const { canceled, filePath } = await dialog.showSaveDialog(parent, { defaultPath: path.join(app.getPath('downloads'), name) })
     return canceled || !filePath ? null : filePath
+  },
+  copy: async (png) => {
+    if (testFiles) filesSeen.copied.push({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) })
+    else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })])
   }
 })
 // Показ экрана в звонке: что можно показать и что человек выбрал. В самопроверке вместо экрана — подставные окна
@@ -485,7 +495,7 @@ ipcMain.handle('screen', (evt, action, payload) =>
 
 async function bootWith(secret) {
   try {
-    profile = await call('boot', { secret, deviceName, silentAfter: Number(args.silentMs) || 0, update: update.options() })
+    profile = await call('boot', { secret, deviceName, silentAfter: Number(args.silentMs) || 0, leadAfter: Number(args.leadMs) || 0, update: update.options() })
   } catch (err) {
     giveUp()
     throw err
@@ -751,7 +761,8 @@ ipcMain.handle('rpc', async (evt, method, params) => {
 
 ipcMain.handle('copy', (evt, text) => clipboard.writeText(String(text)))
 
-// Файлы сообщений: action save — «Сохранить как…», open — открыть, show — показать в папке. Ответ { ok, result } или { ok: false, error }
+// Файлы сообщений: action save — «Сохранить как…», open — открыть, show — показать в папке; у картинок — savePicture
+// и copyPicture, в буфер обмена. Ответ { ok, result } или { ok: false, error }
 async function withCore(fn) {
   try {
     await started

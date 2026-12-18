@@ -78,8 +78,9 @@ const api = {
   'pair.finish': ({ pending, response }) => finishPairing(pending, response),
 
   // deviceName — имя устройства по умолчанию; silentAfter — порог молчания в миллисекундах;
+  // leadAfter — сколько помощник ждёт ведущего группы, тоже в миллисекундах;
   // update — откуда и куда брать обновления приложения (core/updates.js)
-  async boot({ secret, deviceName, silentAfter, update }) {
+  async boot({ secret, deviceName, silentAfter, leadAfter, update }) {
     if (app !== null) throw new Error('Ядро уже запущено')
     const messenger = new Messenger({
       storage,
@@ -88,6 +89,7 @@ const api = {
       lateTolerance,
       deviceName: deviceName || undefined,
       silentAfter: silentAfter || undefined,
+      leadAfter: leadAfter || undefined,
       update: update || null
     })
     messenger.on('chats', batched('chats'))
@@ -127,8 +129,9 @@ const api = {
   profile: () => core().profile(),
   // Как человек называет себя перед собеседниками
   'profile.rename': ({ name }) => core().setName(name),
-  // О себе, состояние и показывать ли собеседникам время (core/profiles.js). Чего нет, то не меняется
-  'profile.update': ({ about, state, showSeen }) => core().profiles.setMine({ about, state, showSeen }),
+  // О себе, состояние, показывать ли собеседникам время и сообщать ли, что их сообщения прочитаны
+  // (core/profiles.js). Чего нет, то не меняется
+  'profile.update': ({ about, state, showSeen, showReads }) => core().profiles.setMine({ about, state, showSeen, showReads }),
   // Обновление приложения: пропустить версию (version: null — передумать) и проверить сейчас.
   // Окно их не зовёт: только главный процесс, по кнопкам плашки и настроек
   'update.skip': ({ version }) => core().skipUpdate(version === undefined ? null : version),
@@ -167,8 +170,10 @@ const api = {
   // Пароль и заметка к нему. Окно этого не зовёт: только главный процесс, после код-пароля
   'saved.reveal': ({ id, pos }) => core().saved.reveal(id, pos),
   'feed.read': ({ id, limit, before }) => core().readFeed(id, { limit, before }),
-  // Человек видел ленту до места pos: для счётчика непрочитанных
+  // Человек видел ленту до места pos: для счётчика непрочитанных и для ✓✓ у авторов
   'feed.seen': ({ id, pos }) => core().markRead(id, pos),
+  // Кто прочитал своё сообщение на месте pos (core/reads.js)
+  'feed.readers': ({ id, pos }) => core().readers(id, pos),
   // reply — место в ленте сообщения, на которое это ответ; null — не ответ
   'msg.send': ({ id, text, reply = null }) => core().send(id, text, { reply }),
   // Ответы, правка, удаление и реакции (core/notes.js). pos — место сообщения в ленте
@@ -253,6 +258,9 @@ const api = {
   'groups.answer': ({ id, yes }) => core().groups.answer(id, yes === true),
   'groups.remove': ({ id, address }) => core().groups.remove(id, address),
   'groups.hand': ({ id, address }) => core().groups.hand(id, address),
+  // Помощники: назначить (on) или снять; вести группу вместо того, кого давно не видно
+  'groups.help': ({ id, address, on }) => core().groups.help(id, address, on === true),
+  'groups.takeover': ({ id }) => core().groups.takeover(id),
   'groups.rename': ({ id, title }) => core().groups.rename(id, title),
   'groups.leave': ({ id, heir = null }) => core().groups.leave(id, heir),
   'groups.stay': ({ id }) => core().groups.stay(id),

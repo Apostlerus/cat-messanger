@@ -100,7 +100,8 @@ function proofChain(proofHex) {
 // (core/account.js), где действует только после смены ключа, и у группы (core/groupbase.js):
 //   init(view, op, { who, chain, node, writer })
 //                                    что ещё записать при создании: { meta, device } — добавки к записям
-//                                    meta/init и device/<журнал>; null — запись не годится, базы ещё нет
+//                                    meta/init и device/<журнал>, role — кем числится создатель, если не
+//                                    админом; null — запись не годится, базы ещё нет
 //   join(view, { who, chain })       добавка к записи device/<журнал>; null — устройство не впускать
 //   revokes(view)                    бывает ли в этой базе отзыв и передача голоса
 //   silent                           вошедшее устройство не голосует
@@ -122,7 +123,7 @@ function createApply(handlers = {}, rules = null) {
         const extra = rules === null ? {} : await rules.init(view, op, { who, chain: proofChain(op.proof), node, writer })
         if (extra === null) continue
         await view.put('meta/init', { by: who.identity, ...extra.meta })
-        await view.put('member/' + who.identity, { role: 'admin', devices: 1 })
+        await view.put('member/' + who.identity, { role: extra.role || 'admin', devices: 1 })
         await view.put('device/' + writer, { ...who, indexer: true, since: 0, ...extra.device })
         continue
       }

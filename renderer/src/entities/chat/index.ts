@@ -9,11 +9,13 @@ export {
   fetchCandidates,
   GROUP_LIMIT,
   handGroup,
+  helpInGroup,
   inviteToGroup,
   leaveGroup,
   stayInGroup,
   removeFromGroup,
-  renameGroup
+  renameGroup,
+  takeOverGroup
 } from './api/groupApi'
 export { chatName, chatTitle, twinFinder } from './lib/name'
 export { eventText, membersOf, personName, personOf } from './lib/person'

@@ -8,8 +8,24 @@
   cursor: zoom-out;
 }
 
-.root img {
+.root > img {
   max-width: 94vw;
   max-height: 94vh;
   object-fit: contain;
+}
+
+/* Место картинки в сетке меню не занимает */
+.over {
+  position: absolute;
+  cursor: default;
+}
+
+.actions {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: default;
 }

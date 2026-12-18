@@ -16,8 +16,10 @@
 // знает только прежнюю.
 //
 // Сообщения, строки JSON:
-//   { type: 'hello', proof, groups, rooms }        кто на этом конце; groups — сборка знает о группах (с 0.8.0),
-//                                                  rooms — умеет звонок из группы (с 0.9.0, core/room.js)
+//   { type: 'hello', proof, groups, rooms, bases } кто на этом конце; groups — сборка знает о группах (с 0.8.0),
+//                                                  rooms — умеет звонок из группы (с 0.9.0, core/room.js),
+//                                                  bases — базы групп какого вида она читает (с 0.22.0: 2,
+//                                                  раньше об этом не говорили: 1)
 // дальше у своих устройств:
 //   { type: 'keys', key, encryptionKey, gone }     в какой личной базе работаем мы и кто в ней отозван:
 //                                                  gone — [{ device, keep, name }]
@@ -26,6 +28,7 @@
 // у собеседников и у участников группы:
 //   { type: 'keys', bases }                        базы чата: [{ key, encryptionKey }]
 //   { type: 'got', logs }                          до какой записи каждого вашего журнала мы дошли: { журнал: число }
+//   { type: 'read', marks }                        что из написанного вами здесь прочитано (с 0.22.0, core/reads.js)
 //   invite, uninvite, answer, group                приглашение в группу (core/groups.js)
 // у всех (с 0.16.0, core/profiles.js):
 //   profile или me, avatar-get, avatar             профиль человека и картинка его аватарки
@@ -36,6 +39,7 @@ const crypto = require('hypercore-crypto')
 const IdentityKey = require('keet-identity-key')
 const b4a = require('b4a')
 const { verifyProof, proofChain, hex, unhex } = require('./base')
+const { VERSION } = require('./groupbase')
 
 // Пока устройство не представилось, больше этого не принимаем: список отозванных растёт на сотню-другую байтов
 // с каждым устройством, а приветствие и того меньше
@@ -60,9 +64,11 @@ class Link {
     this.said = new Map() // что мы сказали сюда последним: предмет разговора -> сообщение
     this.groups = false // знает ли сборка на том конце о группах
     this.rooms = false // умеет ли она звонок из группы
+    this.bases = 1 // базы групп какого вида она читает (VERSION в core/groupbase.js)
     this.inbox = new Map() // что сказали о группах и что ещё не разобрано: предмет -> сообщение
     this.profileLater = null // профиль, сказанный до того, как устройство признали (core/profiles.js)
     this.got = null // до каких записей наших журналов там дошли
+    this.read = null // что из написанного нами там прочитали
     this.offer = null // в какой базе работают там: последнее, что нам сказали
     this.gone = false // нам сказали, что это устройство отозвано
     this.judged = '' // какую пару баз, их и нашу, мы уже сравнили
@@ -137,7 +143,7 @@ class Handover {
       onopen: () => {
         const { keyPair, proof } = this.device
         const signed = IdentityKey.attestData(helloData(this.ns.hello, link, connection.isInitiator), keyPair, proof)
-        link.say({ type: 'hello', proof: hex(signed), groups: true, rooms: true })
+        link.say({ type: 'hello', proof: hex(signed), groups: true, rooms: true, bases: VERSION })
       },
       onclose: () => {
         this.links.delete(link)
@@ -171,6 +177,7 @@ class Handover {
     link.chain = proofChain(m.proof)
     link.groups = m.groups === true
     link.rooms = m.rooms === true
+    link.bases = Number.isSafeInteger(m.bases) && m.bases > 0 ? m.bases : 1
     this.onmeet(link)
   }
 

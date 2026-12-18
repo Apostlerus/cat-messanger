@@ -352,6 +352,9 @@ class Instance {
       late: el.dataset.late === 'true',
       history: el.dataset.history === 'true',
       fixed: el.dataset.fixed === 'true',
+      // Сколько человек прочитали своё сообщение; null — никто. ticks — подсказка у галочек
+      read: el.dataset.read === undefined ? null : Number(el.dataset.read),
+      ticks: (el.querySelector('[data-testid="message-ticks"]') || {}).title || null,
       emojiOnly: el.dataset.emojiOnly === 'true',
       picture: el.dataset.picture === 'true',
       size: getComputedStyle(el.querySelector('[data-testid="message-text"]') || el).fontSize,
@@ -1667,6 +1670,87 @@ async function main() {
       'ширина ' + zoomed + ', Esc: ' + zoomClosedByKey + ', нажатие: ' + zoomClosedByClick
     )
 
+    // Скопировать и сохранить картинку (с 0.22.0): кнопками и меню в крупном виде и из меню сообщения.
+    // Буфер обмена и окно «Сохранить как…» подставные
+    {
+      const seen = () => b.command({ cmd: 'files' })
+      const firstPicture = `[...document.querySelectorAll('[data-testid="message-picture"] img')][0]`
+      const original = await b.eval(`(async () => {
+        const message = ${firstPicture}.closest('[data-testid="message"]')
+        const { result } = await window.bridge.request('picture.read', { id: ${q('chat')}.dataset.chatId, pos: Number(message.dataset.pos) })
+        return { mime: result.mime, data: result.data, width: ${firstPicture}.naturalWidth, height: ${firstPicture}.naturalHeight }
+      })()`)
+      const bytes = Buffer.from(original.data, 'base64')
+      const noteIs = (text) => b.waitFor(`(${q('picture-view-note')} || {}).textContent === ${JSON.stringify(text)}`, text, 10000).catch(() => false)
+      const copies = async (count) => {
+        for (let i = 0; i < 60 && (await seen()).copied.length < count; i++) await sleep(150)
+        return (await seen()).copied
+      }
+      const savedFiles = async () => {
+        const dir = path.join((await seen()).downloads, 'saved')
+        return fs.existsSync(dir) ? fs.readdirSync(dir).map((name) => path.join(dir, name)) : []
+      }
+      const rightClick = async () => {
+        await b.eval(`${q('lightbox')}.querySelector('img').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 420, clientY: 300 }))`)
+        return b.waitFor(`!!${q('picture-menu')} && [...${q('picture-menu')}.querySelectorAll('button')].map((el) => el.textContent).join()`, 'меню картинки', 5000).catch(() => '')
+      }
+
+      await b.eval(openZoom)
+      await b.click('picture-view-copy')
+      const copiedByButton = await noteIs('Картинка скопирована')
+      const first = (await copies(1))[0] || {}
+      report.check(
+        'открытая картинка: кнопка «Копировать» кладёт её в буфер обмена целиком и говорит об этом, картинка не закрывается',
+        copiedByButton === true && first.width === original.width && first.height === original.height && (await b.has('lightbox')),
+        JSON.stringify(first)
+      )
+
+      const items = await rightClick()
+      await b.shot('2-b-picture-menu')
+      await b.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+      const menuOnly = await b.waitFor(`!${q('picture-menu')} && !!${q('lightbox')}`, 'закрылось только меню', 5000).catch(() => false)
+      await rightClick()
+      await b.eval(`(() => {
+        for (const type of ['mousedown', 'mouseup', 'click']) ${q('lightbox')}.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
+      })()`)
+      await sleep(300)
+      const menuOnlyByClick = !(await b.has('picture-menu')) && (await b.has('lightbox'))
+      report.check(
+        'правой кнопкой по ней — меню «Копировать картинку», «Сохранить как…»; Esc и нажатие мимо закрывают сначала меню, а не картинку',
+        items === 'Копировать картинку,Сохранить как…' && menuOnly === true && menuOnlyByClick,
+        items + ' / ' + menuOnly + ' / ' + menuOnlyByClick
+      )
+
+      await rightClick()
+      await b.click('picture-menu-save')
+      const savedNote = await noteIs('Картинка сохранена')
+      const [file] = await savedFiles()
+      report.check(
+        '«Сохранить как…» пишет те же байты; в имени время сообщения и верное расширение',
+        savedNote === true && file !== undefined && /^Kot \d{4}-\d\d-\d\d \d\d-\d\d-\d\d\.(jpg|png|gif)$/.test(path.basename(file)) && fs.readFileSync(file).equals(bytes),
+        file && path.basename(file)
+      )
+      await b.click('lightbox')
+      await b.waitFor(`!${q('lightbox')}`, 'крупный вид закрыт', 5000)
+
+      // То же из меню сообщения; у анимации копируется первый кадр, а сохраняется она целиком
+      const menuOf = (selector) => b.eval(`document.querySelector('${selector}').closest('[data-testid="message"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 420, clientY: 200 }))`)
+      const gif = '[data-testid="message-picture"][data-mime="image/gif"][data-state="ready"]'
+      await menuOf(gif)
+      await b.click('menu-copy-picture')
+      const second = (await copies(2))[1] || {}
+      await menuOf(gif)
+      await b.click('menu-save-picture')
+      for (let i = 0; i < 60 && !(await savedFiles()).some((one) => one.endsWith('.gif')); i++) await sleep(150)
+      const savedGif = (await savedFiles()).find((one) => one.endsWith('.gif'))
+      const gifSize = await b.eval(`(({ width, height }) => [Number(width), Number(height)])(document.querySelector('${gif}').dataset)`)
+      report.check(
+        'в меню сообщения с картинкой — то же; GIF копируется кадром, а сохраняется анимацией',
+        second.width === gifSize[0] && second.height === gifSize[1] && savedGif !== undefined && fs.readFileSync(savedGif).subarray(0, 4).toString() === 'GIF8',
+        JSON.stringify(second) + ' ' + (savedGif && path.basename(savedGif))
+      )
+    }
+
     // Файл, который начинается как PNG, а дальше мусор: ядро его принимает (картинок оно не разбирает),
     // а окно показать не может. Отправляем мимо окна, как это сделало бы изменённое приложение
     const junk = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(900)]).toString('base64')
@@ -2315,6 +2399,13 @@ async function main() {
     await b.waitMessage('непрочитанное два')
     const opened = await waitChat(b, profileA.address, (c) => c.unread === 0, 10000)
     report.check('Б открыл чат: кружок пропал', opened !== null && opened.unread === 0 && opened.badge === null)
+    const readByB = await a.waitMessageBy('непрочитанное два', (m) => m !== null && m.read === 1, 20000)
+    report.check('у А галочки стали «прочитано», в подсказке — когда', readByB !== null && readByB.read === 1 && /^Прочитано: сегодня, \d/.test(readByB.ticks || ''), readByB && readByB.ticks)
+    const tickColors = await a.eval(`(() => {
+      const el = [...document.querySelectorAll('[data-testid="message"][data-read]')].pop().querySelector('[data-testid="message-ticks"]')
+      return [getComputedStyle(el).color, getComputedStyle(el.parentElement).color]
+    })()`)
+    report.check('и другого цвета, чем время рядом', tickColors[0] !== tickColors[1], tickColors.join(' / '))
 
     // В окно не смотрят: чат открыт, но сообщения человек не видел
     await b.focus(false)
@@ -2322,6 +2413,8 @@ async function main() {
     await b.waitMessage('пока Б отвернулся')
     const away = await waitChat(b, profileA.address, (c) => c.unread === 1, 10000)
     report.check('окно не выбрано: новое сообщение в открытом чате остаётся непрочитанным', away !== null && away.unread === 1 && away.badge === '1')
+    const notYet = await a.waitMessageBy('пока Б отвернулся', (m) => m !== null && m.fixed, 20000)
+    report.check('и у А оно не «прочитано»: дошло, но его не видели', notYet !== null && notYet.fixed && notYet.read === null && /^Порядок закреплён/.test(notYet.ticks || ''), notYet && notYet.ticks)
     // Окно выбрано, но его не видно: свёрнуто или целиком закрыто другим окном
     await b.focus(true, false)
     await sleep(600)
@@ -2330,6 +2423,9 @@ async function main() {
     await b.focus(true)
     const returned = await waitChat(b, profileA.address, (c) => c.unread === 0, 10000)
     report.check('Б вернулся в окно: сообщение прочитано', returned !== null && returned.unread === 0)
+    const readLater = await a.waitMessageBy('пока Б отвернулся', (m) => m !== null && m.read === 1, 20000)
+    report.check('и А это видит', readLater !== null && readLater.read === 1)
+    await a.shot('2-a-read')
 
     await b.focus(false)
     await a.send('перед перезапуском')
@@ -3010,6 +3106,17 @@ async function main() {
           (await a.eval(`${q('seen-switch')}.getAttribute('aria-checked')`)) === 'true',
         presenceOptions
       )
+      // Выключатель «прочитано» (с 0.22.0): у А пропадают и уже полученные отметки, включили — вернулись
+      const marksAt = () => a.eval(`document.querySelectorAll('[data-testid="message"][data-read]').length`)
+      const marksBefore = await marksAt()
+      const readsOn = await a.eval(`${q('reads-switch')}.getAttribute('aria-checked')`)
+      await a.click('reads-switch')
+      await a.waitFor(`${q('reads-switch')}.getAttribute('aria-checked') === 'false'`, 'выключатель «прочитано» выключен')
+      const marksOff = await a.waitFor(`document.querySelectorAll('[data-testid="message"][data-read]').length === 0`, 'отметок нет', 10000).catch(() => false)
+      await a.click('reads-switch')
+      await a.waitFor(`${q('reads-switch')}.getAttribute('aria-checked') === 'true'`, 'выключатель «прочитано» включён')
+      const marksBack = await a.waitFor(`document.querySelectorAll('[data-testid="message"][data-read]').length === ${marksBefore}`, 'отметки вернулись', 10000).catch(() => false)
+      report.check('«Сообщать, что вы прочитали» сначала включено; выключили — не видно и чужих отметок, включили — видно снова', readsOn === 'true' && marksBefore > 0 && marksOff === true && marksBack === true, 'отметок было ' + marksBefore)
       await a.eval(`(async () => {
         const canvas = new OffscreenCanvas(800, 600)
         const g = canvas.getContext('2d')
