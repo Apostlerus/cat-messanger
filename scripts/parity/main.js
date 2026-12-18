@@ -45,15 +45,29 @@ app.setPath('userData', path.join(DATA, plan ? 'profile-' + plan.out : 'profile-
 
 const numbered = (index, total, result) => String(index + 1).padStart(String(total).length) + '/' + total + '  ' + result.name.padEnd(28) + ' ' + result.verdict
 
-// Итог сверки: на экран и в report.txt в папке снимков. Возвращает код выхода
-function conclude(dir, results) {
-  const { summarize } = require('./compare')
+// Итог сверки: на экран и в report.txt в папке снимков. Возвращает код выхода.
+// Когда сняты все сцены, проверяется и сам стенд: то, что он снял, должно быть разным
+function conclude(dir, results, facts) {
+  const { summarize, twins } = require('./compare')
+  const { SCENES } = require('./scenes')
+  const { NAMES } = require('./core')
   const summary = summarize(results)
   for (const line of summary.lines) say(line)
+  let stale = []
+  if (results.length === SCENES.length && SCENES.every((scene) => facts[scene.name])) {
+    stale = twins(dir, SCENES, facts)
+    if (stale.length > 0) say('Сцены, которые снимают не то: ' + stale.length + '. Поправить шаги или указать twin:')
+    for (const line of stale) say('  ' + line)
+    // Не ошибка, а повод дописать сцену
+    const asked = new Set(Object.values(facts).flatMap((sides) => sides.new.calls.map((line) => line.split(' ')[0])))
+    const silent = NAMES.filter((name) => !asked.has(name))
+    if (silent.length > 0) say('Запросы, которых нет ни в одной сцене: ' + silent.join(', '))
+  }
   if (results.some((result) => result.pixels === 'different')) say('Листы «прежнее окно — новое — отличия красным»: ' + shown(path.join(dir, 'diff')))
-  say(summary.failed === 0 ? 'Итог: отличий нет' : 'Итог: есть отличия, сцен: ' + summary.failed)
+  if (summary.failed > 0) say('Итог: есть отличия, сцен: ' + summary.failed)
+  else say(stale.length === 0 ? 'Итог: отличий нет' : 'Итог: отличий нет, но часть сцен снимает не то')
   fs.writeFileSync(path.join(dir, 'report.txt'), lines.join('\n') + '\n')
-  return summary.failed === 0 ? 0 : 1
+  return summary.failed === 0 && stale.length === 0 ? 0 : 1
 }
 
 // Съёмка сцен в прежнем и новом окне и сравнение каждой сцены сразу после съёмки
@@ -102,7 +116,7 @@ async function shootCommand() {
     results.push(result)
     say(numbered(index, scenes.length, result))
   }
-  return conclude(plan.dir, results)
+  return conclude(plan.dir, results, facts)
 }
 
 // Сравнение уже снятого: по записи прогона (facts.json) и снимкам в его папке
@@ -122,7 +136,7 @@ function diffCommand() {
     say(numbered(index, names.length, result))
     return result
   })
-  return conclude(dir, results)
+  return conclude(dir, results, facts)
 }
 
 // Одно и то же окно в двух прогонах

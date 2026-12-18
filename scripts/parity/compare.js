@@ -9,6 +9,11 @@ const { UsageError, shown } = require('./args')
 // и у полосы прокрутки, не больше чем на 5 ступеней яркости из 255 (измерено: self=old, self=new и команда runs).
 // Отличием считается расхождение больше этого числа
 const NOISE = 8
+// Уменьшенная картинка (смайлик, стикер, аватарка) изредка сглаживается чуть иначе: несколько точек расходятся до
+// 15 ступеней. Глазу этого не видно, и это тоже шум: точек сверх порога не больше FEW, и ни одна не дальше FAINT
+const FEW = 50
+const FAINT = 24
+const differs = (d) => d.points > FEW || d.max > FAINT
 
 // Сведения о странице, которых на снимке не видно (их собирает shoot.js), и как они названы в отчёте
 const FACTS = [
@@ -128,8 +133,8 @@ function compareScene(dir, name, info) {
       parts.push('снимок: разный размер, ' + a.width + 'x' + a.height + ' и ' + b.width + 'x' + b.height)
     } else {
       const d = delta(a, b, NOISE)
-      Object.assign(result, { points: d.points, noise: d.noise, max: d.max, box: d.box })
-      if (d.points > 0) {
+      Object.assign(result, { points: d.points, noise: d.noise + d.points, max: d.max, box: d.box })
+      if (differs(d)) {
         result.pixels = 'different'
         parts.push('снимок: точек ' + d.points + ', рамка ' + d.box[0] + ',' + d.box[1] + '–' + d.box[2] + ',' + d.box[3] + ', до ' + d.max + ' из 255')
         const page = blank(a.width * 3 + 20, a.height)
@@ -137,7 +142,7 @@ function compareScene(dir, name, info) {
         paste(page, b, a.width + 10, 0)
         paste(page, marked(b, d.mask), a.width * 2 + 20, 0)
         write(sheet, page)
-      } else if (d.noise > 0) result.pixels = 'noise'
+      } else if (result.noise > 0) result.pixels = 'noise'
     }
   }
 
@@ -185,6 +190,36 @@ function summarize(results) {
   return { lines, failed }
 }
 
+// Сцены-двойники: одинаковы и снимок нового окна, и сведения о странице, и запросы. Значит, шаги или данные одной
+// из них ни на что больше не влияют: окно изменилось, и сцена снимает не то, что обещает её имя. Прежнее и новое
+// окно при этом совпадают, поэтому сама сверка такого не заметит. Бывают и двойники нарочно (Escape закрыл меню, и
+// окно вернулось к прежнему виду): у такой сцены названо, на какую она похожа, — twin. Возвращает строки отчёта
+function twins(dir, scenes, facts) {
+  const picture = (name) => read(path.join(dir, name + '.new.png'))
+  const record = (name) => JSON.stringify([facts[name].new.facts, facts[name].new.calls])
+  const alike = (first, second) => {
+    if (record(first) !== record(second)) return false
+    const a = picture(first)
+    const b = picture(second)
+    return a.width === b.width && a.height === b.height && !differs(delta(a, b, NOISE))
+  }
+  // Сцена с неполадкой уже названа в отчёте, и сравнивать в ней может быть нечего
+  const shot = scenes.filter(({ name }) => facts[name].new.facts && fs.existsSync(path.join(dir, name + '.new.png')))
+  const lines = []
+  const seen = new Map()
+  for (const { name, twin } of shot) {
+    if (twin !== undefined) {
+      if (shot.some((scene) => scene.name === twin) && !alike(name, twin)) lines.push(name + ' должна выглядеть как ' + twin + ', а отличается')
+      continue
+    }
+    const others = seen.get(record(name)) || []
+    const same = others.find((other) => alike(name, other))
+    if (same !== undefined) lines.push(name + ' неотличима от ' + same + ': её шаги или данные ни на что не влияют')
+    seen.set(record(name), [...others, name])
+  }
+  return lines
+}
+
 // Одно и то же окно в двух прогонах: показывает, насколько устойчива сама съёмка
 function runs(first, second, side) {
   for (const dir of [first, second]) {
@@ -210,7 +245,7 @@ function runs(first, second, side) {
       continue
     }
     const d = delta(a, b, NOISE)
-    if (d.points > 0) {
+    if (differs(d)) {
       different++
       lines.push('ОТЛИЧАЕТСЯ ' + name + ': точек ' + d.points + ', до ' + d.max + ' из 255')
     } else if (d.max === 0) exact++
@@ -259,4 +294,4 @@ function crop(dir, name, box, zoom) {
   return { target, width: page.width, height: page.height, points: d.points }
 }
 
-module.exports = { NOISE, compareScene, summarize, runs, crop }
+module.exports = { NOISE, compareScene, summarize, twins, runs, crop }

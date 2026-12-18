@@ -1,42 +1,26 @@
 // Стенд сверки окна: съёмка одной сцены в одном окне.
-// Сборка окна открывается в скрытом окне Electron с настоящим electron/preload.js, а вместо ядра отвечает
-// этот файл: данные сцен выдуманы (scenes.js) и одинаковы для обоих окон. Страница доводится до нужного
+// Сборка окна открывается в скрытом окне Electron с настоящим electron/preload.js, а вместо ядра и главного процесса
+// ей отвечает core.js: данные сцен выдуманы (scenes.js) и одинаковы для обоих окон. Страница доводится до нужного
 // состояния шагами сцены; затем берутся снимок, сведения о странице и запись её запросов к ядру.
-const { app, BrowserWindow, ipcMain, nativeImage, nativeTheme } = require('electron')
+const { app, BrowserWindow, ipcMain, nativeTheme } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { ROOT } = require('./args')
 const { base } = require('./scenes')
+const { CHANNELS, NAMES, SINGLE, Unknown, answer, nameOf } = require('./core')
 const { NOISE } = require('./compare')
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // В сценах со звонком окно играет мелодию: в колонки она не идёт
 app.commandLine.appendSwitch('mute-audio')
+// Вместо камер и микрофонов этого компьютера у страницы подставные, встроенные в Chromium: сцена, которая забыла
+// подставить свои, настоящих не включит, и от компьютера снимки не зависят
+app.commandLine.appendSwitch('use-fake-device-for-media-stream')
 
-// Картинка-образец нужного размера: плавный переход цвета, чтобы было видно, как она обрезана
-const pictures = new Map()
-function pictureData(width, height) {
-  const key = width + 'x' + height
-  if (!pictures.has(key)) {
-    const bitmap = Buffer.alloc(width * height * 4)
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const i = (y * width + x) * 4
-        // Порядок байтов в точке: синий, зелёный, красный, непрозрачность
-        bitmap[i] = Math.round(236 - (150 * y) / height)
-        bitmap[i + 1] = Math.round(120 + (60 * x) / width)
-        bitmap[i + 2] = Math.round(90 + (120 * x) / width)
-        bitmap[i + 3] = 255
-      }
-    }
-    pictures.set(key, nativeImage.createFromBitmap(bitmap, { width, height }).toPNG().toString('base64'))
-  }
-  return pictures.get(key)
-}
-
-// Состояние подставного ядра: своё у каждого окна каждой сцены (по номеру страницы окна)
-const states = new Map()
+// Что известно о каждом окне, по номеру его страницы: state — состояние подставного ядра, calls — что окно спрашивало,
+// problems — из-за чего сцена не прошла
+const windows = new Map()
 // Запросы, на которые подставное ядро нарочно не отвечает. Их надо держать: забытый запрос сборщик мусора
 // убирает, и Electron сам отвечает окну отказом «reply was never sent» — на экране запуска появляется ошибка
 const hanging = []
@@ -59,111 +43,48 @@ function sameFrame(a, b) {
   return true
 }
 
-// Ответы подставного ядра. Команды те же, что главный процесс пропускает из окна (WINDOW_METHODS
-// в electron/main.js): новую команду ядра надо добавить и сюда, иначе окно в сценах получит отказ
-function rpc(state, method, params) {
-  if (state.fail[method]) throw new Error(state.fail[method])
-  if (method === 'profile') return state.profile
-  if (method === 'peers') return { count: state.peers }
-  if (method === 'chats.list') return state.chats
-  if (method === 'chats.invite') return state.invite
-  if (method === 'chats.create') return { id: 'c2', invite: state.invite, existing: state.existing === true }
-  if (method === 'chats.join') return { id: 'c1', existing: false }
-  if (method === 'feed.read') {
-    const all = state.feeds[params.id] || []
-    const upto = params.before === null || params.before === undefined ? all : all.filter((entry) => entry.pos < params.before)
-    return { size: all.length, earlier: upto.length > params.limit, entries: upto.slice(-params.limit) }
-  }
-  // Поиск по переписке: найденное задаёт сцена, иначе ничего не найдено
-  if (method === 'search.messages') return state.found || { total: 0, results: [] }
-  if (method === 'picture.read') {
-    const entry = (state.feeds[params.id] || []).find((item) => item.pos === params.pos)
-    if (!entry || !entry.image || entry.image.state !== 'ready') return null
-    return { mime: 'image/png', data: pictureData(entry.image.width, entry.image.height) }
-  }
-  if (method === 'call.state') return state.call
-  if (method === 'call.going') return state.going
-  if (method === 'call.reach') return state.reach
-  if (method.startsWith('call.')) return null // дальше звонок ведут события сцены
-  if (method === 'groups.reach') return state.candidates
-  if (method === 'groups.create') return { id: 'c1' }
-  if (method.startsWith('groups.')) return null
-  if (method === 'devices.list') return state.devices
-  if (method === 'devices.attest') return state.attestResponse
-  if (['feed.seen', 'msg.send', 'picture.send', 'devices.revoke', 'devices.rename', 'profile.rename', 'contacts.rename', 'chats.rekey'].includes(method)) return null
-  throw new Error('Неизвестная команда: ' + method)
-}
-
-const reply = (work) => {
-  try {
-    return { ok: true, result: work() }
-  } catch (err) {
-    return { ok: false, error: err.message }
-  }
-}
-
 // Каждое обращение окна к главному процессу записывается: по записи видно, те же ли запросы и в том же ли порядке
 // шлёт прежнее и новое окно. Длинные значения (картинка строкой base64) обрезаются
 const brief = (value) => {
   const text = value === undefined ? '' : JSON.stringify(value)
   return text.length > 300 ? text.slice(0, 300) + '… всего ' + text.length : text
 }
+// Записывает обращение и отдаёт, что известно об окне. Окно уже закрыто — ничего
 const note = (evt, line) => {
-  const state = states.get(evt.sender.id)
-  if (state) state.calls.push(line)
+  const window = windows.get(evt.sender.id)
+  if (window) window.calls.push(line.trim())
+  return window
 }
 
+for (const channel of Object.keys(CHANNELS)) {
+  ipcMain.handle(channel, (evt, action, payload) => {
+    const name = nameOf(channel, String(action))
+    const window = note(evt, name + ' ' + brief(payload))
+    if (!window) return { ok: false, error: 'Окно закрыто' }
+    const { state, problems } = window
+    // slow: на этот запрос ответа ещё нет — окно показывает ожидание. hang: главный процесс молчит с самого начала
+    if (state.slow[name] || (channel === 'setup' && state.hang)) return new Promise((resolve) => hanging.push([evt, resolve]))
+    try {
+      return { ok: true, result: answer(state, channel, String(action), payload) }
+    } catch (err) {
+      // Окно просит то, чего стенд не знает. Прежнее и новое ответят на отказ одинаково, и снимки совпадут,
+      // поэтому сцену останавливает сам отказ
+      if (err instanceof Unknown) problems.push('стенд отстал от окна. ' + err.message + ': ответ на неё добавить в core.js')
+      return { ok: false, error: err.message }
+    }
+  })
+}
 ipcMain.handle('info', (evt) => {
-  note(evt, 'info')
-  return { name: 'a', version: '0.1.0' }
+  const window = note(evt, 'info')
+  return window && SINGLE.info(window.state)
 })
-ipcMain.handle('copy', (evt, text) => note(evt, 'copy ' + brief(text)))
-ipcMain.handle('rpc', (evt, method, params) => {
-  note(evt, method + ' ' + brief(params))
-  const state = states.get(evt.sender.id)
-  // slow: на этот запрос ядро ещё не ответило — окно показывает ожидание
-  if (state.slow[method]) return new Promise((resolve) => hanging.push([evt, resolve]))
-  return reply(() => rpc(state, method, params || {}))
+// Настоящего диска и буфера обмена стенд не касается: путь к файлу и текст только записываются
+ipcMain.handle('files-offer', (evt, where) => {
+  const window = note(evt, 'files-offer ' + path.basename(String(where)))
+  return { ok: true, result: window ? SINGLE['files-offer'](window.state) : null }
 })
-ipcMain.handle('setup', (evt, action, payload) => {
-  note(evt, 'setup.' + action + ' ' + brief(payload))
-  const state = states.get(evt.sender.id)
-  // hang: главный процесс не отвечает — окно остаётся на экране запуска
-  return state.hang || state.slow['setup.' + action] ? new Promise((resolve) => hanging.push([evt, resolve])) : reply(() => {
-    if (state.fail['setup.' + action]) throw new Error(state.fail['setup.' + action])
-    if (action === 'create') state.setup = { stage: 'ready' }
-    else if (action === 'pair') state.setup = { stage: 'pairing', request: state.pairRequest }
-    else if (action === 'cancel') state.setup = { stage: 'choose' }
-    else if (action === 'finish') state.setup = { stage: 'ready' }
-    return state.setup
-  })
-})
-
-// Код-пароль и блокировка: в приложении их ведёт главный процесс
-ipcMain.handle('lock', (evt, action, payload) => {
-  note(evt, 'lock.' + action + ' ' + brief(payload))
-  const state = states.get(evt.sender.id)
-  if (state.slow['lock.' + action]) return new Promise((resolve) => hanging.push([evt, resolve]))
-  return reply(() => {
-    if (state.fail['lock.' + action]) throw new Error(state.fail['lock.' + action])
-    if (action === 'unlock') return (state.setup = { stage: 'ready' })
-    if (action === 'erase') return (state.setup = { stage: 'choose' })
-    if (action === 'set') state.lock.enabled = true
-    else if (action === 'remove') state.lock.enabled = false
-    else if (action === 'autolock') state.lock.autoLock = payload.autoLock
-    return { ...state.lock }
-  })
-})
-
-// Новая версия приложения: о ней окну тоже говорит главный процесс
-ipcMain.handle('update', (evt, action) => {
-  note(evt, 'update.' + action)
-  const state = states.get(evt.sender.id)
-  return reply(() => {
-    if (state.fail['update.' + action]) throw new Error(state.fail['update.' + action])
-    return action === 'state' ? state.update : null
-  })
-})
+ipcMain.handle('copy', (evt, text) => void note(evt, 'copy ' + brief(text)))
+ipcMain.on('unread', (evt, count, quiet) => note(evt, 'unread ' + brief([count, quiet])))
 
 // Помощники для шагов сцены: ставятся на страницу под именем t.
 // Последняя строка — про прокрутку. Событие прокрутки страница получает, только когда окно рисует кадр, а скрытое
@@ -187,6 +108,19 @@ const HELPERS = `window.t = {
   },
   type(id, text, n = 0) {
     const el = this.q(id, n)
+    // Поле сообщения — не textarea, а поле с картинками смайликов (shared/emoji): текст в него вставляют
+    if (el.isContentEditable) {
+      el.focus()
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      getSelection().removeAllRanges()
+      getSelection().addRange(range)
+      if (text === '') return void document.execCommand('delete')
+      const data = new DataTransfer()
+      data.setData('text/plain', text)
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+      return
+    }
     const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text)
     el.dispatchEvent(new Event('input', { bubbles: true }))
@@ -242,8 +176,13 @@ const FACTS = `(() => {
 // side — old или new: какое это из двух окон сцены. Возвращает запись о сцене для facts.json
 async function shoot(scene, side, index, target) {
   const state = base()
-  state.calls = []
   if (scene.state) scene.state(state)
+  const calls = []
+  const problems = []
+  // Опечатка в имени запроса: отказ или ожидание, задуманные сценой, не случились бы, а сцена прошла бы
+  for (const name of Object.keys({ ...state.fail, ...state.slow })) {
+    if (!NAMES.includes(name)) problems.push('в fail или slow сцены запрос, которого нет: ' + name)
+  }
   nativeTheme.themeSource = scene.theme || 'light'
   const [width, height] = scene.size || [1040, 720]
   const win = new BrowserWindow({
@@ -260,8 +199,7 @@ async function shoot(scene, side, index, target) {
       backgroundThrottling: false
     }
   })
-  states.set(win.webContents.id, state)
-  const problems = []
+  windows.set(win.webContents.id, { state, calls, problems })
   win.webContents.on('console-message', (evt) => {
     if (evt.level === 'error') problems.push('ошибка в окне: ' + evt.message)
   })
@@ -329,14 +267,14 @@ async function shoot(scene, side, index, target) {
       if (shots === 8 && !stable) problems.push('кадр не устоялся за 8 снимков')
     }
     fs.writeFileSync(target, image.toPNG())
-    return { facts: await run(FACTS), problems, shots, calls: state.calls.slice() }
+    return { facts: await run(FACTS), problems, shots, calls: calls.slice() }
   } catch (err) {
     problems.push(err.message)
     // Сцена не снята: снимок от прошлого прогона за нынешний сойти не должен
     fs.rmSync(target, { force: true })
-    return { facts: null, problems, calls: state.calls.slice() }
+    return { facts: null, problems, calls: calls.slice() }
   } finally {
-    states.delete(win.webContents.id)
+    windows.delete(win.webContents.id)
     win.destroy()
   }
 }
