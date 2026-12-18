@@ -4073,6 +4073,7 @@ async function main() {
     report.check('59 минут никого нет: ещё открыто', (await a.idle(59 * 60)) === false)
     report.check('час никого нет: заблокировалось само', (await a.idle(60 * 60)) === true && (await a.waitLocked()))
     await a.unlock(CODE)
+    report.check('код ввели сразу после этого: снова само не закрывается', (await a.idle()) === false)
     report.check('компьютер спал два часа: заблокировалось, хотя человек уже вернулся', (await a.idle(3, 2 * 60 * 60)) === true && (await a.waitLocked()))
     await a.unlock(CODE)
     // Клавиши действуют с того мига, как окно узнало, что код включён: тогда же появляется и кнопка
@@ -4108,6 +4109,7 @@ async function main() {
     report.check('и связь есть: сообщение дошло после ввода кода', (await a.waitMessage('А ещё не открыли', {}, 60000)) !== null)
     report.check('срок автоблокировки запомнен: минута', (await a.idle(61)) === true && (await a.waitLocked()))
     await a.unlock('1234567')
+    await a.idle()
 
     await a.menu('passcode-button')
     await a.click('passcode-remove')

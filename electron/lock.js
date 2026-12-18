@@ -88,6 +88,8 @@ class Lock {
     }
     this.failures = 0
     this.waitUntil = 0
+    // Код ввёл человек, значит, он здесь. Иначе следующий такт помнил бы прежний перерыв и закрыл бы снова
+    this.activeAt = Date.now()
     return secret
   }
 

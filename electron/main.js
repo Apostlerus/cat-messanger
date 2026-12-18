@@ -978,9 +978,10 @@ function listenSelftest() {
         reply({ ok: true, value: { focused: win.isFocused(), visible: win.isVisible(), minimized: win.isMinimized() } })
       } else if (message.cmd === 'idle') {
         // Как будто за компьютером столько секунд никого нет: проверка не ждёт минутами.
-        // slept — столько секунд назад приложение проверяло это в последний раз: компьютер спал
-        testIdle = message.seconds
-        lock.activeAt = Date.now() - (message.slept || message.seconds) * 1000
+        // slept — столько секунд назад приложение проверяло это в последний раз: компьютер спал.
+        // Без seconds — человек вернулся, и прошёл очередной такт
+        testIdle = message.seconds || 0
+        if (message.seconds !== undefined) lock.activeAt = Date.now() - (message.slept || message.seconds) * 1000
         lock.tick()
         await queue
         reply({ ok: true, value: lock.locked })
