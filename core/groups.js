@@ -29,6 +29,10 @@
 //                        null — ключей ещё не просили
 //   invites              кого зовёт этот человек: { личность: { state, stamp, at } }, те же состояния
 //   saved                true — это чат «Сохранённые» (с 0.21.0, core/saved.js). Раз поставленная, отметка не снимается
+//   gone                 группу удалили (с 0.24.1): приглашения, по которым человек в ней тогда был; null — он создал её сам.
+//                        Среди них нынешнее (stamp) — группы на устройстве нет, а запись остаётся, чтобы она не вернулась
+//                        с другого своего устройства. Позовут снова — приглашение будет новое, и группа появится опять.
+//                        Как она стирается, сказано в core/erased.js
 //
 // Под ключом me/days — в какие дни Kot на этом устройстве работал: [номер дня]. По ним видно, что ведущего группы
 // не видно потому, что его нет, а не потому, что не в сети были мы сами (с 0.22.0)
@@ -68,6 +72,10 @@ const isDecision = (d) => d !== null && typeof d === 'object' && STAGES.includes
 // Решение выйти, когда появится кому передать группу: { on, ts }. С 0.16.0
 const isLeave = (leave) => leave !== null && typeof leave === 'object' && typeof leave.on === 'boolean' && isTime(leave.ts)
 const isLeaving = (record) => isLeave(record.leave) && record.leave.on && record.state !== 'left'
+
+// Удалена ли группа: человек был в ней по этому приглашению, а не по новому. С 0.24.1
+const goneOf = (record) => (Array.isArray(record.gone) ? record.gone : []).filter((stamp) => stamp === null || isStamp(stamp))
+const isGone = (record) => goneOf(record).includes(record.stamp)
 
 class Groups {
   constructor(messenger) {
@@ -149,9 +157,13 @@ class Groups {
     return chat
   }
 
-  async _save(record) {
+  // more — (пачка) => записать заодно: либо на диске окажется всё, либо ничего
+  async _save(record, more = () => {}) {
     const { gid, ...value } = record
-    await this.messenger._put('group/' + gid, value)
+    const batch = this.messenger.db.batch()
+    batch.put('group/' + gid, value)
+    more(batch)
+    await batch.flush()
     this.records.set(gid, record)
   }
 
@@ -455,6 +467,40 @@ class Groups {
     await chat.refresh()
   }
 
+  // Удаляет группу, в которой нас больше нет, со всех своих устройств. У остальных участников всё остаётся
+  async erase(id) {
+    const { chat } = this._leading(id)
+    await chat.refresh()
+    if (chat.state !== 'left' && chat.state !== 'removed') throw new Error('Удалить можно только группу, из которой вы вышли')
+    const { gid } = chat
+    await this._locked(() => {
+      const { record } = this._leading(id)
+      // Исключённый сам ничего не решал, и другие его устройства ждали бы его обратно
+      const fields = record.state === 'left' ? {} : this._decide(record, 'left')
+      return this._bury({ ...record, ...fields, invites: this._callOff(record.invites) })
+    })
+    if (this.messenger.pins.at('g' + gid) !== null) await this.messenger.pins.set('g' + gid, false)
+  }
+
+  // Группы на этом устройстве больше нет: от неё остаётся только запись, уже без ключа
+  async _bury(record) {
+    const m = this.messenger
+    const chat = this.chat(record)
+    // Если позовут снова, это будет новый чат: журналы прежнего стёрты, и писать в них заново нельзя
+    const rest = { ...record, id: hex(crypto.randomBytes(8)), encryptionKey: null, gone: [...new Set([...goneOf(record), record.stamp])].slice(-MAX_STAMPS) }
+    if (chat === null) return this._change(rest, {})
+    await m._exclusive(async () => {
+      const plan = await m.erased.plan(chat)
+      await this._save(rest, (batch) => m.erased.write(batch, plan))
+      m.emit('chats')
+      await m.erased.bury(chat, plan)
+    })
+    m.keyring.review()
+    this.review()
+    m.emit('chats')
+    m.emit('devices')
+  }
+
   // Передумали выходить, пока ждали, кому передать группу
   async stay(id) {
     await this._locked(() => {
@@ -622,9 +668,12 @@ class Groups {
   // Ключи баз группы: от того, кто звал, или от другого своего устройства
   async _receive(record, bases, from) {
     const m = this.messenger
+    // Другое своё устройство ещё не знает, что группу удалили
+    if (isGone(record)) return
     if (record.encryptionKey === null) {
       const first = bases.find(({ key }) => key === record.gid)
       if (first === undefined) return
+      await m.erased.release(record.gid)
       const opened = { ...record, encryptionKey: first.encryptionKey }
       await m._exclusive(async () => {
         if (m.closed || this.chat(record) !== null) return
@@ -668,12 +717,14 @@ class Groups {
     const invites = Object.entries(theirs.invites || {}).filter(([identity, invite]) => isKey(identity) && isDecision(invite))
     const bases = (Array.isArray(theirs.bases) ? theirs.bases : []).filter(isBase)
     const saved = theirs.saved === true
+    const gone = goneOf(theirs)
 
     let record = this.get(theirs.group)
     if (record === null) {
       const fresh = { gid: theirs.group, id: hex(crypto.randomBytes(8)), createdAt: theirs.createdAt, encryptionKey: null, ...decision(theirs) }
       record = { ...fresh, stamps, by, title, clear, invites: Object.fromEntries(invites.map(([key, invite]) => [key, decision(invite)])) }
       if (saved) record.saved = true
+      if (gone.length > 0) record.gone = gone
       await this._change(record, {})
     } else {
       const next = { ...record, stamps: [...new Set([...record.stamps, ...stamps])].slice(-MAX_STAMPS) }
@@ -688,6 +739,10 @@ class Groups {
       if (isLeave(theirs.leave) && (!isLeave(record.leave) || theirs.leave.ts > record.leave.ts)) next.leave = { on: theirs.leave.on, ts: theirs.leave.ts }
       // Сборка до 0.21.0 отметки не знает и присылает запись без неё
       if (saved && record.saved !== true) next.saved = true
+      // Сборка до 0.24.1 об удалённых группах не знает
+      if (gone.some((stamp) => !goneOf(record).includes(stamp))) next.gone = [...new Set([...goneOf(record), ...gone])].slice(-MAX_STAMPS)
+      // Группу удалили на другом своём устройстве
+      if (isGone(next) && this.chat(record) !== null) return this._bury(next)
       if (JSON.stringify(next) !== JSON.stringify(record)) await this._change(next, {})
       record = next
     }

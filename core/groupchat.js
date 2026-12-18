@@ -315,6 +315,22 @@ class GroupChat extends Thread {
     return mine(this.now === null ? [] : [this.now])[0] || all.find((one) => !past.has(one.id)) || all[0]
   }
 
+  // Наша запись о выходе, которой у других может ещё не быть: база, где она лежит, журнал и номер записи в нём и кто
+  // ещё был в группе. null — сообщать нечего: нас исключили, кроме нас в группе никого или следующая база наш уход
+  // уже учла. Нужна, чтобы удалить группу (core/erased.js)
+  parting() {
+    const me = this.messenger.identity
+    const past = new Set(this.attached.flatMap((part) => (part.origin === null ? [] : part.origin.outs.map((one) => one.id))))
+    for (const { key, encryptionKey, ns, outs, people } of this.attached) {
+      const out = outs.find((one) => one.identity === me && one.reason === 'left' && !past.has(one.id))
+      const others = people.map((person) => person.key).filter((identity) => identity !== me)
+      if (out === undefined || others.length === 0) continue
+      const [writer, number] = out.id.split(':')
+      return { key, encryptionKey, ns, writer, index: Number(number) - 1, people: others }
+    }
+    return null
+  }
+
   // Почему отсюда сейчас нельзя писать; null — можно
   get refusal() {
     const state = this.state

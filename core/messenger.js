@@ -29,6 +29,7 @@ const account = require('./account')
 const { Keyring } = require('./keyring')
 const { Chat } = require('./conversation')
 const { Groups } = require('./groups')
+const { Erased } = require('./erased')
 const { Handover } = require('./handover')
 const { sniff } = require('./pictures')
 const notes = require('./notes')
@@ -138,7 +139,7 @@ class Messenger extends EventEmitter {
       protocol: 'kot/chats',
       device: this.device,
       accept: (identity) => identity !== this.identity,
-      keys: () => [...this.chats.values()].flatMap((chat) => chat.meeting),
+      keys: () => [...[...this.chats.values()].flatMap((chat) => chat.meeting), ...this.erased.waiting],
       onmeet: (link) => this._met(link),
       onmessage: (link, message) => this._offered(link, message),
       onleave: () => this.profiles.soon()
@@ -147,6 +148,7 @@ class Messenger extends EventEmitter {
     this.pins = new Pins(this) // какие чаты закреплены сверху списка, одинаково на всех своих устройствах
     this.tabs = new Tabs(this) // свои вкладки над списком чатов, тоже на всех своих устройствах
     this.groups = new Groups(this) // группы человека: приглашения и свои устройства
+    this.erased = new Erased(this) // удалённые группы: что ещё не стёрто с диска
     this.saved = new Saved(this) // чат «Сохранённые»: заметки, списки дел, напоминания и пароли
     this.reminders = new Reminders(this) // какие напоминания сработали и когда следующее
     this.calls = new Calls(this, call) // звонки: состояние и обмен с собеседником
@@ -178,6 +180,7 @@ class Messenger extends EventEmitter {
       onwarning: (text) => this.emit('warning', text)
     })
     this.store = new Corestore(cores)
+    this.erased.guard(this.store)
     this.db = local
     await this.store.ready()
     await this.db.ready()
@@ -218,6 +221,7 @@ class Messenger extends EventEmitter {
       this.announce(chat)
     }
     await this.groups.open()
+    await this.erased.open()
 
     // Сводить устройство с личной базой можно, только когда открыты все чаты с диска:
     // иначе чат, который ещё не успел открыться, был бы принят за новый и открыт второй раз
@@ -1287,6 +1291,7 @@ class Messenger extends EventEmitter {
     await this.queue
     if (this.running !== null) await this.running.catch(() => {})
     for (const chat of this.chats.values()) await chat.close()
+    await this.erased.close()
     await this.keyring.close()
     if (this.swarm !== null) await this.swarm.destroy().catch(() => {})
     if (this.wakeup !== null) this.wakeup.destroy()

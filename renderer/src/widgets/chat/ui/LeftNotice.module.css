@@ -1,0 +1,8 @@
+.root {
+  gap: var(--space-m);
+  padding: var(--space-xs) var(--space-l);
+}
+
+.text {
+  flex: 1;
+}

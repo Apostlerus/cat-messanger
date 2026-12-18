@@ -14,7 +14,9 @@
 // Файл не зависит ни от Electron, ни от Node: он работает и в Node 22, и в Bare.
 const Autobase = require('autobase')
 const Hyperbee = require('hyperbee')
+const Hypercore = require('hypercore')
 const IdentityKey = require('keet-identity-key')
+const crypto = require('hypercore-crypto')
 const { ProofEncoding } = require('keet-identity-key/lib/encoding')
 const c = require('compact-encoding')
 const b4a = require('b4a')
@@ -463,6 +465,35 @@ function fetchNode(base, writer, number) {
   }
 }
 
+// Журналы вида, с которых Autobase начинает каждую базу, пока не прочла ни одной записи. Они так и остаются на диске,
+// пустыми. Открывает он их, только когда базу открывают впервые, поэтому узнать их можно лишь по именам
+// (_createManifest в autobase/lib/store.js). Если базу стереть, а их оставить, заново она не откроется
+const VIEWS = ['_system', '_encryption', 'view']
+function blankViews(base) {
+  return VIEWS.map((name) =>
+    Hypercore.key({
+      version: 1,
+      hash: 'blake2b',
+      prologue: { hash: crypto.hash([base.key, b4a.from(name)]), length: 0 },
+      allowPatch: true,
+      quorum: 0,
+      signers: [],
+      userData: null,
+      linked: null
+    })
+  )
+}
+
+// Отпечатки (hex) всех журналов открытой базы в хранилище: устройств, вида и служебных. По ним базу стирают
+// с диска (core/erased.js)
+async function logsOf(base) {
+  const out = new Set([hex(base.discoveryKey), hex(base.local.discoveryKey)])
+  for (const key of blankViews(base)) out.add(hex(crypto.discoveryKey(key)))
+  for (const core of base.store.sessions) if (core.opened && core.discoveryKey) out.add(hex(core.discoveryKey))
+  for (const { key } of await devices(base)) out.add(hex(crypto.discoveryKey(unhex(key))))
+  return out
+}
+
 // Сколько записей в журнале устройства, по сведениям этого диска
 const logLength = (base, writer) => readLog(base, writer, (core) => core.length)
 
@@ -515,6 +546,7 @@ module.exports = {
   openLog,
   nodeAt,
   logLength,
+  logsOf,
   readChains,
   verifyProof,
   proofChain,

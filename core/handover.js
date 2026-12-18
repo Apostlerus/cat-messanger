@@ -124,10 +124,23 @@ class Handover {
     }
   }
 
+  // Базы на этом устройстве больше нет: каналы по ней закрываются. Откроем её снова — откроются заново, и обе
+  // стороны скажут друг другу всё с начала
+  drop(key) {
+    for (const [connection, listening] of this.connections) {
+      if (listening.delete(key)) Protomux.from(connection).unpair({ protocol: this.protocol, id: this._id(connection, key) })
+    }
+    for (const link of [...this.links]) if (link.key === key) link.channel.close()
+  }
+
+  _id(connection, key) {
+    return crypto.hash([this.ns.channel, connection.handshakeHash, unhex(key)])
+  }
+
   // Канал открывают обе стороны. Если другая этой базы не знает, она откажет
   _listen(connection, key) {
     const mux = Protomux.from(connection)
-    const id = crypto.hash([this.ns.channel, connection.handshakeHash, unhex(key)])
+    const id = this._id(connection, key)
     const open = () => this._open(connection, key, mux, id)
     mux.pair({ protocol: this.protocol, id }, open)
     open()

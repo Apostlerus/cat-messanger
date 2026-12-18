@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ChatAvatar, chatKeyState, chatStatus, chatTitle, membersOf, personName, personOf, type ChatInfo, type GroupInfo } from '@/entities/chat'
+import { canEraseIn, ChatAvatar, chatKeyState, chatStatus, chatTitle, membersOf, personName, personOf, type ChatInfo, type GroupInfo } from '@/entities/chat'
 import { Button, Dialog, Label, Text } from '@/shared/ui'
+import { EraseDialog } from './EraseDialog'
 import { InvitedRow } from './InvitedRow'
 import { InviteDialog } from './InviteDialog'
 import { LeaveGroup } from './LeaveGroup'
@@ -16,21 +17,23 @@ interface Props {
   chats: ChatInfo[]
   // Можно ли писать в группу с этого устройства: кто не может писать, тот её и не ведёт
   canWrite: boolean
-  // Открыть сразу с вопросом «Выйти из группы?»: так просят из меню чата в списке
-  leave?: boolean
+  // Открыть сразу с вопросом «Выйти из группы?» или «Удалить группу?»: так просят из меню чата в списке
+  ask?: 'leave' | 'erase' | null
   onClose: () => void
 }
 
 // Сведения о группе: кто в ней, кого зовут, когда менялся ключ. Тому, кто её ведёт, и его помощникам — ещё
 // и управление составом; что из этого можно помощнику, решает ядро (core/groupbase.js), здесь — только кнопки
-export function GroupDialog({ chat, group, chats, canWrite, leave = false, onClose }: Props) {
+export function GroupDialog({ chat, group, chats, canWrite, ask = null, onClose }: Props) {
   const [inviting, setInviting] = useState(false)
+  const [erasing, setErasing] = useState(ask === 'erase')
   const members = membersOf(chat)
   const leading = group.leading && canWrite
   const managing = leading || (group.helping && canWrite)
   const heir = personOf(group.people, group.heir)
 
   if (inviting && managing) return <InviteDialog chat={chat} group={group} chats={chats} onBack={() => setInviting(false)} onClose={onClose} />
+  if (erasing && canEraseIn(chat)) return <EraseDialog chat={chat} onBack={ask === 'erase' ? onClose : () => setErasing(false)} onClose={onClose} />
 
   return (
     <Dialog title="Группа" onClose={onClose}>
@@ -100,9 +103,16 @@ export function GroupDialog({ chat, group, chats, canWrite, leave = false, onClo
           alone={members.length === 1}
           leaving={group.leaving}
           successor={personOf(group.people, group.successor)}
-          ask={leave}
+          ask={ask === 'leave'}
           onLeft={onClose}
         />
+      )}
+      {canEraseIn(chat) && (
+        <section className={s.section}>
+          <Button variant="dangerOutline" size="s" data-testid="group-erase" onClick={() => setErasing(true)}>
+            Удалить группу
+          </Button>
+        </section>
       )}
     </Dialog>
   )

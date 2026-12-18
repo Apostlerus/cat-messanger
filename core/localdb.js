@@ -36,6 +36,11 @@ class LocalDB {
     return out
   }
 
+  // Сжимает файлы хранилища: стёртые записи до этого лежат на диске
+  compact() {
+    return this.db.compactRange()
+  }
+
   // Пачка изменений. Ничего не записано, пока не вызван flush
   batch() {
     const write = this.db.write({ autoDestroy: true })

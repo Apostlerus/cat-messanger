@@ -157,6 +157,7 @@ const RPC = {
   'groups.rename': () => null,
   'groups.leave': () => null,
   'groups.stay': () => null,
+  'groups.erase': () => null,
 
   'saved.open': (state) => {
     if (!state.chats.some(({ id }) => id === state.saved.id)) state.chats.unshift(state.saved)

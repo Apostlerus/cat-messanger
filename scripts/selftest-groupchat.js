@@ -728,6 +728,56 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   }
 
   // ---------------------------------------------------------------
+  report.step('28б. Удалить группу, в которой нас больше нет')
+  {
+    const count = (app) => app.eval(`document.querySelectorAll('${GROUP}').length`)
+    const without = (app) => app.waitFor(`document.querySelectorAll('${GROUP}').length === 0`, 'группы в списке нет', 20000).catch(() => false)
+    const rightClick = async (app) => {
+      await app.eval(`document.querySelector('${GROUP}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 140, clientY: 140 }))`)
+      await app.waitFor(`!!${q('chat-menu')}`, 'меню чата')
+    }
+    // Участник удалить группу не может: сначала нужно выйти
+    await rightClick(c)
+    const member = { erase: await c.has('chat-menu-erase'), leave: await c.has('chat-menu-leave') }
+    await c.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    report.check('у участника пункта «Удалить группу…» нет, есть «Выйти»', !member.erase && member.leave && !(await c.has('left-notice')), JSON.stringify(member))
+
+    // Борис: из меню чата, сначала передумал
+    await rightClick(b)
+    const outside = { erase: await b.has('chat-menu-erase'), leave: await b.has('chat-menu-leave') }
+    await b.click('chat-menu-erase')
+    const asked = await b.text('group-erase-question')
+    await sleep(300)
+    await b.shot('6-b-group-erase')
+    await b.click('group-erase-cancel')
+    report.check(
+      'у Бориса, которого исключили, такой пункт есть; окно говорит, что исчезнет и у кого',
+      outside.erase && !outside.leave && /«Дача и сад» исчезнет со всех ваших устройств/.test(asked) && /У остальных участников всё останется/.test(asked),
+      asked
+    )
+    report.check('«Отмена» — группа на месте', (await count(b)) === 1 && !(await b.has('dialog')) && said('Всем привет')(await feed(b)))
+    await b.click('left-erase')
+    await b.click('group-erase-confirm')
+    report.check('кнопкой над полем ввода удалил: группы в списке нет, чат закрыт, чат с Анной на месте', (await without(b)) === true && (await b.waitFor(`!!${q('empty')}`, 'пусто', 10000).catch(() => false)) === true && (await b.has('chat-item')))
+
+    // Анна: из сведений о группе
+    await a.clickSel(GROUP)
+    await a.click('chat-head')
+    await a.click('group-erase')
+    await a.click('group-erase-cancel')
+    const back = await a.waitFor(`!!${q('group-title')}`, 'снова сведения о группе', 10000).catch(() => false)
+    await a.click('group-erase')
+    await a.click('group-erase-confirm')
+    report.check('Анна удалила из сведений о группе; «Отмена» там возвращает к сведениям', back === true && (await without(a)) === true)
+
+    await stop(b)
+    b = await open('h2')
+    await b.waitFor(`!!${q('chat-item')}`, 'список чатов')
+    report.check('после перезапуска группы у Бориса по-прежнему нет', (await count(b)) === 0)
+    report.check('у Веры и Глеба всё осталось', said('Без Бориса')(await feed(c)) && (await count(d)) === 1)
+  }
+
+  // ---------------------------------------------------------------
   report.step('29. После перезапуска и в теме «Буся»')
   await d.clickSel('[data-testid="chat-tab"][data-tab="groups"]')
   await stop(d)

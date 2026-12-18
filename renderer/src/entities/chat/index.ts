@@ -6,6 +6,7 @@ export {
   answerInvite,
   cancelInvite,
   createGroup,
+  eraseGroup,
   fetchCandidates,
   GROUP_LIMIT,
   handGroup,
@@ -22,7 +23,7 @@ export { eventText, membersOf, personName, personOf } from './lib/person'
 export { personPresence, presenceText, STATE_TITLES } from './lib/presence'
 export { chatKeyState, chatStatus } from './lib/summary'
 export { isGroup, isSaved, SAVED_HINT, SAVED_TITLE } from './lib/saved'
-export { canCallIn, canWriteIn, chatKnown } from './lib/abilities'
+export { canCallIn, canEraseIn, canWriteIn, chatKnown } from './lib/abilities'
 export { BUILT_IN_TABS, chatFresh, chatsInTab, emptyTabText, MAX_TAB_NAME, MAX_TABS, moveTab, TAB_ALL, tabRow, tabUnread, type TabEntry } from './lib/tabs'
 export { type CustomTab, type TabDraft, type TabLayout } from './model/tabs'
 export { arrangeTabs, fetchTabs, removeTab, saveTab } from './api/tabApi'

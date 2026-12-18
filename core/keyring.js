@@ -34,7 +34,7 @@
 const crypto = require('hypercore-crypto')
 const account = require('./account')
 const { Handover } = require('./handover')
-const { hex, unhex, isKey, readOne, proofChain } = require('./base')
+const { hex, unhex, isKey, readOne, proofChain, logsOf } = require('./base')
 
 // Запись входа повторяется не чаще, чем раз в столько миллисекунд
 const JOIN_RETRY = 3000
@@ -153,6 +153,13 @@ class Keyring {
     const keys = [this.record.key, ...(this.record.past || [])]
     if (this.next !== null) keys.push(this.next.record.key)
     return keys
+  }
+
+  // Отпечатки журналов личной базы в хранилище, прежних тоже: их нельзя стереть вместе с чужим (core/erased.js)
+  async logs() {
+    const out = this._keys().map((key) => hex(crypto.discoveryKey(unhex(key))))
+    for (const base of [this.base, ...(this.next === null ? [] : [this.next.base])]) out.push(...(await logsOf(base)))
+    return out
   }
 
   // Свои устройства находят друг друга по ключу личной базы. Отставшие знают только прежний

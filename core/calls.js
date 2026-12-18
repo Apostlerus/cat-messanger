@@ -119,6 +119,9 @@ const handedFrom = (list) =>
 const helloData = (link, initiator) =>
   b4a.concat([NS_HELLO, unhex(link.key), link.connection.handshakeHash, b4a.from([initiator ? 1 : 0])])
 
+// Имя канала: у обеих сторон оно одно, и угадать его, не зная ключей чата, нельзя
+const channelId = (connection, key, encryptionKey) => crypto.hash([NS_CHANNEL, connection.handshakeHash, unhex(key), unhex(encryptionKey)])
+
 // Канал одной базы чата на одном соединении
 class Link {
   constructor(chat, key, connection) {
@@ -186,6 +189,19 @@ class Calls {
     for (const connection of this.connections.keys()) this._listen(chat, connection)
   }
 
+  // Группы на этом устройстве больше нет (core/erased.js)
+  dropChat(chat) {
+    if (this.call !== null && this.call.room === chat) this.end(this.call.id)
+    this._forget(chat)
+    this.members.delete(chat)
+    for (const { key, encryptionKey } of this._bases(chat)) {
+      for (const [connection, listening] of this.connections) {
+        if (listening.delete(key)) Protomux.from(connection).unpair({ protocol: PROTOCOL, id: channelId(connection, key, encryptionKey) })
+      }
+      for (const link of [...this.links]) if (link.key === key) link.channel.close()
+    }
+  }
+
   // Базы, по которым открываются каналы: у чата на двоих — все, у группы — первая: она есть у всех участников
   _bases(chat) {
     if (!chat.group) return chat.attached
@@ -220,7 +236,7 @@ class Calls {
     for (const { key, encryptionKey } of this._bases(chat)) {
       if (listening.has(key)) continue
       listening.add(key)
-      const id = crypto.hash([NS_CHANNEL, connection.handshakeHash, unhex(key), unhex(encryptionKey)])
+      const id = channelId(connection, key, encryptionKey)
       const open = () => this._open(key, connection, mux, id)
       mux.pair({ protocol: PROTOCOL, id }, open)
       open()

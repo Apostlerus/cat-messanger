@@ -34,5 +34,8 @@ export const leaveGroup = (id: string, heir: string | null = null) => request<nu
 // Передумать выходить, пока группу ещё некому передать
 export const stayInGroup = (id: string) => request<null>('groups.stay', { id })
 
+// Удалить со всех своих устройств группу, из которой вышли или исключены
+export const eraseGroup = (id: string) => request<null>('groups.erase', { id })
+
 // Кого можно позвать в группу: собеседники, с которыми чат уже готов
 export const fetchCandidates = () => request<{ chatId: string; state: ReachState }[]>('groups.reach')

@@ -11,5 +11,8 @@ export const canWriteIn = (chat: ChatInfo, revoked: boolean) =>
 export const canCallIn = (chat: ChatInfo, revoked: boolean, calling: boolean) =>
   !calling && !isSaved(chat) && canWriteIn(chat, revoked) && (chat.group === null ? chat.peerJoined : membersOf(chat).some(({ me }) => !me))
 
+// Можно ли удалить чат: пока это только группа, в которой нас больше нет
+export const canEraseIn = (chat: ChatInfo) => chat.group !== null && (chat.state === 'left' || chat.state === 'removed')
+
 // Известно ли, с кем чат: пока данные чата не получены, собеседник неизвестен и показать о нём нечего
 export const chatKnown = (chat: ChatInfo) => (chat.group !== null ? chat.group.people.length > 0 : chat.peer !== null)

@@ -221,6 +221,7 @@ const WINDOW_METHODS = new Set([
   'groups.rename',
   'groups.leave',
   'groups.stay',
+  'groups.erase',
   'groups.reach',
   // Чат «Сохранённые» (с 0.21.0). Пароль окну отдаёт не ядро, а electron/secrets.js, поэтому saved.reveal здесь нет
   'saved.open',

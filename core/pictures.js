@@ -69,6 +69,13 @@ class Pictures {
     return opening
   }
 
+  // Отпечатки (hex) своих журналов в хранилище. Пока ничего не отправляли, их нет
+  async logs() {
+    const out = []
+    for await (const discoveryKey of this.store.list(this.store.ns)) out.push(hex(discoveryKey))
+    return out
+  }
+
   // Кладёт картинку в свой журнал. Возвращает её место: поля ссылки, кроме вида и размеров в точках
   async put(bytes) {
     const blobs = await this._own()

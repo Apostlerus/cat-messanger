@@ -265,6 +265,7 @@ const api = {
   'groups.rename': ({ id, title }) => core().groups.rename(id, title),
   'groups.leave': ({ id, heir = null }) => core().groups.leave(id, heir),
   'groups.stay': ({ id }) => core().groups.stay(id),
+  'groups.erase': ({ id }) => core().groups.erase(id),
   'groups.reach': () => core().groups.candidates(),
   // Звонок (core/calls.js)
   'call.state': () => core().calls.state(),

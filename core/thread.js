@@ -14,7 +14,7 @@
 const crypto = require('hypercore-crypto')
 
 const { ops, hex, unhex } = require('./chat')
-const { readChains, readNode, fetchNode } = require('./base')
+const { readChains, readNode, fetchNode, logsOf } = require('./base')
 const { Feed } = require('./feed')
 const { Pictures } = require('./pictures')
 const { sniffAudio } = require('./attach')
@@ -248,6 +248,21 @@ class Thread {
   _store() {
     const bases = [...[...this.parts.values()].map((part) => part.record), ...this.strayed.values()]
     return this.messenger._put('line/' + this.id, { since: this.since, attachedAt: this.attachedAt, bases })
+  }
+
+  // Отпечатки журналов этой переписки в хранилище, чтобы стереть их с диска (core/erased.js):
+  //   logs   журналы баз
+  //   files  свои картинки и файлы
+  //   named  чужие: их ключи взяты из сообщений, и кому они принадлежат на самом деле, неизвестно
+  async logs() {
+    const logs = new Set()
+    const files = new Set()
+    for (const part of this.parts.values()) {
+      for (const log of await logsOf(part.base)) logs.add(log)
+      for (const log of await part.pictures.logs()) files.add(log)
+    }
+    const named = [...(await this.feed.cores())].map((key) => hex(crypto.discoveryKey(unhex(key))))
+    return { logs: [...logs], files: [...files], named: named.filter((log) => !files.has(log) && !logs.has(log)) }
   }
 
   _ns() {

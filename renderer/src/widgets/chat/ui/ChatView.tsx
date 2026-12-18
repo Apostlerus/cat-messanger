@@ -13,7 +13,7 @@ import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-v
 import { CardDialog, KeptNotice, NewCardButton, SavedCard, SecretGateDialog, useSecretGate, type CardEdit } from '@/features/saved-notes'
 import { ChatSearchBar, useChatSearch, useFoundPaint } from '@/features/search-in-chat'
 import { ComposeTargetBar, MessageField, SendButton, useSendMessage } from '@/features/send-message'
-import { canCallIn, canWriteIn, chatKnown, chatTitle, isSaved, personName, personOf, type ChatInfo } from '@/entities/chat'
+import { canCallIn, canEraseIn, canWriteIn, chatKnown, chatTitle, isSaved, personName, personOf, type ChatInfo } from '@/entities/chat'
 import { addCard, editable, editCard, keepMessage, loadPicture, locateMessage, readSecret, removeMessage, type Card, type FeedEntry } from '@/entities/message'
 import { type EmojiFieldHandle } from '@/shared/emoji'
 import { formatSize, shortAddress } from '@/shared/lib'
@@ -25,6 +25,7 @@ import { Feed } from './Feed'
 import { GoingNotice } from './GoingNotice'
 import { InviteBanner } from './InviteBanner'
 import { KeyNotice } from './KeyNotice'
+import { LeftNotice } from './LeftNotice'
 import s from './ChatView.module.css'
 
 interface Props {
@@ -42,7 +43,8 @@ interface Props {
   onJoin: (() => void) | null
   // Перейти к сообщению на месте pos (его нашли поиском). n растёт с каждым переходом: к тому же месту можно ещё раз
   jump?: { pos: number; n: number } | null
-  // Что попросили из меню чата в списке: позвонить, показать сведения, спросить «Выйти из группы?».
+  // Что попросили из меню чата в списке: позвонить, показать сведения, спросить «Выйти из группы?»
+  // или «Удалить группу?».
   // n растёт с каждой просьбой; выполнив её, чат зовёт onAsked
   ask?: { action: ChatAction; n: number } | null
   onAsked?: () => void
@@ -75,8 +77,9 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const [error, setError] = useState<string | null>(null)
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
   const [zoom, setZoom] = useState<{ entry: FeedEntry; url: string } | null>(null) // картинка, открытая во всё окно
-  // Окно сведений о собеседнике или о группе: info — просто открыто, leave — и сразу с вопросом «Выйти из группы?»
-  const [contact, setContact] = useState<'info' | 'leave' | null>(null)
+  // Окно сведений о собеседнике или о группе: info — просто открыто, leave — и сразу с вопросом «Выйти из группы?»,
+  // erase — с вопросом «Удалить группу?»
+  const [contact, setContact] = useState<'info' | 'leave' | 'erase' | null>(null)
   const [menu, setMenu] = useState<{ entry: FeedEntry; x: number; y: number } | null>(null) // меню сообщения
   const [flash, setFlash] = useState<number | null>(null) // к этому месту ленты только что перешли
   // Открыто окно рисования: base — картинка под рисунком или null — чистый лист
@@ -285,6 +288,8 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       if (chatKnown(chat)) setContact('info')
     } else if (ask.action === 'leave') {
       if (canWrite && group !== null) setContact('leave')
+    } else if (ask.action === 'erase') {
+      if (canEraseIn(chat)) setContact('erase')
     } else if (canCall) onCall(ask.action === 'video')
     // Только новая просьба: остальное читается таким, какое оно сейчас
   }, [ask?.n])
@@ -404,6 +409,8 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         </Bar>
       )}
 
+      {canEraseIn(chat) && <LeftNotice onErase={() => setContact('erase')} />}
+
       <Bar as="footer" edge="top" align="end" className={s.composer}>
         {recording ? (
           <RecordingBar phase={voice.phase} elapsed={voice.elapsed} level={voice.level} onCancel={voice.cancel} onSend={voice.send} />
@@ -480,7 +487,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       )}
       <SecretGateDialog gate={gate} />
       {contact !== null && group !== null && !saved && (
-        <GroupDialog chat={chat} group={group} chats={chats} canWrite={canWrite} leave={contact === 'leave'} onClose={closeContact} />
+        <GroupDialog chat={chat} group={group} chats={chats} canWrite={canWrite} ask={contact === 'info' ? null : contact} onClose={closeContact} />
       )}
       {contact !== null && group === null && (
         <ContactDialog chat={chat} canEdit={!revoked} onClose={closeContact}>

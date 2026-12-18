@@ -32,6 +32,8 @@ const SUITES = {
   groupchat: ['Групповой чат', () => require('./groupchat')],
   // помощники ведущего в группе
   grouphelp: ['Помощники в группе', () => require('./grouphelp')],
+  // удаление группы, из которой вышли
+  erased: ['Удаление группы', () => require('./erased')],
   // кто прочитал
   reads: ['Кто прочитал', () => require('./reads')],
   // звонок

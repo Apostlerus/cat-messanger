@@ -1,11 +1,11 @@
-import { chatKnown, isGroup, isSaved, markChatRead, pinChat, type ChatInfo } from '@/entities/chat'
+import { canEraseIn, chatKnown, isGroup, isSaved, markChatRead, pinChat, type ChatInfo } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
-import { CameraIcon, ContextMenu, DoubleCheckIcon, ErrorText, InfoIcon, LeaveIcon, MenuItem, PhoneIcon, PinIcon, TabsIcon, UnpinIcon } from '@/shared/ui'
+import { CameraIcon, ContextMenu, DoubleCheckIcon, ErrorText, InfoIcon, LeaveIcon, MenuItem, PhoneIcon, PinIcon, TabsIcon, TrashIcon, UnpinIcon } from '@/shared/ui'
 import s from './ChatMenu.module.css'
 
-// Что из меню делает не само меню: позвонить, позвонить с видео, показать сведения, спросить «Выйти из группы?» —
-// это открытый чат; выбрать вкладки чата (tabs) — список чатов
-export type ChatAction = 'call' | 'video' | 'info' | 'leave' | 'tabs'
+// Что из меню делает не само меню: позвонить, позвонить с видео, показать сведения, спросить «Выйти из группы?»
+// и «Удалить группу?» — это открытый чат; выбрать вкладки чата (tabs) — список чатов
+export type ChatAction = 'call' | 'video' | 'info' | 'leave' | 'erase' | 'tabs'
 
 interface Props {
   chat: ChatInfo
@@ -15,7 +15,7 @@ interface Props {
   // Можно ли сейчас позвонить (canCallIn) и писать в чат (canWriteIn)
   canCall: boolean
   canWrite: boolean
-  // Звонок, сведения и выход делает сам чат: он откроется и сделает это, как из своей шапки
+  // Звонок, сведения, выход и удаление делает сам чат: он откроется и сделает это, как из своей шапки
   onAction: (action: ChatAction) => void
   onClose: () => void
 }
@@ -69,6 +69,7 @@ export function ChatMenu({ chat, x, y, canCall, canWrite, onAction, onClose }: P
         />
       )}
       {group && canWrite && <MenuItem icon={<LeaveIcon />} tone="danger" label="Выйти из группы…" data-testid="chat-menu-leave" onClick={act('leave')} />}
+      {canEraseIn(chat) && <MenuItem icon={<TrashIcon />} tone="danger" label="Удалить группу…" data-testid="chat-menu-erase" onClick={act('erase')} />}
       {error !== null && (
         <ErrorText className={s.error} data-testid="chat-menu-error">
           {error}

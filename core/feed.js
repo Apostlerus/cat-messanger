@@ -661,6 +661,17 @@ class Feed {
     }
   }
 
+  // Ключи журналов, в которых лежат картинки, файлы и голосовые этой ленты, вместе с убранными
+  async cores() {
+    const out = new Set()
+    for (let gte = this.prefix + 'e/'; ; ) {
+      const rows = await this.db.range({ gte, lt: this.prefix + 'e0', limit: 500 })
+      for (const { value } of rows) for (const ref of [value.image, value.file, value.voice]) if (ref) out.add(ref.core)
+      if (rows.length < 500) return out
+      gte = rows[rows.length - 1].key + '0'
+    }
+  }
+
   // Запись ленты такой, какой её видит человек me (core/notes.js, apply); null — ему её не показывают:
   // она убрана, или это заметка, которую ещё ждут из сети
   async dress(entry, me) {
