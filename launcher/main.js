@@ -6,6 +6,7 @@
 //
 // Меняется только содержимое resources/kot, а путь к Kot.exe остаётся прежним (в версиях до 0.8.1
 // так же не менялся путь к bare.exe). Это важно: разрешение брандмауэра Windows привязано к полному пути программы.
+// В Linux (с 0.24.0) всё то же самое, только программа называется Kot.
 //
 // Этот файл обновлениями НЕ меняется: его получают только с полной сборкой. Поэтому он маленький,
 // ни от чего не зависит, а имена папок и вид kot.json — договор с кодом Kot (electron/update.js).
@@ -74,6 +75,7 @@ function versionOf(dir) {
 // из которой идёт программа, поэтому без этой проверки второй щелчок по значку подменил бы код
 // под уже открытым Kot
 function alone() {
+  if (process.platform === 'linux') return !another()
   let mine = null
   let others = 0
   for (let i = 0; i < SLOTS; i++) {
@@ -87,6 +89,19 @@ function alone() {
     }
   }
   return mine !== null && others === 0
+}
+
+// В Linux файл нельзя открыть так, чтобы его больше никто не открыл. Зато видно, из какого файла работает каждый
+// процесс. Вспомогательные (--type=…) не в счёт: они есть у каждого Kot, и у этого тоже
+function another() {
+  return fs.readdirSync('/proc').some((name) => {
+    if (!/^\d+$/.test(name) || Number(name) === process.pid) return false
+    try {
+      return fs.readlinkSync('/proc/' + name + '/exe') === process.execPath && !/(^|[\0 ])--type=/.test(fs.readFileSync('/proc/' + name + '/cmdline', 'utf8'))
+    } catch {
+      return false
+    }
+  })
 }
 
 function install(state) {

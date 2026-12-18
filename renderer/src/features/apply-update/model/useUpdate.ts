@@ -7,7 +7,7 @@ const NOTHING: UpdateInfo = { state: 'none', version: null, notes: '', shell: fa
 
 // «Позже»: о какой версии и до какого времени не напоминать. Хранится на этом устройстве и переживает перезапуск
 const LATER_KEY = 'kot.update.later'
-export const LATER_MS = 7 * 24 * 60 * 60 * 1000
+export const LATER_MS = 24 * 60 * 60 * 1000
 
 interface Later {
   version: string
@@ -41,7 +41,7 @@ export function useUpdate() {
     return off
   }, [])
 
-  // Неделя прошла, а Kot всё это время работал: плашка возвращается сама
+  // День прошёл, а Kot всё это время работал: плашка возвращается сама
   useEffect(() => {
     if (later === null || later.until <= now) return
     const timer = setTimeout(() => setNow(Date.now()), Math.min(later.until - now + 1000, 6 * 60 * 60 * 1000))
@@ -62,7 +62,7 @@ export function useUpdate() {
 
   const restart = useCallback(() => act(restartToUpdate), [act])
 
-  // Напомнить через неделю. Готовая версия при этом встанет при следующем запуске Kot, как и раньше
+  // Напомнить через день. Готовая версия при этом встанет при следующем запуске Kot, как и раньше
   const postpone = useCallback(() => {
     if (info.version === null) return
     const value = { version: info.version, until: Date.now() + LATER_MS }

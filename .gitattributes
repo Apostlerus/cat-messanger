@@ -1,0 +1,3 @@
+# Эти файлы уходят в Linux: конец строки в них только LF
+linux/* text eol=lf
+linux/icons/* binary

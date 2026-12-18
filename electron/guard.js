@@ -4,6 +4,7 @@
 const { spawn } = require('child_process')
 const fs = require('fs')
 const path = require('path')
+const { alive } = require('./linux')
 
 // pid    кто запустил; root — папка resources; exe, args, cwd — как открыть Kot
 // to     какой Electron поставлен; names — его файлы в папке программы; old — файлы прежнего
@@ -22,15 +23,7 @@ const QUIET = 4000
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-function alive() {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-// Файл программы, которая работает, на запись не открыть
+// Файл программы, которая работает, на запись не открыть: ни в Windows, ни в Linux
 function running() {
   try {
     fs.closeSync(fs.openSync(exe, 'r+'))
@@ -95,7 +88,7 @@ async function restore() {
 }
 
 async function main() {
-  while (alive()) await pause(50)
+  while (alive(pid)) await pause(50)
   if (!back && (await works())) return
   await restore()
   open()

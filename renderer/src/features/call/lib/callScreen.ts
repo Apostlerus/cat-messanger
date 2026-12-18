@@ -25,8 +25,8 @@ const PICTURE = { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max:
 
 // Почему показ не начался. Ключ — имя ошибки браузера
 const REFUSALS: Record<string, string> = {
-  NotAllowedError: 'Показать экран не получилось: Windows не дал его снять',
-  NotReadableError: 'Показать экран не получилось: Windows не дал его снять',
+  NotAllowedError: 'Показать экран не получилось: система не дала его снять',
+  NotReadableError: 'Показать экран не получилось: система не дала его снять',
   AbortError: 'Это окно показать не получилось: возможно, его уже закрыли'
 }
 

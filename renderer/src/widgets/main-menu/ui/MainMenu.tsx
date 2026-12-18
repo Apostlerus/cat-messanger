@@ -20,7 +20,7 @@ interface Props {
   attention: boolean
   // Это устройство отозвано: новых чатов с него не создают
   revoked: boolean
-  // Выбранная тема: одна из четырёх или «как в Windows»
+  // Выбранная тема: одна из четырёх или «как в системе»
   theme: ThemeChoice
   onTheme: (choice: ThemeChoice) => void
   onClose: () => void

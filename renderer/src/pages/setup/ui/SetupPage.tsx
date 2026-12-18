@@ -1,4 +1,5 @@
 import { CreateIdentityChoice } from '@/features/create-identity'
+import { FirstPasscode } from '@/features/manage-passcode'
 import { PairDeviceChoice, PairingForm } from '@/features/pair-device'
 import { type SetupState } from '@/entities/identity'
 import { useAction } from '@/shared/lib'
@@ -20,6 +21,8 @@ export function SetupPage({ state, onState }: Props) {
     <Wallpaper centered data-testid="setup" data-stage={state.stage}>
       <Card variant="elevated" className={s.card}>
         <h1>Kot</h1>
+
+        {state.stage === 'passcode' && <FirstPasscode onState={onState} />}
 
         {state.stage === 'choose' && (
           <>

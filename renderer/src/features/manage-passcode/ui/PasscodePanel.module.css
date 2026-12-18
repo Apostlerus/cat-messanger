@@ -2,6 +2,10 @@
   margin-bottom: var(--space-m);
 }
 
+.required {
+  margin-top: var(--space-m);
+}
+
 .actions {
   margin-top: var(--space-l);
 }

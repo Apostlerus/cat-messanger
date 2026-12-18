@@ -33,7 +33,7 @@
   background: var(--color-accent-fill);
 }
 
-/* «Как в Windows»: левая половина светлая, правая тёмная */
+/* «Как в системе»: левая половина светлая, правая тёмная */
 .left,
 .right {
   position: absolute;

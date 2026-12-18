@@ -75,10 +75,17 @@ export function PasscodePanel({ settings, onSettings }: Props) {
             <Button variant="soft" data-testid="passcode-change" onClick={() => setForm('change')}>
               Сменить код
             </Button>
-            <Button variant="dangerOutline" data-testid="passcode-remove" onClick={() => setForm('remove')}>
-              Выключить
-            </Button>
+            {!settings.required && (
+              <Button variant="dangerOutline" data-testid="passcode-remove" onClick={() => setForm('remove')}>
+                Выключить
+              </Button>
+            )}
           </Row>
+          {settings.required && (
+            <p className={s.required} data-testid="passcode-required">
+              Выключить код нельзя: в этой системе нет связки ключей (GNOME или KDE), и ключ вашей личности заперт только им.
+            </p>
+          )}
         </>
       )}
 
@@ -87,7 +94,7 @@ export function PasscodePanel({ settings, onSettings }: Props) {
       )}
       {settings.enabled && form === 'remove' && (
         <>
-          <p className={s.about}>Приложение перестанет спрашивать код. Данные останутся зашифрованы ключом вашей учётной записи Windows.</p>
+          <p className={s.about}>Приложение перестанет спрашивать код. Данные останутся зашифрованы ключом вашей учётной записи на этом компьютере.</p>
           <PasscodeFields key="remove" askCurrent askNew={false} danger submit="Выключить" action={removePasscode} onDone={done} onCancel={back} />
         </>
       )}

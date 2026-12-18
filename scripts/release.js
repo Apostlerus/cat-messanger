@@ -1,7 +1,7 @@
 // Выпуск новой версии по сети. Что это и как устроено — core/releases.js и core/updates.js.
 //
 //   npm run release:key                     один раз: создать ключ выпуска и записать его адрес в package.json
-//   npm run release                         собрать версию из package.json, выпустить и раздавать
+//   npm run release                         собрать версию из package.json для Windows и Linux, выпустить и раздавать
 //   npm run release -- "Что нового"         то же, с текстом для людей
 //   npm run release:serve                   только раздавать то, что уже выпущено
 //   npm run release:reserve -- E:\           один раз: создать запасной ключ и положить его в эту папку (флешка)
@@ -27,7 +27,7 @@ const fs = require('fs')
 const os = require('os')
 const b4a = require('b4a')
 const { sealSecret, unsealSecret } = require('../core/passcode')
-const { logKey, newer, fits } = require('../core/releases')
+const { logKey, newer, fits, WINDOWS } = require('../core/releases')
 const { Publisher } = require('./release/publisher')
 
 const ROOT = path.join(__dirname, '..')
@@ -40,6 +40,8 @@ const PREVIOUS_FILE = path.join(DIR, 'previous.json')
 const RESERVE_NAME = 'kot-reserve.key'
 const BOOTSTRAP = process.env.KOT_RELEASE_BOOTSTRAP ? process.env.KOT_RELEASE_BOOTSTRAP.split(',') : null
 const MIN_PASSWORD = 8
+const LINUX = 'linux-x64'
+const TITLES = { [WINDOWS]: 'Windows', [LINUX]: 'Linux' }
 const RECOVER = 60000
 
 const readPackage = () => JSON.parse(fs.readFileSync(PACKAGE, 'utf8'))
@@ -248,6 +250,17 @@ async function serve(publisher) {
   process.on('SIGTERM', stop)
 }
 
+// Собирает версию для одной системы. base — самый ранний Electron, в котором этот код там работает
+function build(pkg, script, system) {
+  const built = spawnSync('npm run ' + script, { cwd: ROOT, shell: true, stdio: ['ignore', 'ignore', 'inherit'] })
+  if (built.status !== 0) refuse('Сборка не удалась. Подробности: npm run ' + script)
+  const shell = path.join(ROOT, 'out', pkg.productName + '-' + system + '-x64')
+  const electron = fs.readFileSync(path.join(shell, 'version'), 'utf8').trim()
+  const base = (pkg.electronBase || {})[system] || electron
+  if (electron !== base && newer(base, electron)) refuse('В package.json electronBase.' + system + ' ' + base + ' новее, чем Electron сборки, ' + electron)
+  return { code: path.join(shell, 'resources', 'kot'), electron, base, shell }
+}
+
 async function release(notes) {
   const key = readKey()
   const pkg = readPackage()
@@ -264,18 +277,19 @@ async function release(notes) {
       refuse('Уже выпущена версия ' + last.version + ', а в package.json стоит ' + pkg.version + '.\nПоднять версию: npm version patch --no-git-tag-version')
     }
 
-    console.log('\nСобираю версию ' + pkg.version + '…')
-    const built = spawnSync('npm run package', { cwd: ROOT, shell: true, stdio: ['ignore', 'ignore', 'inherit'] })
-    if (built.status !== 0) refuse('Сборка не удалась. Подробности: npm run package')
-    const out = path.join(ROOT, 'out', pkg.productName + '-win32-x64')
-    const electron = fs.readFileSync(path.join(out, 'version'), 'utf8').trim()
-    const base = pkg.electronBase || electron
-    if (electron !== base && newer(base, electron)) refuse('В package.json electronBase ' + base + ' новее, чем Electron сборки, ' + electron)
-    if (electron !== base && (last === null || last.shell === null || last.shell.version !== electron)) console.log('Укладываю Electron ' + electron + ' для тех, у кого он прежний: это несколько минут…')
+    console.log('\nСобираю версию ' + pkg.version + ' для Windows и Linux…')
+    const windows = build(pkg, 'package', 'win32')
+    const linux = build(pkg, 'package:linux', 'linux')
+    for (const [platform, { electron, base }] of [[WINDOWS, windows], [LINUX, linux]]) {
+      const had = await publisher.last(platform)
+      if (electron !== base && (had === null || had.shell === null || had.shell.version !== electron)) console.log('Укладываю Electron ' + electron + ' (' + TITLES[platform] + ') для тех, у кого он прежний: это несколько минут…')
+    }
 
-    const result = await publisher.publish({ code: path.join(out, 'resources', 'kot'), electron, base, shell: out, notes, keyPair: pair })
-    console.log('Выпущена версия ' + result.version + ': файлов ' + result.total + ', из них новых или изменённых ' + result.added.files + ' (' + Math.ceil(result.added.bytes / 1024) + ' КБ)')
-    if (result.shell !== null && result.shell.bytes > 0) console.log('С ней придёт Electron ' + electron + ': ' + Math.round(result.shell.bytes / (1024 * 1024)) + ' МБ тем, у кого он прежний')
+    const result = await publisher.publish({ ...windows, others: { [LINUX]: linux }, notes, keyPair: pair })
+    console.log('Выпущена версия ' + result.version + ' для Windows и Linux: файлов ' + result.total + ', из них новых или изменённых ' + result.added.files + ' (' + Math.ceil(result.added.bytes / 1024) + ' КБ)')
+    for (const [platform, shell] of Object.entries(result.shells)) {
+      if (shell !== null && shell.bytes > 0) console.log('С ней придёт Electron ' + shell.version + ' (' + TITLES[platform] + '): ' + Math.round(shell.bytes / (1024 * 1024)) + ' МБ тем, у кого он прежний')
+    }
     // Версия не подойдёт тем, кто остался на прошлой, если код больше не работает в их Electron
     if (last !== null && !fits(await publisher.last(), last.electron)) {
       console.log('\nВНИМАНИЕ: этот код не работает в Electron ' + last.electron + '. Kot до 0.23.0 такую версию не поставит и попросит скачать сборку целиком.')

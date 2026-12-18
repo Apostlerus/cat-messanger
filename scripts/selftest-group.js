@@ -288,7 +288,7 @@ module.exports = async function groupPass({ report, launch, create, stop, spy, q
   await sleep(1000)
   report.check('после возвращения её слышно, и она слышит всех', (await tones(b)).join() === others('g3', 'g1') && (await tones(c)).join() === others('g2', 'g1'), (await tones(c)).join() + ' Гц')
 
-  c.child.kill() // приложение упало, ничего не сказав
+  c.child.kill('SIGKILL') // приложение упало, ничего не сказав: в Linux обычный kill — это просьба закрыться
   await c.exited
   const gone = await waitMembers(a, (list) => ['lost', 'failed'].includes(find(list, 'Вера').reason), 60000)
   report.check('у Веры упало приложение: у Анны она ушла из звонка, разговор идёт', find(gone, 'Вера').stage === 'ended' && talking(await a.panel()) && talking(await b.panel()), line(gone))

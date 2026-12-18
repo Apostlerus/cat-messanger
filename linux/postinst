@@ -1,0 +1,10 @@
+#!/bin/sh
+# Ставит профиль AppArmor. Старые AppArmor (Ubuntu 22.04, Debian 12) такого правила не знают, но там нет и запрета
+set -e
+profile=/etc/apparmor.d/kot
+if [ "$1" = configure ] && [ -d /etc/apparmor.d ] && command -v apparmor_parser >/dev/null 2>&1; then
+  if apparmor_parser --skip-kernel-load --skip-cache /usr/lib/kot/apparmor >/dev/null 2>&1; then
+    cp /usr/lib/kot/apparmor "$profile"
+    apparmor_parser --replace --write-cache --skip-read-cache "$profile" >/dev/null 2>&1 || true
+  fi
+fi

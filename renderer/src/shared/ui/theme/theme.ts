@@ -3,7 +3,7 @@
 // устройстве, в хранилище страницы; в ядро и на другие устройства он не попадает
 
 export type Theme = 'light' | 'dark' | 'manul' | 'busya'
-// Что выбрал человек: одну из тем или «как в Windows»
+// Что выбрал человек: одну из тем или «как в системе»
 export type ThemeChoice = Theme | 'system'
 
 export const THEMES: Theme[] = ['light', 'dark', 'manul', 'busya']
@@ -46,7 +46,7 @@ export function saveTheme(choice: ThemeChoice) {
   applyTheme(themeOf(choice))
 }
 
-// Сообщает о смене темы в Windows, пока человек не выбрал свою. Возвращает отписку
+// Сообщает о смене темы в системе, пока человек не выбрал свою. Возвращает отписку
 export function watchSystem(listener: (theme: Theme) => void): () => void {
   const query = window.matchMedia('(prefers-color-scheme: dark)')
   const onChange = () => {

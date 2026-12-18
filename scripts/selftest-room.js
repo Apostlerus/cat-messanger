@@ -227,7 +227,7 @@ module.exports = async function roomPass({ report, launch, create, stop, spy, q,
   // ---------------------------------------------------------------
   report.step('33. У держащего упало приложение')
   started = Date.now()
-  a.child.kill() // приложение пропало, ничего не сказав
+  a.child.kill('SIGKILL') // приложение пропало, ничего не сказав
   await a.exited
   const rest = [b, c, d]
   const ids = ['r2', 'r3', 'r4']

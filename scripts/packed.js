@@ -7,6 +7,14 @@ const path = require('path')
 const fs = require('fs')
 const net = require('net')
 const { sleep } = require('../test/helpers')
+const { linux, dataHome } = require('../electron/linux')
+const { productName } = require('../package.json')
+
+// Чем сборка для этой системы отличается: где лежит, как называется программа и какой переменной ей можно
+// подставить другое место для данных
+const SYSTEM = linux
+  ? { built: path.join(__dirname, '..', 'out', productName + '-linux-x64'), exe: productName, dataVar: 'XDG_DATA_HOME', dataHome }
+  : { built: path.join(__dirname, '..', 'out', productName + '-win32-x64'), exe: productName + '.exe', dataVar: 'LOCALAPPDATA', dataHome: () => process.env.LOCALAPPDATA || '' }
 
 const q = (testId) => `document.querySelector('[data-testid="${testId}"]')`
 
@@ -26,6 +34,7 @@ function freePort() {
 // core — это процесс ядра: utilityProcess Electron (worker/main.js), у него в командной строке
 // --utility-sub-type=node.mojom.NodeService
 function processesIn(dir) {
+  if (linux) return processesOfLinux(dir + path.sep)
   const script =
     'Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:PACK_DIR, [StringComparison]::OrdinalIgnoreCase) } | ' +
     "ForEach-Object { $_.Name + '|' + $_.ProcessId + '|' + $_.ExecutablePath + '|' + ($_.CommandLine -like '*node.mojom.NodeService*') }"
@@ -41,6 +50,17 @@ function processesIn(dir) {
       const [name, pid, file, core] = line.split('|')
       return { name, pid: Number(pid), file, core: core === 'True' }
     })
+}
+
+function processesOfLinux(dir) {
+  const found = []
+  for (const pid of fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+    try {
+      const file = fs.readlinkSync('/proc/' + pid + '/exe')
+      if (file.startsWith(dir)) found.push({ name: path.basename(file), pid: Number(pid), file, core: fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').includes('node.mojom.NodeService') })
+    } catch {}
+  }
+  return found
 }
 
 // Один запущенный экземпляр собранного приложения и управление его окном
@@ -275,4 +295,4 @@ class Packed {
   }
 }
 
-module.exports = { Packed, processesIn, freePort, q }
+module.exports = { Packed, processesIn, freePort, q, SYSTEM }

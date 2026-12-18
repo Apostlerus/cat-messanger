@@ -1,0 +1,10 @@
+# Ubuntu начиная с 23.10 не даёт обычным программам создавать пространства имён, а на них держится песочница
+# Chromium, в которой работает окно Kot. Так же разрешение получают Chrome, Steam и другие программы.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile kot /usr/bin/kot flags=(unconfined) {
+  userns,
+
+  include if exists <local/kot>
+}

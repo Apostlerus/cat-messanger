@@ -2,7 +2,7 @@ import { type Theme, type ThemeChoice } from '../theme/theme'
 import s from './ThemeSwatch.module.css'
 
 // Маленький образец темы: её фон, свой пузырь и главный цвет. Рисуется цветами самой темы (data-theme на
-// образце), а не той, что сейчас у окна. «Как в Windows» — пополам светлая и тёмная
+// образце), а не той, что сейчас у окна. «Как в системе» — пополам светлая и тёмная
 export function ThemeSwatch({ theme }: { theme: ThemeChoice }) {
   if (theme === 'system') {
     return (

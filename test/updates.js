@@ -129,6 +129,22 @@ module.exports = async function updatesCheck(report) {
     'код работает в своём Electron, в самом раннем и между ними, а в более старом и более новом — нет',
     fits(plain, '45.0.0') && !fits(plain, '45.0.1') && fits(both, '45.0.0') && fits(both, '45.9.9') && fits(both, '46.1.0') && !fits(both, '44.9.9') && !fits(both, '46.1.1')
   )
+  const LINUX = 'linux-x64'
+  const one = (name, at = 0) => ({ ...file, path: name, at })
+  const mixed = { ...entry, files: [one('package.json'), one('a.js'), one('win.node')], others: { [LINUX]: { electron: '45.5.0', without: ['win.node', 'a.js'], files: [one('a.js', 7), one('linux.node')] } } }
+  const seen = (data, platform) => parseRelease(b4a.from(JSON.stringify(data)), platform)
+  const listed = (release) => (release === null ? null : release.files.map((each) => each.path + ':' + each.at).join())
+  report.check(
+    'Windows видит в записи своё, Linux — общее без лишнего и со своим',
+    listed(seen(mixed)) === 'package.json:0,a.js:0,win.node:0' && seen(mixed).electron === ELECTRON && listed(seen(mixed, LINUX)) === 'package.json:0,a.js:7,linux.node:0' && seen(mixed, LINUX).electron === '45.5.0',
+    listed(seen(mixed, LINUX))
+  )
+  const linuxWith = (change) => seen({ ...mixed, others: { [LINUX]: { ...mixed.others[LINUX], ...change } } }, LINUX)
+  report.check(
+    'для этой системы ничего нет, двойное имя, путь наружу, без package.json — не выпуск',
+    seen(entry, LINUX) === null && seen(mixed, 'darwin-arm64') === null && seen(mixed, 'constructor') === null && linuxWith({ without: [] }) === null && linuxWith({ files: [one('../x')] }) === null &&
+      linuxWith({ without: ['package.json', 'a.js', 'win.node'] }) === null && linuxWith({ files: null }) === null && linuxWith({}) !== null
+  )
   report.check(
     'запись запасного ключа читается, чужая и испорченная — нет',
     parseSwitch(b4a.from(JSON.stringify({ kind: 'key', releaseKey: 'a'.repeat(64) }))) === 'a'.repeat(64) && parseSwitch(b4a.from(JSON.stringify({ kind: 'key', releaseKey: 'a' }))) === null &&
@@ -454,6 +470,49 @@ module.exports = async function updatesCheck(report) {
 
   await j.close()
   await thief.close()
+
+  // ---------------------------------------------------------------
+  report.step('11. Один выпуск для Windows и Linux')
+  const ELF = b4a.concat([b4a.from([0x7f, 0x45, 0x4c, 0x46]), crypto.randomBytes(3000)])
+  const common = { 'electron/main.js': 'main 15', 'core/общий.js': crypto.randomBytes(90000) }
+  const forWindows = { ...common, 'lib/win32-x64/a.node': 'MZ windows', 'build/icon.ico': 'ico' }
+  const forLinux = { ...common, 'lib/linux-x64/a.node': ELF, 'build/icon.png': 'png' }
+  const linuxSource = path.join(root, 'source-linux')
+  const linuxBuilt = path.join(root, 'built-linux')
+  const linux = (more) => ({ others: { [LINUX]: { code: linuxSource, electron: '48.0.0', ...more } } })
+  writeCode(source, '1.5.0', forWindows)
+  writeCode(linuxSource, '1.4.9', forLinux)
+  const uneven = await refusal(() => publisher2.publish({ code: source, electron: '48.0.0', keyPair: heir, ...linux() }))
+  report.check('сборки разных версий одним выпуском не выпустить', /другой версии/.test(uneven), uneven)
+  writeCode(linuxSource, '1.5.0', forLinux)
+  const pairRelease = await publisher2.publish({ code: source, electron: '48.0.0', keyPair: heir, ...linux() })
+  report.check('общие файлы лежат в журнале один раз', pairRelease.added.files === 7, JSON.stringify(pairRelease))
+  writeCode(codeOf('w'), '1.4.0', { 'a.js': '1' })
+  writeCode(codeOf('x'), '1.4.0', { 'a.js': '1' })
+  const w = await startNew('w', { key: heirKey, electron: '48.0.0' })
+  let x = await startNew('x', { key: heirKey, electron: '48.0.0', platform: LINUX })
+  const takes = async (app, name, version, from) => (await reached(app, 'ready', version)) && names(path.join(root, 'app-' + name, 'kot.next')) === names(from) && filesIn(from).every((f) => sameFile(f, path.join(root, 'app-' + name, 'kot.next', path.relative(from, f))))
+  report.check('Windows получает ровно свою сборку', await takes(w, 'w', '1.5.0', source), w.seen.join(' → '))
+  report.check('Linux — ровно свою', await takes(x, 'x', '1.5.0', linuxSource), x.seen.join(' → '))
+
+  writeShell(linuxBuilt, '49.0.0', { Kot: ELF, 'icudtl.dat': 'данные' })
+  writeCode(source, '1.6.0', { ...forWindows, 'electron/main.js': 'main 16' })
+  writeCode(linuxSource, '1.6.0', { ...forLinux, 'electron/main.js': 'main 16' })
+  const grown = await publisher2.publish({ code: source, electron: '48.0.0', keyPair: heir, ...linux({ electron: '49.0.0', base: '48.0.0', shell: linuxBuilt }) })
+  report.check('новый Electron — только для Linux', grown.shell === null && grown.shells[LINUX].version === '49.0.0' && grown.shells[LINUX].bytes > 0, JSON.stringify(grown.shells))
+  report.check('Linux получил и код, и Electron, Windows — один код', (await takes(x, 'x', '1.6.0', linuxSource)) && textOf(path.join(shellNext('x'), 'version')) === '49.0.0' && (await takes(w, 'w', '1.6.0', source)) && !fs.existsSync(shellNext('w')), dirs('x'))
+  const mode = (name) => fs.statSync(path.join(shellNext('x'), name)).mode & 0o111
+  report.check('программа помечена исполняемой, данные — нет', path.sep === '\\' || (mode('Kot') !== 0 && mode('icudtl.dat') === 0), path.sep === '\\' ? 'в Windows такой пометки нет' : '')
+  await x.close()
+  writeCode(source, '1.7.0', forWindows)
+  await publisher2.publish({ code: source, electron: '48.0.0', keyPair: heir })
+  await reached(w, 'ready', '1.7.0')
+  x = await startNew('x', { key: heirKey, electron: '48.0.0', platform: LINUX })
+  await until(() => x.updates.log.length === publisher2.log.length)
+  await h.sleep(500)
+  report.check('выпуск без сборки для Linux ему не предлагают', stateOf(x).state === 'none', JSON.stringify(stateOf(x)))
+  await x.close()
+  await w.close()
   await publisher2.close()
   await testnet.destroy()
 }

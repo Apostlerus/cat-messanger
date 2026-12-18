@@ -5,7 +5,7 @@
 // команда ядру file.send идёт с ярлыком. Так страница может отправить только тот файл, который человек сам выбрал.
 //
 // Получение. Ядро держит файл в своём журнале (core/pictures.js). «Сохранить как…» спрашивает место и пишет туда;
-// «Открыть» пишет в «Загрузки\Kot» и открывает программой Windows. Исполняемые файлы Kot сам не открывает
+// «Открыть» пишет в папку Kot в «Загрузках» и открывает той программой, какой открыла бы система. Исполняемые файлы Kot сам не открывает
 // никогда: только показывает в папке. Их мог прислать кто угодно, а двойной щелчок по ним — это запуск.
 //
 // Картинки сообщений (с 0.22.0). «Сохранить как…» пишет на диск те же байты, что пришли. «Копировать» кладёт картинку
@@ -22,11 +22,12 @@ const TICKET_TTL = 6 * 60 * 60 * 1000
 const PICTURE_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif' }
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
-// Что Windows запускает, а не открывает. Список с запасом: лишнее просто откроется через папку
+// Что система запускает, а не открывает. Список с запасом и общий для Windows и Linux: лишнее просто откроется через папку
 const RUNNABLE = new Set(
   (
     'exe com scr pif bat cmd btm msi msp mst msc cpl ps1 ps1xml ps2 psc1 psd1 psm1 vbs vbe js jse wsf wsh ws hta jar lnk url ' +
-    'reg inf scf appref-ms application gadget vb sct shs diagcab msix msixbundle appx appxbundle chm dll sys drv ocx xll'
+    'reg inf scf appref-ms application gadget vb sct shs diagcab msix msixbundle appx appxbundle chm dll sys drv ocx xll ' +
+    'sh bash zsh fish csh ksh run desktop appimage deb rpm snap flatpak flatpakref py pyw pyz pl rb'
   ).split(' ')
 )
 
@@ -134,7 +135,7 @@ class Files {
         return { opened: false, shown: true }
       }
       const failed = await this.open(written)
-      if (failed) throw new Error('Windows не нашла, чем открыть этот файл. Он лежит в «Загрузки\\Kot»')
+      if (failed) throw new Error('В системе нет программы, которая открывает такие файлы. Он лежит в «Загрузках», в папке Kot')
       return { opened: true, shown: false }
     }
     if (action === 'show') {

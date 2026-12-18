@@ -7,11 +7,11 @@ export interface MicrophoneInfo {
   // Номер, который даёт браузер. Между запусками не меняется
   id: string
   name: string
-  // Что за ним стоит сейчас. У «как в Windows» меняется, когда в Windows выбирают другой микрофон
+  // Что за ним стоит сейчас. У «как в системе» меняется, когда в системе выбирают другой микрофон
   source: string
 }
 
-// Под этим номером браузер отдаёт микрофон, который стоит в Windows по умолчанию
+// Под этим номером браузер отдаёт микрофон, который стоит в системе по умолчанию
 export const SYSTEM = 'default'
 
 const KEY = 'messenger.microphone'
@@ -34,11 +34,11 @@ export async function listMicrophones(): Promise<MicrophoneInfo[]> {
     if (id !== SYSTEM) return { id, name: cleanName(label) || 'Микрофон без названия', source }
     // Подпись у него «Default - <имя>»: по ней видно, какой это из остальных
     const same = inputs.find((other) => other.deviceId !== SYSTEM && other.label !== '' && label.endsWith(other.label))
-    return { id, name: same === undefined ? 'Как в Windows' : cleanName(same.label) + ' · как в Windows', source }
+    return { id, name: same === undefined ? 'Как в системе' : cleanName(same.label) + ' · как в системе', source }
   })
 }
 
-// Какой микрофон человек выбрал на этом устройстве. Пока не выбирал — тот, что в Windows
+// Какой микрофон человек выбрал на этом устройстве. Пока не выбирал — тот, что в системе
 export function savedMicrophone(): string {
   try {
     return localStorage.getItem(KEY) ?? SYSTEM
@@ -56,7 +56,7 @@ export function saveMicrophone(id: string) {
 }
 
 // Включает микрофон. Эхо, шум и громкость приводит в порядок сам браузер.
-// Микрофон просим именно этот (exact): на просьбу помягче Chromium включает тот, что в Windows
+// Микрофон просим именно этот (exact): на просьбу помягче Chromium включает тот, что в системе
 export async function openMicrophone(id: string): Promise<MediaStream> {
   const which = id === SYSTEM ? {} : { deviceId: { exact: id } }
   try {

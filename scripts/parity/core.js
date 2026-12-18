@@ -233,6 +233,7 @@ const RPC = {
 /** @satisfies {Answers} */
 const SETUP = {
   state: (state) => state.setup,
+  passcode: (state) => (state.setup = { stage: 'choose' }),
   create: (state) => (state.setup = { stage: 'ready' }),
   pair: (state) => (state.setup = { stage: 'pairing', request: state.pairRequest }),
   finish: (state) => (state.setup = { stage: 'ready' }),

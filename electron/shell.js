@@ -2,7 +2,7 @@
 //
 // Собирает и проверяет его ядро (core/updates.js, worker/shell.js): готовый ждёт в resources/shell.next. Ставим его
 // в самом начале запуска, пока окна нет и других процессов Kot нет: файлы прежнего уходят в resources/shell.prev,
-// файлы нового встают на их место. Windows даёт переименовать и те, из которых идёт работающая программа,
+// файлы нового встают на их место. Windows и Linux дают переименовать и те, из которых идёт работающая программа,
 // поэтому подмена занимает миллисекунды, а путь к Kot.exe остаётся прежним: на него у брандмауэра правило.
 //
 // Новый Kot.exe запускает страж (electron/guard.js): он работает на прежнем Electron, из resources/shell.prev.
@@ -20,6 +20,7 @@ const { spawn } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 const { ROOT, installed, pause } = require('./update')
+const { linux, others, alive } = require('./linux')
 
 const HOME = path.dirname(process.execPath)
 const at = (name) => path.join(ROOT, name)
@@ -34,10 +35,15 @@ const EXCLUSIVE = fs.constants.O_RDWR | fs.constants.O_CREAT | 0x10000000
 
 // Что принадлежало Electron в полной сборке. Список нужен один раз: дальше его помнит shell.json.
 // Рядом могут лежать чужие файлы — установщика или самого человека: их не трогаем
+const COMMON = [
+  path.basename(process.execPath), 'LICENSE', 'LICENSES.chromium.html', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'icudtl.dat',
+  'locales', 'resources.pak', 'snapshot_blob.bin', 'v8_context_snapshot.bin', 'version', 'vk_swiftshader_icd.json'
+]
 const FIRST = [
-  path.basename(process.execPath), 'LICENSE', 'LICENSES.chromium.html', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'd3dcompiler_47.dll',
-  'dxcompiler.dll', 'dxil.dll', 'electron_wer.dll', 'ffmpeg.dll', 'icudtl.dat', 'libEGL.dll', 'libGLESv2.dll', 'locales', 'resources.pak',
-  'snapshot_blob.bin', 'v8_context_snapshot.bin', 'version', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll'
+  ...COMMON,
+  ...(linux
+    ? ['chrome-sandbox', 'chrome_crashpad_handler', 'libffmpeg.so', 'libvk_swiftshader.so', 'libvulkan.so.1']
+    : ['d3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'electron_wer.dll', 'ffmpeg.dll', 'libEGL.dll', 'libGLESv2.dll', 'vk_swiftshader.dll', 'vulkan-1.dll'])
 ]
 
 const log = (text) => console.log('[shell] ' + text)
@@ -69,6 +75,7 @@ function rename(from, to) {
 
 // Открыт ли Kot из этой папки ещё раз. Одно из мест занял запускатель этого самого запуска
 function alone() {
+  if (linux) return others().length === 0
   let busy = 0
   for (let i = 0; i < SLOTS; i++) {
     try {
@@ -129,16 +136,6 @@ function watch({ to, names, fresh }, back = false) {
   return child.pid
 }
 
-function alive(pid) {
-  if (pid === undefined) return false
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-
 // Идёт ли сейчас первый запуск нового Electron, который ещё ничем себя не показал
 const onTrial = (state) => state.to === process.versions.electron && fs.existsSync(path.join(PREV, path.basename(process.execPath)))
 
@@ -155,7 +152,7 @@ function unguarded(state) {
 
 // Ставит новый Electron, если он готов. true — поставлен, этот запуск кончился
 function swap() {
-  if (!installed || process.platform !== 'win32') return false
+  if (!installed) return false
   // Служебный запуск установщика Windows сразу завершится, а при втором открытом Kot менять нельзя
   if (process.argv.some((arg) => arg.startsWith('--squirrel-') && arg !== '--squirrel-firstrun') || !alone()) return false
   const state = read()

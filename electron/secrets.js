@@ -5,12 +5,14 @@
 // замком или код не уберут. Проверяет код тот же замок (electron/lock.js), поэтому пауза после ошибок общая.
 //
 // Скопированный пароль лежит в буфере обмена WIPE_TIME, потом стирается, если человек не скопировал что-то ещё.
-// В журнал буфера обмена (Win+V) и на другие устройства Windows его просят не класть.
+// В журнал буфера обмена (Win+V, в Linux — Klipper) и на другие устройства систему просят его не класть.
 const OPEN_TIME = 5 * 60 * 1000
 const WIPE_TIME = 30 * 1000
 
 // Буфер обмена Windows: по этим отметкам журнал и облако пропускают запись. Значение — число 0 в четырёх байтах
 const PRIVATE = ['ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard']
+// Linux: отметка, которую понимают Klipper и другие журналы буфера
+const HINT = 'x-kde-passwordManagerHint'
 
 class Secrets {
   // lock       замок приложения
@@ -108,9 +110,8 @@ function privateClipboard({ clipboard, ClipboardItem }) {
     readText: () => clipboard.readText(),
     clear: () => clipboard.clear(),
     async write(text) {
-      if (process.platform !== 'win32') return clipboard.writeText(text)
-      const zero = new Blob([new Uint8Array(4)])
-      const marks = Object.fromEntries(PRIVATE.map((name) => ['electron application/osclipboard;format="' + name + '"', zero]))
+      const mark = (name, value) => ['electron application/osclipboard;format="' + name + '"', new Blob([value])]
+      const marks = Object.fromEntries(process.platform === 'win32' ? PRIVATE.map((name) => mark(name, new Uint8Array(4))) : [mark(HINT, 'secret')])
       try {
         await clipboard.write([new ClipboardItem({ 'text/plain': text, ...marks })])
       } catch {

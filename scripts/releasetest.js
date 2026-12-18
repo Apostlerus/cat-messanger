@@ -32,15 +32,17 @@ async function until(test, timeout = 30000) {
   return false
 }
 
-// Вместо npm run package: папка сборки из двух файлов Electron и крошечного кода
+// Вместо npm run package и package:linux: папка сборки из двух файлов Electron и крошечного кода
 const STUB = `
 const fs = require('fs')
 const pkg = require('./package.json')
-const out = 'out/' + pkg.productName + '-win32-x64'
+const system = process.argv[2]
+const out = 'out/' + pkg.productName + '-' + system + '-x64'
 fs.rmSync(out, { recursive: true, force: true })
 fs.mkdirSync(out + '/resources/kot', { recursive: true })
 fs.writeFileSync(out + '/version', process.env.STUB_ELECTRON)
-fs.writeFileSync(out + '/Kot.exe', 'Electron ' + process.env.STUB_ELECTRON)
+fs.writeFileSync(out + '/' + (system === 'win32' ? 'Kot.exe' : 'Kot'), 'Electron ' + process.env.STUB_ELECTRON)
+fs.writeFileSync(out + '/resources/kot/' + system + '.node', system)
 fs.copyFileSync('package.json', out + '/resources/kot/package.json')
 `
 
@@ -64,7 +66,7 @@ async function main() {
   fs.writeFileSync(path.join(COPY, 'stub.js'), STUB)
   fs.writeFileSync(path.join(COPY, 'root.js'), DRIVE_ROOT)
   fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(COPY, 'package.json'))
-  writePackage({ version: '1.0.0', releaseKey: '', reserveKey: '', electronBase: '45.0.0', scripts: { package: 'node stub.js' } })
+  writePackage({ version: '1.0.0', releaseKey: '', reserveKey: '', electronBase: { win32: '45.0.0', linux: '45.0.0' }, scripts: { package: 'node stub.js win32', 'package:linux': 'node stub.js linux' } })
 
   const testnet = await createTestnet(3)
   const bootstrap = testnet.bootstrap.map(({ host, port }) => host + ':' + port).join()
@@ -95,12 +97,12 @@ async function main() {
 
   // Kot на чужом компьютере: собран с теми адресами, какие были в package.json в тот день
   const apps = []
-  const install = async (name) => {
+  const install = async (name, platform = 'win32-x64') => {
     const pkg = readPackage()
     const root = path.join(DIR, name)
     fs.mkdirSync(path.join(root, 'kot'), { recursive: true })
     fs.writeFileSync(path.join(root, 'kot', 'package.json'), JSON.stringify(pkg))
-    const update = { key: pkg.releaseKey, reserve: pkg.reserveKey || null, root, version: pkg.version, electron: '45.0.0', unpack: require('../worker/shell').unpack, probe: async () => true }
+    const update = { key: pkg.releaseKey, reserve: pkg.reserveKey || null, root, version: pkg.version, electron: '45.0.0', platform, unpack: require('../worker/shell').unpack, probe: async () => true }
     const app = new Messenger({ storage: path.join(root, 'data'), secret: await createSecret(), bootstrap: testnet.bootstrap, deviceName: name, update })
     await app.ready()
     apps.push(app)
@@ -138,10 +140,13 @@ async function main() {
 
     report.step('2. Выпуск с новым Electron')
     const user = await install('user')
+    const penguin = await install('penguin', 'linux-x64')
     writePackage({ version: '1.1.0' })
     let serving = start(['publish', 'Новый', 'Electron'], [MAIN], '46.0.0')
-    report.check('версия выпущена вместе с Electron и раздаётся', (await says(serving, /Раздаю версию 1\.1\.0/)) && /Укладываю Electron 46\.0\.0/.test(serving.text) && !/ВНИМАНИЕ|Запасного ключа нет/.test(serving.text), tail(serving))
+    report.check('версия выпущена вместе с Electron и раздаётся', (await says(serving, /Раздаю версию 1\.1\.0/)) && /Укладываю Electron 46\.0\.0 \(Windows\)/.test(serving.text) && /Укладываю Electron 46\.0\.0 \(Linux\)/.test(serving.text) && !/ВНИМАНИЕ|Запасного ключа нет/.test(serving.text), tail(serving))
     report.check('Kot у человека получил и код, и Electron', (await ready(user, '1.1.0')) && fs.readFileSync(path.join(DIR, 'user', 'shell.next', 'version'), 'utf8') === '46.0.0')
+    const own = (name) => [...fs.readdirSync(path.join(DIR, name, 'kot.next')), ...fs.readdirSync(path.join(DIR, name, 'shell.next'))].sort().join()
+    report.check('Kot в Linux получил свою сборку той же версии', (await ready(penguin, '1.1.0')) && own('penguin') === 'Kot,linux.node,package.json,version' && own('user') === 'Kot.exe,package.json,version,win32.node', own('penguin'))
     await stop(serving)
 
     report.step('3. Основной ключ украден: замена')

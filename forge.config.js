@@ -1,13 +1,15 @@
 // Сборка приложения для раздачи (Electron Forge).
 //   npm run package   папка с приложением: out/Kot-win32-x64/Kot.exe
 //   npm run make      из неё же установщик Setup.exe и zip: out/make/
-// Собирается только Windows x64. Подписи у сборки нет.
+//   npm run package:linux   то же для Linux: out/Kot-linux-x64/Kot. Собирается здесь же, в Windows
+//   npm run make:linux      из неё установщик .deb (scripts/deb.js): out/make/deb/
+// Только x64. Подписи у сборки нет.
 const path = require('path')
 const fs = require('fs')
 const pkg = require('./package.json')
 
 // В сборку идёт только то, что нужно для работы. Проверок, документов, исходников окна и данных в ней нет
-const KEEP = ['/package.json', '/electron', '/worker', '/core', '/renderer/dist', '/build/icon.ico', '/build/tray.ico', '/build/tray', '/node_modules']
+const KEEP = ['/package.json', '/electron', '/worker', '/core', '/renderer/dist', '/build/icon.ico', '/build/icon.png', '/build/tray.ico', '/build/tray.png', '/build/tray', '/node_modules']
 
 // Сборщик спрашивает про каждый файл и папку проекта: пропустить? Путь начинается с «/»
 function ignore(file) {
@@ -48,6 +50,12 @@ function prunePrebuilds(dir, wanted) {
   return removed
 }
 
+// Значки: Windows нужны .ico, остальным — .png
+function pruneIcons(dir, platform) {
+  const extra = platform === 'win32' ? '.png' : '.ico'
+  for (const name of fs.readdirSync(dir, { recursive: true })) if (name.endsWith(extra)) fs.rmSync(path.join(dir, name))
+}
+
 // Код приложения сборщик кладёт в resources/app. Переносим его в resources/kot, а на его место ставим
 // запускатель (launcher/main.js): он меняется только вместе со всей сборкой и умеет подменять папку kot
 function addLauncher(buildPath) {
@@ -55,7 +63,8 @@ function addLauncher(buildPath) {
   fs.mkdirSync(buildPath)
   fs.copyFileSync(path.join(__dirname, 'launcher', 'main.js'), path.join(buildPath, 'main.js'))
   const { name, productName, version } = pkg
-  fs.writeFileSync(path.join(buildPath, 'package.json'), JSON.stringify({ name, productName, version, main: 'main.js' }, null, 2))
+  // desktopName: по нему рабочий стол Linux связывает окно со значком в меню программ
+  fs.writeFileSync(path.join(buildPath, 'package.json'), JSON.stringify({ name, productName, version, desktopName: 'kot.desktop', main: 'main.js' }, null, 2))
 }
 
 module.exports = {
@@ -84,6 +93,7 @@ module.exports = {
     packageAfterPrune: async (config, buildPath, electronVersion, platform, arch) => {
       const removed = prunePrebuilds(path.join(buildPath, 'node_modules'), platform + '-' + arch)
       console.log('\n  убрано готовых сборок под другие системы и под Bare: ' + removed)
+      pruneIcons(path.join(buildPath, 'build'), platform)
       addLauncher(buildPath)
       if (!pkg.releaseKey) console.log('  ВНИМАНИЕ: ключа выпуска нет (npm run release:key), обновляться по сети эта сборка не будет')
     }

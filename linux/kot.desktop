@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Kot
+GenericName=Messenger
+GenericName[ru]=Мессенджер
+Comment=Decentralized messenger
+Comment[ru]=Децентрализованный мессенджер
+Exec=/usr/bin/kot
+Icon=kot
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+StartupNotify=true
+StartupWMClass=kot

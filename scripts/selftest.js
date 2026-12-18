@@ -693,7 +693,7 @@ async function main() {
   const report = createReport('Самопроверка приложения: чат на двоих, имена, второе устройство, отзыв')
 
   // Каждый прогон начинается с чистых данных: личности создаются заново
-  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...savedPass.NAMES, ...roomPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
+  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'app-selftest-w', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...savedPass.NAMES, ...roomPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
     fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
   }
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -2831,12 +2831,12 @@ async function main() {
     const themeBefore = await themeOf(a)
     await a.openMenu()
     const current = () => a.eval(`(${q('theme-current')} || {}).textContent`)
-    report.check('пункт «Тема» стоит в меню, справа — «Как в Windows»', ['light', 'dark'].includes(themeBefore) && (await current()) === 'Как в Windows', themeBefore)
+    report.check('пункт «Тема» стоит в меню, справа — «Как в системе»', ['light', 'dark'].includes(themeBefore) && (await current()) === 'Как в системе', themeBefore)
     await a.click('theme-button')
     const options = await a.waitFor(`(() => { const all = [...document.querySelectorAll('[data-testid="theme-option"]')]; return all.length > 0 && all.map((el) => el.dataset.choice + ':' + el.textContent.trim()) })()`, 'список тем')
     report.check(
       'по нажатию раскрываются пять тем с образцами',
-      options.join() === 'system:Как в Windows,light:Светлая,dark:Тёмная,manul:Манул,busya:Буся' &&
+      options.join() === 'system:Как в системе,light:Светлая,dark:Тёмная,manul:Манул,busya:Буся' &&
         (await a.eval(`document.querySelectorAll('[data-testid="theme-option"] [data-theme], [data-testid="theme-option"] span > [data-theme]').length`)) >= 5,
       options.join(', ')
     )
@@ -3336,7 +3336,7 @@ async function main() {
     await a.chooseTheme('system')
     const stored = await a.eval(`localStorage.getItem('messenger.theme')`)
     await a.closeMenu()
-    report.check('«Как в Windows» возвращает тему системы и забывает выбор', (await themeOf(a)) === themeBefore && stored === null, String(await themeOf(a)) + ' ' + stored)
+    report.check('«Как в системе» возвращает тему системы и забывает выбор', (await themeOf(a)) === themeBefore && stored === null, String(await themeOf(a)) + ' ' + stored)
 
     // ---------------------------------------------------------------
     report.step('8д0. Трей: крестик прячет окно, Kot работает дальше')
@@ -3522,14 +3522,14 @@ async function main() {
     const loudness = await a.waitFor(`Number(${q('call-mic-level')}.getAttribute('aria-valuenow'))`, 'громкость микрофона', 5000).catch(() => 0)
     report.check(
       'на плашке видно, какой микрофон включён, есть выбор из трёх и полоска громкости',
-      atFirst.shown === 'Как в Windows' && atFirst.options.length === 3 && loudness > 0 && !atFirst.silent,
+      atFirst.shown === 'Как в системе' && atFirst.options.length === 3 && loudness > 0 && !atFirst.silent,
       atFirst.options.map((option) => option.name).join(', ') + '; громкость ' + loudness
     )
     await a.plug(`return all.map((d) => (d.kind === 'audioinput' && d.deviceId === 'default' ? { ...d, groupId: 'другой', label: 'Default - Fake Audio Input 1' } : d))`)
     const followed = await a.waitMic((mic) => mic.opened === atFirst.opened + 1 && mic.live.length === 1)
     report.check(
-      'в Windows выбрали другой микрофон: разговор сам перешёл на него, звук идёт',
-      followed.opened === atFirst.opened + 1 && followed.live.length === 1 && followed.shown === 'Fake Audio Input 1 · как в Windows' && (await heardNow()),
+      'в системе выбрали другой микрофон: разговор сам перешёл на него, звук идёт',
+      followed.opened === atFirst.opened + 1 && followed.live.length === 1 && followed.shown === 'Fake Audio Input 1 · как в системе' && (await heardNow()),
       micText(followed)
     )
     const second = atFirst.options.find((option) => option.name === SECOND) || { id: '' }
@@ -3539,7 +3539,7 @@ async function main() {
     await a.shot('2-a-call-mic')
     await a.plug(`return all.filter((d) => d.label !== '${SECOND}')`, true)
     const fallen = await a.waitMic((mic) => mic.live.length === 1 && mic.sent !== SECOND)
-    report.check('выбранный микрофон вынули: звук идёт с того, что в Windows', fallen.shown === 'Как в Windows' && fallen.live.length === 1 && fallen.sent !== SECOND && (await heardNow()), micText(fallen))
+    report.check('выбранный микрофон вынули: звук идёт с того, что в системе', fallen.shown === 'Как в системе' && fallen.live.length === 1 && fallen.sent !== SECOND && (await heardNow()), micText(fallen))
     await a.plug(`return all`)
     const pluggedBack = await a.waitMic(onlyMic(SECOND))
     report.check('вставили обратно: разговор вернулся на выбранный', onlyMic(SECOND)(pluggedBack) && pluggedBack.shown === SECOND && (await heardNow()), micText(pluggedBack))
@@ -3937,6 +3937,8 @@ async function main() {
       shareText(cameraA)
     )
     await pick('screen')
+    // Подставная камера тоже зелёная: по одному цвету смену не увидеть
+    await b.waitFor(`!!${q('call-screen-note')}`, 'надпись о показе вернулась').catch(() => {})
     const screenColor = await waitColor(b, 'зелёный')
     const screenA = await sharing(a)
     report.check(
@@ -4170,6 +4172,91 @@ async function main() {
     const finished = fs.readdirSync(path.join(DATA, 'app-selftest-a')).join(', ')
     report.check('оборванное стирание доводит до конца следующий запуск', a.stage === 'choose' && finished === 'electron', a.stage + ': ' + finished)
     await stop(a)
+
+    // ---------------------------------------------------------------
+    report.step('8з1. Система ключи не хранит (Linux без связки ключей): сначала код-пароль')
+    const weak = ['--weak']
+    const weakDir = path.join(DATA, 'app-selftest-w')
+    const stageIs = (stage) => `(${q('setup')} || { dataset: {} }).dataset.stage === '${stage}'`
+    const giveCode = async (app, code) => {
+      await app.type('passcode-new', code)
+      await app.type('passcode-repeat', code)
+      await app.click('passcode-submit')
+      await app.waitFor(stageIs('choose'), 'выбор после код-пароля')
+    }
+    let w = launch('w', weak)
+    await w.ready
+    await w.waitFor(stageIs('passcode'), 'просьба задать код')
+    const whyCode = await w.text('first-passcode')
+    report.check('прежде личности окно просит код-пароль и объясняет зачем', /нет связки ключей/.test(whyCode) && /восстановить нельзя/.test(whyCode) && !(await w.has('setup-create')))
+    const shotFirst = await w.shot('2-w-first-passcode')
+    report.check('снимок этого экрана не пустой', shotFirst.colors > 8, 'цветов ' + shotFirst.colors)
+    const bypass = await w.eval(`Promise.all(['create', 'pair'].map((action) => window.bridge.setup(action))).then((all) => all.map((r) => (r.ok ? 'прошло' : r.error)).join(' | '))`)
+    report.check('создать личность в обход окна без кода нельзя', bypass === 'Сначала задайте код-пароль | Сначала задайте код-пароль', bypass)
+    await w.type('passcode-new', '12')
+    await w.type('passcode-repeat', '12')
+    await w.click('passcode-submit')
+    const weakShort = await w.waitFor(dialogError, 'отказ на короткий код')
+    report.check('короткий код не годится', /не меньше 4/.test(weakShort), weakShort)
+
+    // Второе устройство: запрос показан, но на диске его нет — запереть нечем
+    await giveCode(w, 'сова 11')
+    await w.click('setup-pair')
+    const weakRequest = await w.text('pair-request')
+    report.check('запрос второго устройства показан, а на диск не записан', weakRequest.length === 53 && !fs.existsSync(path.join(weakDir, 'identity.pending')))
+    await stop(w)
+    w = launch('w', weak)
+    await w.ready
+    report.check('закрыли, не дождавшись ответа: начинают сначала, с код-пароля', await w.waitFor(stageIs('passcode'), 'снова код').catch(() => false))
+
+    await giveCode(w, 'сова 22')
+    await w.click('setup-create')
+    const weakProfile = await w.booted
+    await w.waitFor(`!!${q('app')}`, 'окно после создания')
+    const weakSecret = path.join(weakDir, 'identity.secret')
+    report.check('личность создана, её файл на диске', fs.existsSync(weakSecret) && weakProfile.address.length === 52)
+    await w.menu('passcode-button')
+    await w.waitFor(`!!${q('passcode-on')}`, 'раздел «Код-пароль»')
+    const refusedOff = await w.eval(`window.bridge.lock('remove', { current: 'сова 22' }).then((r) => (r.ok ? 'убрал' : r.error))`)
+    report.check('выключить код нельзя: кнопки нет, в обход окна тоже, и сказано почему', !(await w.has('passcode-remove')) && (await w.has('passcode-required')) && /нет связки ключей/.test(refusedOff), refusedOff)
+    await w.shot('2-w-passcode-required')
+    await stop(w)
+
+    w = launch('w', weak)
+    await w.ready
+    report.check('после перезапуска приложение ждёт кода', w.stage === 'locked' && (await w.waitLocked()))
+    report.check('чужой код не подходит', (await w.unlock('сова 11')) === 'Неверный код-пароль')
+    report.check('свой открывает, адрес тот же', (await w.unlock('сова 22')) === null && (await w.menuText('my-address')) === weakProfile.address)
+    await w.click('lock-button').catch(() => {})
+    if (!(await w.waitLocked(3000))) {
+      await w.openMenu()
+      await w.click('lock-button')
+      await w.waitLocked()
+    }
+    await w.click('forgot')
+    await w.click('erase')
+    await w.click('erase-confirm')
+    report.check('после стирания снова сначала код', await w.waitFor(stageIs('passcode'), 'код после стирания').catch(() => false))
+
+    // Подключаем его вторым устройством к Б: ответ пришёл, пока Kot открыт, и секрет сразу ложится запертым
+    await giveCode(w, 'сова 33')
+    await w.click('setup-pair')
+    b = launch('b')
+    await b.ready
+    await b.menu('devices-button')
+    await b.click('device-add')
+    await b.type('attest-request', await w.text('pair-request'))
+    await b.click('attest-submit')
+    await w.type('pair-response', await b.text('attest-response'))
+    await w.click('pair-submit')
+    await w.waitFor(`!!${q('app')}`, 'второе устройство открылось', 60000)
+    report.check('вторым устройством подключается так же, адрес общий', (await w.menuText('my-address')) === profileB.address)
+    await stop(w)
+    w = launch('w', weak)
+    await w.ready
+    report.check('и после перезапуска просит свой код', w.stage === 'locked' && (await w.unlock('сова 33')) === null)
+    await stop(w)
+    await stop(b)
 
     report.step('9. Окна')
     report.check('ошибок в окнах не было', errors.length === 0, errors.slice(0, 3).join(' | '))

@@ -4,6 +4,9 @@
 // Без кода в файле лежит сам секрет. С кодом — запись { locked, autoLock, sealed }: sealed открывается
 // только кодом. Код и открытый секрет главный процесс не держит: каждый раз читает файл.
 //
+// В Linux без связки ключей хранилища системы нет, и код-пароль — единственный замок (required). Тогда его задают
+// ещё до того, как появится личность, и убрать его нельзя, пока связки нет.
+//
 // Блокировка закрывает окно, а не ядро: сообщения доходят и при закрытом. Пока код не введён после запуска
 // приложения, не работает и ядро: ключ его папки лежит в том же секрете.
 const fs = require('fs')
@@ -32,22 +35,31 @@ class Lock {
   // idle    сколько секунд за компьютером никого нет
   // busy    идёт ли то, что прерывать нельзя: звонок
   // onidle  человека давно нет, пора закрыться
-  constructor({ file, call, idle, busy, onidle }) {
+  // strong  бережёт ли ключи система
+  constructor({ file, call, idle, busy, onidle, strong = secretfile.strong }) {
     this.file = file
     this.call = call
     this.idle = idle
     this.busy = busy
     this.onidle = onidle
+    this.strong = strong
 
     this.enabled = false // задан ли код
     this.autoLock = DEFAULT_AUTO_LOCK
     this.locked = false // закрыто ли сейчас
+    this.required = false // без кода нельзя: хранилища системы нет
 
     this.failures = 0
     this.waitUntil = 0
     this.activeAt = Date.now() // когда за компьютером последний раз кто-то был
     this.timer = setInterval(() => this.tick(), TICK)
     this.timer.unref()
+  }
+
+  // Нужен ли код-пароль обязательно. Спрашиваем при запуске и перед тем, как его убрать
+  async check() {
+    this.required = !(await this.strong())
+    return this.required
   }
 
   exists() {
@@ -64,13 +76,13 @@ class Lock {
     return null
   }
 
-  // Секрет только что созданной или подключённой личности: кода у неё ещё нет
-  save(secret) {
-    return secretfile.write(this.file, secret)
+  // Секрет только что созданной или подключённой личности. Кода у неё ещё нет, если без него можно
+  save(secret, passcode = null) {
+    return passcode === null ? secretfile.write(this.file, secret) : this._seal(secret, passcode)
   }
 
   settings() {
-    return { enabled: this.enabled, autoLock: this.autoLock, choices: AUTO_LOCK }
+    return { enabled: this.enabled, autoLock: this.autoLock, choices: AUTO_LOCK, required: this.required }
   }
 
   // Открыть кодом. Возвращает секрет; неверный код — отказ с объяснением
@@ -101,7 +113,7 @@ class Lock {
   }
 
   _write(sealed) {
-    return secretfile.write(this.file, JSON.stringify({ locked: 1, autoLock: this.autoLock, sealed }))
+    return secretfile.write(this.file, JSON.stringify({ locked: 1, autoLock: this.autoLock, sealed }), { sealed: true })
   }
 
   async set(passcode) {
@@ -117,6 +129,7 @@ class Lock {
 
   async remove(current) {
     if (!this.enabled) throw new Error('Код-пароль не задан')
+    if (await this.check()) throw new Error('В системе нет связки ключей: без код-пароля ключ личности ничем не защищён')
     await this.save(await this.open(current))
     this.enabled = false
   }

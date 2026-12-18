@@ -5,6 +5,8 @@
 //                    → build/tray/unread-1.ico … unread-9.ico и unread-9plus.ico: он же с красным кружком,
 //                      в кружке число непрочитанных, от десяти — «9+»; quiet-*.ico — то же с серым кружком,
 //                      когда стоит «Не беспокоить"
+//   Для Linux (с 0.24.0): tray.png и build/tray/*.png — те же значки трея в 48 точках, linux/icons — значок
+//   приложения по файлу на размер
 // Сами рисунки делает scripts/stickers.js (npm run stickers): манул в них тот же, что в стикерах.
 //
 // Рисует страница скрытого окна Electron: она умеет превращать SVG в точки нужного размера.
@@ -21,6 +23,9 @@ const TRAY_SIZES = [16, 20, 24, 32, 40, 48, 64]
 const PREVIEW = [16, 20, 24, 32, 48]
 // Значки с числом непрочитанных: их двадцать, поэтому без 64 точек — в трее столько не бывает
 const BADGE_SIZES = [16, 20, 24, 32, 40, 48]
+// Трей Linux берёт одну картинку и сам её уменьшает: до 22–24 точек, на крупном масштабе вдвое больше
+const LINUX_TRAY = 48
+const LINUX_ICONS = [16, 24, 32, 48, 64, 128, 256]
 // До этого размера в icon.ico идёт упрощённый рисунок
 const SMALL = 48
 
@@ -125,13 +130,16 @@ async function drawBadge(win, name, sizes, label, color) {
   })()`)
 }
 
-// Пишет .ico и картинки для проверки
+const png = (drawn, size) => Buffer.from(drawn.find((item) => item.size === size).png, 'base64')
+
+// Пишет .ico, значок трея для Linux и картинки для проверки
 function save(drawn, file, preview) {
   const images = drawn.map((item) => ({
     size: item.size,
     data: item.size === 256 ? Buffer.from(item.png, 'base64') : plain(item.size, Buffer.from(item.rgba, 'base64'))
   }))
   fs.writeFileSync(path.join(BUILD, file), ico(images))
+  if (file !== 'icon.ico') fs.writeFileSync(path.join(BUILD, file.replace('.ico', '.png')), png(drawn, LINUX_TRAY))
   const data = path.join(__dirname, '..', '.data')
   fs.mkdirSync(data, { recursive: true })
   for (const item of drawn.filter((d) => PREVIEW.includes(d.size))) {
@@ -147,7 +155,10 @@ app.whenReady().then(async () => {
   const small = await draw(win, 'icon-small.svg', SIZES)
   const icon = SIZES.map((size, i) => (size <= SMALL ? small[i] : big[i]))
   save(icon, 'icon.ico', 'icon')
-  fs.writeFileSync(path.join(BUILD, 'icon.png'), Buffer.from(icon.find((item) => item.size === 256).png, 'base64'))
+  fs.writeFileSync(path.join(BUILD, 'icon.png'), png(icon, 256))
+  const forLinux = path.join(__dirname, '..', 'linux', 'icons')
+  fs.mkdirSync(forLinux, { recursive: true })
+  for (const size of LINUX_ICONS) fs.writeFileSync(path.join(forLinux, size + '.png'), png(icon, size))
   save(await draw(win, 'tray.svg', TRAY_SIZES), 'tray.ico', 'tray')
 
   // Значки с числом: имя файла — unread-3.ico, unread-9plus.ico, quiet-3.ico. Тот же список чисел — в electron/main.js
@@ -160,6 +171,6 @@ app.whenReady().then(async () => {
     }
   }
 
-  console.log('значки записаны: build/icon.ico (' + SIZES.join(', ') + ' точек), build/icon.png, build/tray.ico (' + TRAY_SIZES.join(', ') + ' точек), в build/tray — 20 значков с числом (' + BADGE_SIZES.join(', ') + ' точек)')
+  console.log('значки записаны: build/icon.ico (' + SIZES.join(', ') + ' точек), build/icon.png, build/tray.ico (' + TRAY_SIZES.join(', ') + ' точек), в build/tray — 20 значков с числом (' + BADGE_SIZES.join(', ') + ' точек), для Linux — .png рядом и linux/icons')
   app.quit()
 })

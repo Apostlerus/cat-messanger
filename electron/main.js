@@ -23,9 +23,13 @@ const { ScreenShare } = require('./screen')
 const { Files } = require('./files')
 const { Secrets, privateClipboard } = require('./secrets')
 const { Toasts } = require('./toasts')
+const { linux, dataHome, hasTray } = require('./linux')
 const update = require('./update')
 const engine = require('./shell')
 const shortcuts = require('./shortcuts')
+
+// Рисунок из build: в Windows это .ico со всеми размерами сразу, в Linux — .png
+const picture = (name) => path.join(__dirname, '..', 'build', name + (process.platform === 'win32' ? '.ico' : '.png'))
 
 // Установщик Windows (Squirrel) при установке, обновлении и удалении запускает приложение с особым
 // флагом и ждёт, что оно быстро завершится. Окно в это время не открывается. Ярлыки в меню «Пуск»
@@ -117,6 +121,7 @@ const installerRun = squirrelRun()
 // --tray              значок в трее и при --hidden: самопроверка так проверяет крестик и непрочитанное.
 //                     Окно при этом остаётся скрытым, подсказка Windows не всплывает
 // --selftest          принимать команды самопроверки от запустившего процесса
+// --weak              с --selftest: как будто связки ключей в системе нет (бывает в Linux)
 // --late-ms <мс>      на сколько сообщение должно быть старше соседних, чтобы считаться опоздавшим
 //                     (по умолчанию минута; самопроверка ставит меньше, чтобы не ждать)
 // --silent-ms <мс>    через сколько молчания своё устройство считается заброшенным
@@ -124,7 +129,7 @@ const installerRun = squirrelRun()
 // --lead-ms <мс>      сколько не должно быть видно ведущего группы, чтобы её мог вести помощник
 //                     (по умолчанию 30 дней; самопроверка ставит секунды)
 function readArgs(argv) {
-  const args = { name: 'a', bootstrap: '', hidden: false, tray: false, selftest: false, lateMs: '', silentMs: '', leadMs: '' }
+  const args = { name: 'a', bootstrap: '', hidden: false, tray: false, selftest: false, weak: false, lateMs: '', silentMs: '', leadMs: '' }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--name') args.name = String(argv[++i] || '')
     else if (argv[i] === '--bootstrap') args.bootstrap = String(argv[++i] || '')
@@ -134,6 +139,7 @@ function readArgs(argv) {
     else if (argv[i] === '--hidden') args.hidden = true
     else if (argv[i] === '--tray') args.tray = true
     else if (argv[i] === '--selftest') args.selftest = true
+    else if (argv[i] === '--weak') args.weak = true
   }
   if (!/^[a-z0-9_-]{1,32}$/i.test(args.name)) {
     console.error('Имя экземпляра: латинские буквы, цифры, «-» и «_», не длиннее 32 знаков')
@@ -154,22 +160,26 @@ if (args.selftest && !app.isPackaged) {
 
 // В разработке данные лежат в папке проекта, а не в AppData: так их видно и легко удалить.
 // У установленного приложения — в профиле пользователя, в той его части, которая не переезжает
-// на другие компьютеры (в Windows это %LOCALAPPDATA%): ключ устройства привязан к этому компьютеру,
+// на другие компьютеры (в Windows это %LOCALAPPDATA%, в Linux ~/.local/share): ключ устройства привязан к этому компьютеру,
 // и два компьютера с одним ключом писали бы в базы от имени одного устройства.
 // Это не папка программы (%LOCALAPPDATA%\kot): ту установщик при удалении приложения очищает,
 // а личность и переписка должны пережить удаление и повторную установку
 const DATA_FOLDER = 'kot-data'
 const dataDir = app.isPackaged
-  ? path.join(process.env.LOCALAPPDATA || app.getPath('appData'), DATA_FOLDER, args.name)
+  ? path.join(linux ? dataHome() : process.env.LOCALAPPDATA || app.getPath('appData'), DATA_FOLDER, args.name)
   : path.join(__dirname, '..', '.data', 'app-' + args.name)
-// При служебном запуске установщика папок не создаём: приложение сразу завершится
-if (!installerRun) fs.mkdirSync(dataDir, { recursive: true })
+// При служебном запуске установщика папок не создаём: приложение сразу завершится. Права нужны в Linux: там чужую
+// папку, если её не закрыть, видят и другие пользователи компьютера
+if (!installerRun) fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 })
 app.setPath('userData', path.join(dataDir, 'electron'))
 // По этому имени Windows связывает окно с ярлыком, который поставил установщик
 if (app.isPackaged && process.platform === 'win32') app.setAppUserModelId('com.squirrel.' + PACKAGE_ID + '.' + pkg.productName)
 // По этому номеру Windows находит Kot, когда в уведомлении нажали кнопку. Без него номер был бы новым при каждом запуске.
 // Только у собранного приложения: запуск из папки проекта записал бы под этим номером путь к своему electron.exe
 if (app.isPackaged && process.platform === 'win32' && !installerRun) app.setToastActivatorCLSID(TOAST_CLSID)
+
+// По этому имени рабочий стол Linux связывает окно и уведомления со значком в меню программ: его ставит пакет .deb
+if (linux) app.setDesktopName('kot.desktop')
 
 const secretFile = path.join(dataDir, 'identity.secret')
 // Заготовка подключаемого устройства: его ключ есть, ответа от первого устройства ещё нет
@@ -265,8 +275,8 @@ function log(line) {
 const deviceName = (args.name === 'a' ? os.hostname() : os.hostname() + ' (' + args.name + ')').slice(0, 64)
 
 let win = null
-// Файлы сообщений и диск (electron/files.js). В самопроверке файлы не открываются программами Windows и не показываются
-// в Проводнике: окно записывает их в свою папку, а что открыли бы и что показали бы, запоминается
+// Файлы сообщений и диск (electron/files.js). В самопроверке файлы не открываются другими программами и не показываются
+// в папке: окно записывает их в свою папку, а что открыли бы и что показали бы, запоминается
 const testFiles = args.selftest && !app.isPackaged
 const filesSeen = { opened: [], shown: [], copied: [] }
 const files = new Files({
@@ -300,7 +310,8 @@ const pending = new Map()
 let started = null
 let quitting = false
 let stopping = false // фоновый процесс останавливаем сами, приложение работает дальше
-// starting — идёт запуск; choose — личности нет, человек выбирает; pairing — устройство ждёт ответа
+// starting — идёт запуск; choose — личности нет, человек выбирает (а прежде, если связки ключей в системе нет,
+// задаёт код-пароль: окно видит это как passcode); pairing — устройство ждёт ответа
 // от первого; locked — личность есть, но ядро не запущено: нужен код-пароль; ready — ядро запущено
 let stage = 'starting'
 let profile = null
@@ -313,7 +324,9 @@ const lock = new Lock({
   call,
   idle: () => (testIdle === null ? powerMonitor.getSystemIdleTime() : testIdle),
   busy: () => calling(),
-  onidle: () => inTurn(lockNow)
+  onidle: () => inTurn(lockNow),
+  // Самопроверка умеет притвориться, что связки ключей в системе нет
+  strong: async () => !(args.selftest && args.weak) && secretfile.strong()
 })
 let testIdle = null // самопроверка подставляет свой счётчик: сколько секунд никого нет
 
@@ -327,11 +340,11 @@ const secrets = new Secrets({
   onchange: (state) => toWindow({ event: 'secrets', data: state })
 })
 
-// Уведомления Windows о напоминаниях. Самопроверка их на экран не выводит: запоминает, что показала бы
+// Уведомления системы о напоминаниях. Самопроверка их на экран не выводит: запоминает, что показала бы
 const testToasts = []
 const toasts = new Toasts({
   create: (options) => {
-    if (!testFiles) return new Notification({ icon: path.join(__dirname, '..', 'build', 'icon.ico'), ...options })
+    if (!testFiles) return new Notification({ icon: picture('icon'), ...options })
     const toast = { options, open: false, on: (name, fn) => void (toast[name] = fn), show: () => void (toast.open = true), close: () => void (toast.open = false) }
     testToasts.push(toast)
     return toast
@@ -515,13 +528,18 @@ async function start() {
   if (!(await secretfile.available())) {
     throw new Error('Защищённое хранилище системы недоступно: хранить ключ личности негде')
   }
+  if (await lock.check()) log('связки ключей в системе нет: без код-пароля не обойтись')
   if (fs.existsSync(erasedFile)) finishErase()
   startWorker()
   if (lock.exists()) {
     const secret = await lock.load()
     if (secret === null) stage = 'locked'
     else await bootWith(secret)
-  } else stage = fs.existsSync(pendingFile) ? 'pairing' : 'choose'
+  } else {
+    // Заготовку подключения запирала связка ключей, а её больше нет: прочесть заготовку нечем, начинают сначала
+    if (lock.required) dropPairing()
+    stage = fs.existsSync(pendingFile) ? 'pairing' : 'choose'
+  }
 }
 
 // ------------------------------------------------------------------ обновление приложения
@@ -592,10 +610,33 @@ ipcMain.handle('update', (evt, action) => inTurn(() => updateAction(String(actio
 // Что показать окну: выбор, ожидание ответа (вместе с запросом), ввод кода или обычную работу
 async function setupState() {
   if (lock.locked) return { stage: 'locked', ring }
+  if (stage === 'choose' && lock.required && firstPasscode === null) return { stage: 'passcode' }
   if (stage !== 'pairing') return { stage }
-  return { stage, request: await call('pair.request', { pending: await secretfile.read(pendingFile) }) }
+  return { stage, request: await call('pair.request', { pending: await readPairing() }) }
 }
 
+// Связки ключей в системе нет (electron/lock.js): код-пароль задают до того, как появится личность. Пока её нет,
+// код и заготовка подключения лежат только в памяти: на диске запереть их нечем. Закрыли Kot — начинают сначала
+let firstPasscode = null
+let openPairing = null
+
+async function savePairing(text) {
+  if (lock.required) openPairing = text
+  else await secretfile.write(pendingFile, text)
+}
+const readPairing = () => (openPairing !== null ? openPairing : secretfile.read(pendingFile))
+function dropPairing() {
+  openPairing = null
+  fs.rmSync(pendingFile, { force: true })
+}
+
+// Личность появилась: её секрет ложится на диск, а с код-паролем — запертым
+async function keepSecret(secret) {
+  await lock.save(secret, firstPasscode)
+  firstPasscode = null
+}
+
+//   passcode задать код-пароль: спрашивается первым, если связки ключей в системе нет
 //   create   новая личность на этом устройстве
 //   pair     это второе устройство: создать его ключ и показать запрос
 //   finish   ответ первого устройства получен: собрать секрет и запустить ядро
@@ -605,23 +646,29 @@ async function setup(action, payload) {
   if (action === 'state') return setupState()
   if (stage === 'ready' || stage === 'locked') throw new Error('Личность на этом устройстве уже есть')
 
-  if (action === 'create' && stage === 'choose') {
+  if (action === 'passcode' && stage === 'choose' && lock.required) {
+    // Годится ли код, решает ядро: пробуем запереть им что-нибудь
+    await call('secret.seal', { secret: 'Kot', passcode: String(payload.passcode || '') })
+    firstPasscode = String(payload.passcode)
+  } else if (stage === 'choose' && lock.required && firstPasscode === null) {
+    throw new Error('Сначала задайте код-пароль')
+  } else if (action === 'create' && stage === 'choose') {
     const secret = await call('secret.create')
-    await lock.save(secret)
+    await keepSecret(secret)
     log('создана новая личность')
     await bootWith(secret)
   } else if (action === 'pair' && stage === 'choose') {
     const created = await call('pair.create')
-    await secretfile.write(pendingFile, created.pending)
+    await savePairing(created.pending)
     stage = 'pairing'
   } else if (action === 'finish' && stage === 'pairing') {
-    const secret = await call('pair.finish', { pending: await secretfile.read(pendingFile), response: String(payload.response || '') })
-    await lock.save(secret)
-    fs.rmSync(pendingFile, { force: true })
+    const secret = await call('pair.finish', { pending: await readPairing(), response: String(payload.response || '') })
+    await keepSecret(secret)
+    dropPairing()
     log('устройство подключено к существующей личности')
     await bootWith(secret)
   } else if (action === 'cancel' && stage === 'pairing') {
-    fs.rmSync(pendingFile, { force: true })
+    dropPairing()
     stage = 'choose'
   } else {
     throw new Error('Сейчас это действие недоступно')
@@ -675,6 +722,7 @@ async function erase() {
   callStage = null
   news = NO_NEWS
   startWorker()
+  firstPasscode = null
   stage = 'choose'
   log('личность и переписка стёрты с этого устройства')
 }
@@ -796,7 +844,7 @@ async function createWindow() {
     minHeight: 480,
     show: !args.hidden,
     title: 'Kot: ' + args.name,
-    icon: path.join(__dirname, '..', 'build', 'icon.ico'),
+    icon: picture('icon'),
     // Цвет окна до загрузки страницы: под тему системы. Свою тему страница ставит сама
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#17212b' : '#ffffff',
     webPreferences: {
@@ -812,9 +860,10 @@ async function createWindow() {
   })
   win.setMenuBarVisibility(false)
   // Крестик прячет окно в трей, если он есть: Kot работает дальше. Закрывается окно, только когда
-  // выходит само приложение: «Выйти» в трее, перезапуск ради новой версии, выключение Windows
+  // выходит само приложение: «Выйти» в трее, перезапуск ради новой версии, выключение Windows.
+  // В Linux трей показывает не всякий рабочий стол. Спрятать окно там, где значка нет, — потерять его, поэтому Kot выходит
   win.on('close', (evt) => {
-    if (exiting || tray === null) return
+    if (exiting || tray === null || (linux && !hasTray())) return
     evt.preventDefault()
     win.hide()
     trayHint()
@@ -847,7 +896,7 @@ async function createWindow() {
 
 // ------------------------------------------------------------------ трей
 
-// Значок манула в трее (области уведомлений Windows). Пока он есть, крестик окна не закрывает Kot,
+// Значок манула в трее (в Windows — область уведомлений). Пока он есть, крестик окна не закрывает Kot,
 // а прячет: сообщения приходят, звонки звонят. Щелчок по значку возвращает окно, в его меню
 // «Открыть Kot» и «Выйти». Есть непрочитанное — у манула красная точка, число в подсказке.
 // Самопроверке (--hidden) трей не нужен, у неё крестик закрывает приложение; --tray его всё же включает.
@@ -856,11 +905,10 @@ async function createWindow() {
 let tray = null
 // Приложение выходит: окно больше не прячем
 let exiting = false
-const TRAY_ICON = path.join(__dirname, '..', 'build', 'tray.ico')
 // Есть непрочитанное: на голове манула кружок с числом, от десяти — «9+». Красный, а при «Не беспокоить» серый.
 // Значки готовые, в build/tray: unread-3.ico, unread-9plus.ico, quiet-3.ico (рисует npm run icon)
 const trayBadge = (count, quiet) => (quiet ? 'quiet-' : 'unread-') + (count > 9 ? '9plus' : String(count))
-const trayFile = (image) => (image === 'tray' ? TRAY_ICON : path.join(__dirname, '..', 'build', 'tray', image + '.ico'))
+const trayFile = (image) => picture(image === 'tray' ? 'tray' : path.join('tray', image))
 const trayTitle = args.name === 'a' ? 'Kot' : 'Kot: ' + args.name
 let unread = 0
 let unreadQuiet = false
@@ -919,12 +967,10 @@ function trayHint() {
   } catch {
     // Отметку не записали: подсказка покажется ещё раз, это не беда
   }
-  tray.displayBalloon({
-    iconType: 'none',
-    icon: path.join(__dirname, '..', 'build', 'icon.ico'),
-    title: 'Kot работает в трее',
-    content: 'Сообщения и звонки приходят. Открыть — щелчок по манулу, выйти — правой кнопкой, «Выйти».'
-  })
+  const title = 'Kot работает в трее'
+  const content = 'Сообщения и звонки приходят. Открыть — щелчок по манулу, выйти — правой кнопкой, «Выйти».'
+  if (linux) new Notification({ icon: picture('icon'), title, body: content }).show()
+  else tray.displayBalloon({ iconType: 'none', icon: picture('icon'), title, content })
 }
 
 async function loadPage() {
@@ -1052,7 +1098,8 @@ if (installerRun) {
     } catch (err) {
       log('запуск не удался: ' + err.message)
       selftestSend({ event: 'failed', text: err.message })
-      if (giveUp()) return
+      // Связку ключей не открыли: новая версия тут ни при чём
+      if (err.keyring !== true && giveUp()) return
       if (!args.hidden) dialog.showErrorBox('Kot не запустился', err.message)
       app.quit()
     }

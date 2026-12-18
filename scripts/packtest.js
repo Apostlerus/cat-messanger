@@ -4,7 +4,7 @@
 // Как управляют окном собранного приложения — scripts/packed.js.
 // Кнопки нажимаются и поля заполняются в настоящей странице; результат читается из неё же.
 //
-// Запуск: npm run packtest                       папка после npm run package: out/Kot-win32-x64
+// Запуск: npm run packtest                       папка после npm run package: out/Kot-win32-x64, в Linux out/Kot-linux-x64
 //   npm run packtest -- --exe "<Kot.exe>"        другой экземпляр: установленный или распакованный из zip
 //   npm run packtest -- --public                 через общую сеть Holepunch, а не местные узлы DHT
 //   npm run packtest -- --show                   показывать окна и снимать их (по умолчанию скрыты)
@@ -14,15 +14,14 @@
 // окно, целиком закрытое другим, тоже не рисуется.
 //
 // Данные экземпляров проверки лежат там же, где у установленного приложения:
-// %LOCALAPPDATA%\kot-data\pack-a и pack-b. Проверка удаляет их до и после себя.
+// %LOCALAPPDATA%\kot-data\pack-a и pack-b, в Linux ~/.local/share/kot-data. Проверка удаляет их до и после себя.
 // Данные обычного экземпляра (папка «a» рядом с ними) она не трогает.
 require('../core/guard')
 const path = require('path')
 const fs = require('fs')
 const createTestnet = require('hyperdht/testnet')
 const { createReport, sleep } = require('../test/helpers')
-const { Packed, processesIn, freePort, q } = require('./packed')
-const pkg = require('../package.json')
+const { Packed, processesIn, freePort, q, SYSTEM } = require('./packed')
 
 const ROOT = path.join(__dirname, '..')
 const SHOTS = path.join(ROOT, '.data', 'packtest')
@@ -36,10 +35,10 @@ function option(name) {
 
 const usePublic = process.argv.includes('--public')
 const show = process.argv.includes('--show')
-const EXE = path.resolve(option('--exe') || path.join(ROOT, 'out', pkg.productName + '-win32-x64', pkg.productName + '.exe'))
+const EXE = path.resolve(option('--exe') || path.join(SYSTEM.built, SYSTEM.exe))
 const APP_DIR = path.dirname(EXE)
 // Сюда пишет собранное приложение: та же папка, что в electron/main.js
-const DATA = path.join(process.env.LOCALAPPDATA || '', 'kot-data')
+const DATA = path.join(SYSTEM.dataHome(), 'kot-data')
 
 function cleanData() {
   for (const name of NAMES) fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
@@ -50,10 +49,6 @@ function cleanData() {
 }
 
 async function main() {
-  if (process.platform !== 'win32') {
-    console.error('Сборка и её проверка сделаны только для Windows.')
-    process.exit(2)
-  }
   if (!fs.existsSync(EXE)) {
     console.error('Нет файла ' + EXE)
     console.error('Сначала соберите приложение: npm run package. Или укажите путь: npm run packtest -- --exe "<Kot.exe>"')
@@ -108,16 +103,17 @@ async function main() {
     report.check('личности на устройстве нет: окно предлагает создать её', (await a.waitFor(`!!${q('setup-create')}`, 'первый запуск').catch(() => false)) === true)
 
     // ---------------------------------------------------------------
-    report.step('2. Создаётся личность: ядро работает в процессе Kot.exe, отдельной программы нет')
+    report.step('2. Создаётся личность: ядро работает в процессе самого Kot, отдельной программы нет')
     await a.click('setup-create')
     const addressA = await a.address().catch(() => '')
     report.check('в меню показан адрес из 52 знаков', addressA.length === 52, addressA)
     const procs = processesIn(APP_DIR).filter((p) => !before.has(p.pid))
     const core = procs.filter((p) => p.core)
-    report.check('ядро запущено: один процесс ядра, и это Kot.exe из папки приложения', core.length === 1 && core[0].name === pkg.productName + '.exe', core.map((p) => path.relative(APP_DIR, p.file)).join(', '))
+    report.check('ядро запущено: один процесс ядра, и это Kot из папки приложения', core.length === 1 && core[0].name === SYSTEM.exe, core.map((p) => path.relative(APP_DIR, p.file)).join(', '))
     // Брандмауэр Windows спрашивает про каждую программу. Программа одна — и вопрос один, с именем Kot
-    const programs = [...new Set(procs.map((p) => p.name))]
-    report.check('все процессы приложения — один и тот же Kot.exe', programs.length === 1 && programs[0] === pkg.productName + '.exe', programs.join(', '))
+    // (chrome_crashpad_handler — сторож падений из Electron для Linux: в сеть он не ходит)
+    const programs = [...new Set(procs.map((p) => p.name))].filter((name) => name !== 'chrome_crashpad_handler')
+    report.check('все процессы приложения — один и тот же Kot', programs.length === 1 && programs[0] === SYSTEM.exe, programs.join(', '))
     const strays = fs.readdirSync(APP_DIR, { recursive: true }).filter((file) => /(^|[\\/])bare\.exe$|\.bare$/i.test(file))
     report.check('в сборке нет bare.exe и модулей *.bare', strays.length === 0, strays.slice(0, 3).join(', '))
     report.check('секрет личности лежит в профиле пользователя', fs.existsSync(path.join(DATA, 'pack-a', 'identity.secret')), path.join(DATA, 'pack-a'))

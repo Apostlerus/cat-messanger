@@ -28,7 +28,7 @@ const crypto = require('hypercore-crypto')
 const path = require('path')
 const fs = require('fs')
 const b4a = require('b4a')
-const { newer, fits, parseRelease, parseSwitch, Digest, eachChunk, hashFile, blocksOf, FILE_BLOCK } = require('./releases')
+const { newer, fits, parseRelease, parseSwitch, Digest, eachChunk, hashFile, blocksOf, FILE_BLOCK, WINDOWS } = require('./releases')
 
 // Через столько ещё раз пробуем то, что не вышло из-за диска: нет места, файл занят
 const RETRY = 10 * 60 * 1000
@@ -50,13 +50,13 @@ class Updates {
   // swarm     сеть, в которой искать раздающего
   // key       адрес журнала выпусков (hex)
   // reserve   адрес журнала запасного ключа (hex); null — запасного ключа у этой сборки нет
-  // root      папка, где лежит kot; version и electron — что работает сейчас
+  // root      папка, где лежит kot; version и electron — что работает сейчас; platform — в какой системе
   // bad       версия, от которой запускатель уже отказался: её не ставим
   // unpack    разжать файл Electron: получает перебор блоков, отдаёт перебор кусков. Ядро работает и в Bare,
   //           а сжатие есть только в Node, поэтому его даёт worker/main.js
   // probe     попробовать собранный Electron: получает его папку, отвечает, работает ли он на этом компьютере
   // onchange  вызывается, когда меняется state()
-  constructor({ store, swarm, key, reserve = null, root, version, electron, bad = null, retry = RETRY, unpack = (blocks) => blocks, probe = async () => true, probePause = PROBE_PAUSE, onchange }) {
+  constructor({ store, swarm, key, reserve = null, root, version, electron, platform = WINDOWS, bad = null, retry = RETRY, unpack = (blocks) => blocks, probe = async () => true, probePause = PROBE_PAUSE, onchange }) {
     this.store = store.namespace('updates')
     this.swarm = swarm
     this.key = key
@@ -67,6 +67,7 @@ class Updates {
     this.root = root
     this.version = version
     this.electron = electron
+    this.platform = platform
     this.bad = bad
     this.retry = retry
     this.onchange = onchange
@@ -219,7 +220,7 @@ class Updates {
     if (this.closed || this.log.length === 0) return
     const block = await this.log.get(this.log.length - 1)
     if (block === null) return
-    const release = parseRelease(block)
+    const release = parseRelease(block, this.platform)
     const code = release !== null && newer(release.version, this.version) && release.version !== this.bad
     // Electron меняем и тогда, когда код этой версии уже работает: он мог прийти раньше
     const current = code || (release !== null && release.version === this.version)
@@ -457,9 +458,11 @@ class Updates {
   async _write(to, file, source) {
     const digest = new Digest()
     let size = 0
+    let program = false
     const handle = await fs.promises.open(to, 'w')
     try {
       await source(async (chunk) => {
+        if (size === 0) program = isProgram(chunk)
         digest.update(chunk)
         size += chunk.byteLength
         if (size > file.size) throw new Error('Файл выпуска больше обещанного: ' + file.path)
@@ -472,6 +475,9 @@ class Updates {
       await handle.close()
     }
     if (size !== file.size || digest.final() !== file.hash) throw new Error('Файл выпуска не сошёлся с отпечатком: ' + file.path)
+    // В Linux программу запустят, только если файл помечен исполняемым. В записи выпуска такой пометки нет:
+    // она ни к чему, программу и так видно по началу файла
+    if (program) fs.chmodSync(to, 0o755)
   }
 
   async close() {
@@ -484,6 +490,9 @@ class Updates {
     await this.store.close().catch(() => {})
   }
 }
+
+// Программа или библиотека Linux (ELF)
+const isProgram = (chunk) => chunk.byteLength > 4 && chunk[0] === 0x7f && chunk[1] === 0x45 && chunk[2] === 0x4c && chunk[3] === 0x46
 
 function removeDir(dir) {
   fs.rmSync(dir, { recursive: true, force: true })

@@ -8,7 +8,7 @@ const Hyperswarm = require('hyperswarm')
 const path = require('path')
 const fs = require('fs')
 const b4a = require('b4a')
-const { logManifest, parseRelease, parseSwitch, newer, hashFile, eachChunk, blocksOf, FILE_BLOCK, MAX_NOTES } = require('../../core/releases')
+const { logManifest, parseRelease, parseSwitch, newer, hashFile, eachChunk, blocksOf, FILE_BLOCK, MAX_NOTES, WINDOWS } = require('../../core/releases')
 
 // Столько блоков уходит в журнал за одну запись
 const BATCH = 64
@@ -74,10 +74,10 @@ class Publisher {
     await this.log.append(b4a.from(JSON.stringify({ kind: 'start' })), { keyPair })
   }
 
-  // Последний выпуск или null
-  async last() {
+  // Последний выпуск или null. platform — каким его видит другая система
+  async last(platform) {
     if (this.log.length < 2) return null
-    return parseRelease(await this.log.get(this.log.length - 1))
+    return parseRelease(await this.log.get(this.log.length - 1), platform)
   }
 
   // Запасной ключ называет новый ключ выпуска. Запись в его журнале бывает одна: назвать второй раз тот же можно,
@@ -137,25 +137,9 @@ class Publisher {
     return { version, files }
   }
 
-  // Выпускает то, что лежит в папке code. Возвращает, сколько файлов и байтов пришлось добавить.
-  //   electron  под какой Electron собрано
-  //   base      самый ранний Electron, в котором этот код работает; он же, если не сказано другое
-  //   shell     папка собранного приложения: из неё берётся Electron для тех, у кого он прежний
-  async publish({ code, electron, base = electron, shell = null, notes = '', keyPair, date = Date.now() }) {
-    if (this.log.length === 0) throw new Error('Журнал выпусков пуст: хранилище потеряно или не начато')
-    const { version } = JSON.parse(fs.readFileSync(path.join(code, 'package.json'), 'utf8'))
-    if (notes.length > MAX_NOTES) throw new Error('«Что нового» длиннее ' + MAX_NOTES + ' знаков')
-    const last = await this.last()
-    if (last !== null && !newer(version, last.version)) {
-      throw new Error('Уже выпущена версия ' + last.version + ', а здесь ' + version + '. Увеличьте версию в package.json')
-    }
-
-    const store = b4a.toString(this.files.key, 'hex')
-    const known = new Map()
-    if (last !== null && last.store === store) for (const file of last.files) known.set(file.hash + ':' + file.size, file.at)
-
+  // Код из папки code. known — что уже лежит в журнале, added — счёт того, что пришлось добавить
+  async _addCode(code, known, added) {
     const files = []
-    const added = { files: 0, bytes: 0 }
     for (const file of listFiles(code)) {
       const full = path.join(code, ...file.split('/'))
       const { size } = fs.statSync(full)
@@ -178,24 +162,69 @@ class Publisher {
       }
       files.push({ path: file, size, hash, at })
     }
+    return files
+  }
 
-    // Electron кладём, только когда он сменился. Дальше каждый выпуск показывает на то же место: кто пропустил
-    // тот, с которым Electron пришёл, получит его с любым следующим
-    const had = last === null || last.store !== store ? null : last.shell
-    let own = null
-    if (had !== null && had.version === electron) own = had
-    else if (electron !== base || had !== null) {
-      if (shell === null) throw new Error('Electron сменился: нужна папка сборки, чтобы взять его оттуда')
-      own = await this._addShell(shell, electron)
+  // Electron для тех, у кого он прежний. Кладём, только когда он сменился. Дальше каждый выпуск показывает на то же
+  // место: кто пропустил тот, с которым Electron пришёл, получит его с любым следующим. had — что было в прошлом
+  async _shellOf({ electron, base = electron, shell = null }, had) {
+    if (had !== null && had.version === electron) return { own: had, bytes: 0 }
+    if (electron === base && had === null) return { own: null, bytes: 0 }
+    if (shell === null) throw new Error('Electron сменился: нужна папка сборки, чтобы взять его оттуда')
+    const own = await this._addShell(shell, electron)
+    return { own, bytes: own.files.reduce((sum, file) => sum + file.bytes, 0) }
+  }
+
+  // Выпускает то, что лежит в папке code. Возвращает, сколько файлов и байтов пришлось добавить.
+  //   electron  под какой Electron собрано
+  //   base      самый ранний Electron, в котором этот код работает; он же, если не сказано другое
+  //   shell     папка собранного приложения: из неё берётся Electron для тех, у кого он прежний
+  //   others    сборки той же версии для других систем: { 'linux-x64': { code, electron, base, shell } }
+  async publish({ code, electron, base = electron, shell = null, others = {}, notes = '', keyPair, date = Date.now() }) {
+    if (this.log.length === 0) throw new Error('Журнал выпусков пуст: хранилище потеряно или не начато')
+    const { version } = JSON.parse(fs.readFileSync(path.join(code, 'package.json'), 'utf8'))
+    if (notes.length > MAX_NOTES) throw new Error('«Что нового» длиннее ' + MAX_NOTES + ' знаков')
+    const last = await this.last()
+    if (last !== null && !newer(version, last.version)) {
+      throw new Error('Уже выпущена версия ' + last.version + ', а здесь ' + version + '. Увеличьте версию в package.json')
     }
-    const shellBytes = own === null || own === had ? 0 : own.files.reduce((sum, file) => sum + file.bytes, 0)
 
-    const block = b4a.from(JSON.stringify({ kind: 'release', version, electron: base, notes, date, store, files, ...(own === null ? {} : { shell: own }) }))
-    // Теми же глазами, какими выпуск увидит приложение: то, что оно не примет, в журнал не попадёт
-    const seen = parseRelease(block)
-    if (seen === null || (own !== null && seen.shell === null)) throw new Error('Такой выпуск приложение не примет: проверьте версию и имена файлов')
+    const store = b4a.toString(this.files.key, 'hex')
+    const before = new Map()
+    for (const platform of [WINDOWS, ...Object.keys(others)]) {
+      const release = await this.last(platform)
+      if (release !== null && release.store === store) before.set(platform, release)
+    }
+    const known = new Map()
+    for (const release of before.values()) for (const file of release.files) known.set(file.hash + ':' + file.size, file.at)
+    const hadShell = (platform) => (before.has(platform) ? before.get(platform).shell : null)
+
+    const added = { files: 0, bytes: 0 }
+    const files = await this._addCode(code, known, added)
+    const { own, bytes } = await this._shellOf({ electron, base, shell }, hadShell(WINDOWS))
+    const entry = { kind: 'release', version, electron: base, notes, date, store, files, ...(own === null ? {} : { shell: own }) }
+    const shells = { [WINDOWS]: own === null ? null : { version: own.version, bytes } }
+
+    for (const [platform, other] of Object.entries(others)) {
+      const built = JSON.parse(fs.readFileSync(path.join(other.code, 'package.json'), 'utf8')).version
+      if (built !== version) throw new Error('Сборка для ' + platform + ' другой версии: ' + built + ' вместо ' + version)
+      const all = new Map((await this._addCode(other.code, known, added)).map((file) => [file.path, file]))
+      const same = (file) => all.has(file.path) && all.get(file.path).hash === file.hash
+      const without = files.filter((file) => !same(file)).map((file) => file.path)
+      for (const file of files) if (same(file)) all.delete(file.path)
+      const { own: theirs, bytes: size } = await this._shellOf(other, hadShell(platform))
+      entry.others = { ...entry.others, [platform]: { electron: other.base || other.electron, without, files: [...all.values()], ...(theirs === null ? {} : { shell: theirs }) } }
+      shells[platform] = theirs === null ? null : { version: theirs.version, bytes: size }
+    }
+
+    const block = b4a.from(JSON.stringify(entry))
+    // Теми же глазами, какими выпуск увидит приложение в каждой системе: то, что оно не примет, в журнал не попадёт
+    for (const [platform, sent] of Object.entries(shells)) {
+      const seen = parseRelease(block, platform)
+      if (seen === null || (sent !== null && seen.shell === null)) throw new Error('Такой выпуск приложение не примет: проверьте версию и имена файлов')
+    }
     await this.log.append(block, { keyPair })
-    return { version, total: files.length, added, shell: own === null ? null : { version: own.version, bytes: shellBytes } }
+    return { version, total: files.length, added, shell: shells[WINDOWS], shells }
   }
 
   // Выйти в сеть и отдавать выпуски, пока открыт

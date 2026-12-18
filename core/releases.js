@@ -15,6 +15,11 @@
 //   date      когда выпущен, мс
 //   store     ключ журнала, в котором лежат файлы
 //   files     [{ path, size, hash, at }]: путь от корня кода, размер, отпечаток, первый блок в журнале
+//   others    то же для других систем (с 0.24.0): { 'linux-x64': { electron, shell, without, files } }
+//
+// electron, shell и files верхнего уровня — для Windows. Код почти весь общий, поэтому у другой системы записана только
+// разница: without — каких файлов из общего списка в ней нет, files — какие есть только в ней или другие.
+// Сборки для Windows до 0.24.0 поля others не знают и берут своё, как раньше.
 //
 // Файлы режутся на блоки так же, как картинки. Файл, не изменившийся с прошлого выпуска, второй раз
 // в журнал не кладётся: новая запись показывает на прежнее место.
@@ -35,6 +40,7 @@ const MAX_FILES = 20000
 const MAX_FILE = 512 * 1024 * 1024
 const MAX_NOTES = 500
 const MAX_SHELL_FILES = 1000
+const WINDOWS = 'win32-x64'
 
 const HEX = /^[0-9a-f]{64}$/
 const VERSION = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})$/
@@ -68,14 +74,18 @@ function isInnerPath(file) {
   return file.split('/').every((part) => part !== '' && !/[\\:*?"<>|\0-\x1f]/.test(part) && !/[. ]$/.test(part))
 }
 
-// Запись журнала как выпуск. null — это не выпуск или он записан неверно: ставить такой нельзя
-function parseRelease(block) {
+// Запись журнала как выпуск для системы platform («система-процессор»). null — это не выпуск, он записан неверно
+// или для этой системы в нём ничего нет: ставить такой нельзя
+function parseRelease(block, platform = WINDOWS) {
   let data = null
   try {
     data = JSON.parse(b4a.toString(block))
   } catch {}
   if (data === null || typeof data !== 'object' || data.kind !== 'release') return null
-  const { version, electron, notes, date, store, files } = data
+  const { version, notes, date, store } = data
+  const own = platform === WINDOWS ? data : forPlatform(data, platform)
+  if (own === null) return null
+  const { electron, files } = own
   if (!VERSION.test(version) || typeof electron !== 'string' || !HEX.test(store)) return null
   if (typeof notes !== 'string' || notes.length > MAX_NOTES || !isCount(date, Number.MAX_SAFE_INTEGER)) return null
   if (!Array.isArray(files) || files.length === 0 || files.length > MAX_FILES) return null
@@ -87,7 +97,15 @@ function parseRelease(block) {
   }
   // По package.json запускатель узнаёт, что запускать: без него выпуск не запустится
   if (!seen.has('package.json')) return null
-  return { version, electron, notes, date, store, files, shell: parseShell(data.shell) }
+  return { version, electron, notes, date, store, files, shell: parseShell(own.shell) }
+}
+
+// Что в записи лежит для другой системы, с полным списком файлов кода
+function forPlatform(data, platform) {
+  const other = data.others !== null && typeof data.others === 'object' && Object.hasOwn(data.others, platform) ? data.others[platform] : null
+  if (other === null || typeof other !== 'object' || !Array.isArray(data.files) || !Array.isArray(other.without) || !Array.isArray(other.files)) return null
+  const without = new Set(other.without)
+  return { electron: other.electron, shell: other.shell, files: [...data.files.filter((file) => file === null || !without.has(file.path)), ...other.files] }
 }
 
 // Electron в записи о выпуске. null — его там нет или он записан неверно: такой не ставим, а код — как обычно
@@ -163,4 +181,4 @@ async function hashFile(file) {
   return digest.final()
 }
 
-module.exports = { logManifest, logKey, newer, fits, isInnerPath, parseRelease, parseSwitch, Digest, eachChunk, hashFile, blocksOf, FILE_BLOCK, MAX_NOTES }
+module.exports = { logManifest, logKey, newer, fits, isInnerPath, parseRelease, parseSwitch, Digest, eachChunk, hashFile, blocksOf, FILE_BLOCK, MAX_NOTES, WINDOWS }

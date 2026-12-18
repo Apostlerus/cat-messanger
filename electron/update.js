@@ -5,6 +5,7 @@
 const { app } = require('electron')
 const fs = require('fs')
 const path = require('path')
+const { linux, others } = require('./linux')
 const pkg = require('../package.json')
 
 // Папка resources собранного приложения: рядом с папкой кода лежит запускатель
@@ -34,6 +35,7 @@ const EXCLUSIVE = fs.constants.O_RDWR | fs.constants.O_CREAT | 0x10000000
 let claimed = null
 function claim() {
   if (claimed !== null) return true
+  if (linux) return claimByNumber()
   try {
     claimed = fs.openSync(path.join(ROOT, 'kot.update.lock'), EXCLUSIVE)
   } catch (err) {
@@ -43,11 +45,28 @@ function claim() {
   return true
 }
 
+// В Linux такого запрета нет: в файле записан номер процесса того, кто занял. Он вышел — место свободно
+function claimByNumber() {
+  const file = path.join(ROOT, 'kot.update.lock')
+  for (let i = 0; i < 2; i++) {
+    try {
+      fs.writeFileSync(file, String(process.pid), { flag: 'wx' })
+      claimed = file
+      return true
+    } catch (err) {
+      if (err.code !== 'EEXIST') return true
+      if (others().includes(Number(fs.readFileSync(file, 'utf8')))) return false
+      fs.rmSync(file, { force: true })
+    }
+  }
+  return false
+}
+
 // Что нужно ядру, чтобы искать обновления. null — обновляться некуда: приложение запущено из проекта,
 // собрано без запускателя, ключ выпуска ещё не создан или обновлением занят другой экземпляр
 function options() {
   if (!installed || !pkg.releaseKey || !claim()) return null
-  return { key: pkg.releaseKey, reserve: pkg.reserveKey || null, root: ROOT, version: pkg.version, electron: process.versions.electron, bad: read().bad || null }
+  return { key: pkg.releaseKey, reserve: pkg.reserveKey || null, root: ROOT, version: pkg.version, electron: process.versions.electron, platform: process.platform + '-' + process.arch, bad: read().bad || null }
 }
 
 // Новая версия дошла до рабочего окна с работающим ядром: возвращать прежнюю не понадобится

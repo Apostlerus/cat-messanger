@@ -3,7 +3,7 @@ import { type Update } from '../model/useUpdate'
 import s from './UpdateNotice.module.css'
 
 // Плашка о новой версии. Пока версия скачивается, её нет: от человека ещё ничего не нужно.
-// «Позже» прячет плашку на неделю, «Пропустить» — насовсем, до следующей версии
+// «Позже» прячет плашку на день, «Пропустить» — насовсем, до следующей версии
 export function UpdateNotice({ update }: { update: Update }) {
   const { info, hidden, error, busy, restart, postpone, skip } = update
   if (hidden || info.state === 'none' || info.state === 'loading' || info.state === 'skipped') return null
@@ -30,7 +30,7 @@ export function UpdateNotice({ update }: { update: Update }) {
             size="s"
             variant="soft"
             data-testid="update-later"
-            title="Напомню через неделю. Обновление встанет само при следующем запуске Kot"
+            title="Напомню завтра. Обновление встанет само при следующем запуске Kot"
             onClick={postpone}
           >
             Позже
@@ -57,7 +57,7 @@ export function UpdateNotice({ update }: { update: Update }) {
         <b>Вышла версия {info.version}.</b> {manualText(info.state)}
       </Text>
       <Row className={s.actions}>
-        <Button size="s" variant="soft" data-testid="update-later" title="Напомню через неделю" onClick={postpone}>
+        <Button size="s" variant="soft" data-testid="update-later" title="Напомню завтра" onClick={postpone}>
           Понятно
         </Button>
         <Button size="s" variant="soft" data-testid="update-skip" title="О ней больше не напомню" disabled={busy} onClick={skip}>
@@ -69,9 +69,11 @@ export function UpdateNotice({ update }: { update: Update }) {
   )
 }
 
-// Почему версия не встанет сама
+// Почему версия не встанет сама. В Linux Kot работает из домашней папки, куда сам себя и перенёс: нельзя писать,
+// только если переноса не вышло, чаще всего из-за места
 export function manualText(state: string) {
-  return state === 'manual'
-    ? 'Сама она не установится: возьмите новую сборку там же, где брали эту. Переписка останется.'
+  if (state === 'manual') return 'Сама она не установится: возьмите новую сборку там же, где брали эту. Переписка останется.'
+  return navigator.userAgent.includes('Linux')
+    ? 'Установить её не получается: Kot не смог перенести себя в домашнюю папку. Освободите место на диске и откройте Kot снова.'
     : 'Установить её не получается: в папку программы нельзя писать. Закройте Kot и перенесите его папку, например, в «Документы».'
 }

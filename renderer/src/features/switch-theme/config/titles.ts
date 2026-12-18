@@ -2,7 +2,7 @@ import { type ThemeChoice } from '@/shared/ui'
 
 // Темы в том порядке, в каком они стоят в меню, и их названия
 export const CHOICES: { id: ThemeChoice; title: string }[] = [
-  { id: 'system', title: 'Как в Windows' },
+  { id: 'system', title: 'Как в системе' },
   { id: 'light', title: 'Светлая' },
   { id: 'dark', title: 'Тёмная' },
   { id: 'manul', title: 'Манул' },

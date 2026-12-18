@@ -262,7 +262,7 @@ function base() {
     candidates: REACH,
     sources: [source('screen:1', 'screen', 'Весь экран'), source('window:1', 'window', 'Письмо — Блокнот'), source('window:2', 'window', 'Окно с очень длинным названием, которое не помещается под картинкой целиком')],
     // Код-пароль: задан ли и через сколько блокироваться самому
-    lock: { enabled: false, autoLock: HOUR, choices: [0, MIN, 5 * MIN, HOUR, 5 * HOUR] },
+    lock: { enabled: false, autoLock: HOUR, choices: [0, MIN, 5 * MIN, HOUR, 5 * HOUR], required: false },
     secrets: { enabled: false, until: null },
     secret: { password: 'kot-Murr-2026', note: 'Девичья фамилия кошки: Мурр' },
     // Что известно о новой версии приложения
@@ -847,6 +847,8 @@ const findInChat = (word) => [openChat(1), click('chat-find-open'), type('chat-f
 
 /** @type {Scene[]} */
 const SCENES = [
+  { name: 'setup-passcode', state: (s) => (s.setup = { stage: 'passcode' }) },
+  { name: 'setup-passcode-dark', state: (s) => (s.setup = { stage: 'passcode' }), theme: 'dark' },
   { name: 'setup-choose', state: (s) => (s.setup = { stage: 'choose' }) },
   { name: 'setup-pairing', state: (s) => (s.setup = { stage: 'pairing', request: PAIR_REQUEST }) },
   { name: 'setup-pairing-filled', state: (s) => (s.setup = { stage: 'pairing', request: PAIR_REQUEST }), steps: [type('pair-response', PAIR_RESPONSE)] },
@@ -1194,6 +1196,7 @@ const SCENES = [
   { name: 'passcode-mismatch', steps: [...settings('passcode'), type('passcode-new', '12345'), type('passcode-repeat', '1234'), click('passcode-submit')] },
   { name: 'passcode-set', steps: [...settings('passcode'), type('passcode-new', '12345'), type('passcode-repeat', '12345'), click('passcode-submit'), `await t.wait('passcode-on')`] },
   { name: 'passcode-on-dark', state: lockable, theme: 'dark', steps: [...settings('passcode')] },
+  { name: 'passcode-required', state: (s) => (lockable(s), (s.lock.required = true)), steps: [...settings('passcode')] },
   { name: 'passcode-change', state: lockable, steps: [...settings('passcode'), click('passcode-change')] },
   { name: 'passcode-remove', state: lockable, steps: [...settings('passcode'), click('passcode-remove')] },
   { name: 'passcode-lock-button', state: lockable, steps: [openChat(0)] },
