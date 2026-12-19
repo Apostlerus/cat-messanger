@@ -19,6 +19,7 @@ const { spawn, spawnSync } = require('child_process')
 const pkg = require('../package.json')
 const secretfile = require('./secretfile')
 const { Lock } = require('./lock')
+const { Session } = require('./session')
 const { ScreenShare } = require('./screen')
 const { Files } = require('./files')
 const { Secrets, privateClipboard } = require('./secrets')
@@ -181,92 +182,8 @@ if (app.isPackaged && process.platform === 'win32' && !installerRun) app.setToas
 // По этому имени рабочий стол Linux связывает окно и уведомления со значком в меню программ: его ставит пакет .deb
 if (linux) app.setDesktopName('kot.desktop')
 
-const secretFile = path.join(dataDir, 'identity.secret')
-// Заготовка подключаемого устройства: его ключ есть, ответа от первого устройства ещё нет
-const pendingFile = path.join(dataDir, 'identity.pending')
-// Секрет, который стирают вместе с данными. Пока файл есть, стирание не закончено
-const erasedFile = path.join(dataDir, 'identity.erased')
-const coreDir = path.join(dataDir, 'core')
 const WORKER = path.join(__dirname, '..', 'worker', 'main.js')
 const SHUTDOWN_TIMEOUT = 8000
-
-// Команды, которые окно может передать ядру. Служебные (boot, secret.*, pair.*, shutdown) сюда не входят
-const WINDOW_METHODS = new Set([
-  'profile',
-  'profile.rename',
-  'profile.update',
-  'profile.avatar',
-  'profile.avatarClear',
-  'avatar.read',
-  'contacts.rename',
-  'peers',
-  'chats.list',
-  'chats.pin',
-  'tabs.list',
-  'tabs.save',
-  'tabs.remove',
-  'tabs.arrange',
-  'chats.create',
-  'chats.join',
-  'chats.invite',
-  'chats.rekey',
-  'groups.create',
-  'groups.invite',
-  'groups.uninvite',
-  'groups.answer',
-  'groups.remove',
-  'groups.hand',
-  'groups.help',
-  'groups.takeover',
-  'groups.rename',
-  'groups.leave',
-  'groups.stay',
-  'groups.erase',
-  'groups.reach',
-  // Чат «Сохранённые» (с 0.21.0). Пароль окну отдаёт не ядро, а electron/secrets.js, поэтому saved.reveal здесь нет
-  'saved.open',
-  'saved.keep',
-  'saved.add',
-  'saved.edit',
-  'saved.tick',
-  'saved.done',
-  'saved.snooze',
-  'saved.reminders',
-  'feed.read',
-  'feed.seen',
-  'feed.readers',
-  'feed.locate',
-  'search.messages',
-  'search.chat',
-  'msg.send',
-  'msg.edit',
-  'msg.remove',
-  'msg.react',
-  'picture.send',
-  'picture.read',
-  // Файлы и голосовые (с 0.17.0). file.send приходит с ярлыком файла, путь подставляет главный процесс (electron/files.js)
-  'file.send',
-  'file.sendBytes',
-  'file.fetch',
-  'file.stop',
-  'voice.send',
-  'voice.read',
-  'call.state',
-  'call.start',
-  'call.accept',
-  'call.end',
-  'call.signal',
-  'call.gather',
-  'call.join',
-  'call.going',
-  'call.reach',
-  'call.room',
-  'call.roomReach',
-  'devices.list',
-  'devices.attest',
-  'devices.revoke',
-  'devices.rename'
-])
 
 function log(line) {
   console.log('[msgr:' + args.name + '] ' + line)
@@ -308,24 +225,20 @@ const screenShare = new ScreenShare({ test: args.selftest && !app.isPackaged, ow
 let worker = null
 let nextId = 1
 const pending = new Map()
-let started = null
 let quitting = false
 let stopping = false // фоновый процесс останавливаем сами, приложение работает дальше
-// starting — идёт запуск; choose — личности нет, человек выбирает (а прежде, если связки ключей в системе нет,
-// задаёт код-пароль: окно видит это как passcode); pairing — устройство ждёт ответа
-// от первого; locked — личность есть, но ядро не запущено: нужен код-пароль; ready — ядро запущено
-let stage = 'starting'
 let profile = null
 // Что ядро знает о новой версии приложения (core/updates.js, state)
 const NO_NEWS = { state: 'none', version: null, notes: '', shell: false, done: 0, total: 0 }
 let news = NO_NEWS
 
 const lock = new Lock({
-  file: secretFile,
+  file: path.join(dataDir, 'identity.secret'),
+  store: secretfile,
   call,
   idle: () => (testIdle === null ? powerMonitor.getSystemIdleTime() : testIdle),
   busy: () => calling(),
-  onidle: () => inTurn(lockNow),
+  onidle: () => gate.turn(() => gate.lockNow()),
   // Самопроверка умеет притвориться, что связки ключей в системе нет
   strong: async () => !(args.selftest && args.weak) && secretfile.strong()
 })
@@ -339,6 +252,39 @@ const secrets = new Secrets({
   call,
   clipboard: testFiles ? testClip : privateClipboard({ clipboard, ClipboardItem }),
   onchange: (state) => toWindow({ event: 'secrets', data: state })
+})
+
+// Личность и замок: первый запуск, блокировка, стирание и что из-за них доступно окну (electron/session.js)
+const gate = new Session({
+  dir: dataDir,
+  store: secretfile,
+  lock,
+  secrets,
+  call,
+  log,
+  boot: bootWith,
+  busy: () => calling(),
+  async stop() {
+    stopping = true
+    try {
+      await stopWorker()
+    } finally {
+      stopping = false
+    }
+  },
+  restart: startWorker,
+  // Страница загружается заново: вместе с прежней пропадает всё, что она показывала и помнила
+  onlock() {
+    toasts.cover()
+    return loadPage()
+  },
+  onerase() {
+    toasts.clear()
+    profile = null
+    coreAlive = false
+    callStage = null
+    news = NO_NEWS
+  }
 })
 
 // Уведомления системы о напоминаниях. Самопроверка их на экран не выводит: запоминает, что показала бы
@@ -372,7 +318,7 @@ const toWindow = (message) => {
 // Ядро работает в отдельном процессе того же Kot.exe (utilityProcess), а не в отдельной программе:
 // брандмауэр Windows спрашивает про каждую программу, и так вопрос один, с именем Kot. Подробно — docs/decisions.md
 function startWorker() {
-  const child = utilityProcess.fork(WORKER, [coreDir, args.bootstrap, args.lateMs], { serviceName: 'Kot core', stdio: 'pipe' })
+  const child = utilityProcess.fork(WORKER, [gate.coreDir, args.bootstrap, args.lateMs], { serviceName: 'Kot core', stdio: 'pipe' })
   worker = child
   // Вывод фонового процесса идёт в общий журнал
   child.stdout.on('data', (data) => process.stdout.write(data))
@@ -449,18 +395,10 @@ let awake = null
 let callStage = null
 // Идёт ли звонок или вызов
 const calling = () => callStage !== null && callStage !== 'ended'
-// Что показать закрытому окну: ringing — звонят сейчас, missed — звонок пропущен, null — ничего. Кто звонит, оно не знает
-let ring = null
-// Звонок, пропущенный при закрытом окне: покажем его, когда откроют
-let missedCall = null
-
 function onCall(call) {
   callStage = call.stage
-  if (lock.locked) {
-    if (call.stage === 'ended' && call.reason === 'missed') missedCall = call
-    ring = call.stage === 'incoming' ? 'ringing' : missedCall !== null ? 'missed' : null
-    send({ event: 'ring', data: { ring } })
-  }
+  const ring = gate.onCall(call)
+  if (ring !== undefined) send({ event: 'ring', data: { ring } })
   if (call.stage === 'active' && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension')
   if (call.stage === 'ended' && awake !== null) {
     powerSaveBlocker.stop(awake)
@@ -517,7 +455,8 @@ async function bootWith(secret) {
     giveUp()
     throw err
   }
-  stage = 'ready'
+  // Ядро работает: значит, годна и поставленная версия
+  coreAlive = true
   judgeUpdate()
   log('адрес ' + profile.address)
   selftestSend({ event: 'booted', profile })
@@ -530,17 +469,9 @@ async function start() {
     throw new Error('Защищённое хранилище системы недоступно: хранить ключ личности негде')
   }
   if (await lock.check()) log('связки ключей в системе нет: без код-пароля не обойтись')
-  if (fs.existsSync(erasedFile)) finishErase()
+  gate.recover()
   startWorker()
-  if (lock.exists()) {
-    const secret = await lock.load()
-    if (secret === null) stage = 'locked'
-    else await bootWith(secret)
-  } else {
-    // Заготовку подключения запирала связка ключей, а её больше нет: прочесть заготовку нечем, начинают сначала
-    if (lock.required) dropPairing()
-    stage = fs.existsSync(pendingFile) ? 'pairing' : 'choose'
-  }
+  await gate.open()
 }
 
 // ------------------------------------------------------------------ обновление приложения
@@ -548,8 +479,10 @@ async function start() {
 // Работает ли только что поставленная версия. Для этого должны ожить и страница, и ядро. Личности ещё нет —
 // достаточно страницы; ядро ждёт код-пароля — решим, когда его введут
 let pageAlive = false
+let coreAlive = false
 function judgeUpdate() {
   if (!pageAlive) return
+  const stage = coreAlive ? 'ready' : gate.stage
   // Новому Electron код-пароль не помеха: окно есть, а ядро в нём уже запускали (worker/shell.js)
   if (stage !== 'starting') engine.confirm()
   if (stage === 'locked') update.pause()
@@ -582,7 +515,7 @@ function giveUp() {
 //   check    посмотреть, нет ли новой, прямо сейчас
 async function updateAction(action) {
   if (action === 'state') return lock.locked ? NO_NEWS : news
-  if (lock.locked || stage !== 'ready') throw new Error('Сейчас это действие недоступно')
+  if (lock.locked || gate.stage !== 'ready') throw new Error('Сейчас это действие недоступно')
   if (action === 'check') {
     await call('update.check')
     return news
@@ -604,185 +537,14 @@ async function updateAction(action) {
   app.quit()
   return null
 }
-ipcMain.handle('update', (evt, action) => inTurn(() => updateAction(String(action))))
+ipcMain.handle('update', (evt, action) => gate.turn(() => updateAction(String(action))))
 
-// ------------------------------------------------------------------ первый запуск
+// ------------------------------------------------------------------ первый запуск, код-пароль и блокировка
 
-// Что показать окну: выбор, ожидание ответа (вместе с запросом), ввод кода или обычную работу
-async function setupState() {
-  if (lock.locked) return { stage: 'locked', ring }
-  if (stage === 'choose' && lock.required && firstPasscode === null) return { stage: 'passcode' }
-  if (stage !== 'pairing') return { stage }
-  return { stage, request: await call('pair.request', { pending: await readPairing() }) }
-}
-
-// Связки ключей в системе нет (electron/lock.js): код-пароль задают до того, как появится личность. Пока её нет,
-// код и заготовка подключения лежат только в памяти: на диске запереть их нечем. Закрыли Kot — начинают сначала
-let firstPasscode = null
-let openPairing = null
-
-async function savePairing(text) {
-  if (lock.required) openPairing = text
-  else await secretfile.write(pendingFile, text)
-}
-const readPairing = () => (openPairing !== null ? openPairing : secretfile.read(pendingFile))
-function dropPairing() {
-  openPairing = null
-  fs.rmSync(pendingFile, { force: true })
-}
-
-// Личность появилась: её секрет ложится на диск, а с код-паролем — запертым
-async function keepSecret(secret) {
-  await lock.save(secret, firstPasscode)
-  firstPasscode = null
-}
-
-//   passcode задать код-пароль: спрашивается первым, если связки ключей в системе нет
-//   create   новая личность на этом устройстве
-//   pair     это второе устройство: создать его ключ и показать запрос
-//   finish   ответ первого устройства получен: собрать секрет и запустить ядро
-//   cancel   передумал подключать: вернуться к выбору
-async function setup(action, payload) {
-  await started
-  if (action === 'state') return setupState()
-  if (stage === 'ready' || stage === 'locked') throw new Error('Личность на этом устройстве уже есть')
-
-  if (action === 'passcode' && stage === 'choose' && lock.required) {
-    // Годится ли код, решает ядро: пробуем запереть им что-нибудь
-    await call('secret.seal', { secret: 'Kot', passcode: String(payload.passcode || '') })
-    firstPasscode = String(payload.passcode)
-  } else if (stage === 'choose' && lock.required && firstPasscode === null) {
-    throw new Error('Сначала задайте код-пароль')
-  } else if (action === 'create' && stage === 'choose') {
-    const secret = await call('secret.create')
-    await keepSecret(secret)
-    log('создана новая личность')
-    await bootWith(secret)
-  } else if (action === 'pair' && stage === 'choose') {
-    const created = await call('pair.create')
-    await savePairing(created.pending)
-    stage = 'pairing'
-  } else if (action === 'finish' && stage === 'pairing') {
-    const secret = await call('pair.finish', { pending: await readPairing(), response: String(payload.response || '') })
-    await keepSecret(secret)
-    dropPairing()
-    log('устройство подключено к существующей личности')
-    await bootWith(secret)
-  } else if (action === 'cancel' && stage === 'pairing') {
-    dropPairing()
-    stage = 'choose'
-  } else {
-    throw new Error('Сейчас это действие недоступно')
-  }
-  return setupState()
-}
-
-// ------------------------------------------------------------------ код-пароль и блокировка
-
-// Закрыть окно. Страница загружается заново: вместе с прежней пропадает всё, что она показывала и помнила
-async function lockNow() {
-  if (!lock.enabled || lock.locked || stage !== 'ready') return
-  if (calling()) throw new Error('Сначала завершите звонок')
-  lock.locked = true
-  secrets.close()
-  toasts.cover()
-  ring = null
-  missedCall = null
-  log('заблокировано')
-  await loadPage()
-}
-
-async function unlock(passcode) {
-  if (!lock.locked) return
-  const secret = await lock.open(passcode)
-  // Первый раз после запуска приложения: ядро ждало этого секрета
-  if (stage === 'locked') await bootWith(secret)
-  lock.locked = false
-  ring = null
-  log('разблокировано')
-}
-
-// Код забыт: стереть с этого устройства личность и переписку. Сначала убирается секрет — без него
-// данные уже не прочесть, — потом сами данные. Оборвётся посередине — закончит следующий запуск
-async function erase() {
-  if (!lock.locked) throw new Error('Стереть данные можно, только когда приложение заблокировано')
-  stopping = true
-  try {
-    await stopWorker()
-    fs.renameSync(secretFile, erasedFile)
-    finishErase()
-  } finally {
-    stopping = false
-  }
-  lock.reset()
-  secrets.close()
-  toasts.clear()
-  profile = null
-  ring = null
-  missedCall = null
-  callStage = null
-  news = NO_NEWS
-  startWorker()
-  firstPasscode = null
-  stage = 'choose'
-  log('личность и переписка стёрты с этого устройства')
-}
-
-function finishErase() {
-  fs.writeFileSync(erasedFile, Buffer.alloc(fs.statSync(erasedFile).size))
-  fs.rmSync(coreDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
-  fs.rmSync(erasedFile, { force: true })
-}
-
-//   state      задан ли код и через сколько приложение закрывается само
-//   set        задать код; change — сменить; remove — убрать. Два последних требуют нынешний код
-//   autolock   через сколько закрываться без человека
-//   lock       закрыть сейчас
-//   unlock     открыть кодом; erase — код забыт, стереть данные. Отвечают тем же, что setup
-async function lockAction(action, payload) {
-  await started
-  if (action === 'unlock') {
-    await unlock(payload.passcode)
-    return setupState()
-  }
-  if (action === 'erase') {
-    await erase()
-    return setupState()
-  }
-  if (stage !== 'ready' || lock.locked) throw new Error('Приложение заблокировано')
-  if (action === 'set') await lock.set(payload.passcode)
-  else if (action === 'change') await lock.change(payload.current, payload.passcode)
-  else if (action === 'remove') {
-    await lock.remove(payload.current)
-    secrets.close()
-  }
-  else if (action === 'autolock') await lock.setAutoLock(payload.autoLock)
-  else if (action === 'lock') await lockNow()
-  else if (action !== 'state') throw new Error('Сейчас это действие недоступно')
-  return lock.settings()
-}
-
-// Первый запуск и код-пароль меняют одно и то же, поэтому действия идут по одному: двойное нажатие
-// не создаст две личности
-let queue = Promise.resolve()
-function inTurn(action) {
-  const run = queue.then(action)
-  queue = run.catch(() => {})
-  return run.then(
-    (result) => ({ ok: true, result }),
-    (err) => ({ ok: false, error: err.message })
-  )
-}
-ipcMain.handle('setup', (evt, action, payload) => inTurn(() => setup(String(action), payload || {})))
-ipcMain.handle('lock', (evt, action, payload) => inTurn(() => lockAction(String(action), payload || {})))
-
-// Пароли чата «Сохранённые» (electron/secrets.js). action: state, open, read, copy
-async function secretAction(action, payload) {
-  await started
-  if (stage !== 'ready' || lock.locked) throw new Error('Приложение заблокировано')
-  return secrets.action(action, payload)
-}
-ipcMain.handle('secret', (evt, action, payload) => inTurn(() => secretAction(String(action), payload || {})))
+// Что значит каждое действие — в electron/session.js
+ipcMain.handle('setup', (evt, action, payload) => gate.setup(action, payload))
+ipcMain.handle('lock', (evt, action, payload) => gate.lockAction(action, payload))
+ipcMain.handle('secret', (evt, action, payload) => gate.secret(action, payload))
 
 // ------------------------------------------------------------------ окно
 
@@ -794,47 +556,23 @@ ipcMain.handle('info', () => {
 })
 
 // Ответ всегда объект { ok, ... }: так текст ошибки доходит до окна без обёрток Electron
-ipcMain.handle('rpc', async (evt, method, params) => {
-  try {
-    if (!WINDOW_METHODS.has(method)) throw new Error('Неизвестная команда: ' + method)
-    await started
-    if (lock.locked) throw new Error('Приложение заблокировано')
-    if (stage !== 'ready') throw new Error('На этом устройстве ещё нет личности')
-    let sent = params || {}
-    secrets.check(method, sent)
-    if (method === 'file.send') sent = files.resolve(sent)
-    const result = await call(method, sent)
-    if (method === 'file.send') files.done(sent.ticket)
-    // Закрыли, пока ядро отвечало
-    if (lock.locked) throw new Error('Приложение заблокировано')
-    if (method === 'call.state' && result === null && missedCall !== null) {
-      const missed = missedCall
-      missedCall = null
-      return { ok: true, result: missed }
-    }
-    return { ok: true, result }
-  } catch (err) {
-    return { ok: false, error: err.message }
-  }
-})
+ipcMain.handle('rpc', (evt, method, params) =>
+  gate.request(method, params, async (name, sent) => {
+    if (name !== 'file.send') return call(name, sent)
+    const file = files.resolve(sent)
+    const result = await call(name, file)
+    files.done(file.ticket)
+    return result
+  })
+)
 
 ipcMain.handle('copy', (evt, text) => clipboard.writeText(String(text)))
 
 // Файлы сообщений: action save — «Сохранить как…», open — открыть, show — показать в папке; у картинок — savePicture
 // и copyPicture, в буфер обмена. Ответ { ok, result } или { ok: false, error }
-async function withCore(fn) {
-  try {
-    await started
-    if (lock.locked) throw new Error('Приложение заблокировано')
-    if (stage !== 'ready') throw new Error('На этом устройстве ещё нет личности')
-    return { ok: true, result: await fn() }
-  } catch (err) {
-    return { ok: false, error: err.message }
-  }
-}
-ipcMain.handle('files', (evt, action, payload) => withCore(() => files.action(String(action), payload || {})))
+ipcMain.handle('files', (evt, action, payload) => gate.withCore(() => files.action(String(action), payload || {})))
 // Человек выбрал файл или бросил его на окно: путь узнал preload, окно получит ярлык (electron/files.js)
-ipcMain.handle('files-offer', (evt, where) => withCore(() => files.offer(where)))
+ipcMain.handle('files-offer', (evt, where) => gate.withCore(() => files.offer(where)))
 
 async function createWindow() {
   allowCallsOnly()
@@ -1030,7 +768,7 @@ function listenSelftest() {
         testIdle = message.seconds || 0
         if (message.seconds !== undefined) lock.activeAt = Date.now() - (message.slept || message.seconds) * 1000
         lock.tick()
-        await queue
+        await gate.queue
         reply({ ok: true, value: lock.locked })
       } else if (message.cmd === 'tray') {
         // Значок в трее и окно: есть ли значок, что на нём и есть ли такой файл, спрятано ли окно.
@@ -1088,14 +826,14 @@ if (installerRun) {
 
   app.whenReady().then(async () => {
     listenSelftest()
-    started = start()
+    gate.started = start()
     try {
-      await started
+      await gate.started
       await createWindow()
       createTray()
       setImmediate(refreshShortcuts)
       // profile есть, только если личность на этом устройстве уже была
-      selftestSend({ event: 'ready', stage, profile })
+      selftestSend({ event: 'ready', stage: gate.stage, profile })
     } catch (err) {
       log('запуск не удался: ' + err.message)
       selftestSend({ event: 'failed', text: err.message })

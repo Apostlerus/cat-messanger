@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { request } from './bridge'
+import { pictureUrl } from './pictureUrl'
 import { type AvatarRef } from './types'
 
 // Картинки аватарок, уже полученные от ядра: отпечаток -> адрес картинки в окне.
@@ -15,8 +16,7 @@ function load(hash: string): Promise<string | null> {
           urls.delete(hash) // картинки у ядра ещё нет: спросим, когда ссылка придёт снова
           return null
         }
-        const bytes = Uint8Array.from(atob(reply.data), (c) => c.charCodeAt(0))
-        return URL.createObjectURL(new Blob([bytes], { type: reply.mime }))
+        return pictureUrl(reply.mime, reply.data)
       },
       () => {
         urls.delete(hash)

@@ -1,0 +1,6 @@
+# Создаёт scripts/android.js
+/android/
+.expo/
+modules/kot-core/android/build/
+modules/kot-core/android/src/main/assets/
+modules/kot-core/android/src/main/jniLibs/

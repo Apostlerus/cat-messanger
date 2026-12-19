@@ -1,0 +1,16 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "moduleSuffixes": [".native", ""],
+    "paths": {
+      "~/*": ["./src/*"],
+      "@/*": ["../renderer/src/*/logic", "../renderer/src/*"],
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"]
+    }
+  },
+  "include": ["src", "modules", "index.ts"]
+}

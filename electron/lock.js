@@ -1,5 +1,6 @@
 // Код-пароль и блокировка. Здесь решается, закрыто ли приложение, и хранится секрет личности;
-// шифрует секрет кодом ядро (core/passcode.js), а поверх — защищённое хранилище системы (secretfile.js).
+// шифрует секрет кодом ядро (core/passcode.js), а поверх — защищённое хранилище системы (electron/secretfile.js,
+// на телефоне phone/secretfile.js).
 //
 // Без кода в файле лежит сам секрет. С кодом — запись { locked, autoLock, sealed }: sealed открывается
 // только кодом. Код и открытый секрет главный процесс не держит: каждый раз читает файл.
@@ -10,7 +11,6 @@
 // Блокировка закрывает окно, а не ядро: сообщения доходят и при закрытом. Пока код не введён после запуска
 // приложения, не работает и ядро: ключ его папки лежит в том же секрете.
 const fs = require('fs')
-const secretfile = require('./secretfile')
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
@@ -31,13 +31,15 @@ const parse = (text) => {
 
 class Lock {
   // file    файл секрета
+  // store   чем его читать и писать: { read, write, strong }
   // call    запрос к ядру: оно запечатывает и открывает секрет кодом
   // idle    сколько секунд за компьютером никого нет
   // busy    идёт ли то, что прерывать нельзя: звонок
   // onidle  человека давно нет, пора закрыться
   // strong  бережёт ли ключи система
-  constructor({ file, call, idle, busy, onidle, strong = secretfile.strong }) {
+  constructor({ file, store, call, idle, busy, onidle, strong = store.strong }) {
     this.file = file
+    this.store = store
     this.call = call
     this.idle = idle
     this.busy = busy
@@ -68,7 +70,7 @@ class Lock {
 
   // Прочесть файл. Возвращает секрет или null, если он под кодом
   async load() {
-    const text = await secretfile.read(this.file)
+    const text = await this.store.read(this.file)
     const data = parse(text)
     this.enabled = this.locked = data !== null
     if (data === null) return text
@@ -78,7 +80,7 @@ class Lock {
 
   // Секрет только что созданной или подключённой личности. Кода у неё ещё нет, если без него можно
   save(secret, passcode = null) {
-    return passcode === null ? secretfile.write(this.file, secret) : this._seal(secret, passcode)
+    return passcode === null ? this.store.write(this.file, secret) : this._seal(secret, passcode)
   }
 
   settings() {
@@ -89,7 +91,7 @@ class Lock {
   async open(passcode) {
     const wait = Math.ceil((this.waitUntil - Date.now()) / 1000)
     if (wait > 0) throw new Error('Слишком много попыток. Подождите ' + wait + ' с')
-    const { sealed } = parse(await secretfile.read(this.file))
+    const { sealed } = parse(await this.store.read(this.file))
     const secret = await this.call('secret.unseal', { sealed, passcode: String(passcode || '') })
     if (secret === null) {
       this.failures++
@@ -113,13 +115,13 @@ class Lock {
   }
 
   _write(sealed) {
-    return secretfile.write(this.file, JSON.stringify({ locked: 1, autoLock: this.autoLock, sealed }), { sealed: true })
+    return this.store.write(this.file, JSON.stringify({ locked: 1, autoLock: this.autoLock, sealed }), { sealed: true })
   }
 
   async set(passcode) {
     if (this.enabled) throw new Error('Код-пароль уже задан')
     this.autoLock = DEFAULT_AUTO_LOCK
-    await this._seal(await secretfile.read(this.file), passcode)
+    await this._seal(await this.store.read(this.file), passcode)
   }
 
   async change(current, passcode) {
@@ -137,7 +139,7 @@ class Lock {
   async setAutoLock(value) {
     if (!this.enabled) throw new Error('Код-пароль не задан')
     if (!AUTO_LOCK.includes(value)) throw new Error('Такого срока нет в списке')
-    const { sealed } = parse(await secretfile.read(this.file))
+    const { sealed } = parse(await this.store.read(this.file))
     this.autoLock = value
     this.activeAt = Date.now()
     await this._write(sealed)

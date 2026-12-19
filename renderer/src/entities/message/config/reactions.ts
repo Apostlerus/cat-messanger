@@ -3,6 +3,8 @@
 //
 // cat — имя, которое уходит по сети (core/notes.js). Его не меняют: уже поставленные реакции
 // перестанут узнаваться. emoji — то же чувство обычным смайликом: так реакцию видят сборки до 0.12.0
+import { REACTION_FILES } from './files'
+
 export interface ReactionCat {
   cat: string
   title: string
@@ -10,9 +12,7 @@ export interface ReactionCat {
   url: string
 }
 
-const FILES = import.meta.glob<string>('./reactions/*.svg', { eager: true, query: '?url', import: 'default' })
-
-const reaction = (cat: string, title: string, emoji: string): ReactionCat => ({ cat, title, emoji, url: FILES['./reactions/' + cat + '.svg'] })
+const reaction = (cat: string, title: string, emoji: string): ReactionCat => ({ cat, title, emoji, url: REACTION_FILES['./reactions/' + cat + '.svg'] })
 
 export const REACTIONS: ReactionCat[] = [
   reaction('like', 'Нравится', '👍'),

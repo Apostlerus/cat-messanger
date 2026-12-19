@@ -1,0 +1,294 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AppState, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View, type TextInputInstance } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useSendMessage } from '@/features/send-message'
+import { useToggleReaction } from '@/features/message-actions'
+import { answerInvite, canWriteIn, chatKnown, chatStatus, chatTitle, eventText, isSaved, personName, personOf, type ChatInfo, type Person } from '@/entities/chat'
+import { layoutFeed, locateMessage, markFeedSeen, removeMessage, type FeedEntry, type FeedRow, type OutgoingAttachment } from '@/entities/message'
+import { shortAddress, useAction } from '@/shared/lib'
+import { useFeed } from '@/widgets/chat'
+import { ChatAvatar } from '~/entities/chat'
+import { useChat, useKot } from '~/entities/messenger'
+import { type ScreenProps } from '~/shared/nav'
+import { Button, ErrorText, Header, IconButton, Notice, Page, Pill, Row, Text, useColors, Wallpaper } from '~/shared/ui'
+import { MessageBubble } from '~/widgets/message'
+import { Composer } from './Composer'
+import { InviteNotice } from './InviteNotice'
+import { MessageMenu } from './MessageMenu'
+import { PictureView } from './PictureView'
+
+// Почему сейчас нельзя писать: слова на месте поля ввода
+const CLOSED: Partial<Record<ChatInfo['state'], string>> = {
+  invited: 'Сначала вступите в группу',
+  waiting: 'Вы ещё не вошли в группу',
+  joining: 'Вы ещё не вошли в группу',
+  left: 'Вы вышли из группы',
+  removed: 'Вас исключили из группы'
+}
+
+// От низа ленты не дальше этого — человек читает последнее
+const NEAR = 60
+// Сколько миллисекунд лента едет к новому сообщению
+const CHASE = 1000
+
+export function ChatPage({ navigation, route }: ScreenProps<'Chat'>) {
+  const chat = useChat(route.params.id)
+  // Чат пропал (группу удалили на другом устройстве) или список ещё читается
+  if (chat === null) {
+    return (
+      <Page title="" onBack={navigation.goBack}>
+        <Text tone="muted">Этого чата здесь нет</Text>
+      </Page>
+    )
+  }
+  return <Chat key={chat.id} chat={chat} jump={route.params.pos ?? null} onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.replace('Chats'))} onInfo={() => navigation.navigate('ChatInfo', { id: chat.id })} />
+}
+
+function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | null; onBack: () => void; onInfo: () => void }) {
+  const c = useColors()
+  const insets = useSafeAreaInsets()
+  const { profile } = useKot()
+  const [error, setError] = useState<string | null>(null)
+  const [menu, setMenu] = useState<FeedEntry | null>(null)
+  const [picture, setPicture] = useState<string | null>(null)
+  const [flash, setFlash] = useState<number | null>(null)
+  const list = useRef<FlatList<FeedRow>>(null)
+  const input = useRef<TextInputInstance>(null)
+  const bottom = useRef(true)
+  const [away, setAway] = useState(false)
+
+  const revoked = profile !== null && profile.revoked !== null
+  const canWrite = canWriteIn(chat, revoked)
+  const saved = isSaved(chat)
+  const { group } = chat
+
+  const feed = useFeed(chat.id, setError)
+  // Список перевёрнут: первым идёт последнее сообщение, и лента сама стоит внизу
+  const rows = useMemo(() => layoutFeed(feed.entries).reverse(), [feed.entries])
+  const toBottom = () => list.current?.scrollToOffset({ offset: 0, animated: false })
+
+  const message = useSendMessage<OutgoingAttachment>({ chatId: chat.id, attachment: null, setAttachment: () => {}, onStart: toBottom, onSent: feed.reload, onError: setError })
+  const toggle = useToggleReaction(chat.id, setError)
+
+  // Прочитано — когда чат на экране, лента внизу и человек в Kot
+  const last = feed.entries.length > 0 ? feed.entries[feed.entries.length - 1].pos : null
+  const seen = useRef<number | null>(null)
+  const markSeen = useCallback(() => {
+    if (last === null || !bottom.current || AppState.currentState !== 'active' || (seen.current !== null && seen.current >= last)) return
+    seen.current = last
+    markFeedSeen(chat.id, last).catch(() => {})
+  }, [chat.id, last])
+  // Новое пришло, пока лента внизу: она едет к нему. В дороге до низа далеко, но читать раннее человек не уходил.
+  // Без этого второе из пришедших подряд сообщений ленту бы остановило
+  const chase = useRef(0)
+  useLayoutEffect(() => {
+    if (bottom.current) chase.current = Date.now() + CHASE
+  }, [last])
+
+  useEffect(() => {
+    markSeen()
+    const sub = AppState.addEventListener('change', markSeen)
+    return () => sub.remove()
+  }, [markSeen])
+
+  const nameOf = useCallback(
+    (address: string) => {
+      if (chat.group === null) return address === chat.peer ? chatTitle(chat) : 'Вы'
+      const person = personOf(chat.group.people, address)
+      return person === null ? shortAddress(address) : person.me ? 'Вы' : personName(person)
+    },
+    [chat]
+  )
+  const authorOf = (entry: FeedEntry): Person | null =>
+    entry.author === null || entry.mine || group === null ? null : (personOf(group.people, entry.author) ?? { address: entry.author, name: '', contactName: '' })
+
+  // Показать сообщение: подгрузить раннее, прокрутить к нему и подсветить
+  const [target, setTarget] = useState<number | null>(null)
+  const reveal = feed.reveal
+  const show = useCallback(
+    async (pos: number) => {
+      if (await reveal(pos)) setTarget(pos)
+      else setError('Этого сообщения в ленте уже нет')
+    },
+    [reveal]
+  )
+  useEffect(() => {
+    if (target === null) return
+    const index = rows.findIndex(({ entry }) => entry.pos === target)
+    if (index === -1) return
+    chase.current = 0
+    list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false })
+    setFlash(target)
+    setTarget(null)
+  }, [target, rows])
+  useEffect(() => {
+    if (flash === null) return
+    const timer = setTimeout(() => setFlash(null), 1600)
+    return () => clearTimeout(timer)
+  }, [flash])
+  useEffect(() => {
+    if (jump !== null) void show(jump)
+    // Только при открытии: show новая при каждом чтении ленты
+  }, [jump])
+
+  const quote = useCallback(
+    (entry: FeedEntry) => {
+      if (entry.reply === null) return
+      locateMessage(chat.id, entry.reply.id).then(
+        (pos) => (pos === null ? setError('Этого сообщения в ленте нет: его убрали или оно ещё не пришло') : show(pos)),
+        (err: Error) => setError(err.message)
+      )
+    },
+    [chat.id, show]
+  )
+  const react = useCallback((entry: FeedEntry, cat: string, mine: boolean) => void toggle(entry.pos, cat, mine), [toggle])
+  const openPicture = useCallback((_entry: FeedEntry, url: string) => setPicture(url), [])
+  const focus = () => setTimeout(() => input.current?.focus(), 50)
+
+  const closed = revoked || chat.state === 'revoked' ? 'Устройство отозвано' : group === null ? 'Писать можно будет после входа в чат' : (CLOSED[chat.state] ?? 'Нужно обновить Kot')
+
+  return (
+    <View style={s.fill} testID="chat">
+      <Header
+        onBack={onBack}
+        middle={
+          <Pressable testID="chat-header" accessibilityRole="button" accessibilityHint="Сведения" disabled={saved || !chatKnown(chat)} onPress={onInfo} style={s.who}>
+            <ChatAvatar chat={chat} size={40} />
+            <View style={s.fill}>
+              <Text weight="bold" numberOfLines={1}>
+                {chatTitle(chat)}
+              </Text>
+              <Text size="xs" tone="muted" numberOfLines={1} testID="chat-status">
+                {chatStatus(chat)}
+              </Text>
+            </View>
+          </Pressable>
+        }
+      />
+      <KeyboardAvoidingView behavior="padding" style={s.fill}>
+        <Wallpaper>
+          {chat.state === 'invited' && group !== null && <GroupInvite chat={chat} canAnswer={!revoked} />}
+          {chat.state === 'ready' && group === null && !chat.peerJoined && <InviteNotice chat={chat} />}
+          <FlatList
+            ref={list}
+            inverted
+            data={rows}
+            testID="feed"
+            keyExtractor={({ entry }) => String(entry.pos)}
+            contentContainerStyle={s.feed}
+            keyboardShouldPersistTaps="handled"
+            // Пока читают раннее, новое снизу ленту не сдвигает
+            maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: NEAR }}
+            onContentSizeChange={() => Date.now() < chase.current && list.current?.scrollToOffset({ offset: 0, animated: true })}
+            onScrollBeginDrag={() => (chase.current = 0)}
+            onScroll={({ nativeEvent }) => {
+              bottom.current = nativeEvent.contentOffset.y < NEAR || Date.now() < chase.current
+              setAway(!bottom.current)
+              if (bottom.current) markSeen()
+            }}
+            scrollEventThrottle={64}
+            onEndReachedThreshold={1}
+            onEndReached={() => feed.hasEarlier && feed.showEarlier()}
+            onScrollToIndexFailed={({ index, averageItemLength }) => {
+              // До сообщения ещё не дорисовано: прокручиваем примерно и пробуем снова
+              list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false })
+              setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }), 120)
+            }}
+            renderItem={({ item: { entry, day, head, tail } }) => (
+              <View>
+                {day !== null && <Pill>{day}</Pill>}
+                {entry.event !== null ? (
+                  <Pill>{eventText(entry.event, entry.author, group === null ? [] : group.people)}</Pill>
+                ) : (
+                  <MessageBubble entry={entry} chatId={chat.id} head={head} tail={tail} author={authorOf(entry)} nameOf={nameOf} flash={flash === entry.pos} ticked={!saved} onMenu={setMenu} onQuote={quote} onReact={react} onOpenPicture={openPicture} />
+                )}
+              </View>
+            )}
+          />
+          {rows.length === 0 && (
+            <View style={s.empty} pointerEvents="none">
+              <Pill>{saved ? 'Пишите сюда заметки самому себе.' : chat.state === 'invited' ? 'Переписка появится, когда вступите.' : 'Сообщений пока нет.'}</Pill>
+            </View>
+          )}
+          {away && (
+            <View style={[s.down, { backgroundColor: c.bg }]}>
+              <IconButton name="ChevronDown" label="К последним сообщениям" onPress={toBottom} />
+            </View>
+          )}
+        </Wallpaper>
+        <View style={{ backgroundColor: c.bg, paddingBottom: insets.bottom }}>
+          {error !== null && (
+            <Pressable onPress={() => setError(null)} style={s.error}>
+              <ErrorText testID="chat-error">{error}</ErrorText>
+            </Pressable>
+          )}
+          {canWrite ? (
+            <Composer message={message} input={input} nameOf={nameOf} placeholder={saved ? 'Заметка себе…' : 'Сообщение'} />
+          ) : (
+            <Text tone="muted" style={s.closed}>
+              {closed}
+            </Text>
+          )}
+        </View>
+      </KeyboardAvoidingView>
+
+      {menu !== null && (
+        <MessageMenu
+          entry={menu}
+          canWrite={canWrite}
+          group={group !== null && !saved}
+          saved={saved}
+          onReact={(cat, mine) => react(menu, cat, mine)}
+          onReply={() => {
+            message.replyTo(menu)
+            focus()
+          }}
+          onEdit={() => {
+            message.edit(menu)
+            focus()
+          }}
+          onRemove={(scope) => void removeMessage(chat.id, menu.pos, scope).catch((err: Error) => setError(err.message))}
+          onError={setError}
+          chatId={chat.id}
+          onClose={() => setMenu(null)}
+        />
+      )}
+      {picture !== null && <PictureView url={picture} onClose={() => setPicture(null)} />}
+    </View>
+  )
+}
+
+// Вас зовут в группу. Без согласия в неё никто не попадает: участники видят адреса друг друга
+function GroupInvite({ chat, canAnswer }: { chat: ChatInfo; canAnswer: boolean }) {
+  const { busy, error, run } = useAction()
+  const group = chat.group!
+  return (
+    <Notice tone="accent" testID="group-invite">
+      <Text weight="bold">
+        {group.by === null ? 'Вас зовут' : personName(group.by) + ' зовёт вас'} в группу «{group.title}»
+      </Text>
+      <Text size="s" tone="muted">
+        Если вступите, все участники увидят ваш адрес Kot и имя, а их устройства смогут узнать сетевой адрес вашего. Вы увидите всю переписку группы, и прежнюю тоже. Выйти можно в любую минуту.
+      </Text>
+      <Row>
+        <Button testID="group-invite-yes" disabled={busy || !canAnswer} onPress={() => run(() => answerInvite(chat.id, true))}>
+          Вступить
+        </Button>
+        <Button variant="soft" testID="group-invite-no" disabled={busy || !canAnswer} onPress={() => run(() => answerInvite(chat.id, false))}>
+          Отказаться
+        </Button>
+      </Row>
+      {error !== null && <ErrorText>{error}</ErrorText>}
+    </Notice>
+  )
+}
+
+const s = StyleSheet.create({
+  fill: { flex: 1 },
+  who: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, height: '100%' },
+  feed: { paddingVertical: 8, flexGrow: 1 },
+  empty: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
+  down: { position: 'absolute', right: 12, bottom: 12, borderRadius: 24, elevation: 4 },
+  error: { paddingHorizontal: 14, paddingTop: 8 },
+  closed: { textAlign: 'center', padding: 16 }
+})

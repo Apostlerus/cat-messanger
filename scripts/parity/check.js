@@ -7,7 +7,7 @@
 //   1. типы     — core.js и scenes.js проверяет TypeScript: данные сцен описаны типами окна (строки @type);
 //   2. ответы   — для каждого запроса окна, request<T>('команда') и остальных каналов, в core.js есть ответ,
 //                 и по типу он подходит под T;
-//   3. команды  — команды ядра в core.js те же, что пропускает главный процесс (WINDOW_METHODS в electron/main.js),
+//   3. команды  — команды ядра в core.js те же, что пропускает главный процесс (WINDOW_METHODS в electron/methods.js),
 //                 а каналы — те же, что в electron/preload.js;
 //   4. сцены    — данные каждой сцены собираются, имена сцен не повторяются, а метки data-testid и имена запросов,
 //                 которые сцены называют, есть в окне.
@@ -125,9 +125,9 @@ function differ(rule, ours, theirs, where) {
   for (const name of theirs) if (!ours.includes(name)) report(rule, where, name + ': в core.js нет ответа')
   for (const name of ours) if (!theirs.includes(name)) report(rule, 'scripts/parity/core.js', name + ': такого нет в ' + where)
 }
-const MAIN = path.join(ROOT, 'electron', 'main.js')
+const MAIN = path.join(ROOT, 'electron', 'methods.js')
 const list = /const WINDOW_METHODS = new Set\(\[([\s\S]*?)\]\)/.exec(fs.readFileSync(MAIN, 'utf8'))
-if (list === null) throw new Error('В electron/main.js не найден список WINDOW_METHODS')
+if (list === null) throw new Error('В electron/methods.js не найден список WINDOW_METHODS')
 differ('команды', Object.keys(RPC), [...list[1].replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g)].map((match) => match[1]), shown(MAIN))
 
 const PRELOAD = path.join(ROOT, 'electron', 'preload.js')

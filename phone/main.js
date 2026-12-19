@@ -1,0 +1,66 @@
+// Точка входа движка Bare на телефоне. Его запускает приложение Android (mobile/modules/kot-core) и говорит с ним
+// строками JSON (phone/lines.js).
+//
+// Из приложения:
+//   { start: { dir, version, deviceName, bootstrap } }   первое сообщение: где данные и кто мы
+//   { id, channel, method, params }                      вопрос окна
+//   { answer, result } или { answer, error }             ответ на нашу просьбу
+//   { visible }                                          видно ли окно
+//   { stop: true }                                       закрыть хранилища: приложение завершается
+// В приложение — слово, номер и JSON: большие ответы (картинки) приложение не разбирает, а отдаёт окну как есть.
+//   r <номер> { ok, result }      ответ окну; при отказе { ok, error }
+//   e { event, data }             событие окну
+//   a <номер> <что> { … }         просьба к системе
+//   s ready                       ядро поднялось или ждёт человека
+//   s stopped                     хранилища закрыты
+/* global Bare */
+const { Lines } = require('./lines')
+const { Host } = require('./host')
+
+let host = null
+let nextAsk = 1
+const asked = new Map()
+
+const lines = new Lines(Bare.IPC, (message) => {
+  onMessage(message).catch((err) => warn(err))
+})
+
+// Необработанная ошибка завершила бы всё приложение вместе с окном, поэтому она уходит предупреждением
+const warn = (err) => {
+  const text = String((err && err.message) || err)
+  console.error('[kot] необработанная ошибка:', err)
+  lines.send('e', { event: 'warning', data: { text } })
+}
+Bare.on('unhandledRejection', warn)
+Bare.on('uncaughtException', warn)
+
+function ask(what, params) {
+  const id = nextAsk++
+  return new Promise((resolve, reject) => {
+    asked.set(id, { resolve, reject })
+    lines.send('a ' + id + ' ' + what, params)
+  })
+}
+
+async function onMessage(message) {
+  if (message.answer !== undefined) {
+    const waiting = asked.get(message.answer)
+    if (waiting === undefined) return
+    asked.delete(message.answer)
+    if (message.error !== undefined) waiting.reject(new Error(message.error))
+    else waiting.resolve(message.result)
+  } else if (message.start !== undefined) {
+    if (host !== null) return
+    host = new Host({ ...message.start, ask, emit: (event) => lines.send('e', event) })
+    await host.start().catch((err) => lines.send('e', { event: 'fatal', data: { text: 'Kot не запустился: ' + err.message } }))
+    lines.send('s ready')
+  } else if (message.visible !== undefined) {
+    if (host !== null) host.visible(message.visible === true)
+  } else if (message.stop === true) {
+    if (host !== null) await host.close()
+    lines.send('s stopped')
+  } else if (message.id !== undefined) {
+    const reply = host === null ? { ok: false, error: 'Ядро ещё не запущено' } : await host.window(message.channel, message.method, message.params)
+    lines.send('r ' + message.id, reply)
+  }
+}

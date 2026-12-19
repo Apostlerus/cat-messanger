@@ -1,0 +1,25 @@
+// Часть приложения на Kotlin: движок Bare с ядром Kot, служба в фоне, хранилище ключей и мост к окну.
+// Ядро (assets/kot.bundle) и его библиотеки (jniLibs) кладёт сюда scripts/android.js перед сборкой
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'kot.core'
+version = '1.0.0'
+
+android {
+  namespace "kot.core"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // Движок Bare для Android (Holepunch). Версия точная: от неё зависит, запустится ли ядро
+  implementation "com.github.holepunchto.bare-kit-kotlin:bare-kit-kotlin:v0.2.10"
+}

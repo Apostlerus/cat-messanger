@@ -1,0 +1,85 @@
+import { useState } from 'react'
+import { Image, Pressable, StyleSheet, View } from 'react-native'
+import { editable, keepMessage, REACTIONS, type FeedEntry, type RemoveScope } from '@/entities/message'
+import { copyToClipboard } from '@/shared/api'
+import { formatMoment } from '@/shared/lib'
+import { art } from '~/shared/art'
+import { MenuRow, Sheet, Text, useColors } from '~/shared/ui'
+
+interface Props {
+  chatId: string
+  entry: FeedEntry
+  canWrite: boolean
+  group: boolean
+  saved: boolean
+  onReact: (cat: string, mine: boolean) => void
+  onReply: () => void
+  onEdit: () => void
+  onRemove: (scope: RemoveScope) => void
+  onError: (text: string) => void
+  onClose: () => void
+}
+
+// Меню сообщения по долгому нажатию: реакции, ответить, исправить, скопировать, удалить.
+// «Удалить» показывает на месте меню, у кого убрать
+export function MessageMenu({ chatId, entry, canWrite, group, saved, onReact, onReply, onEdit, onRemove, onError, onClose }: Props) {
+  const c = useColors()
+  const [removing, setRemoving] = useState(false)
+  const mine = entry.reactions.filter((one) => one.mine).map((one) => one.cat)
+  const act = (fn: () => void) => () => {
+    onClose()
+    fn()
+  }
+
+  if (removing) {
+    const own = entry.mine && canWrite
+    return (
+      <Sheet title={saved ? 'Удалить безвозвратно?' : 'Удалить сообщение'} onClose={onClose} testID="remove-menu">
+        {own && <MenuRow icon="Trash" tone="danger" label={saved ? 'Удалить на всех моих устройствах' : 'Удалить у всех'} testID="remove-all" onPress={act(() => onRemove('all'))} />}
+        {own && !saved && entry.removed === null && (
+          <MenuRow icon="Trash" label={group ? 'Удалить у участников' : 'Удалить у собеседника'} note="У вас останется с пометкой" testID="remove-others" onPress={act(() => onRemove('others'))} />
+        )}
+        <MenuRow icon="Trash" label="Удалить у себя" note="Только на этом устройстве" testID="remove-me" onPress={act(() => onRemove('me'))} />
+      </Sheet>
+    )
+  }
+
+  return (
+    <Sheet onClose={onClose} testID="message-menu">
+      {canWrite && (
+        <View style={s.cats}>
+          {REACTIONS.map((one) => (
+            <Pressable
+              key={one.cat}
+              testID={'react-' + one.cat}
+              accessibilityRole="button"
+              accessibilityLabel={one.title}
+              accessibilityState={{ selected: mine.includes(one.cat) }}
+              onPress={act(() => onReact(one.cat, mine.includes(one.cat)))}
+              style={[s.cat, mine.includes(one.cat) && { backgroundColor: c.accentSoft }]}
+            >
+              <Image source={art(one.url)} style={s.face} />
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {canWrite && <MenuRow icon="Reply" label="Ответить" testID="menu-reply" onPress={act(onReply)} />}
+      {canWrite && entry.mine && entry.card === null && editable(entry) && <MenuRow icon="Pencil" label="Изменить" testID="menu-edit" onPress={act(onEdit)} />}
+      {!saved && <MenuRow icon="Bookmark" label="В сохранённые" testID="menu-keep" onPress={act(() => void keepMessage(chatId, entry.pos).catch((err: Error) => onError(err.message)))} />}
+      {entry.text !== '' && editable(entry) && <MenuRow icon="Copy" label="Копировать текст" testID="menu-copy" onPress={act(() => void copyToClipboard(entry.text))} />}
+      <MenuRow icon="Trash" label="Удалить" testID="menu-remove" onPress={() => setRemoving(true)} />
+      {entry.read !== null && (
+        <Text size="s" tone="muted" style={s.read}>
+          {group ? 'Прочитали: ' + entry.read.count : entry.read.at === null ? 'Прочитано' : 'Прочитано: ' + formatMoment(entry.read.at)}
+        </Text>
+      )}
+    </Sheet>
+  )
+}
+
+const s = StyleSheet.create({
+  cats: { flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 8 },
+  cat: { width: 52, height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  face: { width: 42, height: 42 },
+  read: { paddingVertical: 10 }
+})

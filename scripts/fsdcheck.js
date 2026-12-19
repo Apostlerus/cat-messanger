@@ -1,6 +1,7 @@
 // Проверка правил, по которым разложен код окна (renderer/src): слои Feature-Sliced Design и UI kit.
 //
-//   npm run fsd                          проверить renderer/src
+//   npm run fsd                          проверить renderer/src, а за ним окно телефона
+//   node scripts/fsdcheck.js --phone     проверить окно телефона, mobile/src
 //   node scripts/fsdcheck.js --root <папка>   проверить другую папку с той же раскладкой
 //
 // Что проверяется:
@@ -8,13 +9,17 @@
 //   2. срезы     — срезы одного слоя друг друга не импортируют;
 //   3. вход      — чужой срез берут только через его index.ts («@/features/send-message», не глубже);
 //                  у каждого среза index.ts есть; внутри среза пути относительные и за срез не выходят;
-//   4. части     — внутри среза лежат только ui, model, api, lib, config и index.ts;
+//   4. части     — внутри среза лежат только ui, model, api, lib, config, index.ts и logic.ts. В logic.ts — всё,
+//                  кроме внешнего вида: отсюда срез берёт окно для телефона (mobile), поэтому ui в нём нет;
 //   5. UI kit    — shared/ui ничего не берёт снаружи себя (кроме react): его можно заменить целиком;
 //   6. оформление — вне shared/ui в стилях нет своих цветов и шрифтов, только токены var(--…);
 //   7. порядок   — файл стилей среза подключается последним: в собранной странице он встаёт после UI kit.
 //   8. команды   — каждая команда ядра, которую окно шлёт через request('…'), есть в списке WINDOW_METHODS
-//                  главного процесса (electron/main.js). Иначе главный процесс её молча не пропустит.
+//                  главного процесса (electron/methods.js). Иначе главный процесс её молча не пропустит.
 //                  Проверяется только для renderer/src: у чужой папки списка нет.
+//
+// У телефона правила те же, отличаются пути: своё он берёт через «~/…», а «@/…» — это код компьютера. Оттуда
+// можно взять shared и срезы, у которых есть logic.ts. UI kit телефона стоит на React Native.
 //
 // Код выхода: 0 — нарушений нет, 1 — есть.
 const fs = require('fs')
@@ -22,7 +27,11 @@ const path = require('path')
 const ts = require('typescript')
 
 const rootFlag = process.argv.indexOf('--root')
-const ROOT = path.resolve(rootFlag === -1 ? path.join(__dirname, '..', 'renderer', 'src') : process.argv[rootFlag + 1])
+const PHONE = process.argv.includes('--phone')
+const COMPUTER = path.join(__dirname, '..', 'renderer', 'src')
+const ROOT = PHONE ? path.join(__dirname, '..', 'mobile', 'src') : path.resolve(rootFlag === -1 ? COMPUTER : process.argv[rootFlag + 1])
+// С чего начинается путь к своему коду
+const OWN = PHONE ? '~/' : '@/'
 
 // Слои сверху вниз. Импортировать можно только из слоёв, стоящих в этом списке дальше
 const LAYERS = ['app', 'pages', 'widgets', 'features', 'entities', 'shared']
@@ -33,7 +42,9 @@ const SEGMENTS = ['ui', 'model', 'api', 'lib', 'config']
 // Файлы, которые могут лежать прямо в renderer/src
 const ROOT_FILES = ['vite-env.d.ts']
 // Что UI kit берёт извне
-const KIT_EXTERNAL = ['react', 'react/jsx-runtime']
+const KIT_EXTERNAL = ['react', 'react/jsx-runtime', ...(PHONE ? ['react-native', 'react-native-svg', 'react-native-safe-area-context'] : [])]
+// Что телефон берёт из-за пределов mobile/src: модуль на Kotlin — только shared/native, рисунки — только shared/art
+const OUTSIDE = { native: path.join(__dirname, '..', 'mobile', 'modules'), art: path.join(__dirname, '..', 'mobile', 'assets') }
 
 const problems = []
 const rel = (file) => path.relative(ROOT, file).split(path.sep).join('/')
@@ -91,8 +102,8 @@ for (const layer of SLICED) {
     slices[layer].push(entry.name)
     if (!fs.existsSync(path.join(full, 'index.ts'))) report(full, 0, 'вход', 'у среза нет index.ts: снаружи его нечем взять')
     for (const inner of fs.readdirSync(full, { withFileTypes: true })) {
-      const ok = inner.isDirectory() ? SEGMENTS.includes(inner.name) : inner.name === 'index.ts'
-      if (!ok) report(path.join(full, inner.name), 0, 'части', 'в срезе лежат только ' + SEGMENTS.join(', ') + ' и index.ts')
+      const ok = inner.isDirectory() ? SEGMENTS.includes(inner.name) : ['index.ts', 'logic.ts'].includes(inner.name)
+      if (!ok) report(path.join(full, inner.name), 0, 'части', 'в срезе лежат только ' + SEGMENTS.join(', ') + ', index.ts и logic.ts')
     }
   }
 }
@@ -130,7 +141,16 @@ for (const file of code) {
     const line = lineOf(text, item.pos)
     imports++
 
-    if (spec.startsWith('@/')) {
+    if (PHONE && spec.startsWith('@/')) {
+      const parts = spec.slice(2).split('/')
+      const target = path.join(COMPUTER, ...parts)
+      if (inKit) report(file, line, 'UI kit', 'shared/ui не берёт ничего снаружи себя: ' + spec)
+      else if (parts.length !== 2) report(file, line, 'вход', 'код компьютера берут через вход среза: «@/' + parts.slice(0, 2).join('/') + '», а не ' + spec)
+      else if (!fs.existsSync(target) || (parts[0] !== 'shared' && !fs.existsSync(path.join(target, 'logic.ts')))) report(file, line, 'вход', 'телефону этот срез недоступен, у него нет logic.ts: ' + spec)
+      return
+    }
+
+    if (spec.startsWith(OWN)) {
       const parts = spec.slice(2).split('/')
       const layer = parts[0]
       const rank = LAYERS.indexOf(layer)
@@ -161,7 +181,7 @@ for (const file of code) {
       }
       // Чужое берут через вход: «@/слой/срез» и не глубже
       if (parts.length !== 2) {
-        report(file, line, 'вход', 'чужой срез берут через его index.ts: «@/' + parts.slice(0, 2).join('/') + '», а не ' + spec)
+        report(file, line, 'вход', 'чужой срез берут через его index.ts: «' + OWN + parts.slice(0, 2).join('/') + '», а не ' + spec)
         return
       }
       const target = path.join(ROOT, parts[0], parts[1])
@@ -172,16 +192,18 @@ for (const file of code) {
     if (spec.startsWith('.')) {
       // Относительный путь не выходит за свой срез (у app — за свой слой)
       const target = path.resolve(path.dirname(file), spec)
+      if (PHONE && here.layer === 'shared' && here.slice in OUTSIDE && target.startsWith(OUTSIDE[here.slice] + path.sep)) return
+      if (path.basename(file) === 'logic.ts' && here.inside.length === 1 && spec.startsWith('./ui')) report(file, line, 'части', 'в logic.ts внешнего вида нет: ' + spec)
       const home = here.slice === null ? path.join(ROOT, here.layer) : path.join(ROOT, here.layer, here.slice)
       if (target !== home && !target.startsWith(home + path.sep)) {
-        report(file, line, 'вход', 'относительный путь выходит за свой срез: ' + spec + ' (чужое берут через «@/…»)')
+        report(file, line, 'вход', 'относительный путь выходит за свой срез: ' + spec + ' (чужое берут через «' + OWN + '…»)')
       }
       return
     }
 
     // Пакет из node_modules
     if (inKit && !KIT_EXTERNAL.includes(spec)) {
-      report(file, line, 'UI kit', 'shared/ui берёт извне только react: ' + spec)
+      report(file, line, 'UI kit', 'shared/ui берёт извне только ' + KIT_EXTERNAL.join(', ') + ': ' + spec)
     }
   })
 
@@ -215,17 +237,17 @@ for (const file of styles) {
 // ------------------------------------------------------------------ команды ядра
 
 let commands = 0
-const MAIN = path.join(__dirname, '..', 'electron', 'main.js')
-if (rootFlag === -1 && fs.existsSync(MAIN)) {
+const MAIN = path.join(__dirname, '..', 'electron', 'methods.js')
+if (ROOT === COMPUTER && fs.existsSync(MAIN)) {
   const list = /const WINDOW_METHODS = new Set\(\[([\s\S]*?)\]\)/.exec(fs.readFileSync(MAIN, 'utf8'))
   const allowed = new Set(list === null ? [] : [...list[1].matchAll(/'([^']+)'/g)].map((found) => found[1]))
-  if (list === null) report(MAIN, 0, 'команды', 'в electron/main.js не найден список WINDOW_METHODS')
+  if (list === null) report(MAIN, 0, 'команды', 'в electron/methods.js не найден список WINDOW_METHODS')
   for (const file of code) {
     const text = fs.readFileSync(file, 'utf8')
     for (const found of text.matchAll(/(?<![.\w])request(?:<[^>]*>)?\(\s*'([^']+)'/g)) {
       commands++
       if (!allowed.has(found[1])) {
-        report(file, lineOf(text, found.index), 'команды', 'команды «' + found[1] + '» нет в WINDOW_METHODS (electron/main.js): главный процесс её не пропустит')
+        report(file, lineOf(text, found.index), 'команды', 'команды «' + found[1] + '» нет в WINDOW_METHODS (electron/methods.js): главный процесс её не пропустит')
       }
     }
   }

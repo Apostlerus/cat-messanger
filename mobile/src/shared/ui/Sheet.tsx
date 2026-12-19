@@ -1,0 +1,41 @@
+import { type ReactNode } from 'react'
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Text } from './Text'
+import { useColors } from './theme/theme'
+import { radius } from './theme/tokens'
+
+interface Props {
+  // Заголовок над пунктами
+  title?: string
+  onClose: () => void
+  children: ReactNode
+  testID?: string
+}
+
+// Панель снизу: меню сообщения, чата, вопрос перед удалением. Закрывается нажатием мимо и кнопкой «Назад»
+export function Sheet({ title, onClose, children, testID }: Props) {
+  const c = useColors()
+  const insets = useSafeAreaInsets()
+  return (
+    <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}>
+      <Pressable accessibilityLabel="Закрыть" testID="sheet-close" style={[s.back, { backgroundColor: c.overlayDialog }]} onPress={onClose} />
+      <View testID={testID} style={[s.sheet, { backgroundColor: c.bg, paddingBottom: insets.bottom + 8 }]}>
+        <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
+          {title !== undefined && (
+            <Text size="s" tone="muted" style={s.title}>
+              {title}
+            </Text>
+          )}
+          {children}
+        </ScrollView>
+      </View>
+    </Modal>
+  )
+}
+
+const s = StyleSheet.create({
+  back: { flex: 1 },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '85%', width: '100%', maxWidth: 560, alignSelf: 'center', marginHorizontal: 'auto', borderTopLeftRadius: radius.xl + 4, borderTopRightRadius: radius.xl + 4, paddingTop: 12, paddingHorizontal: 16 },
+  title: { paddingVertical: 6 }
+})

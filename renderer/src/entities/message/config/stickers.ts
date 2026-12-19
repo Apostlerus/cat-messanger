@@ -7,6 +7,8 @@
 // title — часть этого текста, поэтому названия во всех наборах разные. Переименовать или убрать стикер нельзя:
 // уже отправленные перестанут узнаваться и превратятся в слова. Добавлять новые можно.
 
+import { STICKER_FILES } from './files'
+
 export type StickerSet = 'manul' | 'busya'
 
 export interface Sticker {
@@ -22,9 +24,7 @@ export const STICKER_SETS: { id: StickerSet; title: string }[] = [
   { id: 'busya', title: 'Буся' }
 ]
 
-const FILES = import.meta.glob<string>('./stickers/*.svg', { eager: true, query: '?url', import: 'default' })
-
-const sticker = (id: string, title: string, set: StickerSet = 'manul'): Sticker => ({ id, title, url: FILES['./stickers/' + id + '.svg'], set })
+const sticker = (id: string, title: string, set: StickerSet = 'manul'): Sticker => ({ id, title, url: STICKER_FILES['./stickers/' + id + '.svg'], set })
 const busya = (id: string, title: string) => sticker('busya-' + id, title, 'busya')
 
 export const STICKERS: Sticker[] = [

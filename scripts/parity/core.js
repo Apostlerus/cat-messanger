@@ -117,7 +117,7 @@ const entryAt = (state, { id, pos }) => (state.feeds[id] || []).find((entry) => 
 /** @returns {CallInfo} */
 const dialled = (state, more) => ({ id: 'call1', chatId: 'c1', outgoing: true, video: false, stage: 'calling', reason: null, at: Date.now(), canGroup: true, group: null, ...state.call, ...more })
 
-// Команды ядра: те же, что главный процесс пропускает из окна (WINDOW_METHODS в electron/main.js)
+// Команды ядра: те же, что главный процесс пропускает из окна (WINDOW_METHODS в electron/methods.js)
 /** @satisfies {Answers} */
 const RPC = {
   profile: (state) => state.profile,

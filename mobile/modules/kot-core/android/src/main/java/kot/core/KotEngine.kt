@@ -1,0 +1,162 @@
+package kot.core
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.os.Build
+import android.util.Log
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import to.holepunch.bare.kit.Ipc
+import to.holepunch.bare.kit.Worklet
+
+/**
+ * Движок Bare с ядром Kot (phone/main.js). Один на всё приложение и не зависит от окна: окно можно закрыть, а ядро,
+ * пока его держит служба (KotService), остаётся на связи.
+ *
+ * С движком говорим строками. Из приложения — JSON (что в нём, описано в phone/main.js). Из движка — слово, номер
+ * и JSON: большие ответы (картинки) здесь не разбираются, а уходят в окно как есть:
+ *   r <номер> <json>          ответ окну
+ *   e <json>                  событие окну
+ *   a <номер> <что> <json>    просьба к системе
+ *   s ready | s stopped       ядро поднялось; хранилища закрыты
+ */
+internal object KotEngine {
+  private const val TAG = "Kot"
+
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val nextId = AtomicLong(1)
+  private val waiting = ConcurrentHashMap<Long, CompletableDeferred<String>>()
+  /** Что отправить движку. Пишет один поток и строго по очереди: иначе строки перемешались бы. */
+  private val outbox = Channel<String>(Channel.UNLIMITED)
+  private var worklet: Worklet? = null
+  private lateinit var app: Context
+
+  /** Окно: ему уходят события ядра. Нет окна — события пропадают: открывшись, оно спросит всё заново. */
+  @Volatile var window: ((String) -> Unit)? = null
+
+  @Synchronized
+  fun start(context: Context) {
+    if (worklet != null) return
+    app = context.applicationContext
+    val engine = Worklet(app)
+    val link = Ipc(engine)
+    worklet = engine
+    engine.start("kot.bundle")
+    scope.launch { listen(link) }
+    scope.launch { for (line in outbox) deliver(link, line) }
+    send("{\"start\":${options()}}")
+  }
+
+  private fun options(): JSONObject {
+    val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
+    val dir = File(app.filesDir, "kot").apply { mkdirs() }
+    val options = JSONObject().put("dir", dir.path).put("version", version).put("deviceName", deviceName())
+    // Своя сеть для проверок. Только у отладочной сборки: у выпущенной этого файла никто не читает
+    val test = File(app.filesDir, "test.json")
+    if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && test.exists()) {
+      val extra = JSONObject(test.readText())
+      for (name in extra.keys()) options.put(name, extra.get(name))
+    }
+    return options
+  }
+
+  private fun deviceName(): String {
+    val maker = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+    return (if (Build.MODEL.startsWith(Build.MANUFACTURER, ignoreCase = true)) Build.MODEL else "$maker ${Build.MODEL}").take(64)
+  }
+
+  private fun send(line: String) {
+    outbox.trySend(line)
+  }
+
+  private suspend fun deliver(link: Ipc, line: String) {
+    try {
+      link.write((line + "\n").toByteArray())
+    } catch (err: Exception) {
+      Log.e(TAG, "движок не принял сообщение", err)
+    }
+  }
+
+  /** Вопрос окна. Ответ — готовый JSON { ok, result } или { ok, error }. */
+  suspend fun ask(channel: String, method: String, params: String): String {
+    val id = nextId.getAndIncrement()
+    val answer = CompletableDeferred<String>()
+    waiting[id] = answer
+    send("{\"id\":$id,\"channel\":${JSONObject.quote(channel)},\"method\":${JSONObject.quote(method)},\"params\":$params}")
+    return answer.await()
+  }
+
+  fun visible(on: Boolean) = send("{\"visible\":$on}")
+
+  private suspend fun listen(link: Ipc) {
+    val rest = ByteArrayOutputStream()
+    link.data.collect { data ->
+      var from = 0
+      for (i in data.indices) {
+        if (data[i] != '\n'.code.toByte()) continue
+        rest.write(data, from, i - from)
+        from = i + 1
+        val line = rest.toString("UTF-8")
+        rest.reset()
+        try {
+          onLine(line)
+        } catch (err: Exception) {
+          Log.e(TAG, "сообщение движка не разобрано", err)
+        }
+      }
+      rest.write(data, from, data.size - from)
+    }
+    Log.w(TAG, "движок остановился")
+    waiting.values.forEach { it.complete("{\"ok\":false,\"error\":\"Ядро остановилось. Перезапустите Kot\"}") }
+    waiting.clear()
+  }
+
+  private fun onLine(line: String) {
+    when (line[0]) {
+      'e' -> window?.invoke(line.substring(2))
+      'r' -> {
+        val end = line.indexOf(' ', 2)
+        waiting.remove(line.substring(2, end).toLong())?.complete(line.substring(end + 1))
+      }
+      'a' -> {
+        val (id, what, params) = line.substring(2).split(' ', limit = 3)
+        answer(id, what, JSONObject(params))
+      }
+      's' -> Log.i(TAG, "ядро: " + line.substring(2))
+    }
+  }
+
+  private fun answer(id: String, what: String, params: JSONObject) {
+    val reply =
+      try {
+        val result: Any? =
+          when (what) {
+            "seal" -> Vault.seal(params.getString("text"))
+            "open" -> Vault.open(params.getString("data"))
+            "clipboard.read" -> Clip.read(app)
+            "clipboard.write" -> Clip.write(app, params.getString("text"), params.optBoolean("secret")).let { null }
+            "clipboard.clear" -> Clip.clear(app).let { null }
+            "notice.show" ->
+              Notices.show(app, params.getString("tag"), params.optString("chat").ifEmpty { null }, params.getString("title"), params.getString("text"), params.optInt("count"))
+                .let { null }
+            "notice.hide" -> Notices.hide(app, params.getString("tag")).let { null }
+            "notice.clear" -> Notices.clear(app).let { null }
+            else -> throw IllegalArgumentException("Неизвестная просьба: $what")
+          }
+        JSONObject().put("answer", id.toLong()).put("result", result ?: JSONObject.NULL)
+      } catch (err: Exception) {
+        Log.e(TAG, "просьба «$what» не выполнена", err)
+        JSONObject().put("answer", id.toLong()).put("error", err.message ?: err.javaClass.simpleName)
+      }
+    send(reply.toString())
+  }
+}

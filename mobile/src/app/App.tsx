@@ -1,0 +1,102 @@
+import { useEffect, useState } from 'react'
+import { DefaultTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native'
+import { createNativeStackNavigator } from '@react-navigation/native-stack'
+import { View } from 'react-native'
+import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { fetchSetupState, type SetupState } from '@/entities/identity'
+import { onCoreEvent } from '@/shared/api'
+import { MessengerProvider } from '~/entities/messenger'
+import { ChatPage } from '~/pages/chat'
+import { ChatInfoPage } from '~/pages/chat-info'
+import { ChatsPage } from '~/pages/chats'
+import { LockPage } from '~/pages/lock'
+import { JoinChatPage, NewChatPage } from '~/pages/new-chat'
+import { BackgroundPage, DevicesPage, LookPage, PasscodePage, ProfilePage, SettingsPage } from '~/pages/settings'
+import { SetupPage } from '~/pages/setup'
+import { askNotices, isOnline, openedChat, setOnline } from '~/shared/native'
+import { type Screens } from '~/shared/nav'
+import { Pill, ThemeProvider, useColors, Wallpaper } from '~/shared/ui'
+
+const Stack = createNativeStackNavigator<Screens>()
+const navigation = createNavigationContainerRef<Screens>()
+
+export function App() {
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <Root />
+      </ThemeProvider>
+    </SafeAreaProvider>
+  )
+}
+
+// Сначала выясняем, есть ли на телефоне личность и не под замком ли она
+function Root() {
+  const [setup, setSetup] = useState<SetupState | null>(null)
+  const [fatal, setFatal] = useState<string | null>(null)
+
+  useEffect(() => {
+    const read = () => void fetchSetupState().then(setSetup, (err: Error) => setFatal(err.message))
+    read()
+    return onCoreEvent(({ event, data }) => {
+      // Kot закрылся кодом: всё, что окно показывало, с него уходит
+      if ((event as string) === 'locked') read()
+      else if (event === 'fatal') setFatal(data.text)
+    })
+  }, [])
+
+  if (setup === null) {
+    return (
+      <Wallpaper testID="starting" style={{ justifyContent: 'center' }}>
+        <Pill>{fatal ?? 'Запуск…'}</Pill>
+      </Wallpaper>
+    )
+  }
+  if (setup.stage === 'locked') return <LockPage state={setup} onState={setSetup} />
+  if (setup.stage !== 'ready') return <SetupPage state={setup} onState={setSetup} />
+  return <Messenger />
+}
+
+function Messenger() {
+  const c = useColors()
+
+  useEffect(() => {
+    // Личность есть — Kot остаётся на связи и с закрытым окном, пока это не выключили в настройках
+    if (isOnline() !== false) setOnline(true)
+    void askNotices()
+    return onCoreEvent(({ event, data }) => {
+      if ((event as string) === 'open' && navigation.isReady()) navigation.navigate('Chat', { id: data.id })
+    })
+  }, [])
+
+  const openAsked = () => {
+    const id = openedChat()
+    if (id !== null) navigation.navigate('Chat', { id })
+  }
+
+  return (
+    <MessengerProvider>
+      <View style={{ flex: 1, backgroundColor: c.bg }}>
+        <NavigationContainer
+          ref={navigation}
+          onReady={openAsked}
+          theme={{ ...DefaultTheme, dark: c.dark, colors: { ...DefaultTheme.colors, background: c.bg, card: c.bg, text: c.text, border: c.border, primary: c.accent } }}
+        >
+          <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+            <Stack.Screen name="Chats" component={ChatsPage} />
+            <Stack.Screen name="Chat" component={ChatPage} getId={({ params }) => params.id} />
+            <Stack.Screen name="ChatInfo" component={ChatInfoPage} />
+            <Stack.Screen name="NewChat" component={NewChatPage} />
+            <Stack.Screen name="JoinChat" component={JoinChatPage} />
+            <Stack.Screen name="Settings" component={SettingsPage} />
+            <Stack.Screen name="Profile" component={ProfilePage} />
+            <Stack.Screen name="Devices" component={DevicesPage} />
+            <Stack.Screen name="Passcode" component={PasscodePage} />
+            <Stack.Screen name="Look" component={LookPage} />
+            <Stack.Screen name="Background" component={BackgroundPage} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </View>
+    </MessengerProvider>
+  )
+}

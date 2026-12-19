@@ -31,6 +31,13 @@ export const MenuIcon = ({ size }: Props) => (
   </Icon>
 )
 
+// Вернуться на прежний экран: на компьютере такой кнопки нет, значок для телефона (mobile)
+export const BackIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M19 12H5.5M11.5 5.5L5 12l6.5 6.5" />
+  </Icon>
+)
+
 export const SearchIcon = ({ size }: Props) => (
   <Icon size={size}>
     <circle cx="11" cy="11" r="6.5" />
