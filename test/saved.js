@@ -246,13 +246,16 @@ async function network(report) {
     // ---------------------------------------------------------------
     report.step('6. Напоминания')
     const events = { a: 0, a2: 0 }
+    const alarms = []
     a.on('reminders', () => events.a++)
+    a.on('alarm', ({ at }) => alarms.push(at))
     twin.on('reminders', () => events.a2++)
     const due = (app) => app.reminders.state().due.map((one) => one.text + (one.missed ? ' (пропущено)' : '')).join()
     const wake = () => Promise.all([a.reminders.soon(), twin.reminders.soon()])
     await a.saved.add({ kind: 'remind', text: 'Позвонить маме', at: now() + HOUR, repeat: 'none' })
     await a.saved.add({ kind: 'remind', text: 'Полить цветы', at: now() + 2 * HOUR, repeat: 'day' })
     await until(() => a.reminders.state().next !== null && twin.reminders.items.length === 2)
+    report.check('ядро назвало время ближайшего', alarms.at(-1) === a.reminders.state().next, alarms.length)
     report.check('пока время не пришло, ничего не сработало', due(a) === '' && due(twin) === '' && a.reminders.items.length === 2 && events.a === 0)
     clock.shift += HOUR + MINUTE
     await wake()
@@ -263,6 +266,7 @@ async function network(report) {
     report.check('«Готово» на втором убрало и на первом', due(a) === '' && (await cardsOf(a, id, 'remind'))[0].card.done !== null)
 
     clock.shift += HOUR
+    report.check('таймер проспал, но спросили — и сработало', a.reminders.state().due.length === 0 && a.reminders.check().due.length === 1)
     await wake()
     report.check('пришло время второго', due(a) === 'Полить цветы' && due(twin) === 'Полить цветы', due(a))
     const water = a.reminders.state().due[0]

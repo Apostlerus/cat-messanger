@@ -17,7 +17,8 @@ const HINT = 'x-kde-passwordManagerHint'
 class Secrets {
   // lock       замок приложения
   // call       запрос к ядру
-  // clipboard  буфер обмена: { readText, clear, write(text) }
+  // clipboard  буфер обмена: { readText, clear, write(text) }. readText отвечает null, если прочесть буфер нельзя:
+  //            Android не даёт его программе, которой нет на экране
   // onchange   пароли открылись или закрылись: ({ enabled, until })
   constructor({ lock, call, clipboard, onchange }) {
     this.lock = lock
@@ -92,7 +93,10 @@ class Secrets {
     this.copied = null
     if (this.wiping !== null) clearTimeout(this.wiping)
     this.wiping = null
-    if (text !== null && (await this.clipboard.readText()) === text) this.clipboard.clear()
+    if (text === null) return
+    const now = await this.clipboard.readText()
+    // Прочесть нельзя — стираем не глядя: пароль, оставшийся в буфере, хуже потерянной строки
+    if (now === null || now === text) this.clipboard.clear()
   }
 
   close() {

@@ -48,9 +48,10 @@ async function pour(blocks, out) {
 // storage        папка данных ядра
 // bootstrap      свои узлы DHT вместо общей сети; null — общая
 // lateTolerance  порог опоздания сообщения в миллисекундах
+// remindLate     порог опоздания напоминания к запуску (core/messenger.js); нужен только телефону
 // emit           (событие, данные) — отдать событие тому, кто ядро запустил
 // updater        чем разжимать и пробовать новый Electron (worker/shell.js); есть только на компьютере
-function createApi({ storage, bootstrap = null, lateTolerance, emit, updater = () => ({}) }) {
+function createApi({ storage, bootstrap = null, lateTolerance, remindLate, emit, updater = () => ({}) }) {
   let app = null
   let closing = null
 
@@ -103,6 +104,7 @@ function createApi({ storage, bootstrap = null, lateTolerance, emit, updater = (
         secret,
         bootstrap,
         lateTolerance,
+        remindLate,
         deviceName: deviceName || undefined,
         silentAfter: silentAfter || undefined,
         leadAfter: leadAfter || undefined,
@@ -123,6 +125,7 @@ function createApi({ storage, bootstrap = null, lateTolerance, emit, updater = (
       messenger.on('update', (data) => emit('update', data))
       // Какие напоминания сработали (core/reminders.js)
       messenger.on('reminders', (data) => emit('reminders', data))
+      messenger.on('alarm', (data) => emit('alarm', data))
       try {
         await messenger.ready()
       } catch (err) {
@@ -176,7 +179,7 @@ function createApi({ storage, bootstrap = null, lateTolerance, emit, updater = (
     'saved.tick': ({ id, pos, item, on }) => core().saved.tick(id, pos, item, on === true),
     'saved.done': ({ id, pos }) => core().saved.done(id, pos),
     'saved.snooze': ({ id, pos, until }) => core().saved.snooze(id, pos, until),
-    'saved.reminders': () => core().reminders.state(),
+    'saved.reminders': () => core().reminders.check(),
     // Пароль и заметка к нему. Окно этого не зовёт: только главный процесс, после код-пароля
     'saved.reveal': ({ id, pos }) => core().saved.reveal(id, pos),
     'feed.read': ({ id, limit, before }) => core().readFeed(id, { limit, before }),

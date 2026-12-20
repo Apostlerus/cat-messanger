@@ -6,8 +6,9 @@ import { type NativeStackNavigationProp, type NativeStackScreenProps } from '@re
 
 export type Screens = {
   Chats: undefined
-  // pos — место в ленте, к которому сразу перейти (сообщение нашли поиском)
-  Chat: { id: string; pos?: number }
+  // pos — место в ленте, к которому сразу перейти (сообщение нашли поиском, нажали на напоминание). asked — когда
+  // просили: чат может быть уже открыт, и к тому же сообщению просят перейти ещё раз
+  Chat: { id: string; pos?: number; asked?: number }
   ChatInfo: { id: string }
   NewChat: undefined
   JoinChat: undefined

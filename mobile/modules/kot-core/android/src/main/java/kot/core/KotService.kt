@@ -60,10 +60,11 @@ class KotService : Service() {
   }
 }
 
-/** Телефон включили или Kot обновился: служба запускается снова, если её не выключали. */
+/** Телефон включили или Kot обновился: будильник напоминаний ставится заново, а служба запускается, если её не выключали. */
 class KotStarter : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+    KotWaker.arm(context)
     if (KotService.wanted(context) == true) KotService.start(context)
   }
 }

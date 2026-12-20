@@ -82,6 +82,8 @@ class Messenger extends EventEmitter {
   // call           пределы ожидания в звонке (core/calls.js): { ringTime, ringGrace }, мс
   // rekeyWait      сколько ждать смены ключа чата другим своим устройством, мс; проверки сокращают
   // leadAfter      сколько помощник ждёт ведущего группы, прежде чем вести её самому, мс (core/groupchat.js)
+  // remindLate     на сколько к запуску опаздывает напоминание, которое ещё не считается пропущенным, мс: телефон
+  //                запускает Kot как раз ради него (core/reminders.js)
   // update         что работает сейчас и откуда брать новое (core/updates.js): { key, reserve, root, version, electron, bad,
   //                unpack, probe };
   //                null — приложение запущено не из сборки, и обновлять нечего
@@ -97,6 +99,7 @@ class Messenger extends EventEmitter {
     call = {},
     rekeyWait = REKEY_WAIT,
     leadAfter = LEAD_AFTER,
+    remindLate = 0,
     update = null
   }) {
     super()
@@ -111,6 +114,7 @@ class Messenger extends EventEmitter {
     this.bootstrap = bootstrap
     this.ackInterval = ackInterval
     this.lateTolerance = lateTolerance
+    this.remindLate = remindLate
     this.deviceName = String(deviceName).trim().slice(0, account.MAX_NAME) || 'Устройство'
     this.now = now
 

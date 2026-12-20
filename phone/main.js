@@ -6,6 +6,7 @@
 //   { id, channel, method, params }                      вопрос окна
 //   { answer, result } или { answer, error }             ответ на нашу просьбу
 //   { visible }                                          видно ли окно
+//   { id, system, params }                               пора напомнить (alarm) или нажали кнопку уведомления (button)
 //   { stop: true }                                       закрыть хранилища: приложение завершается
 // В приложение — слово, номер и JSON: большие ответы (картинки) приложение не разбирает, а отдаёт окну как есть.
 //   r <номер> { ok, result }      ответ окну; при отказе { ok, error }
@@ -59,6 +60,8 @@ async function onMessage(message) {
   } else if (message.stop === true) {
     if (host !== null) await host.close()
     lines.send('s stopped')
+  } else if (message.system !== undefined) {
+    lines.send('r ' + message.id, host === null ? { ok: false, error: 'Ядро ещё не запущено' } : await host.system(message.system, message.params))
   } else if (message.id !== undefined) {
     const reply = host === null ? { ok: false, error: 'Ядро ещё не запущено' } : await host.window(message.channel, message.method, message.params)
     lines.send('r ' + message.id, reply)

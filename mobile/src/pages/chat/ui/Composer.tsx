@@ -1,10 +1,11 @@
 import { useState, type RefObject } from 'react'
 import { Image, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native'
 import { type useSendMessage } from '@/features/send-message'
-import { quoteText, STICKER_SETS, STICKERS, type StickerSet } from '@/entities/message'
+import { quoteText, STICKER_SETS, STICKERS, type Card, type StickerSet } from '@/entities/message'
 import { formatSize } from '@/shared/lib'
 import { AttachDraftBar, AttachSheet, type AttachDraft, type useAttachDraft } from '~/features/attach-file'
 import { RecordingBar, type useVoiceRecorder } from '~/features/record-voice'
+import { NewCardRows } from '~/features/saved-notes'
 import { art } from '~/shared/art'
 import { useBack } from '~/shared/nav'
 import { font, Icon, IconButton, Text, useColors } from '~/shared/ui'
@@ -16,11 +17,13 @@ interface Props {
   input: RefObject<TextInputInstance | null>
   nameOf: (address: string) => string
   placeholder: string
+  // Завести карточку: только в «Сохранённых»
+  onCard?: (kind: Card['kind']) => void
 }
 
 // Строка ввода: текст, стикеры, вложение, голосовое и отправка. Над ней — к чему относится набранное (ответ или
 // правка) и что приложено
-export function Composer({ message, attach, voice, input, nameOf, placeholder }: Props) {
+export function Composer({ message, attach, voice, input, nameOf, placeholder, onCard }: Props) {
   const c = useColors()
   const [stickers, setStickers] = useState(false)
   const [attaching, setAttaching] = useState(false)
@@ -87,8 +90,8 @@ export function Composer({ message, attach, voice, input, nameOf, placeholder }:
         />
         {!editing && (
           <IconButton
-            name="Attach"
-            label="Приложить картинку или файл"
+            name={onCard === undefined ? 'Attach' : 'Plus'}
+            label={onCard === undefined ? 'Приложить картинку или файл' : 'Список дел, напоминание, пароль или файл'}
             testID="attach-button"
             disabled={message.busy || attach.preparing}
             onPress={() => {
@@ -103,7 +106,18 @@ export function Composer({ message, attach, voice, input, nameOf, placeholder }:
           <IconButton name={editing ? 'Check' : 'Send'} label={editing ? 'Сохранить' : 'Отправить'} testID="send" color={c.accent} disabled={message.empty || message.busy || attach.preparing} onPress={() => void message.send()} />
         )}
       </View>
-      {attaching && <AttachSheet onClose={() => setAttaching(false)} onPick={(kind) => void attach.pick(kind)} />}
+      {attaching && (
+        <AttachSheet onClose={() => setAttaching(false)} onPick={(kind) => void attach.pick(kind)}>
+          {onCard !== undefined && (
+            <NewCardRows
+              onPick={(kind) => {
+                setAttaching(false)
+                onCard(kind)
+              }}
+            />
+          )}
+        </AttachSheet>
+      )}
       {stickers && (
         <Stickers
           onPick={(id) => {

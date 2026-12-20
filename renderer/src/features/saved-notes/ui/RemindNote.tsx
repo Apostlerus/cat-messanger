@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { finishReminder, snoozeReminder, type RemindCard } from '@/entities/message'
 import { EmojiText } from '@/shared/emoji'
-import { formatMoment, useAction } from '@/shared/lib'
+import { useAction } from '@/shared/lib'
 import { Attachment, AttachmentAction, BellIcon, BubbleText, CheckIcon, Text } from '@/shared/ui'
-import { REPEATS } from '../config/texts'
+import { describeRemind } from '../lib/describeRemind'
 import { useReached } from '../model/useReached'
 import { SnoozeMenu } from './SnoozeMenu'
 import s from './SavedCard.module.css'
@@ -19,19 +19,16 @@ interface Props {
 export function RemindNote({ chatId, pos, card, onEdit }: Props) {
   const { busy, error, run } = useAction()
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
-  const reached = useReached(card.at)
-  const finished = card.done !== null
-  const due = !finished && reached
-  const repeat = REPEATS.find(({ id }) => id === card.repeat)?.text ?? ''
-  const notes = [!finished && card.at !== card.plan ? 'отложено' : '', repeat].filter((part) => part !== '')
-  const title = finished ? 'Выполнено' : due ? 'Пора: ' + formatMoment(card.at) : formatMoment(card.at)
+  const { state, title, meta } = describeRemind(card, useReached(card.at))
+  const finished = state === 'done'
+  const due = state === 'due'
   return (
-    <div data-testid="card-remind" data-state={finished ? 'done' : due ? 'due' : 'waiting'} data-at={card.at} data-repeat={card.repeat}>
+    <div data-testid="card-remind" data-state={state} data-at={card.at} data-repeat={card.repeat}>
       <Attachment
         icon={finished ? <CheckIcon size={24} /> : <BellIcon />}
         iconLabel={finished ? 'Выполнено' : 'Напоминание'}
         title={due ? <Text as="span" tone="warning">{title}</Text> : title}
-        meta={card.done !== null ? formatMoment(card.done) : notes.length === 0 ? 'один раз' : notes.join(', ')}
+        meta={meta}
         actions={
           onEdit === undefined ? undefined : (
             <>

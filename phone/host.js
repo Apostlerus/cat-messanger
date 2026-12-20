@@ -4,19 +4,25 @@
 // Ядро здесь же, в том же потоке Bare, поэтому запрос к нему — обычный вызов. Окно (React Native) и всё, что умеет
 // только система, — по другую сторону связи:
 //   окно      спрашивает: info, setup, lock, secret, update, request, files — как window.bridge на компьютере
-//   система   сама сообщает, видно ли окно, а по просьбе шифрует файлы, кладёт текст в буфер обмена и показывает
-//             уведомления
+//   система   сама сообщает, видно ли окно, будит Kot ко времени напоминания и передаёт, какую кнопку нажали
+//             в уведомлении, а по просьбе шифрует файлы, кладёт текст в буфер обмена и показывает уведомления
 const { createApi } = require('../worker/api')
 const { Lock } = require('../electron/lock')
 const { Secrets } = require('../electron/secrets')
 const { Session } = require('../electron/session')
-const { Toasts } = require('../electron/toasts')
+const { ACTIONS, Toasts } = require('../electron/toasts')
 const { Files } = require('./files')
 const { Notices } = require('./notices')
 const { createStore } = require('./secretfile')
 
 // Обновления по сети на телефоне ещё не сделаны
 const NO_NEWS = { state: 'none', version: null, notes: '', shell: false, done: 0, total: 0 }
+// Больше трёх кнопок Android под уведомлением не показывает. «Завтра утром» остаётся в самом Kot
+const BUTTONS = ACTIONS.slice(0, 3)
+// Система запускает Kot ради напоминания, и пока он поднимается, проходят секунды. Пропущенным оно от этого не становится
+const REMIND_LATE = 60 * 1000
+// Напоминанию пора, а Kot после запуска ещё не открывали кодом: о чём оно, прочесть нечем
+const COVERED = { kind: 'reminder', tag: 'covered', title: 'Напоминание', text: 'Откройте Kot, чтобы прочитать' }
 
 class Host {
   // dir         папка данных приложения
@@ -29,13 +35,15 @@ class Host {
   constructor({ dir, cache, version, deviceName, ask, emit, log = console.log, bootstrap = null, lateTolerance, silentAfter, leadAfter }) {
     this.version = version
     this.deviceName = deviceName
+    this.ask = ask
     this.emit = emit
     this.log = log
-    this.options = { bootstrap, lateTolerance }
+    this.options = { bootstrap, lateTolerance, remindLate: REMIND_LATE }
     this.bootOptions = { silentAfter, leadAfter }
 
     this.core = null
     this.callStage = null
+    this.booting = false
     // С какого времени окна не видно; null — человек в нём
     this.hiddenAt = Date.now()
 
@@ -84,6 +92,8 @@ class Host {
         this.toasts.clear()
         this.files.clear()
         this.later(this.notices.reset())
+        this.later(ask('notice.keep', { tags: [] }))
+        this.later(ask('alarm.set', { at: null }))
       }
     })
     const locked = () => this.lock.locked
@@ -95,19 +105,31 @@ class Host {
       quiet: async () => (await call('profile')).state === 'dnd',
       onerror: (err) => log('уведомления: ' + err.message)
     })
-    // Напоминания чата «Сохранённые». Кнопок у них на телефоне пока нет: «Готово» и «Отложить» — в самом Kot
-    let toast = 0
+    // Напоминания чата «Сохранённые». Имя уведомления — само напоминание, а не его номер: процесс могли убить
+    // и запустить снова, а уведомление всё это время стоит на экране. Нажатия приходят через system
+    this.reminders = new Set()
+    this.due = []
     this.toasts = new Toasts({
-      create: ({ title, body }) => {
-        const tag = 'reminder-' + ++toast
+      create: ({ title, body, actions = [] }, about) => {
+        const tag = about === null ? 'many' : about.id + ':' + about.msg
+        // at — время напоминания: по нему система узнаёт, что об этом уже звонили (Notices.kt)
+        const at = Math.max(...this.due.map((one) => one.at))
+        const notice = { kind: 'reminder', tag, title, text: body, actions: BUTTONS.slice(0, actions.length).map(({ text }) => text), at, ...about }
         return {
           on: () => {},
-          show: () => this.later(ask('notice.show', { tag, chat: '', title, text: body, count: 0 })),
-          close: () => this.later(ask('notice.hide', { tag }))
+          show: () => {
+            this.reminders.add(tag)
+            this.later(ask('notice.show', notice))
+          },
+          close: () => {
+            this.reminders.delete(tag)
+            this.later(ask('notice.hide', { kind: 'reminder', tag }))
+          }
         }
       },
       call,
-      locked,
+      // Код уже введён, а ядро только поднимается: прятать, о чём напоминание, не от кого
+      locked: () => this.lock.locked && !this.booting,
       open: () => {},
       onerror: (err) => log('напоминание: ' + err.message)
     })
@@ -140,7 +162,11 @@ class Host {
       if (ring !== undefined) this.emit({ event: 'ring', data: { ring } })
     }
     if (event === 'chats') this.notices.soon()
-    if (event === 'reminders') this.toasts.update(data.due)
+    if (event === 'reminders') {
+      this.due = data.due
+      this.toasts.update(data.due)
+    }
+    if (event === 'alarm') return this.later(this.ask('alarm.set', data))
     this.toWindow(message)
   }
 
@@ -153,9 +179,14 @@ class Host {
 
   async boot(secret) {
     const since = Date.now()
-    const profile = await this.call('boot', { secret, deviceName: this.deviceName, ...this.bootOptions, update: null })
+    this.booting = true
+    const profile = await this.call('boot', { secret, deviceName: this.deviceName, ...this.bootOptions, update: null }).finally(() => {
+      this.booting = false
+    })
     this.log('адрес ' + profile.address)
     this.notices.begin(since)
+    // Уведомления прошлого запуска и память о них: остаются только те, чьё напоминание ещё ждёт
+    this.later(this.ask('notice.keep', { tags: [...this.reminders] }))
   }
 
   start() {
@@ -165,6 +196,8 @@ class Host {
       this.files.clear()
       this.startCore()
       await gate.open()
+      // Прошлый раз Kot закрыла система, а не человек: уведомления с текстом ещё на экране, а он уже заперт
+      if (gate.stage === 'locked') this.later(this.notices.clear())
     })()
     gate.started.catch((err) => this.log('запуск не удался: ' + err.message))
     return gate.started
@@ -185,6 +218,26 @@ class Host {
       this.files.tidy()
       this.later(this.notices.seen())
     } else if (this.hiddenAt === null) this.hiddenAt = Date.now()
+  }
+
+  // Система разбудила Kot: пришло время напоминания (alarm) или нажали кнопку в уведомлении о нём (button).
+  // Процесса могло не быть, поэтому сначала дожидаемся запуска
+  async system(method, params) {
+    const { gate } = this
+    await gate.started
+    if (method === 'button') return gate.withCore(() => this.press(params))
+    if (method !== 'alarm') return { ok: false, error: 'Неизвестная команда: ' + method }
+    if (gate.stage === 'ready') await this.call('saved.reminders')
+    else if (gate.stage === 'locked') await this.ask('notice.show', COVERED)
+    return { ok: true, result: null }
+  }
+
+  async press({ id, msg, button }) {
+    const action = BUTTONS[button]
+    const pos = await this.call('feed.locate', { id, msg })
+    if (action === undefined || pos === null) throw new Error('Этого напоминания уже нет')
+    await this.call(action.method, { id, pos, until: action.until })
+    return null
   }
 
   // Вопрос окна. Ответ всегда { ok: true, result } или { ok: false, error }

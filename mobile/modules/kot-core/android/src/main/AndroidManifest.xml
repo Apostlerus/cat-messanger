@@ -7,6 +7,13 @@
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+  <!-- Напоминания чата «Сохранённые» в назначенную минуту. Прежним версиям Android хватает SCHEDULE_EXACT_ALARM -->
+  <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+  <uses-permission
+    android:name="android.permission.SCHEDULE_EXACT_ALARM"
+    android:maxSdkVersion="32" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
   <!-- Голосовые. Спрашивается, когда человек впервые нажмёт на микрофон -->
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <uses-feature
@@ -34,6 +41,11 @@
         android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
         android:value="Peer-to-peer messenger without a server: receives messages directly from other people while the window is closed" />
     </service>
+
+    <!-- Будильник напоминаний и кнопки в их уведомлениях. Зовёт его только сама система -->
+    <receiver
+      android:name=".KotWaker"
+      android:exported="false" />
 
     <!-- После включения телефона и после обновления Kot служба запускается снова -->
     <receiver

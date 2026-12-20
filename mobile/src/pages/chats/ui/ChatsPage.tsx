@@ -8,6 +8,7 @@ import { fetchLock, lockNow } from '@/entities/identity'
 import { openSaved, type FoundMessage } from '@/entities/message'
 import { formatWhen } from '@/shared/lib'
 import { useChatTab } from '@/widgets/sidebar'
+import { ReminderNotice } from '~/features/saved-notes'
 import { ChatAvatar, ChatRow } from '~/entities/chat'
 import { useKot } from '~/entities/messenger'
 import { useBack, type ScreenProps } from '~/shared/nav'
@@ -88,6 +89,7 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
         </Header>
       )}
 
+      <ReminderNotice />
       {fatal !== null && <ErrorText style={s.error}>{fatal}</ErrorText>}
       {error !== null && <ErrorText style={s.error}>{error}</ErrorText>}
       {revoked && (

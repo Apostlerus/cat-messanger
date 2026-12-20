@@ -7,17 +7,19 @@ const { Host } = require('../phone/host')
 
 // Телефон: папка данных и подставная система. flip — так «шифрует» подставное хранилище ключей
 const flip = (bytes) => b4a.from(bytes.map((byte) => byte ^ 0x5a))
-function phone(dir, options) {
+// left: уведомления, которые остались на экране от прошлого запуска
+function phone(dir, { left = [], ...options }) {
   const events = []
   // notices: что сейчас показано уведомлениями. picked: выбранные файлы по ярлыкам. shown: что отдано другим
   // программам. Папка dir/../<имя>-outside — «Загрузки» и галерея
   const outside = dir + '-outside'
-  const system = { clip: '', secretClip: false, notices: new Map(), picked: new Map(), shown: [], outside, full: false }
+  // alarm: на какое время поставлен будильник. kept: о каких напоминаниях велено помнить, что уже звонили. blind: Kot не на экране, и буфер обмена ему не прочесть
+  const system = { clip: '', secretClip: false, blind: false, notices: new Map(left), alarm: null, kept: null, picked: new Map(), shown: [], outside, full: false }
   const pending = new Map()
   const answers = {
     seal: ({ text }) => b4a.toString(flip(b4a.from(text)), 'base64'),
     open: ({ data }) => b4a.toString(flip(b4a.from(data, 'base64'))),
-    'clipboard.read': () => system.clip,
+    'clipboard.read': () => (system.blind || system.clip === '' ? null : system.clip),
     'clipboard.write': ({ text, secret }) => {
       system.clip = text
       system.secretClip = secret === true
@@ -28,6 +30,13 @@ function phone(dir, options) {
     'notice.show': ({ tag, ...notice }) => void system.notices.set(tag, notice),
     'notice.hide': ({ tag }) => void system.notices.delete(tag),
     'notice.clear': () => system.notices.clear(),
+    'notice.keep': ({ tags }) => {
+      system.kept = tags
+      for (const [tag, { kind }] of [...system.notices]) if (kind === 'reminder' && !tags.includes(tag)) system.notices.delete(tag)
+    },
+    'alarm.set': ({ at }) => {
+      system.alarm = at
+    },
     'file.open': ({ ticket }) => {
       const file = system.picked.get(ticket)
       if (file === undefined) throw new Error('Файл больше не выбран: выберите его ещё раз')

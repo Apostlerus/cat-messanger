@@ -59,6 +59,28 @@ export const OptionRow = ({ selected, ...rest }: RowProps & { selected: boolean 
   return <MenuRow {...rest} accessibilityState={{ selected }} trailing={selected ? <Icon name="Check" color={c.accent} /> : undefined} />
 }
 
+interface CheckProps {
+  checked: boolean
+  disabled?: boolean
+  onChange: (on: boolean) => void
+  onLongPress?: () => void
+  children: string
+  testID?: string
+}
+
+// Дело в списке: квадратик, в котором ставят галочку. Нажимается вся строка, сделанное зачёркнуто
+export function CheckLine({ checked, disabled = false, onChange, onLongPress, children, testID }: CheckProps) {
+  const c = useColors()
+  return (
+    <Pressable testID={testID} accessibilityRole="checkbox" accessibilityState={{ checked, disabled }} accessibilityLabel={children} disabled={disabled} onPress={() => onChange(!checked)} onLongPress={onLongPress} style={s.check}>
+      <View style={[s.box, { borderColor: checked ? c.accentFill : c.textMuted }, checked && { backgroundColor: c.accentFill }]}>{checked && <Icon name="Check" color={c.onAccent} size={18} />}</View>
+      <Text tone={checked ? 'muted' : 'normal'} style={[s.words, checked && s.struck]}>
+        {children}
+      </Text>
+    </Pressable>
+  )
+}
+
 // Сколько ждёт: число в кружке
 export function Counter({ children, quiet = false, testID }: { children: string; quiet?: boolean; testID?: string }) {
   const c = useColors()
@@ -74,5 +96,9 @@ export function Counter({ children, quiet = false, testID }: { children: string;
 const s = StyleSheet.create({
   row: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 8, paddingHorizontal: 4 },
   grow: { flex: 1, gap: 2 },
+  check: { flexDirection: 'row', gap: 10, minHeight: 40, alignItems: 'center', paddingVertical: 6 },
+  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  words: { flex: 1 },
+  struck: { textDecorationLine: 'line-through' },
   counter: { minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 7, alignItems: 'center', justifyContent: 'center' }
 })

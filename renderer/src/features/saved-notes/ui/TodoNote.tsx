@@ -2,6 +2,7 @@ import { tickItem, type TodoCard } from '@/entities/message'
 import { EmojiText } from '@/shared/emoji'
 import { useAction } from '@/shared/lib'
 import { AttachmentAction, CheckLine, Text } from '@/shared/ui'
+import { describeTodo } from '../lib/describeTodo'
 import s from './SavedCard.module.css'
 
 interface Props {
@@ -15,7 +16,7 @@ interface Props {
 // Список дел: отметки ставятся прямо здесь и доходят до всех своих устройств
 export function TodoNote({ chatId, pos, card, onEdit }: Props) {
   const { error, run } = useAction()
-  const done = card.items.filter((item) => item.done).length
+  const { done, text } = describeTodo(card)
   return (
     <div className={s.todo} data-testid="card-todo" data-done={done} data-total={card.items.length}>
       <Text as="div" weight="bold" className={s.title} data-testid="card-title">
@@ -35,7 +36,7 @@ export function TodoNote({ chatId, pos, card, onEdit }: Props) {
       ))}
       <div className={s.foot}>
         <span className={s.count} data-testid="todo-count">
-          {done === card.items.length ? 'Всё сделано' : 'Сделано ' + done + ' из ' + card.items.length}
+          {text}
         </span>
         {onEdit !== undefined && (
           <AttachmentAction data-testid="card-edit" onClick={onEdit}>

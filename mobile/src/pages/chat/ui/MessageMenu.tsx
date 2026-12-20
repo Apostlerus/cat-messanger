@@ -5,6 +5,7 @@ import { copyToClipboard } from '@/shared/api'
 import { formatMoment } from '@/shared/lib'
 import { canKeep, saveAttachment, shareAttachment } from '~/entities/message'
 import { art } from '~/shared/art'
+import { toast } from '~/shared/native'
 import { MenuRow, Sheet, Text, useColors } from '~/shared/ui'
 
 interface Props {
@@ -67,11 +68,11 @@ export function MessageMenu({ chatId, entry, canWrite, group, saved, onReact, on
         </View>
       )}
       {canWrite && <MenuRow icon="Reply" label="Ответить" testID="menu-reply" onPress={act(onReply)} />}
-      {canWrite && entry.mine && entry.card === null && editable(entry) && <MenuRow icon="Pencil" label="Изменить" testID="menu-edit" onPress={act(onEdit)} />}
-      {!saved && <MenuRow icon="Bookmark" label="В сохранённые" testID="menu-keep" onPress={act(() => told(keepMessage(chatId, entry.pos)))} />}
+      {canWrite && entry.mine && (editable(entry) || entry.card !== null) && <MenuRow icon="Pencil" label="Изменить" testID="menu-edit" onPress={act(onEdit)} />}
+      {!saved && <MenuRow icon="Bookmark" label="В сохранённые" testID="menu-keep" onPress={act(() => told(keepMessage(chatId, entry.pos).then(() => toast('Сохранено'))))} />}
       {canKeep(entry) && <MenuRow icon="Download" label={entry.file !== null ? 'Сохранить файл' : 'Сохранить в галерею'} testID="menu-save" onPress={act(() => told(saveAttachment(chatId, entry)))} />}
       {canKeep(entry) && <MenuRow icon="Share" label="Поделиться" testID="menu-share" onPress={act(() => told(shareAttachment(chatId, entry)))} />}
-      {entry.text !== '' && editable(entry) && <MenuRow icon="Copy" label="Копировать текст" testID="menu-copy" onPress={act(() => void copyToClipboard(entry.text))} />}
+      {entry.text !== '' && (editable(entry) || (entry.card !== null && entry.card.kind !== 'secret')) && <MenuRow icon="Copy" label="Копировать текст" testID="menu-copy" onPress={act(() => void copyToClipboard(entry.text))} />}
       <MenuRow icon="Trash" label="Удалить" testID="menu-remove" onPress={() => setRemoving(true)} />
       {entry.read !== null && (
         <Text size="s" tone="muted" style={s.read}>

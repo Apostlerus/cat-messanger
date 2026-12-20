@@ -1,0 +1,30 @@
+import { type CardEdit } from '@/features/saved-notes'
+import { type Card, type CardDraft } from '@/entities/message'
+import { Cover } from './Cover'
+import { RemindForm } from './RemindForm'
+import { SecretForm } from './SecretForm'
+import { TodoForm } from './TodoForm'
+
+interface Props {
+  edit: CardEdit
+  // Записать карточку. Отказ остаётся на экране, и набранное не пропадает
+  onSave: (draft: CardDraft) => Promise<unknown>
+  onClose: () => void
+}
+
+const TITLES: Record<Card['kind'], [string, string]> = {
+  todo: ['Новый список дел', 'Список дел'],
+  remind: ['Новое напоминание', 'Напоминание'],
+  secret: ['Новый пароль', 'Пароль']
+}
+
+// Экран, в котором заводят и правят список дел, напоминание или пароль
+export function CardScreen({ edit, onSave, onClose }: Props) {
+  return (
+    <Cover title={TITLES[edit.kind][edit.card === null ? 0 : 1]} onClose={onClose} testID="card-form">
+      {edit.kind === 'todo' && <TodoForm card={edit.card} onSave={onSave} onClose={onClose} />}
+      {edit.kind === 'remind' && <RemindForm card={edit.card} onSave={onSave} onClose={onClose} />}
+      {edit.kind === 'secret' && <SecretForm card={edit.card} secret={edit.secret} onSave={onSave} onClose={onClose} />}
+    </Cover>
+  )
+}

@@ -57,8 +57,14 @@ export const player = {
   listen: (listener: (event: VoiceEvent) => void) => KotCore.addListener('voice', listener)
 }
 
-// Какой чат просит открыть уведомление, которым запустили Kot. Отвечает один раз
-export const openedChat = () => KotCore.opened()
+// Что просит открыть нажатое уведомление: чат и, если это напоминание, сообщение в нём. Отвечает один раз
+export const askedToOpen = () => KotCore.opened()
+
+// Поменять у времени at день или час в окошке самого Android. null — человек передумал
+export const pickMoment = (kind: 'date' | 'time', at: number, dark: boolean) => KotCore.pickMoment(kind, at, dark)
+
+// На экране пароль: снимок экрана сделать нельзя
+export const secureScreen = (on: boolean) => KotCore.secure(on)
 
 // Держать ли Kot на связи с закрытым окном. null — человек ещё не решал
 export const isOnline = () => KotCore.online()

@@ -20,7 +20,8 @@ internal object Clip {
     manager(context).setPrimaryClip(clip)
   }
 
-  fun read(context: Context): String = manager(context).primaryClip?.getItemAt(0)?.text?.toString() ?: ""
+  /** null — буфер пуст или Kot не на экране: тогда Android его не показывает, хотя стереть позволяет. */
+  fun read(context: Context): String? = manager(context).primaryClip?.run { getItemAt(0)?.text?.toString() ?: "" }
 
   fun clear(context: Context) = manager(context).clearPrimaryClip()
 }

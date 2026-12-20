@@ -40,8 +40,12 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
   // Настройки этого телефона
   pref(name: string): string | null
   setPref(name: string, value: string | null): void
-  // Какой чат просит открыть уведомление, которым запустили Kot
-  opened(): string | null
+  // Что просит открыть нажатое уведомление: чат и сообщение в нём
+  opened(): { id: string; msg: string | null } | null
+  // Поменять день (date) или час (time) у времени at в миллисекундах; null — передумали
+  pickMoment(kind: string, at: number, dark: boolean): Promise<number | null>
+  // Запретить снимки экрана
+  secure(on: boolean): Promise<void>
   // Служба в фоне. null — человек ещё не решал, нужна ли она
   online(): boolean | null
   setOnline(on: boolean): void

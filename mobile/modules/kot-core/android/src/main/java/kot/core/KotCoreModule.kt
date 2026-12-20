@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Base64
@@ -16,13 +17,13 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 /** Мост к окну на React Native. Всё, что окно может попросить у программы, идёт через ask. */
 class KotCoreModule : Module() {
   private val context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
   private lateinit var picker: AppContextActivityResultLauncher<Choice, Uri?>
+  private var asked: Bundle? = null
 
   override fun definition() = ModuleDefinition {
     Name("KotCore")
@@ -45,13 +46,14 @@ class KotCoreModule : Module() {
     }
     RegisterActivityContracts { picker = registerForActivityResult(PickContract()) { _, _ -> } }
     OnNewIntent { intent ->
-      val chat = Notices.take(intent)
-      if (chat != null) sendEvent("message", mapOf("json" to JSONObject().put("event", "open").put("data", JSONObject().put("id", chat)).toString()))
+      // Окно могло быть заперто кодом и события не услышать: просьба ждёт, пока он не спросит сам (opened)
+      asked = Notices.take(intent) ?: return@OnNewIntent
+      sendEvent("message", mapOf("json" to "{\"event\":\"open\",\"data\":null}"))
     }
 
     AsyncFunction("ask") Coroutine { channel: String, method: String, params: String -> KotEngine.ask(channel, method, params) }
     AsyncFunction("copy") { text: String -> Clip.write(context, text, false) }
-    AsyncFunction("paste") { -> Clip.read(context) }
+    AsyncFunction("paste") { -> Clip.read(context) ?: "" }
 
     // Выбрать картинку или файл к отправке; null — передумали
     AsyncFunction("pick") Coroutine { kind: String -> pick(kind) }
@@ -81,8 +83,23 @@ class KotCoreModule : Module() {
     Function("pref") { name: String -> Prefs.get(context, name) }
     Function("setPref") { name: String, value: String? -> Prefs.set(context, name, value) }
 
-    // Какой чат открыть: Kot запустили нажатием на уведомление
-    Function("opened") { -> Notices.take(appContext.currentActivity?.intent) }
+    // Что открыть: нажали на уведомление
+    Function("opened") { ->
+      val open = asked ?: Notices.take(appContext.currentActivity?.intent)
+      asked = null
+      open
+    }
+
+    // День или час напоминания
+    AsyncFunction("pickMoment") Coroutine { kind: String, at: Double, dark: Boolean ->
+      val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()
+      withContext(Dispatchers.Main) { Moment.pick(activity, kind, at.toLong(), dark)?.toDouble() }
+    }
+
+    // На экране пароль: ни снимка экрана, ни картинки в списке недавних программ
+    AsyncFunction("secure") { on: Boolean ->
+      appContext.currentActivity?.window?.run { if (on) addFlags(WindowManager.LayoutParams.FLAG_SECURE) else clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }.runOnQueue(Queues.MAIN)
 
     // Служба в фоне: держать ли Kot на связи с закрытым окном
     Function("online") { -> KotService.wanted(context) }

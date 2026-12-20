@@ -98,12 +98,12 @@ class Notices {
 
   async _show(id, params) {
     this.shown.add(id)
-    await this.ask('notice.show', { tag: id, ...params })
+    await this.ask('notice.show', { kind: 'message', tag: id, ...params })
   }
 
   async _hide(id) {
     this.shown.delete(id)
-    await this.ask('notice.hide', { tag: id })
+    await this.ask('notice.hide', { kind: 'message', tag: id })
   }
 
   // Человек открыл Kot: уведомление без слов своё дело сделало
@@ -111,7 +111,7 @@ class Notices {
     if (this.shown.has(HIDDEN)) await this._hide(HIDDEN)
   }
 
-  // Kot закрыли код-паролем или стёрли данные: прежние уведомления с текстом уходят с экрана
+  // Kot закрыли код-паролем или стёрли данные: прежние уведомления с текстом уходят с экрана, и напоминания тоже
   async clear() {
     this.shown.clear()
     await this.ask('notice.clear', {})

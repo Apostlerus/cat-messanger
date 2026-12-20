@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { fetchSetupState, type SetupState } from '@/entities/identity'
+import { locateMessage } from '@/entities/message'
 import { onCoreEvent } from '@/shared/api'
 import { MessengerProvider } from '~/entities/messenger'
 import { ChatPage } from '~/pages/chat'
@@ -13,7 +14,7 @@ import { LockPage } from '~/pages/lock'
 import { JoinChatPage, NewChatPage } from '~/pages/new-chat'
 import { BackgroundPage, DevicesPage, LookPage, PasscodePage, ProfilePage, SettingsPage } from '~/pages/settings'
 import { SetupPage } from '~/pages/setup'
-import { askNotices, isOnline, openedChat, setOnline } from '~/shared/native'
+import { askedToOpen, askNotices, isOnline, setOnline } from '~/shared/native'
 import { type Screens } from '~/shared/nav'
 import { Pill, ThemeProvider, useColors, Wallpaper } from '~/shared/ui'
 
@@ -57,6 +58,14 @@ function Root() {
   return <Messenger />
 }
 
+// Нажали на уведомление: открыть его чат, а у напоминания — и само сообщение
+async function openAsked() {
+  const asked = askedToOpen()
+  if (asked === null) return
+  const pos = asked.msg === null ? null : await locateMessage(asked.id, asked.msg).catch(() => null)
+  if (navigation.isReady()) navigation.navigate('Chat', { id: asked.id, pos: pos ?? undefined, asked: Date.now() })
+}
+
 function Messenger() {
   const c = useColors()
 
@@ -64,22 +73,17 @@ function Messenger() {
     // Личность есть — Kot остаётся на связи и с закрытым окном, пока это не выключили в настройках
     if (isOnline() !== false) setOnline(true)
     void askNotices()
-    return onCoreEvent(({ event, data }) => {
-      if ((event as string) === 'open' && navigation.isReady()) navigation.navigate('Chat', { id: data.id })
+    return onCoreEvent(({ event }) => {
+      if ((event as string) === 'open' && navigation.isReady()) void openAsked()
     })
   }, [])
-
-  const openAsked = () => {
-    const id = openedChat()
-    if (id !== null) navigation.navigate('Chat', { id })
-  }
 
   return (
     <MessengerProvider>
       <View style={{ flex: 1, backgroundColor: c.bg }}>
         <NavigationContainer
           ref={navigation}
-          onReady={openAsked}
+          onReady={() => void openAsked()}
           theme={{ ...DefaultTheme, dark: c.dark, colors: { ...DefaultTheme.colors, background: c.bg, card: c.bg, text: c.text, border: c.border, primary: c.accent } }}
         >
           <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>

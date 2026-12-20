@@ -1,13 +1,15 @@
 import { memo } from 'react'
 import { Image, Pressable, StyleSheet, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
+import { type SecretGate } from '@/features/saved-notes'
 import { personName, type Person } from '@/entities/chat'
 import { quoteText, reactionOf, stickerOf, type FeedEntry } from '@/entities/message'
 import { emojiOnly, formatMoment, formatTime, formatWritten } from '@/shared/lib'
+import { SavedCard } from '~/features/saved-notes'
 import { PersonAvatar } from '~/entities/chat'
 import { MessageFile, MessageVoice } from '~/entities/message'
 import { art } from '~/shared/art'
-import { Attachment, font, hue, Icon, Text, useColors } from '~/shared/ui'
+import { font, hue, Icon, Text, useColors } from '~/shared/ui'
 import { MessagePicture } from './MessagePicture'
 
 interface Props {
@@ -28,15 +30,17 @@ interface Props {
   onQuote: (entry: FeedEntry) => void
   onReact: (entry: FeedEntry, cat: string, mine: boolean) => void
   onOpenPicture: (entry: FeedEntry, url: string) => void
+  // Карточка «Сохранённых»: спросить код для пароля и открыть правку. onCard нет — писать в чат сейчас нельзя
+  ensure: SecretGate['ensure']
+  onCard?: (entry: FeedEntry) => void
 }
 
 const NBSP = '\u00A0'
 // Совсем прозрачный цвет React Native принимает за «не задан» и берёт цвет текста вокруг
 const UNSEEN = 'rgba(0, 0, 0, 0.004)'
-const CARDS = { todo: 'Список дел', remind: 'Напоминание', secret: 'Пароль' } as const
 
 // Одно сообщение в ленте: цитата, текст, стикер или картинка, время, отметка доставки и реакции
-export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, tail, author, nameOf, flash, ticked, onMenu, onQuote, onReact, onOpenPicture }: Props) {
+export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, tail, author, nameOf, flash, ticked, onMenu, onQuote, onReact, onOpenPicture, ensure, onCard }: Props) {
   const c = useColors()
   const { mine, reply, image, file, voice, card } = entry
   const attached = image !== null || file !== null || voice !== null || card !== null
@@ -113,8 +117,7 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
           {image !== null && <MessagePicture chatId={chatId} entry={entry} onOpen={(url) => onOpenPicture(entry, url)} onLongPress={menu} />}
           {file !== null && <MessageFile chatId={chatId} entry={entry} file={file} onLongPress={menu} />}
           {voice !== null && <MessageVoice chatId={chatId} entry={entry} voice={voice} onLongPress={menu} />}
-          {card !== null && card.kind !== 'remind' && <Attachment icon={card.kind === 'todo' ? 'Checklist' : 'Key'} label={CARDS[card.kind]} title={card.title || CARDS[card.kind]} meta={CARDS[card.kind]} />}
-          {card !== null && card.kind === 'remind' && <Attachment icon="Bell" label={CARDS.remind} title={card.text} meta={'Напоминание · ' + formatMoment(card.at)} />}
+          {card !== null && <SavedCard chatId={chatId} pos={entry.pos} card={card} ensure={ensure} onEdit={onCard === undefined ? undefined : () => onCard(entry)} onLongPress={menu} />}
           {sticker !== null ? (
             <Image source={art(sticker.url)} style={s.sticker} accessibilityLabel={'Стикер «' + sticker.title + '»'} />
           ) : (

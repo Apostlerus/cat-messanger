@@ -16,7 +16,8 @@ const ACTIONS = [
 const MANY = 3
 
 class Toasts {
-  // create   (параметры) — новое уведомление: { on, show, close }. Самопроверка подставляет своё
+  // create   (параметры, о чём) — новое уведомление: { on, show, close }. Второе — { id, msg, at } напоминания, null —
+  //          одно на несколько: нужно телефону. Самопроверка подставляет своё
   // call     запрос к ядру
   // locked   закрыто ли окно код-паролем
   // open     показать окно и в нём это напоминание; null — просто показать окно
@@ -40,7 +41,7 @@ class Toasts {
     const fresh = [...now].filter(([key]) => !this.shown.has(key))
     if (fresh.length === 0) return
     if (fresh.length > MANY) {
-      const toast = this._show({ title: 'Пропущено напоминаний: ' + fresh.length, body: 'Откройте Kot, чтобы посмотреть' }, () => this.open(null))
+      const toast = this._show({ title: 'Пропущено напоминаний: ' + fresh.length, body: 'Откройте Kot, чтобы посмотреть' }, null, () => this.open(null))
       for (const [key] of fresh) this.shown.set(key, toast)
       return
     }
@@ -53,6 +54,7 @@ class Toasts {
           // Кнопки только там, где видно, о чём речь
           actions: hidden ? [] : ACTIONS.map(({ text }) => ({ type: 'button', text }))
         },
+        { id: one.id, msg: one.msg, at: one.at },
         () => this.open({ id: one.id, pos: one.pos }),
         (index) => {
           const action = ACTIONS[index]
@@ -64,8 +66,8 @@ class Toasts {
     }
   }
 
-  _show(options, onclick, onaction = null) {
-    const toast = this.create({ timeoutType: 'never', urgency: 'critical', ...options })
+  _show(options, about, onclick, onaction = null) {
+    const toast = this.create({ timeoutType: 'never', urgency: 'critical', ...options }, about)
     toast.on('click', onclick)
     if (onaction !== null) toast.on('action', (details, index) => onaction(Number.isInteger(details && details.actionIndex) ? details.actionIndex : index))
     toast.show()
@@ -83,4 +85,4 @@ class Toasts {
   }
 }
 
-module.exports = { Toasts }
+module.exports = { Toasts, ACTIONS }

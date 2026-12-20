@@ -4,7 +4,7 @@
 //   node scripts/node22.js scripts/androidtest.js      установить её и пройти по экранам
 //     --installed       не устанавливать: взять то, что уже стоит
 //     --on emulator-N   какой эмулятор, если запущено несколько
-//     --only 4,7        только эти части (первые две идут всегда); 11 — большой файл и настоящая запись — идёт только так,
+//     --only 4,7        только эти части (первые две идут всегда); 12 — большой файл и настоящая запись — идёт только так,
 //                       и эмулятор для неё нужен с -no-audio
 //
 // Нужен запущенный эмулятор (scripts/android.js run emulator -avd …). Настоящих телефонов проверка не трогает: в начале она стирает данные Kot.
@@ -178,14 +178,18 @@ function shot(name) {
   fs.writeFileSync(path.join(shots, name + '.png'), adb(['exec-out', 'screencap', '-p'], { binary: true }))
 }
 
-// Заголовки и тексты уведомлений Kot
+// Уведомления Kot: заголовок, текст и кнопки
 const notices = () => {
   const text = shell('dumpsys notification --noredact')
   return text
     .split(/NotificationRecord\(/)
     .slice(1)
     .filter((part) => part.includes('pkg=' + APP))
-    .map((part) => ({ title: (/android\.title=String \((.*)\)/.exec(part) || [])[1] || '', text: (/android\.text=String \((.*)\)/.exec(part) || [])[1] || '' }))
+    .map((part) => ({
+      title: (/android\.title=String \((.*)\)/.exec(part) || [])[1] || '',
+      text: (/android\.text=String \((.*)\)/.exec(part) || [])[1] || '',
+      buttons: [...part.matchAll(/\[\d\] "(.*)" -> /g)].map(([, text]) => text)
+    }))
 }
 
 // Kot ли сейчас на экране
@@ -249,6 +253,9 @@ async function allowMicrophone() {
 }
 
 // Держит ли Kot связь: работает ли служба с постоянным уведомлением
+const pid = () => shell('pidof ' + APP, { quiet: true }).trim()
+// Android 10 не даёт этого run-as, зато в его эмуляторе есть su
+const kill = (one) => shell(`run-as ${APP} kill -9 ${one} 2>/dev/null || su 0 kill -9 ${one}`)
 const service = () => /isForeground=true/.test(shell('dumpsys activity services ' + APP, { quiet: true }))
 
 // Пока идёт fn, у телефона выключен Wi-Fi: сеть остаётся, но адрес другой
@@ -816,10 +823,8 @@ async function main() {
       // Процесс убила система, и поднимается он, когда сети нет. Потом сеть появилась
       shell('svc wifi disable')
       shell('svc data disable')
-      const pid = () => shell('pidof ' + APP, { quiet: true }).trim()
       const old = pid()
-      // Android 10 не даёт этого run-as, зато в его эмуляторе есть su
-      shell(`run-as ${APP} kill -9 ${old} 2>/dev/null || su 0 kill -9 ${old}`)
+      kill(old)
       check('процесс убит — Android запустил его снова', await h.until(() => pid() !== '' && pid() !== old && service(), 60000))
       await pc('msg.send', { id: chat.id, text: 'Пока связи не было' })
       await h.sleep(20000)
@@ -885,7 +890,10 @@ async function main() {
       check('верный открывает, чаты на месте', (await see('chat-item', 60000)) !== null)
     })
 
-    await part(10, 'Телефон — второе устройство', async () => {
+    // Телефон входит под личностью компьютера: чаты и «Сохранённые» у них теперь общие
+    let paired = false
+    const pair = async () => {
+      paired = true
       fresh(bootstrap)
       open()
       await tap('setup-pair', 60000)
@@ -897,6 +905,10 @@ async function main() {
       await h.sleep(500)
       await tap('pair-submit')
       check('телефон вошёл под той же личностью', (await see('chats', 60000)) !== null)
+    }
+
+    await part(10, 'Телефон — второе устройство', async () => {
+      await pair()
       const count = (await pc('chats.list')).length
       check('чаты компьютера пришли', await h.until(() => screen().filter((one) => one.id === 'chat-item').length === count, 120000))
       await tap({ id: 'chat-item', text: '' })
@@ -904,8 +916,291 @@ async function main() {
       shot('16-второе')
     })
 
+    await part(11, '«Сохранённые»', async () => {
+      const { id: saved } = await pc('saved.open')
+      if (!paired) await pair()
+      const card = async (words) => (await feed(saved)).find((one) => one.card !== null && one.text.includes(words))
+      const state = async (words, test, ms = 40000) => h.until(async () => { const one = await card(words); return one !== undefined && test(one.card) }, ms)
+      // Срабатывает напоминание по часам телефона, а эмулятор отстаёт от компьютера и на минуту. Прошедшего времени
+      // не примет ни тот, ни другой, поэтому считаем от тех часов, что впереди, и ждём с запасом
+      const lag = Number(shell('date +%s%3N')) - Date.now()
+      const now = () => Date.now() + lag
+      const add = (text, seconds, repeat = 'none') => pc('saved.add', { card: { kind: 'remind', text, at: Math.max(now(), Date.now()) + seconds * 1000, repeat } })
+      const ring = (text) => h.until(() => notices().some((one) => one.text === text), 150000)
+      const toSaved = async () => {
+        open()
+        for (let i = 0; i < 4 && (await either(['chats', 'chat'], 20000)).id === 'chat'; i++) {
+          if (screen().some((one) => one.text === 'Сохранённые')) return
+          await back()
+        }
+        await tap({ exact: 'Сохранённые' }, 60000)
+        await need('message-input')
+      }
+      // «Завтра в 9:00» — по часам телефона, а у эмулятора они могут стоять по другому поясу, чем у компьютера
+      const zone = /([+-])(\d\d)(\d\d)/.exec(shell('date +%z'))
+      const shift = (zone[1] === '-' ? -1 : 1) * (Number(zone[2]) * 60 + Number(zone[3])) * 60000
+      const nine = (ms) => { const there = new Date(ms + shift); return there.getUTCHours() === 9 && there.getUTCMinutes() === 0 }
+
+      // Список дел
+      await pc('saved.add', { card: { kind: 'todo', title: 'Купить', items: [{ text: 'Молоко' }, { text: 'Хлеб' }], seen: [] } })
+      await toSaved()
+      check('список дел с компьютера виден карточкой', (await see({ id: 'card-title', exact: 'Купить' }, 60000)) !== null && (await see({ id: 'todo-count', exact: 'Сделано 0 из 2' })) !== null)
+      await tap({ id: 'todo-item', text: 'Молоко' })
+      check('отметка с телефона дошла до компьютера', await state('Купить', ({ items }) => items[0].done && !items[1].done))
+      const list = await card('Купить')
+      await pc('saved.tick', { id: saved, pos: list.pos, item: list.card.items[1].id, on: true })
+      check('отметка с компьютера видна на телефоне', (await see({ id: 'todo-count', exact: 'Всё сделано' }, 40000)) !== null)
+      shot('17-список-дел')
+
+      await tap('attach-button')
+      await need('card-new-todo')
+      shot('18-плюс')
+      await tap('card-new-todo')
+      await need('card-form')
+      await type('todo-title', 'trip')
+      await type('todo-line', 'tent')
+      key('ENTER')
+      await h.sleep(500)
+      shell("input text 'rope'")
+      await h.sleep(500)
+      shot('19-новый-список')
+      check('ввод переходит к следующему делу', screen().filter((one) => one.id === 'todo-line').map((one) => one.text.toLowerCase()).slice(0, 2).join() === 'tent,rope')
+      key('BACK')
+      await pick('card-save')
+      check('список с телефона дошёл до компьютера', await state('rip', ({ title, items }) => title.toLowerCase() === 'trip' && items.map((one) => one.text.toLowerCase()).join() === 'tent,rope'))
+
+      // Готовый список вставляют одним куском
+      await pc('msg.send', { id: saved, text: 'Раз\nДва\nТри' })
+      await hold({ id: 'message-text', text: 'Раз' })
+      await tap('menu-copy')
+      await tap('attach-button')
+      await tap('card-new-todo')
+      await tap('todo-line')
+      key('PASTE')
+      await h.sleep(800)
+      check('вставленный список разложился по делам', screen().filter((one) => one.id === 'todo-line').map((one) => one.text).slice(0, 3).join() === 'Раз,Два,Три', JSON.stringify(screen().filter((one) => one.id === 'todo-line').map((one) => one.text)))
+      key('BACK')
+      await h.sleep(400)
+      await tap('todo-remove')
+      await pick('card-save')
+      check('лишнее дело убрали, остальные записались', await state('Два', ({ title, items }) => title === '' && items.map((one) => one.text).join() === 'Два,Три'))
+
+      // Напоминание
+      await tap('attach-button')
+      await tap('card-new-remind')
+      await type('remind-text', 'call home')
+      key('BACK')
+      await pick('remind-quick-morning')
+      shot('20-напоминание')
+      const before = (await need('remind-at')).text
+      check('готовый вариант встал', before === 'завтра, 09:00', before)
+      await pick('remind-date')
+      await need('android:id/button1')
+      shot('21-день')
+      await tap('android:id/button1')
+      await pick('remind-time')
+      await need('android:id/button1')
+      shot('22-час')
+      await tap('android:id/button1')
+      check('окошки дня и часа ничего не испортили', (await need('remind-at')).text === before, (await need('remind-at')).text)
+      await pick('remind-repeat-day')
+      await pick('card-save')
+      check('напоминание с телефона у компьютера: время и повтор те же', await state('all home', ({ at, repeat }) => nine(at) && at > now() && repeat === 'day'), JSON.stringify((await card('all home'))?.card))
+      const alarms = () => shell('dumpsys alarm').split('\n').filter((line) => line.includes('kot.ALARM'))
+      check('система знает, когда будить Kot', await h.until(() => alarms().length > 0, 10000))
+
+      // Сработало, пока Kot открыт
+      await add('Полить цветы', 12)
+      await h.sleep(2000)
+      check('сработало при открытом Kot: полоса вверху', (await see({ id: 'reminder-text', text: 'Полить цветы' }, 120000)) !== null)
+      // Поверх полосы несколько секунд стоит само уведомление
+      await h.sleep(9000)
+      shot('23-полоса')
+      await back()
+      check('и над списком чатов тоже', (await see('chats')) !== null && (await see('reminder-text', 5000)) !== null)
+      shot('24-полоса-над-списком')
+      await tap('reminder-open')
+      check('нажатие ведёт к карточке', (await see({ id: 'card-text', text: 'Полить цветы' })) !== null)
+      await tap('reminder-snooze')
+      shot('25-отложить')
+      await tap('snooze-tomorrow')
+      check('отложили до утра — полоса ушла', await gone('reminders', 10000))
+      check('и компьютер это знает', await state('Полить цветы', ({ at, plan }) => at !== plan && nine(at)))
+
+      // Сработало, пока Kot свёрнут: кнопки уведомления
+      key('HOME')
+      await add('Позвонить маме', 15)
+      check('уведомление о напоминании с текстом', await ring('Позвонить маме'), JSON.stringify(notices()))
+      const note = notices().find((one) => one.text === 'Позвонить маме')
+      check('кнопок в нём три', note !== undefined && note.buttons.join() === 'Готово,Через 10 минут,Через час', JSON.stringify(note))
+      shell('cmd statusbar expand-notifications')
+      await h.sleep(3000)
+      shot('26-уведомление')
+      await tap({ text: 'Через 10 минут' })
+      const snoozed = now()
+      check('«Через 10 минут» отложило на 10 минут', await state('Позвонить маме', ({ at }) => Math.abs(at - snoozed - 600000) < 20000))
+      check('и уведомление ушло', await h.until(() => !notices().some((one) => one.text === 'Позвонить маме'), 10000))
+      shell('cmd statusbar collapse')
+      await add('Вынести мусор', 15)
+      await ring('Вынести мусор')
+      shell('cmd statusbar expand-notifications')
+      await h.sleep(3000)
+      await tap({ text: 'Вынести мусор' })
+      check('нажатие на уведомление открывает само напоминание', (await see({ id: 'card-text', text: 'Вынести мусор' }, 20000)) !== null)
+      await tap({ id: 'remind-done', text: '' })
+      check('«Готово» на карточке убирает полосу и уведомление', (await gone('reminders', 10000)) && !notices().some((one) => one.text === 'Вынести мусор'))
+
+      // Смахнули уведомление, а потом система перезапустила Kot: второй раз оно не появляется
+      await add('Проветрить', 5)
+      await ring('Проветрить')
+      key('HOME')
+      shell('cmd statusbar expand-notifications')
+      await h.sleep(3000)
+      const [x, y] = middle(await need({ text: 'Проветрить' }))
+      shell(`input swipe ${x} ${y} ${x * 2 + 400} ${y} 200`)
+      check('уведомление смахивается', await h.until(() => !notices().some((one) => one.text === 'Проветрить'), 10000))
+      shell('cmd statusbar collapse')
+      const old = pid()
+      kill(old)
+      await h.until(() => pid() !== '' && pid() !== old && service(), 60000)
+      await toSaved()
+      check('Kot перезапустился — оно осталось только в полосе', (await see({ id: 'reminder-text', text: 'Проветрить' }, 30000)) !== null && !notices().some((one) => one.text === 'Проветрить'), JSON.stringify(notices()))
+      await tap('reminder-done')
+      await gone('reminders', 10000)
+
+      // Связь в фоне выключена, процесса нет, телефон спит: будит только система
+      await back()
+      await tap('settings-button')
+      await pick('open-background')
+      await tap('online-switch')
+      await h.until(() => !service(), 10000)
+      await back()
+      await back()
+      const dead = async () => {
+        key('HOME')
+        await h.sleep(1500)
+        return h.until(() => {
+          shell('am kill ' + APP)
+          return pid() === ''
+        }, 20000)
+      }
+      await add('Выключить суп', 45)
+      await h.until(() => alarms().length > 0 && Boolean(screen().length), 5000)
+      await h.sleep(6000)
+      check('Kot в памяти нет', await dead())
+      shell('dumpsys battery unplug')
+      shell('input keyevent KEYCODE_SLEEP')
+      shell('dumpsys deviceidle force-idle')
+      check('телефон спит, Kot закрыт — напоминание сработало', await ring('Выключить суп'), JSON.stringify(notices()))
+      shell('dumpsys deviceidle unforce')
+      shell('dumpsys battery reset')
+      shell('input keyevent KEYCODE_WAKEUP')
+      shell('wm dismiss-keyguard')
+      await dead()
+      shell('cmd statusbar expand-notifications')
+      await h.sleep(3000)
+      shot('27-без-процесса')
+      // Android 10 пишет кнопки заглавными, а как они названы на самом деле, говорит их описание
+      await tap({ id: 'android:id/action0', text: 'Готово' })
+      check('«Готово» без запущенного Kot тоже действует', await state('Выключить суп', ({ done }) => done !== null, 60000))
+      check('и уведомление ушло', await h.until(() => !notices().some((one) => one.text === 'Выключить суп'), 10000))
+      shell('cmd statusbar collapse')
+
+      // Перезагрузка стирает будильники системы
+      await add('После перезагрузки', 150)
+      await h.sleep(8000)
+      adb(['reboot'])
+      await h.sleep(5000)
+      adb(['wait-for-device'])
+      await h.until(() => shell('getprop sys.boot_completed', { quiet: true }).trim() === '1', 180000)
+      check('телефон перезагрузили, Kot не открывали — напоминание сработало', await h.until(() => notices().some((one) => one.text === 'После перезагрузки'), 240000), JSON.stringify(notices()))
+      shell('input keyevent KEYCODE_WAKEUP')
+      shell('wm dismiss-keyguard')
+      await h.sleep(3000)
+
+      // Пароль
+      await toSaved()
+      await tap('attach-button')
+      await tap('card-new-secret')
+      check('кода ещё нет: сначала просят его придумать', (await see('secret-no-passcode')) !== null)
+      shot('28-сначала-код')
+      await type('passcode-new', '2580')
+      await type('passcode-repeat', '2580')
+      key('BACK')
+      await pick('passcode-submit')
+      await need('card-form', 30000)
+      await type('secret-title', 'router')
+      await type('secret-user', 'admin')
+      await type('secret-word', 'qwe-777')
+      key('BACK')
+      await h.sleep(500)
+      const secure = () => shell('dumpsys window windows').split(/Window #\d+/).some((one) => one.includes(APP + '/') && /\bSECURE\b/.test(one))
+      check('набирают пароль — снимок экрана запрещён', secure())
+      await pick('card-save')
+      check('пароль с телефона у компьютера', await state('outer', ({ kind, login }) => kind === 'secret' && login === 'admin'))
+      const { pos } = await card('outer')
+      check('и он тот самый', ok(await computer.host.call('saved.reveal', { id: saved, pos }).then((result) => ({ ok: true, result }))).password === 'qwe-777')
+      check('форма закрыта — снимать экран можно', await h.until(() => !secure(), 5000))
+      shot('29-пароль')
+      await tap('secret-show')
+      check('код только что вводили: пароль показан сразу', (await see({ id: 'secret-password', text: 'qwe-777' })) !== null)
+      check('пароль на экране — снимок запрещён', secure())
+      shot('30-пароль-показан')
+      await tap('secret-show')
+      check('спрятали', await gone('secret-password', 5000))
+      await tap('secret-copy')
+      check('сказано, что пароль скопирован и сотрётся', (await see({ id: 'secret-copied', text: '30 секунд' })) !== null)
+      // Android ненадолго показывает поверх строки ввода свою плашку «Скопировано»
+      await h.sleep(9000)
+      await tap('message-input')
+      key('PASTE')
+      await h.sleep(500)
+      check('скопированный пароль вставляется', (await need('message-input')).text === 'qwe-777', (await need('message-input')).text)
+      for (let i = 0; i < 7; i++) key('DEL')
+      await tap('secret-copy')
+      key('HOME')
+      await h.sleep(36000)
+      open()
+      await tap('message-input')
+      key('PASTE')
+      await h.sleep(500)
+      const left = (await need('message-input')).text
+      check('Kot свернули, прошло 30 секунд — пароля в буфере нет', !left.includes('qwe'), left)
+      key('BACK')
+
+      // Под замком
+      await back()
+      await back()
+      await add('Тайное дело', 25)
+      await h.sleep(4000)
+      open()
+      await tap('lock-button')
+      await need('unlock-input')
+      key('HOME')
+      check('Kot заперт: уведомление просит его открыть и не говорит о чём', await h.until(() => notices().some((one) => /^Откройте Kot/.test(one.text)), 120000), JSON.stringify(notices()))
+      check('текста и кнопок в нём нет', notices().every((one) => !one.text.includes('Тайное') && one.buttons.length === 0), JSON.stringify(notices()))
+      shot('31-под-замком')
+      open()
+      await type('unlock-input', '2580')
+      await tap('unlock-submit')
+      check('открыли — напоминания на месте', (await see({ id: 'reminder-text', text: 'Тайное дело' }, 30000)) !== null)
+      shot('32-открыли')
+      await tap({ exact: 'Сохранённые' })
+      await tap('secret-show')
+      check('после замка пароль снова просит код', (await see('secret-gate')) !== null)
+      shot('33-код-для-пароля')
+      await type('passcode-current', '1111')
+      key('ENTER')
+      check('неверный код не подходит', (await see('dialog-error', 30000)) !== null)
+      // Первое «Назад» убирает клавиатуру, но после Enter она могла уйти и сама
+      if (shell('dumpsys input_method').includes('mInputShown=true')) await back()
+      check('вопрос о коде ещё на экране', (await see('secret-gate')) !== null)
+      await back()
+      check('«Назад» закрывает вопрос, а не чат', (await gone('secret-gate', 5000)) && (await see('chat')) !== null)
+    })
+
     // Долгое: идёт, только если его назвать
-    if (only !== null && only.includes(11)) await part(11, 'Большой файл и настоящая запись', async () => {
+    if (only !== null && only.includes(12)) await part(12, 'Большой файл и настоящая запись', async () => {
       const last = async () => (await feed(chat.id)).at(-1)
       const memory = () => Math.round(Number((/TOTAL(?: PSS)?:?\s+(\d+)/.exec(shell('dumpsys meminfo ' + APP)) || [0, 0])[1]) / 1024)
       shell(`rm -rf ${STORE}Download/*; dd if=/dev/urandom of=${STORE}Download/Big.bin bs=1048576 count=300`)
@@ -919,7 +1214,7 @@ async function main() {
       const started = Date.now()
       await tap('send')
       await h.sleep(1500)
-      shot('17-большой-файл')
+      shot('34-большой-файл')
       let peak = 0
       check('файл в 300 МБ ушёл', await h.until(async () => { peak = Math.max(peak, memory()); return (await last()).file !== null }, 300000))
       console.log(`       готовился ${Math.round((Date.now() - started) / 1000)} с; память ${before} МБ до, ${peak} МБ во время`)

@@ -1,14 +1,9 @@
 import { type Card, type CardDraft } from '@/entities/message'
 import { Dialog } from '@/shared/ui'
+import { type CardEdit } from '../model/useCardEditor'
 import { RemindForm } from './RemindForm'
 import { SecretForm } from './SecretForm'
 import { TodoForm } from './TodoForm'
-
-// Что правят: вид и карточка, а у пароля — ещё сам пароль и заметка. card: null — заводят новую
-export type CardEdit =
-  | { kind: 'todo'; card: Extract<Card, { kind: 'todo' }> | null }
-  | { kind: 'remind'; card: Extract<Card, { kind: 'remind' }> | null }
-  | { kind: 'secret'; card: Extract<Card, { kind: 'secret' }> | null; secret: { password: string; note: string } | null }
 
 interface Props {
   edit: CardEdit

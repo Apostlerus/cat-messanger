@@ -8,6 +8,8 @@
 // и убрать исчезнувшее — дело главного процесса и окна.
 //   due   [{ id, pos, msg, text, at, repeat, missed }], раньше наступившие первыми. id — чат, pos и msg — сообщение
 //   next  когда сработает следующее; null — больше ничего не ждём
+// Событие alarm { at } приходит, когда сменилось время следующего: у лежащего без дела телефона часы этого файла
+// стоят, и будит его система (phone/host.js). Проснувшись, он спрашивает check.
 // Чаще просыпаться незачем, а реже нельзя: компьютер мог спать, а часы — перевестись
 const CHECK = 30 * 1000
 
@@ -18,6 +20,7 @@ class Reminders {
     this.shown = '[]' // какие сработавшие показаны последними
     this.due = []
     this.next = null
+    this.told = undefined // какое время следующего названо последним
     this.startedAt = 0
     this.started = false
     this.running = null
@@ -40,6 +43,12 @@ class Reminders {
 
   state() {
     return { due: this.due, next: this.next }
+  }
+
+  // То же, но сначала посмотреть на часы: собственный таймер мог проспать
+  check() {
+    if (this.started) this._tick()
+    return this.state()
   }
 
   // Перечитать напоминания: лента изменилась. Вызовы идут по очереди
@@ -82,12 +91,16 @@ class Reminders {
     if (this.timer !== null) clearTimeout(this.timer)
     this.timer = null
     const now = this.m.now()
-    this.due = this.items.filter(({ at }) => at <= now).map((item) => ({ ...item, missed: item.at < this.startedAt }))
+    this.due = this.items.filter(({ at }) => at <= now).map((item) => ({ ...item, missed: item.at < this.startedAt - this.m.remindLate }))
     const waiting = this.items.find(({ at }) => at > now)
     this.next = waiting === undefined ? null : waiting.at
     if (this.next !== null) {
       this.timer = setTimeout(() => this._tick(), Math.min(CHECK, Math.max(1, this.next - now)))
       if (this.timer.unref) this.timer.unref()
+    }
+    if (this.next !== this.told) {
+      this.told = this.next
+      this.m.emit('alarm', { at: this.next })
     }
     const shown = JSON.stringify(this.due)
     if (shown === this.shown) return

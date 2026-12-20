@@ -1,18 +1,11 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { type CardDraft, type TodoCard } from '@/entities/message'
 import { useAction } from '@/shared/lib'
 import { CloseIcon, Field, IconButton, Input } from '@/shared/ui'
-import { MAX_ITEM, MAX_ITEMS, MAX_TITLE } from '../config/texts'
+import { MAX_ITEM, MAX_TITLE } from '../config/texts'
+import { useTodoLines } from '../model/useTodoLines'
 import { FormActions } from './FormActions'
 import s from './TodoForm.module.css'
-
-interface Line {
-  // Номер строки в этом окошке: по нему React узнаёт её после вставок
-  n: number
-  // Имя дела; undefined — дело новое
-  id?: string
-  text: string
-}
 
 interface Props {
   card: TodoCard | null
@@ -20,15 +13,10 @@ interface Props {
   onClose: () => void
 }
 
-// Список дел строками. Последняя строка всегда пустая: набрали в ней — появилась следующая. Enter переходит к
-// следующей, вставленный текст из нескольких строк раскладывается по делам. Отметки ставят на самой карточке
+// Список дел строками. Enter переходит к следующей, вставленный текст из нескольких строк раскладывается по делам
 export function TodoForm({ card, onSave, onClose }: Props) {
-  const next = useRef(0)
-  const line = (text: string, id?: string): Line => ({ n: next.current++, id, text })
-  const [title, setTitle] = useState(card === null ? '' : card.title)
-  const [lines, setLines] = useState<Line[]>(() => [...(card === null ? [] : card.items.map((item) => line(item.text, item.id))), line('')])
+  const { title, setTitle, lines, focusAt, empty, change, remove, enter, erase, insert, draft } = useTodoLines(card)
   const box = useRef<HTMLDivElement>(null)
-  const focusAt = useRef<number | null>(null)
   const { busy, error, run } = useAction()
 
   useEffect(() => {
@@ -36,52 +24,18 @@ export function TodoForm({ card, onSave, onClose }: Props) {
     const field = box.current?.querySelector<HTMLInputElement>('[data-line="' + focusAt.current + '"]')
     focusAt.current = null
     field?.focus()
-  }, [lines])
-
-  // В конце — ровно одна пустая строка, пока есть место
-  const put = (list: Line[], focus: number | null = null) => {
-    const last = list[list.length - 1]
-    focusAt.current = focus
-    setLines((last === undefined || last.text !== '') && list.length < MAX_ITEMS ? [...list, line('')] : list)
-  }
-  const change = (n: number, text: string) => put(lines.map((one) => (one.n === n ? { ...one, text } : one)))
-  const remove = (n: number) => put(lines.filter((one) => one.n !== n))
+  }, [lines, focusAt])
 
   const onKeyDown = (evt: KeyboardEvent<HTMLInputElement>, index: number) => {
-    if (evt.key === 'Enter' && !evt.ctrlKey && lines[index].text !== '' && index + 1 < lines.length) {
-      evt.preventDefault()
-      const after = lines[index + 1]
-      if (after.text === '') return put([...lines], after.n)
-      const added = line('')
-      return put([...lines.slice(0, index + 1), added, ...lines.slice(index + 1)].slice(0, MAX_ITEMS), added.n)
-    }
-    // Пустую строку убирает Backspace: курсор встаёт на строку выше
-    if (evt.key === 'Backspace' && lines[index].text === '' && index > 0 && index + 1 < lines.length) {
-      evt.preventDefault()
-      put(
-        lines.filter((_one, at) => at !== index),
-        lines[index - 1].n
-      )
-    }
+    if ((evt.key === 'Enter' && !evt.ctrlKey && enter(index)) || (evt.key === 'Backspace' && erase(index))) evt.preventDefault()
   }
   const onPaste = (evt: ClipboardEvent<HTMLInputElement>, index: number) => {
-    const parts = evt.clipboardData
-      .getData('text/plain')
-      .split(/\r?\n/)
-      .map((part) => part.trim().slice(0, MAX_ITEM))
-      .filter((part) => part !== '')
-    if (parts.length < 2) return
-    evt.preventDefault()
-    const here = lines[index]
-    const first = here.text === '' ? [{ ...here, text: parts[0] }] : [here, line(parts[0])]
-    const added = [...first, ...parts.slice(1).map((part) => line(part))]
-    put([...lines.slice(0, index), ...added, ...lines.slice(index + 1)].slice(0, MAX_ITEMS), added[added.length - 1].n)
+    if (insert(index, evt.clipboardData.getData('text/plain'))) evt.preventDefault()
   }
 
   const submit = (evt: FormEvent) => {
     evt.preventDefault()
-    const items = lines.filter(({ text }) => text.trim() !== '').map(({ id, text }) => (id === undefined ? { text } : { id, text }))
-    run(() => onSave({ kind: 'todo', title, items, seen: card === null ? [] : card.items.map(({ id }) => id) }), onClose)
+    run(() => onSave(draft()), onClose)
   }
 
   return (
@@ -123,7 +77,7 @@ export function TodoForm({ card, onSave, onClose }: Props) {
           ))}
         </div>
       </Field>
-      <FormActions busy={busy} error={error} empty={lines.every(({ text }) => text.trim() === '')} onClose={onClose} />
+      <FormActions busy={busy} error={error} empty={empty} onClose={onClose} />
     </form>
   )
 }

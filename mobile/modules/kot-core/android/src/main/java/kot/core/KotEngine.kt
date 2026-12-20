@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import to.holepunch.bare.kit.Ipc
 import to.holepunch.bare.kit.Worklet
@@ -82,12 +83,27 @@ internal object KotEngine {
   }
 
   /** Вопрос окна. Ответ — готовый JSON { ok, result } или { ok, error }. */
-  suspend fun ask(channel: String, method: String, params: String): String {
+  suspend fun ask(channel: String, method: String, params: String): String =
+    request("\"channel\":${JSONObject.quote(channel)},\"method\":${JSONObject.quote(method)},\"params\":$params")
+
+  private suspend fun request(body: String): String {
     val id = nextId.getAndIncrement()
     val answer = CompletableDeferred<String>()
     waiting[id] = answer
-    send("{\"id\":$id,\"channel\":${JSONObject.quote(channel)},\"method\":${JSONObject.quote(method)},\"params\":$params}")
+    send("{\"id\":$id,$body}")
     return answer.await()
+  }
+
+  /** Сообщить ядру, что система разбудила Kot: alarm или button (phone/host.js). done — готово или вышло время limit. */
+  fun tell(what: String, params: JSONObject, limit: Long, done: () -> Unit) {
+    scope.launch {
+      try {
+        val reply = withTimeoutOrNull(limit) { request("\"system\":\"$what\",\"params\":$params") }
+        if (reply == null || !JSONObject(reply).getBoolean("ok")) Log.w(TAG, "«$what»: ${reply ?: "ядро не ответило"}")
+      } finally {
+        done()
+      }
+    }
   }
 
   fun visible(on: Boolean) = send("{\"visible\":$on}")
@@ -141,11 +157,11 @@ internal object KotEngine {
             "clipboard.read" -> Clip.read(app)
             "clipboard.write" -> Clip.write(app, params.getString("text"), params.optBoolean("secret")).let { null }
             "clipboard.clear" -> Clip.clear(app).let { null }
-            "notice.show" ->
-              Notices.show(app, params.getString("tag"), params.optString("chat").ifEmpty { null }, params.getString("title"), params.getString("text"), params.optInt("count"))
-                .let { null }
-            "notice.hide" -> Notices.hide(app, params.getString("tag")).let { null }
+            "notice.show" -> Notices.show(app, params).let { null }
+            "notice.hide" -> Notices.hide(app, params).let { null }
             "notice.clear" -> Notices.clear(app).let { null }
+            "notice.keep" -> Notices.keep(app, params.getJSONArray("tags")).let { null }
+            "alarm.set" -> KotWaker.set(app, if (params.isNull("at")) null else params.getLong("at")).let { null }
             "file.open" -> Picked.open(app, params.getString("ticket"))
             "file.forget" -> Picked.forget(params.getString("ticket")).let { null }
             "file.create" -> Outside.create(app, params.getString("where"), params.getString("name"))

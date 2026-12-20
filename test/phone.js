@@ -194,17 +194,71 @@ module.exports = async function (report) {
   ok(await a.ask('secret', 'open', { passcode: 'Кот-2026' }))
   ok(await a.ask('secret', 'copy', { id: saved.id, pos: entry.pos }))
   report.check('скопированный пароль помечен секретным', a.system.clip === 'секрет-77' && a.system.secretClip === true)
+  a.system.clip = 'другое'
+  await a.host.secrets.wipe()
+  report.check('человек скопировал что-то ещё — оно остаётся', a.system.clip === 'другое')
+  ok(await a.ask('secret', 'copy', { id: saved.id, pos: entry.pos }))
+  a.system.blind = true
+  await a.host.secrets.wipe()
+  report.check('Kot свёрнут, и буфер ему не прочесть — пароль стёрт всё равно', a.system.clip === '')
+  a.system.blind = false
 
-  report.step('8. Перезапуск и стирание')
+  report.step('8. Напоминания')
+  const SOON = 1500
+  const rung = () => [...a.system.notices.values()].filter((n) => n.kind === 'reminder')
+  const remind = async (text) => {
+    const at = Date.now() + SOON
+    ok(await a.ask('request', 'saved.add', { card: { kind: 'remind', text, at, repeat: 'none' } }))
+    return at
+  }
+  const due = await remind('Позвонить маме')
+  report.check('системный будильник стоит на время напоминания', (await h.until(() => a.system.alarm === due, 5000)) && rung().length === 0)
+  report.check('времени в событиях окна нет', !a.events.some(({ event }) => event === 'alarm'))
+  await h.until(() => rung().length === 1, 10000)
+  const [bell] = rung()
+  report.check('сработало: уведомление с текстом и тремя кнопками', bell.title === 'Напоминание' && bell.text === 'Позвонить маме' && bell.actions.join() === 'Готово,Через 10 минут,Через час', JSON.stringify(bell))
+  report.check('в нём время напоминания: по нему второй раз не звонят', bell.at === due, bell.at)
+  report.check('нажатие на него ведёт к самому напоминанию', bell.id === saved.id && typeof ok(await a.ask('request', 'feed.locate', { id: bell.id, msg: bell.msg })) === 'number')
+  report.check('больше ждать нечего — будильника нет', a.system.alarm === null)
+  report.check('кнопка «Через 10 минут» откладывает', (await a.host.system('button', { id: bell.id, msg: bell.msg, button: 1 })).ok && (await h.until(() => rung().length === 0, 5000)))
+  report.check('и будильник переставлен', (await h.until(() => a.system.alarm !== null, 5000)) && Math.abs(a.system.alarm - Date.now() - 600000) < 10000, a.system.alarm - Date.now())
+  report.check('кнопки, которой нет, не бывает', (await a.host.system('button', { id: bell.id, msg: bell.msg, button: 3 })).ok === false)
+  await remind('Полить цветы')
+  await h.until(() => rung().length === 1, 10000)
+  const [flowers] = rung()
+  ok(await a.ask('lock', 'lock'))
+  report.check('Kot закрыли кодом — уведомление с текстом ушло', rung().length === 0)
+  report.check('и кнопки из него больше не действуют', (await a.host.system('button', { id: flowers.id, msg: flowers.msg, button: 0 })).error === 'Приложение заблокировано')
+  ok(await a.ask('lock', 'unlock', { passcode: 'Кот-2026' }))
+  await remind('Вынести мусор')
+  ok(await a.ask('lock', 'lock'))
+  report.check('под замком — без текста и без кнопок', (await h.until(() => rung().length === 1, 10000)) && rung()[0].text === 'Откройте Kot, чтобы прочитать' && rung()[0].actions.length === 0, JSON.stringify(rung()))
+  ok(await a.ask('lock', 'unlock', { passcode: 'Кот-2026' }))
+  ok(await a.ask('secret', 'open', { passcode: 'Кот-2026' }))
+  ok(await a.ask('secret', 'copy', { id: saved.id, pos: entry.pos }))
+
+  report.step('9. Перезапуск и стирание')
   await a.host.close()
   report.check('скопированный пароль не переживает Kot', a.system.clip === '')
-  a = phone(dir, options)
+  const stale = { kind: 'reminder', tag: 'x', text: 'давно сделано' }
+  a = phone(dir, { ...options, left: [...a.system.notices, ['x', stale], ['flowers', flowers]] })
   await a.host.start()
+  report.check('от прошлого запуска уведомлений с текстом не остаётся', await h.until(() => a.system.notices.size === 0, 5000))
+  ok(await a.host.system('alarm', {}))
+  report.check('будильник при закрытом Kot просит его открыть и молчит о чём', rung().length === 1 && rung()[0].text === 'Откройте Kot, чтобы прочитать')
   report.check('после перезапуска нужен код', ok(await a.ask('setup', 'state')).stage === 'locked')
   ok(await a.ask('lock', 'unlock', { passcode: 'Кот-2026' }))
+  const names = () => rung().map(({ title, text, actions }) => title + ': ' + text + ' ' + actions.length).sort()
+  report.check('открыли — видно, о чём напоминания, а просьба открыть ушла', (await h.until(() => rung().length === 2, 5000)) && names().join() === 'Напоминание: Вынести мусор 3,Напоминание: Полить цветы 3', names().join())
+  const waiting = ok(await a.ask('request', 'saved.reminders')).due
+  report.check('сработавшее за секунды до запуска пропущенным не названо', waiting.some((one) => !one.missed), JSON.stringify(waiting.map((one) => [one.text, one.missed])))
+  report.check('что о них уже звонили, система помнит', await h.until(() => a.system.kept !== null && a.system.kept.length === 2, 5000), JSON.stringify(a.system.kept))
+  report.check('и будильник снова ждёт отложенного', a.system.alarm !== null)
   report.check('личность и переписка на месте', ok(await a.ask('request', 'profile')).address === address && ok(await a.ask('request', 'feed.read', { id: chat.id })).entries.some((m) => m.text === 'пока закрыто'))
   ok(await a.ask('lock', 'lock'))
   report.check('код забыт: данные стёрты, можно начать сначала', ok(await a.ask('lock', 'erase')).stage === 'choose' && !fs.existsSync(file))
+  report.check('вместе с ними ушли уведомления и будильник', (await h.until(() => a.system.notices.size === 0, 5000)) && a.system.alarm === null)
+  report.check('и память о том, что звонило', await h.until(() => a.system.kept.length === 0, 5000))
   ok(await a.ask('setup', 'create'))
   report.check('новая личность — другая, чатов нет', ok(await a.ask('request', 'profile')).address !== address && (await listed(a)).filter((c) => c.id !== saved.id).length === 0)
 

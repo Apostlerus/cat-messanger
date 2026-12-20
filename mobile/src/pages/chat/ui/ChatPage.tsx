@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AppState, FlatList, Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, View, type TextInputInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useSendMessage } from '@/features/send-message'
 import { useToggleReaction } from '@/features/message-actions'
+import { useCardEditor } from '@/features/saved-notes'
+import { useSendMessage } from '@/features/send-message'
 import { answerInvite, canWriteIn, chatKnown, chatStatus, chatTitle, eventText, isSaved, personName, personOf, type ChatInfo, type Person } from '@/entities/chat'
 import { layoutFeed, locateMessage, markFeedSeen, removeMessage, type FeedEntry, type FeedRow } from '@/entities/message'
 import { shortAddress, useAction } from '@/shared/lib'
 import { useFeed } from '@/widgets/chat'
 import { useAttachDraft } from '~/features/attach-file'
 import { useVoiceRecorder } from '~/features/record-voice'
+import { CardScreen, ReminderNotice, SecretGateScreen } from '~/features/saved-notes'
 import { ChatAvatar } from '~/entities/chat'
 import { stopVoice } from '~/entities/message'
 import { useChat, useKot } from '~/entities/messenger'
@@ -46,10 +48,10 @@ export function ChatPage({ navigation, route }: ScreenProps<'Chat'>) {
       </Page>
     )
   }
-  return <Chat key={chat.id} chat={chat} jump={route.params.pos ?? null} onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.replace('Chats'))} onInfo={() => navigation.navigate('ChatInfo', { id: chat.id })} />
+  return <Chat key={chat.id} chat={chat} jump={route.params.pos ?? null} asked={route.params.asked ?? 0} onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.replace('Chats'))} onInfo={() => navigation.navigate('ChatInfo', { id: chat.id })} />
 }
 
-function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | null; onBack: () => void; onInfo: () => void }) {
+function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: number | null; asked: number; onBack: () => void; onInfo: () => void }) {
   const c = useColors()
   const insets = useSafeAreaInsets()
   const { profile } = useKot()
@@ -65,6 +67,13 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
   const canWrite = canWriteIn(chat, revoked)
   const saved = isSaved(chat)
   const { group } = chat
+  // Карточки «Сохранённых»: экран правки и код-пароль, который открывает пароли
+  const cards = useCardEditor(chat.id, setError)
+  const changeCard = useRef(cards.change)
+  changeCard.current = cards.change
+  const editCard = useCallback((entry: FeedEntry) => changeCard.current(entry), [])
+  // Поверх чата открыт экран карточки или кода: чата под ним не видно
+  const covered = cards.card !== null || cards.gate.asking !== null
 
   const feed = useFeed(chat.id, setError)
   // Список перевёрнут: первым идёт последнее сообщение, и лента сама стоит внизу
@@ -148,8 +157,8 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
   }, [target, rows, seek])
   useEffect(() => {
     if (jump !== null) void show(jump)
-    // Только при открытии: show новая при каждом чтении ленты
-  }, [jump])
+    // Только когда просят: show новая при каждом чтении ленты
+  }, [jump, asked])
 
   const quote = useCallback(
     (entry: FeedEntry) => {
@@ -169,91 +178,94 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
 
   return (
     <View style={s.fill} testID="chat">
-      <Header
-        onBack={onBack}
-        middle={
-          <Pressable testID="chat-header" accessibilityRole="button" accessibilityHint="Сведения" disabled={saved || !chatKnown(chat)} onPress={onInfo} style={s.who}>
-            <ChatAvatar chat={chat} size={40} />
-            <View style={s.fill}>
-              <Text weight="bold" numberOfLines={1}>
-                {chatTitle(chat)}
-              </Text>
-              <Text size="xs" tone="muted" numberOfLines={1} testID="chat-status">
-                {chatStatus(chat)}
-              </Text>
-            </View>
-          </Pressable>
-        }
-      />
-      <KeyboardAvoidingView behavior="padding" style={s.fill}>
-        <Wallpaper>
-          {chat.state === 'invited' && group !== null && <GroupInvite chat={chat} canAnswer={!revoked} />}
-          {chat.state === 'ready' && group === null && !chat.peerJoined && <InviteNotice chat={chat} />}
-          <FlatList
-            ref={list}
-            inverted
-            data={rows}
-            testID="feed"
-            keyExtractor={({ entry }) => String(entry.pos)}
-            contentContainerStyle={s.feed}
-            keyboardShouldPersistTaps="handled"
-            // Пока читают раннее, новое снизу ленту не сдвигает
-            maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: NEAR }}
-            onContentSizeChange={() => {
-              if (Date.now() >= chase.current) return
-              chase.current = Date.now() + CHASE
-              list.current?.scrollToOffset({ offset: 0, animated: true })
-            }}
-            onScrollBeginDrag={() => {
-              chase.current = 0
-              stop()
-            }}
-            onScroll={({ nativeEvent }) => {
-              bottom.current = nativeEvent.contentOffset.y < NEAR || Date.now() < chase.current
-              setAway(!bottom.current)
-              if (bottom.current) markSeen()
-            }}
-            scrollEventThrottle={64}
-            onEndReachedThreshold={1}
-            onEndReached={() => feed.hasEarlier && feed.showEarlier()}
-            {...seeking}
-            renderItem={({ item: { entry, day, head, tail } }) => (
-              <View>
-                {day !== null && <Pill>{day}</Pill>}
-                {entry.event !== null ? (
-                  <Pill>{eventText(entry.event, entry.author, group === null ? [] : group.people)}</Pill>
-                ) : (
-                  <MessageBubble entry={entry} chatId={chat.id} head={head} tail={tail} author={authorOf(entry)} nameOf={nameOf} flash={flash === entry.pos} ticked={!saved} onMenu={setMenu} onQuote={quote} onReact={react} onOpenPicture={openPicture} />
-                )}
+      <View style={s.fill} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>
+        <Header
+          onBack={onBack}
+          middle={
+            <Pressable testID="chat-header" accessibilityRole="button" accessibilityHint="Сведения" disabled={saved || !chatKnown(chat)} onPress={onInfo} style={s.who}>
+              <ChatAvatar chat={chat} size={40} />
+              <View style={s.fill}>
+                <Text weight="bold" numberOfLines={1}>
+                  {chatTitle(chat)}
+                </Text>
+                <Text size="xs" tone="muted" numberOfLines={1} testID="chat-status">
+                  {chatStatus(chat)}
+                </Text>
+              </View>
+            </Pressable>
+          }
+        />
+        <ReminderNotice />
+        <KeyboardAvoidingView behavior="padding" enabled={!covered} style={s.fill}>
+          <Wallpaper>
+            {chat.state === 'invited' && group !== null && <GroupInvite chat={chat} canAnswer={!revoked} />}
+            {chat.state === 'ready' && group === null && !chat.peerJoined && <InviteNotice chat={chat} />}
+            <FlatList
+              ref={list}
+              inverted
+              data={rows}
+              testID="feed"
+              keyExtractor={({ entry }) => String(entry.pos)}
+              contentContainerStyle={s.feed}
+              keyboardShouldPersistTaps="handled"
+              // Пока читают раннее, новое снизу ленту не сдвигает
+              maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: NEAR }}
+              onContentSizeChange={() => {
+                if (Date.now() >= chase.current) return
+                chase.current = Date.now() + CHASE
+                list.current?.scrollToOffset({ offset: 0, animated: true })
+              }}
+              onScrollBeginDrag={() => {
+                chase.current = 0
+                stop()
+              }}
+              onScroll={({ nativeEvent }) => {
+                bottom.current = nativeEvent.contentOffset.y < NEAR || Date.now() < chase.current
+                setAway(!bottom.current)
+                if (bottom.current) markSeen()
+              }}
+              scrollEventThrottle={64}
+              onEndReachedThreshold={1}
+              onEndReached={() => feed.hasEarlier && feed.showEarlier()}
+              {...seeking}
+              renderItem={({ item: { entry, day, head, tail } }) => (
+                <View>
+                  {day !== null && <Pill>{day}</Pill>}
+                  {entry.event !== null ? (
+                    <Pill>{eventText(entry.event, entry.author, group === null ? [] : group.people)}</Pill>
+                  ) : (
+                    <MessageBubble entry={entry} chatId={chat.id} head={head} tail={tail} author={authorOf(entry)} nameOf={nameOf} flash={flash === entry.pos} ticked={!saved} onMenu={setMenu} onQuote={quote} onReact={react} onOpenPicture={openPicture} ensure={cards.gate.ensure} onCard={canWrite ? editCard : undefined} />
+                  )}
+                </View>
+              )}
+            />
+            {rows.length === 0 && (
+              <View style={s.empty} pointerEvents="none">
+                <Pill>{saved ? 'Пишите сюда заметки самому себе.' : chat.state === 'invited' ? 'Переписка появится, когда вступите.' : 'Сообщений пока нет.'}</Pill>
               </View>
             )}
-          />
-          {rows.length === 0 && (
-            <View style={s.empty} pointerEvents="none">
-              <Pill>{saved ? 'Пишите сюда заметки самому себе.' : chat.state === 'invited' ? 'Переписка появится, когда вступите.' : 'Сообщений пока нет.'}</Pill>
-            </View>
-          )}
-          {away && (
-            <View style={[s.down, { backgroundColor: c.bg }]}>
-              <IconButton name="ChevronDown" label="К последним сообщениям" onPress={toBottom} />
-            </View>
-          )}
-        </Wallpaper>
-        <View style={{ backgroundColor: c.bg, paddingBottom: insets.bottom }}>
-          {error !== null && (
-            <Pressable onPress={() => setError(null)} style={s.error}>
-              <ErrorText testID="chat-error">{error}</ErrorText>
-            </Pressable>
-          )}
-          {canWrite ? (
-            <Composer message={message} attach={attach} voice={voice} input={input} nameOf={nameOf} placeholder={saved ? 'Заметка себе…' : 'Сообщение'} />
-          ) : (
-            <Text tone="muted" style={s.closed}>
-              {closed}
-            </Text>
-          )}
-        </View>
-      </KeyboardAvoidingView>
+            {away && (
+              <View style={[s.down, { backgroundColor: c.bg }]}>
+                <IconButton name="ChevronDown" label="К последним сообщениям" onPress={toBottom} />
+              </View>
+            )}
+          </Wallpaper>
+          <View style={{ backgroundColor: c.bg, paddingBottom: insets.bottom }}>
+            {error !== null && (
+              <Pressable onPress={() => setError(null)} style={s.error}>
+                <ErrorText testID="chat-error">{error}</ErrorText>
+              </Pressable>
+            )}
+            {canWrite ? (
+              <Composer message={message} attach={attach} voice={voice} input={input} nameOf={nameOf} placeholder={saved ? 'Заметка себе…' : 'Сообщение'} onCard={saved ? cards.create : undefined} />
+            ) : (
+              <Text tone="muted" style={s.closed}>
+                {closed}
+              </Text>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </View>
 
       {menu !== null && (
         <MessageMenu
@@ -267,6 +279,7 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
             focus()
           }}
           onEdit={() => {
+            if (menu.card !== null) return cards.change(menu)
             message.edit(menu)
             focus()
           }}
@@ -277,6 +290,17 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
         />
       )}
       {picture !== null && <PictureView chatId={chat.id} entry={picture.entry} url={picture.url} onClose={() => setPicture(null)} />}
+      {cards.card !== null && (
+        <CardScreen
+          edit={cards.card.edit}
+          onClose={cards.close}
+          onSave={(draft) => {
+            if (cards.card?.pos === null) toBottom()
+            return cards.save(draft)
+          }}
+        />
+      )}
+      <SecretGateScreen gate={cards.gate} />
     </View>
   )
 }
