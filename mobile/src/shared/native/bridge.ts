@@ -35,8 +35,9 @@ const bridge = {
   // Число непрочитанных на значке приложения ставят сами уведомления
   unread: () => {},
   screen: later('Показа экрана'),
-  files: later('Сохранения и открытия файлов'),
-  offerFile: later('Отправки файлов')
+  files: (action: string, payload?: unknown) => ask('files', action, payload),
+  // Файл к отправке выбирает система, а не страница: ярлык приходит вместе с выбором (pickAttachment)
+  offerFile: later('Отправки файла со страницы')
 }
 
 const localStorage = {

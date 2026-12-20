@@ -1,11 +1,42 @@
 import { NativeModule, requireNativeModule } from 'expo'
 
+// Что делает проигрыватель голосовых: какая запись взята, звучит ли она и на какой миллисекунде
+export interface VoiceEvent {
+  key: string
+  playing: boolean
+  at: number
+}
+
+// Как идёт запись голосового: сколько миллисекунд, громкость от 0 до 1; held — остановилась, но цела
+export interface RecordState {
+  elapsed: number
+  level: number
+  held: boolean
+}
+
 // Часть приложения на Kotlin (android/src/main/java/kot/core): движок с ядром Kot и всё, что умеет только система
-declare class KotCore extends NativeModule<{ message: (event: { json: string }) => void }> {
+declare class KotCore extends NativeModule<{ message: (event: { json: string }) => void; voice: (event: VoiceEvent) => void }> {
   // Вопрос ядру; параметры и ответ — текст JSON
   ask(channel: string, method: string, params: string): Promise<string>
   copy(text: string): Promise<void>
   paste(): Promise<string>
+  // Выбрать к отправке: gallery — фото и видео, camera — снять, file — любой файл. Ответ — текст JSON, null — передумали
+  pick(kind: string): Promise<string | null>
+  // Записать голосовое. Готовое — текст JSON { data, mime, duration, wave }
+  recordStart(): Promise<void>
+  recordState(): RecordState
+  recordHold(): void
+  recordFinish(): Promise<string>
+  recordCancel(): Promise<void>
+  // Не гасить экран
+  keepScreen(on: boolean): Promise<void>
+  // Послушать голосовое: key — как его называть, data — запись строкой base64
+  voiceOpen(key: string, data: string): Promise<void>
+  voicePlay(): Promise<void>
+  voicePause(): Promise<void>
+  voiceSeek(at: number): Promise<void>
+  voiceSpeed(value: number): Promise<void>
+  voiceStop(): Promise<void>
   // Настройки этого телефона
   pref(name: string): string | null
   setPref(name: string, value: string | null): void

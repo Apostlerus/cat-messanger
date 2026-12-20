@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AppState, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View, type TextInputInstance } from 'react-native'
+import { AppState, FlatList, Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, View, type TextInputInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useSendMessage } from '@/features/send-message'
 import { useToggleReaction } from '@/features/message-actions'
 import { answerInvite, canWriteIn, chatKnown, chatStatus, chatTitle, eventText, isSaved, personName, personOf, type ChatInfo, type Person } from '@/entities/chat'
-import { layoutFeed, locateMessage, markFeedSeen, removeMessage, type FeedEntry, type FeedRow, type OutgoingAttachment } from '@/entities/message'
+import { layoutFeed, locateMessage, markFeedSeen, removeMessage, type FeedEntry, type FeedRow } from '@/entities/message'
 import { shortAddress, useAction } from '@/shared/lib'
 import { useFeed } from '@/widgets/chat'
+import { useAttachDraft } from '~/features/attach-file'
+import { useVoiceRecorder } from '~/features/record-voice'
 import { ChatAvatar } from '~/entities/chat'
+import { stopVoice } from '~/entities/message'
 import { useChat, useKot } from '~/entities/messenger'
 import { type ScreenProps } from '~/shared/nav'
 import { Button, ErrorText, Header, IconButton, Notice, Page, Pill, Row, Text, useColors, Wallpaper } from '~/shared/ui'
 import { MessageBubble } from '~/widgets/message'
+import { useSeekMessage } from '../model/useSeekMessage'
 import { Composer } from './Composer'
 import { InviteNotice } from './InviteNotice'
 import { MessageMenu } from './MessageMenu'
@@ -28,8 +32,9 @@ const CLOSED: Partial<Record<ChatInfo['state'], string>> = {
 
 // От низа ленты не дальше этого — человек читает последнее
 const NEAR = 60
-// Сколько миллисекунд лента едет к новому сообщению
-const CHASE = 1000
+// Сколько миллисекунд после нового сообщения лента добирается до низа. Пока она растёт, срок идёт заново: слабый телефон
+// разбирает большую картинку дольше секунды
+const CHASE = 5000
 
 export function ChatPage({ navigation, route }: ScreenProps<'Chat'>) {
   const chat = useChat(route.params.id)
@@ -50,8 +55,7 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
   const { profile } = useKot()
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<FeedEntry | null>(null)
-  const [picture, setPicture] = useState<string | null>(null)
-  const [flash, setFlash] = useState<number | null>(null)
+  const [picture, setPicture] = useState<{ entry: FeedEntry; url: string } | null>(null)
   const list = useRef<FlatList<FeedRow>>(null)
   const input = useRef<TextInputInstance>(null)
   const bottom = useRef(true)
@@ -65,9 +69,30 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
   const feed = useFeed(chat.id, setError)
   // Список перевёрнут: первым идёт последнее сообщение, и лента сама стоит внизу
   const rows = useMemo(() => layoutFeed(feed.entries).reverse(), [feed.entries])
-  const toBottom = () => list.current?.scrollToOffset({ offset: 0, animated: false })
+  const { seek, stop, flash, feed: seeking } = useSeekMessage(list, rows)
+  const toBottom = () => {
+    stop()
+    list.current?.scrollToOffset({ offset: 0, animated: false })
+  }
 
-  const message = useSendMessage<OutgoingAttachment>({ chatId: chat.id, attachment: null, setAttachment: () => {}, onStart: toBottom, onSent: feed.reload, onError: setError })
+  const attach = useAttachDraft(setError)
+  const message = useSendMessage({ chatId: chat.id, attachment: attach.draft, setAttachment: attach.setDraft, onStart: toBottom, onSent: feed.reload, onError: setError })
+  const voice = useVoiceRecorder({
+    chatId: chat.id,
+    replyTo: () => (message.target?.kind === 'reply' ? message.target.entry.pos : null),
+    onStart: () => {
+      Keyboard.dismiss()
+      stopVoice()
+    },
+    onSent: async () => {
+      toBottom()
+      if (message.target?.kind === 'reply') message.cancel()
+      await feed.reload()
+    },
+    onError: setError
+  })
+  // Вышли из чата — голосовое замолкает
+  useEffect(() => stopVoice, [])
   const toggle = useToggleReaction(chat.id, setError)
 
   // Прочитано — когда чат на экране, лента внизу и человек в Kot
@@ -117,15 +142,10 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
     const index = rows.findIndex(({ entry }) => entry.pos === target)
     if (index === -1) return
     chase.current = 0
-    list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false })
-    setFlash(target)
+    bottom.current = false
+    seek(target)
     setTarget(null)
-  }, [target, rows])
-  useEffect(() => {
-    if (flash === null) return
-    const timer = setTimeout(() => setFlash(null), 1600)
-    return () => clearTimeout(timer)
-  }, [flash])
+  }, [target, rows, seek])
   useEffect(() => {
     if (jump !== null) void show(jump)
     // Только при открытии: show новая при каждом чтении ленты
@@ -142,7 +162,7 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
     [chat.id, show]
   )
   const react = useCallback((entry: FeedEntry, cat: string, mine: boolean) => void toggle(entry.pos, cat, mine), [toggle])
-  const openPicture = useCallback((_entry: FeedEntry, url: string) => setPicture(url), [])
+  const openPicture = useCallback((entry: FeedEntry, url: string) => setPicture({ entry, url }), [])
   const focus = () => setTimeout(() => input.current?.focus(), 50)
 
   const closed = revoked || chat.state === 'revoked' ? 'Устройство отозвано' : group === null ? 'Писать можно будет после входа в чат' : (CLOSED[chat.state] ?? 'Нужно обновить Kot')
@@ -179,8 +199,15 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
             keyboardShouldPersistTaps="handled"
             // Пока читают раннее, новое снизу ленту не сдвигает
             maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: NEAR }}
-            onContentSizeChange={() => Date.now() < chase.current && list.current?.scrollToOffset({ offset: 0, animated: true })}
-            onScrollBeginDrag={() => (chase.current = 0)}
+            onContentSizeChange={() => {
+              if (Date.now() >= chase.current) return
+              chase.current = Date.now() + CHASE
+              list.current?.scrollToOffset({ offset: 0, animated: true })
+            }}
+            onScrollBeginDrag={() => {
+              chase.current = 0
+              stop()
+            }}
             onScroll={({ nativeEvent }) => {
               bottom.current = nativeEvent.contentOffset.y < NEAR || Date.now() < chase.current
               setAway(!bottom.current)
@@ -189,11 +216,7 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
             scrollEventThrottle={64}
             onEndReachedThreshold={1}
             onEndReached={() => feed.hasEarlier && feed.showEarlier()}
-            onScrollToIndexFailed={({ index, averageItemLength }) => {
-              // До сообщения ещё не дорисовано: прокручиваем примерно и пробуем снова
-              list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false })
-              setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }), 120)
-            }}
+            {...seeking}
             renderItem={({ item: { entry, day, head, tail } }) => (
               <View>
                 {day !== null && <Pill>{day}</Pill>}
@@ -223,7 +246,7 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
             </Pressable>
           )}
           {canWrite ? (
-            <Composer message={message} input={input} nameOf={nameOf} placeholder={saved ? 'Заметка себе…' : 'Сообщение'} />
+            <Composer message={message} attach={attach} voice={voice} input={input} nameOf={nameOf} placeholder={saved ? 'Заметка себе…' : 'Сообщение'} />
           ) : (
             <Text tone="muted" style={s.closed}>
               {closed}
@@ -253,7 +276,7 @@ function Chat({ chat, jump, onBack, onInfo }: { chat: ChatInfo; jump: number | n
           onClose={() => setMenu(null)}
         />
       )}
-      {picture !== null && <PictureView url={picture} onClose={() => setPicture(null)} />}
+      {picture !== null && <PictureView chatId={chat.id} entry={picture.entry} url={picture.url} onClose={() => setPicture(null)} />}
     </View>
   )
 }

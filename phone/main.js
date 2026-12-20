@@ -2,7 +2,7 @@
 // строками JSON (phone/lines.js).
 //
 // Из приложения:
-//   { start: { dir, version, deviceName, bootstrap } }   первое сообщение: где данные и кто мы
+//   { start: { dir, cache, version, deviceName, bootstrap } }   первое сообщение: где данные и кто мы
 //   { id, channel, method, params }                      вопрос окна
 //   { answer, result } или { answer, error }             ответ на нашу просьбу
 //   { visible }                                          видно ли окно

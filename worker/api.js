@@ -10,6 +10,41 @@ const Messenger = require('../core/messenger')
 const { createSecret, createPairing, pairingRequest, finishPairing } = require('../core/identity')
 const { sealSecret, unsealSecret } = require('../core/passcode')
 
+// Файл с диска кусками по 64 КБ
+async function openFile(file) {
+  const stat = await fs.promises.stat(file)
+  if (!stat.isFile()) throw new Error('Это не файл')
+  return { chunks: fs.createReadStream(file, { highWaterMark: 64 * 1024 }), size: stat.size }
+}
+
+// Переливает блоки файла в поток и закрывает его. Не вышло (кончилось место) — ошибка, а не вечное ожидание
+async function pour(blocks, out) {
+  let failed = null
+  let wake = () => {}
+  out.on('error', (err) => {
+    failed = err
+    wake()
+  })
+  const wait = (event) =>
+    new Promise((resolve) => {
+      wake = resolve
+      out.once(event, resolve)
+    })
+  try {
+    for await (const block of blocks) {
+      if (!out.write(block) && failed === null) await wait('drain')
+      if (failed !== null) throw failed
+    }
+    const closed = wait('close')
+    out.end()
+    await closed
+    if (failed !== null) throw failed
+  } catch (err) {
+    out.destroy()
+    throw err
+  }
+}
+
 // storage        папка данных ядра
 // bootstrap      свои узлы DHT вместо общей сети; null — общая
 // lateTolerance  порог опоздания сообщения в миллисекундах
@@ -172,22 +207,22 @@ function createApi({ storage, bootstrap = null, lateTolerance, emit, updater = (
     },
     // Файл с диска (с 0.17.0). Путь подставляет главный процесс: окно путей не знает, оно называет файл,
     // который человек выбрал или перетащил (electron/main.js, files). Читается по 64 КБ: файл бывает до 2 ГБ.
-    // ticket — как окно узнает о ходе записи: событие sending { id, ticket, done, total }
-    async 'file.send'({ id, path: file, name = null, mime = '', text = '', reply = null, ticket = null }) {
-      const stat = await fs.promises.stat(file)
-      if (!stat.isFile()) throw new Error('Это не файл')
+    // ticket — как окно узнает о ходе записи: событие sending { id, ticket, done, total }.
+    // source — вместо пути уже открытый файл { chunks, size }: на телефоне его открывает система, и пути нет (phone/files.js)
+    async 'file.send'({ id, path: file, source = null, name = null, mime = '', text = '', reply = null, ticket = null }) {
+      const { chunks, size } = source === null ? await openFile(file) : source
       let told = 0
       const onprogress = (done) => {
         const now = Date.now()
-        if (ticket === null || (done < stat.size && now - told < 250)) return
+        if (ticket === null || (done < size && now - told < 250)) return
         told = now
-        emit('sending', { id, ticket, done, total: stat.size })
+        emit('sending', { id, ticket, done, total: size })
       }
       await core().sendFile(id, {
-        chunks: fs.createReadStream(file, { highWaterMark: 64 * 1024 }),
+        chunks,
         name: name || path.basename(file),
         mime,
-        size: stat.size,
+        size,
         text,
         reply,
         onprogress
@@ -201,19 +236,19 @@ function createApi({ storage, bootstrap = null, lateTolerance, emit, updater = (
     'file.fetch': ({ id, pos }) => core().fetchFile(id, pos),
     'file.stop': ({ id, pos }) => core().stopFile(id, pos),
     // Записать файл сообщения на диск (to — путь, его выбирает главный процесс). Пишется во временный файл
-    // рядом и переименовывается в конце: недописанного файла под настоящим именем не бывает
-    async 'file.export'({ id, pos, to }) {
+    // рядом и переименовывается в конце: недописанного файла под настоящим именем не бывает.
+    // out — вместо пути уже открытый поток: на телефоне место в «Загрузках» даёт система (phone/files.js)
+    async 'file.export'({ id, pos, to, out = null }) {
       const { size, blocks } = await core().fileBlocks(id, pos)
+      if (out !== null) {
+        await pour(blocks, out)
+        return { path: to, size }
+      }
       const part = to + '.kot-part'
-      const out = fs.createWriteStream(part)
       try {
-        for await (const block of blocks) {
-          if (!out.write(block)) await new Promise((resolve) => out.once('drain', resolve))
-        }
-        await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())))
+        await pour(blocks, fs.createWriteStream(part))
         await fs.promises.rename(part, to)
       } catch (err) {
-        out.destroy()
         await fs.promises.rm(part, { force: true }).catch(() => {})
         throw err
       }

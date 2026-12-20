@@ -11,6 +11,7 @@ const { Lock } = require('../electron/lock')
 const { Secrets } = require('../electron/secrets')
 const { Session } = require('../electron/session')
 const { Toasts } = require('../electron/toasts')
+const { Files } = require('./files')
 const { Notices } = require('./notices')
 const { createStore } = require('./secretfile')
 
@@ -19,12 +20,13 @@ const NO_NEWS = { state: 'none', version: null, notes: '', shell: false, done: 0
 
 class Host {
   // dir         папка данных приложения
+  // cache       папка временных файлов: система может очистить её сама
   // version     версия приложения
   // deviceName  имя устройства по умолчанию
   // ask         (что, параметры) — просьба к системе, отвечает обещанием
   // emit        (сообщение) — событие окну { event, data }
   // bootstrap, lateTolerance, silentAfter, leadAfter — для проверок, как у worker/main.js
-  constructor({ dir, version, deviceName, ask, emit, log = console.log, bootstrap = null, lateTolerance, silentAfter, leadAfter }) {
+  constructor({ dir, cache, version, deviceName, ask, emit, log = console.log, bootstrap = null, lateTolerance, silentAfter, leadAfter }) {
     this.version = version
     this.deviceName = deviceName
     this.emit = emit
@@ -49,6 +51,7 @@ class Host {
       busy: () => this.calling(),
       onidle: () => this.gate.turn(() => this.gate.lockNow())
     })
+    this.files = new Files({ dir: cache, ask, call })
     this.secrets = new Secrets({
       lock: this.lock,
       call,
@@ -72,12 +75,14 @@ class Host {
       busy: () => this.calling(),
       onlock: () => {
         this.toasts.cover()
+        this.files.clear()
         this.later(this.notices.clear())
         this.emit({ event: 'locked', data: null })
       },
       onerase: () => {
         this.callStage = null
         this.toasts.clear()
+        this.files.clear()
         this.later(this.notices.reset())
       }
     })
@@ -157,6 +162,7 @@ class Host {
     const { gate } = this
     gate.started = (async () => {
       gate.recover()
+      this.files.clear()
       this.startCore()
       await gate.open()
     })()
@@ -176,6 +182,7 @@ class Host {
       this.lock.tick()
       this.hiddenAt = null
       this.lock.tick()
+      this.files.tidy()
       this.later(this.notices.seen())
     } else if (this.hiddenAt === null) this.hiddenAt = Date.now()
   }
@@ -195,7 +202,9 @@ class Host {
       case 'update':
         return method === 'state' ? { ok: true, result: NO_NEWS } : { ok: false, error: 'Сейчас это действие недоступно' }
       case 'request':
-        return gate.request(method, params)
+        return gate.request(method, params, (name, sent) => (name === 'file.send' ? this.files.send(sent) : this.call(name, sent)))
+      case 'files':
+        return gate.withCore(() => this.files.action(method, params))
       default:
         return { ok: false, error: 'Неизвестная команда: ' + channel }
     }

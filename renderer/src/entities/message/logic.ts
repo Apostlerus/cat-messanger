@@ -28,18 +28,23 @@ export {
 } from './model/types'
 export {
   editMessage,
+  fetchFile,
   fetchReaders,
   locateMessage,
   markFeedSeen,
+  openFile,
   reactTo,
   readFeed,
+  readVoice,
   removeMessage,
+  saveFile,
   searchChat,
   searchMessages,
   sendAttachment,
   sendPicture,
   sendText,
-  sendVoice
+  sendVoice,
+  stopFile
 } from './api/messageApi'
 export {
   addCard,
@@ -61,6 +66,9 @@ export { STICKER_SETS, STICKERS, type Sticker, type StickerSet } from './config/
 export { stickerOf, stickerText } from './lib/sticker'
 export { editable, quoteText } from './lib/quote'
 export { loadPicture } from './lib/pictureCache'
-export { copyPicture, savePicture } from './lib/pictureFile'
+export { copyPicture, pictureName, savePicture } from './lib/pictureFile'
+export { describeFile } from './lib/describeFile'
+export { useTransfer } from './lib/transfer'
+export { SPEEDS, speedText } from './config/voice'
 export { REACTIONS, reactionOf, type ReactionCat } from './config/reactions'
 export { messageMoment } from './lib/feed'

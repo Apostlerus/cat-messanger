@@ -4,7 +4,8 @@
 //   node scripts/node22.js scripts/androidtest.js      установить её и пройти по экранам
 //     --installed       не устанавливать: взять то, что уже стоит
 //     --on emulator-N   какой эмулятор, если запущено несколько
-//     --only 4,7        только эти части (первые две идут всегда)
+//     --only 4,7        только эти части (первые две идут всегда); 11 — большой файл и настоящая запись — идёт только так,
+//                       и эмулятор для неё нужен с -no-audio
 //
 // Нужен запущенный эмулятор (scripts/android.js run emulator -avd …). Настоящих телефонов проверка не трогает: в начале она стирает данные Kot.
 // Сеть своя: узлы DHT работают на этом компьютере. Нажатия и набор — через adb, что на экране — через uiautomator.
@@ -12,7 +13,9 @@ const { spawnSync } = require('child_process')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
+const { createHash } = require('crypto')
 const createTestnet = require('hyperdht/testnet')
+const electron = require('electron') // из Node это путь к electron.exe
 const h = require('../test/helpers')
 const { phone: fakePhone } = require('../test/fakephone')
 
@@ -69,12 +72,19 @@ const plain = (text) => text.replace(/&(quot|apos|lt|gt|amp|#10);/g, (code) => U
 
 // Всё, что сейчас на экране: { id, text, desc, box, on }
 function screen() {
-  const xml = shell('uiautomator dump /sdcard/kot-ui.xml >/dev/null 2>&1; cat /sdcard/kot-ui.xml', { quiet: true })
-  return [...xml.matchAll(/<node ([^>]*)>/g)].map(([, attrs]) => {
+  const xml = shell('rm -f /sdcard/kot-ui.xml; uiautomator dump /sdcard/kot-ui.xml >/dev/null 2>&1; cat /sdcard/kot-ui.xml', { quiet: true })
+  const nodes = [...xml.matchAll(/<node ([^>]*)>/g)].map(([, attrs]) => {
     const of = (name) => plain((new RegExp(' ' + name + '="([^"]*)"').exec(' ' + attrs) || ['', ''])[1])
     const box = (/\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(of('bounds')) || [0, 0, 0, 0, 0]).slice(1).map(Number)
     return { id: of('resource-id'), text: of('text'), desc: of('content-desc'), box, enabled: of('enabled') === 'true' }
   })
+  // Занятый компьютер: у эмулятора не успевает ответить сама система. Про Kot такое окно значило бы ошибку
+  const wait = nodes.find((one) => one.id === 'android:id/aerr_wait')
+  if (wait !== undefined && nodes.some((one) => /^System UI /.test(one.text))) {
+    shell('input tap ' + middle(wait).join(' '))
+    return []
+  }
+  return nodes
 }
 
 const matches = (node, what) => (typeof what === 'string' ? node.id === what : (what.id === undefined || node.id === what.id) && (what.exact === undefined || node.text === what.exact) && (what.text === undefined || node.text.includes(what.text) || node.desc.includes(what.text)))
@@ -92,6 +102,19 @@ async function see(what, ms = 15000) {
 }
 async function gone(what, ms = 15000) {
   return h.until(async () => !screen().some((one) => matches(one, what) && visible(one)), ms)
+}
+// Ждёт то, что появится первым
+async function either(list, ms) {
+  const till = Date.now() + ms
+  for (;;) {
+    const nodes = screen()
+    for (const what of list) {
+      const node = nodes.find((one) => matches(one, what) && visible(one))
+      if (node !== undefined) return node
+    }
+    if (Date.now() > till) return null
+    await h.sleep(300)
+  }
 }
 const middle = (node) => [Math.round((node.box[0] + node.box[2]) / 2), Math.round((node.box[1] + node.box[3]) / 2)]
 
@@ -165,6 +188,66 @@ const notices = () => {
     .map((part) => ({ title: (/android\.title=String \((.*)\)/.exec(part) || [])[1] || '', text: (/android\.text=String \((.*)\)/.exec(part) || [])[1] || '' }))
 }
 
+// Kot ли сейчас на экране
+const topIsKot = () => /(mCurrentFocus|mFocusedApp)=.*kot\.messenger/.test(shell('dumpsys window | grep -E "mCurrentFocus"'))
+async function toKot() {
+  for (let i = 0; i < 4 && !topIsKot(); i++) await back()
+  if (!topIsKot()) open()
+  await need('chat')
+}
+
+// Чужие окна: выбор фото, камера и обзор файлов у каждой версии Android свои
+// name — что выбрать. С Android 13 галерея имён не говорит: там берётся первое, то есть последнее по времени
+async function choosePhoto(name) {
+  const node = await either([{ text: ' taken on' }, { text: name }], 20000)
+  if (node === null) throw new Error('В галерее не видно ' + name + '. Чистый Android 10 помнит, что фотографий или видео нет, до перезагрузки: adb reboot')
+  shell('input tap ' + middle(node).join(' '))
+  await h.sleep(1000)
+  const done = screen().find((one) => /^(Done|Add.*|Select)$/i.test(one.text) && visible(one))
+  if (done !== undefined) shell('input tap ' + middle(done).join(' '))
+}
+// Открыть текст простой программой Android: из двух, что предлагает система
+async function openWithViewer() {
+  const node = await see({ text: 'HTML Viewer' }, 8000)
+  if (node === null) return
+  shell('input tap ' + middle(node).join(' '))
+  await h.sleep(800)
+  const once = screen().find((one) => /^just once$/i.test(one.text) && visible(one))
+  if (once !== undefined) shell('input tap ' + middle(once).join(' '))
+}
+async function chooseFile(name) {
+  const node = await either([{ text: name }, { text: 'Show roots' }], 20000)
+  if (node === null) throw new Error('В обзоре файлов нет ' + name)
+  if (node.desc === 'Show roots' && !node.text.includes(name)) {
+    shell('input tap ' + middle(node).join(' '))
+    await tap({ text: 'Downloads' })
+  }
+  await tap({ text: name })
+}
+// false — программа камеры упала сама, до снимка: так бывает у эмулятора Android 10
+async function takePhoto() {
+  await h.sleep(4000)
+  shot('8ж-камера')
+  if (/launcher/.test(shell('dumpsys window | grep mCurrentFocus'))) return false
+  for (let i = 0; i < 6; i++) {
+    const node = await either([{ id: 'android:id/aerr_close' }, { text: 'While using the app' }, { text: 'ONLY WHILE USING' }, { exact: 'ALLOW' }, { exact: 'Allow' }, { exact: 'NEXT' }, { id: 'com.android.camera2:id/shutter_button' }, { text: 'Shutter' }], 20000)
+    if (node === null) throw new Error('Камера не открылась')
+    shell('input tap ' + middle(node).join(' '))
+    if (node.id === 'android:id/aerr_close') return false
+    await h.sleep(3000)
+    if (node.id.endsWith('shutter_button') || node.desc.includes('Shutter')) break
+  }
+  shot('8ж-снято')
+  const done = await either([{ id: 'com.android.camera2:id/done_button' }, { text: 'Done' }], 15000)
+  if (done === null) throw new Error('Снимок не подтвердить')
+  shell('input tap ' + middle(done).join(' '))
+  return true
+}
+async function allowMicrophone() {
+  const node = await either([{ text: 'While using the app' }, { text: 'Only while using' }, { exact: 'ALLOW' }, { exact: 'Allow' }], 15000)
+  if (node !== null) shell('input tap ' + middle(node).join(' '))
+}
+
 // Держит ли Kot связь: работает ли служба с постоянным уведомлением
 const service = () => /isForeground=true/.test(shell('dumpsys activity services ' + APP, { quiet: true }))
 
@@ -178,6 +261,99 @@ async function otherNetwork(fn) {
   }
 }
 
+// --- файлы телефона ---
+
+// Образцы делает и чужое разбирает Chromium (scripts/androidmedia.js)
+function media(...args) {
+  const result = spawnSync(electron, [path.join(__dirname, 'androidmedia.js'), ...args, '--user-data-dir=' + path.join(ROOT, '.data', 'android', 'electron')], { encoding: 'utf8', timeout: 60000 })
+  if (result.status !== 0) throw new Error('androidmedia ' + args[0] + ': ' + (result.error ? result.error.message : result.stderr))
+  return args[0] === 'make' ? null : JSON.parse(result.stdout)
+}
+
+// Снимок, каким его пишет камера: повёрнут (телефон держали стоя) и помнит, где сделан
+function fromCamera(jpeg) {
+  const entry = (tag, type, count, value) => {
+    const out = Buffer.alloc(12)
+    out.writeUInt16LE(tag, 0)
+    out.writeUInt16LE(type, 2)
+    out.writeUInt32LE(count, 4)
+    if (Buffer.isBuffer(value)) value.copy(out, 8)
+    else if (type === 3) out.writeUInt16LE(value, 8)
+    else out.writeUInt32LE(value, 8)
+    return out
+  }
+  const directory = (entries) => Buffer.concat([Buffer.from([entries.length, 0]), ...entries, Buffer.alloc(4)])
+  const angle = (...parts) => Buffer.concat(parts.map((part) => { const out = Buffer.alloc(8); out.writeUInt32LE(part, 0); out.writeUInt32LE(1, 4); return out }))
+  const maker = Buffer.from('KotCamera\0')
+  const first = 8 + 2 + 3 * 12 + 4
+  const gps = first + maker.length
+  const places = gps + 2 + 4 * 12 + 4
+  const tiff = Buffer.concat([
+    Buffer.from('49492a0008000000', 'hex'),
+    directory([entry(0x010f, 2, maker.length, first), entry(0x0112, 3, 1, 6), entry(0x8825, 4, 1, gps)]),
+    maker,
+    directory([entry(1, 2, 2, Buffer.from('N\0')), entry(2, 5, 3, places), entry(3, 2, 2, Buffer.from('E\0')), entry(4, 5, 3, places + 24)]),
+    angle(55, 45, 8),
+    angle(82, 55, 12)
+  ])
+  const head = Buffer.alloc(4)
+  head.writeUInt16BE(0xffe1, 0)
+  head.writeUInt16BE(tiff.length + 8, 2)
+  return Buffer.concat([jpeg.subarray(0, 2), head, Buffer.from('Exif\0\0'), tiff, jpeg.subarray(2)])
+}
+
+// GIF в два кадра, красный и синий, по полсекунды
+function blinking() {
+  const side = 64
+  // Сжатие GIF без сжатия: каждые две точки таблица начинается заново, и код всегда в три бита
+  const frame = (color) => {
+    const codes = []
+    for (let i = 0; i < side * side; i += 2) codes.push(4, color, color)
+    codes.push(5)
+    const bytes = []
+    let bits = 0
+    let count = 0
+    for (const code of codes) {
+      bits |= code << count
+      count += 3
+      while (count >= 8) {
+        bytes.push(bits & 255)
+        bits >>= 8
+        count -= 8
+      }
+    }
+    if (count > 0) bytes.push(bits)
+    const blocks = []
+    for (let i = 0; i < bytes.length; i += 255) blocks.push(Math.min(255, bytes.length - i), ...bytes.slice(i, i + 255))
+    return Buffer.from([0x21, 0xf9, 4, 0, 50, 0, 0, 0, 0x2c, 0, 0, 0, 0, side, 0, side, 0, 0, 2, ...blocks, 0])
+  }
+  return Buffer.concat([Buffer.from('GIF89a'), Buffer.from([side, 0, side, 0, 0xf0, 0, 0, 220, 20, 20, 20, 40, 220]), Buffer.from([0x21, 0xff, 11]), Buffer.from('NETSCAPE2.0'), Buffer.from([3, 1, 0, 0, 0]), frame(0), frame(1), Buffer.from([0x3b])])
+}
+
+// Цвет одной точки экрана
+function pixel([x, y]) {
+  const raw = adb(['exec-out', 'screencap'], { binary: true })
+  const width = raw.readUInt32LE(0)
+  const at = raw.length - width * raw.readUInt32LE(4) * 4 + (y * width + x) * 4
+  return [...raw.subarray(at, at + 3)]
+}
+
+const STORE = '/storage/emulated/0/'
+// Кладёт файл в общую память телефона и показывает его галерее
+function put(bytes, to) {
+  const from = path.join(os.tmpdir(), 'kot-android-' + process.pid)
+  fs.writeFileSync(from, bytes)
+  adb(['push', from, STORE + to])
+  fs.rmSync(from)
+  scan(to)
+}
+function scan(file) {
+  if (Number(shell('getprop ro.build.version.sdk')) >= 30) shell('content call --uri content://media --method scan_volume --arg external_primary')
+  else shell(`am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file://${STORE}${encodeURI(file)}'`)
+}
+const take = (from) => adb(['exec-out', `cat '${STORE}${from}'`], { binary: true })
+const files = (folder) => shell(`ls '${STORE}${folder}' 2>/dev/null`, { quiet: true }).split('\n').map((name) => name.trim()).filter((name) => name !== '')
+
 // --- ход проверки ---
 
 function pickDevice() {
@@ -189,11 +365,12 @@ function pickDevice() {
   return shell('getprop ro.build.version.release').trim()
 }
 
+// Чистый Kot. tone — вместо микрофона ровный звук: настоящий микрофон проверка не включает
 function fresh(bootstrap) {
   shell('pm clear ' + APP)
   if (Number(shell('getprop ro.build.version.sdk')) >= 33) shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`)
   // Порог опоздания как у людей, а сеть своя
-  shell(`run-as ${APP} sh -c 'mkdir -p files && cat > files/test.json'`, { input: JSON.stringify({ bootstrap }) })
+  shell(`run-as ${APP} sh -c 'mkdir -p files && cat > files/test.json'`, { input: JSON.stringify({ bootstrap, tone: 440 }) })
 }
 
 async function main() {
@@ -202,6 +379,10 @@ async function main() {
   shots = path.join(shots, android)
   fs.rmSync(shots, { recursive: true, force: true })
   if (!process.argv.includes('--installed')) adb(['install', '-r', '-d', APK])
+  // Окно о чужой упавшей программе, оставшееся с прошлого раза, закрыло бы собой Kot
+  shell('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS', { quiet: true })
+  const left = screen().find((one) => one.id === 'android:id/aerr_close')
+  if (left !== undefined) shell('input tap ' + middle(left).join(' '))
 
   const host = hostAddress()
   // Меньше четырёх узлов мало: по их ответам HyperDHT узнаёт, какой перед телефоном NAT
@@ -300,7 +481,7 @@ async function main() {
       check('пришло много подряд: лента стоит на последнем', (await see({ text: 'На этом всё' }, 30000)) !== null)
       await h.sleep(1500)
       shot('8а-вложения')
-      check('голосовое, файл и картинка видны в ленте', (await reach({ text: 'Голосовое сообщение' })) !== null && (await reach({ text: 'Отчёт за год.txt' })) !== null && (await reach({ text: 'Вот он какой' })) !== null && (await reach('message-picture')) !== null)
+      check('голосовое, файл и картинка видны в ленте', (await reach('message-voice')) !== null && (await reach({ text: 'Отчёт за год.txt' })) !== null && (await reach({ text: 'Вот он какой' })) !== null && (await reach('message-picture')) !== null)
       await tap('message-picture')
       check('картинка открывается во весь экран', (await see('picture-view')) !== null)
       await h.sleep(700)
@@ -330,7 +511,199 @@ async function main() {
       check('после смены размера шрифта переписка на месте', (await see({ text: 'Пока вы читали' })) !== null)
     })
 
-    await part(4, 'Группа', async () => {
+    await part(4, 'Картинки, файлы и голосовые', async () => {
+      const samples = path.join(root, 'media')
+      media('make', samples)
+      shell(`rm -rf ${STORE}Pictures/Kot ${STORE}Download/Kot ${STORE}DCIM/Camera ${STORE}Download/*`)
+      const pdf = Buffer.alloc(3 * 1024 * 1024, 'кот на даче ')
+      put(fromCamera(fs.readFileSync(path.join(samples, 'photo.jpg'))), 'DCIM/Camera/kot-photo.jpg')
+      put(pdf, 'Download/Отчёт с телефона.pdf')
+      const last = async () => (await feed(chat.id)).at(-1)
+      // Самое позднее из одинаковых: оно ниже всех
+      const lowest = (id) => screen().filter((one) => one.id === id && visible(one)).sort((a, b) => b.box[1] - a.box[1])[0]
+      const tapLowest = async (id) => {
+        shell('input tap ' + middle(lowest(id)).join(' '))
+        await h.sleep(350)
+      }
+      const attach = async (kind) => {
+        await tap('attach-button')
+        await tap('attach-' + kind)
+      }
+
+      // Картинка из галереи
+      await tap('attach-button')
+      check('скрепка предлагает фото, снимок и файл', (await see('attach-gallery')) !== null && (await see('attach-camera')) !== null && (await see('attach-file')) !== null)
+      shot('8д-скрепка')
+      await tap('attach-gallery')
+      await h.sleep(2500)
+      shot('8е-галерея')
+      await choosePhoto('kot-photo')
+      check('выбранное фото стоит над полем ввода, и видно, что уменьшится', (await see({ text: 'Картинка 1536×2048' }, 30000)) !== null && (await see({ text: 'уменьшена' }, 1000)) !== null)
+      shot('8ж-фото-выбрано')
+      await type('message-input', 'From the gallery')
+      await tap('send')
+      check('фото с подписью дошло', await h.until(async () => { const one = await last(); return one.image !== null && one.text === 'From the gallery' && one.image.state === 'ready' }, 60000))
+      const photo = await last()
+      const bytes = Buffer.from((await pc('picture.read', { id: chat.id, pos: photo.pos })).data, 'base64')
+      const file = path.join(shots, 'фото.jpg')
+      fs.writeFileSync(file, bytes)
+      const seen = media('picture', file)
+      const near = (color, wanted) => color.every((value, i) => Math.abs(value - wanted[i]) < 24)
+      check('снимок повёрнут как надо', seen.width === 1536 && seen.height === 2048 && near(seen.corners[0], [32, 64, 208]) && near(seen.corners[1], [208, 32, 32]), JSON.stringify(seen))
+      check('места съёмки и названия камеры в нём больше нет', !bytes.includes('Exif') && !bytes.includes('KotCamera'))
+
+      // GIF уходит как есть и живёт в ленте
+      const gif = blinking()
+      put(gif, 'DCIM/Camera/kot-cat.gif')
+      await attach('gallery')
+      await choosePhoto('kot-cat')
+      await see('attach-thumb', 20000)
+      await tap('send')
+      check('GIF дошёл таким, какой был', await h.until(async () => { const one = await last(); return one.image !== null && one.image.mime === 'image/gif' && one.image.state === 'ready' }, 60000) && Buffer.from((await pc('picture.read', { id: chat.id, pos: (await last()).pos })).data, 'base64').equals(gif))
+      await h.sleep(1500)
+      shot('8ж-гифка')
+      const spotted = screen().filter((one) => one.id === 'message-picture').sort((a, b) => b.box[1] - a.box[1])[0]
+      const colors = new Set()
+      for (let i = 0; i < 12 && colors.size < 2; i++) {
+        const [red, , blue] = pixel(middle(spotted))
+        colors.add(red > blue ? 'красный' : 'синий')
+        await h.sleep(170)
+      }
+      check('и в ленте он шевелится', colors.size === 2, [...colors].join())
+
+      // Видео из галереи уходит файлом
+      const video = fs.readFileSync(path.join(samples, 'video.webm'))
+      put(video, 'DCIM/Camera/kot-video.webm')
+      await attach('gallery')
+      await choosePhoto('kot-video')
+      check('видео из галереи встаёт к отправке файлом', (await see('attach-draft', 20000)) !== null && (await see({ text: '.webm' }, 10000)) !== null && (await gone('attach-thumb', 1000)))
+      await tap('send')
+      check('видео дошло', await h.until(async () => { const one = await last(); return one.file !== null && one.file.size === video.length && one.file.state === 'ready' }, 60000), JSON.stringify((await last()).file))
+
+      // Снимок камерой
+      await attach('camera')
+      if (await takePhoto()) {
+        check('снимок камерой встал над полем ввода', (await see({ text: 'Картинка ' }, 30000)) !== null)
+        await tap('attach-remove')
+        check('вложение можно убрать', await gone('attach-draft', 5000))
+      } else {
+        // Вместе с упавшей программой Android 10 закрывает и окно, которое её вызвало
+        console.log('       снимок не проверен: программа камеры этого эмулятора падает при запуске')
+        await h.sleep(1000)
+        if (!topIsKot()) open()
+        const where = await either(['attach-button', 'chats'], 30000)
+        if (where !== null && where.id === 'chats') await tap({ exact: 'Барсик' })
+        check('камера упала — Kot жив, переписка на месте', (await see('attach-button')) !== null && (await see({ text: 'kot-video' })) !== null)
+      }
+
+      // Файл
+      await attach('file')
+      await chooseFile('Отчёт с телефона.pdf')
+      check('файл стоит над полем ввода под своим именем', (await see({ id: '', text: 'Отчёт с телефона.pdf' }, 30000)) !== null && (await see('attach-draft')) !== null)
+      shot('8з-файл-выбран')
+      await tap('send')
+      check('файл дошёл', await h.until(async () => { const one = await last(); return one.file !== null && one.file.name === 'Отчёт с телефона.pdf' && one.file.state === 'ready' }, 60000))
+      const to = path.join(shots, 'отчёт.pdf')
+      await computer.host.call('file.export', { id: chat.id, pos: (await last()).pos, to })
+      check('и он такой же, как на телефоне', fs.readFileSync(to).equals(pdf))
+
+      // Присланный файл: сохранить, открыть, поделиться
+      const note = Buffer.from('Рыба в холодильнике\n')
+      await pc('file.sendBytes', { id: chat.id, data: note.toString('base64'), name: 'Записка.txt', mime: 'text/plain' })
+      check('присланный файл скачался сам', (await see({ text: 'Открыть Записка.txt' }, 30000)) !== null)
+      await h.sleep(1500)
+      shot('8и-файлы')
+      await tapLowest('file-save')
+      check('сохранён в «Загрузки», в папку Kot', (await h.until(() => files('Download/Kot').length === 1, 10000)) && /^Записка( \(\d+\))?\.txt$/.test(files('Download/Kot')[0]) && take('Download/Kot/' + files('Download/Kot')[0]).equals(note), files('Download/Kot').join())
+      await h.sleep(2500)
+      await tapLowest('file-share')
+      check('«Поделиться» показывает, какой программе отдать', await h.until(() => !topIsKot(), 10000))
+      await h.sleep(1500)
+      shot('8к-поделиться')
+      await toKot()
+      await tapLowest('message-file-act')
+      check('файл открывается другой программой', await h.until(() => !topIsKot(), 10000))
+      await h.sleep(2000)
+      shot('8л-открыт')
+      await openWithViewer()
+      check('и она читает, что в нём', (await see({ text: 'Рыба в холодильнике' }, 20000)) !== null)
+      await toKot()
+      await pc('file.sendBytes', { id: chat.id, data: note.toString('base64'), name: 'Игра.apk', mime: 'text/plain' })
+      await tap({ id: 'message-file-act', text: 'Игра.apk' }, 30000)
+      check('программу Kot ставить не предлагает', (await see({ text: 'Kot сам не ставит программы' })) !== null && topIsKot())
+      await reach('message-picture')
+      await tap('message-picture')
+      await need('picture-save')
+      shot('8л-картинка')
+      await tap('picture-save')
+      check('картинка сохраняется в галерею', await h.until(() => files('Pictures/Kot').length === 1, 10000), files('Pictures/Kot').join())
+      const kept = files('Pictures/Kot')[0]
+      check('и она та же самая', take('Pictures/Kot/' + kept).equals(kept.endsWith('.gif') ? gif : bytes), kept)
+      await back()
+      if (await see({ text: 'К последним сообщениям' }, 1500)) await tap({ text: 'К последним сообщениям' })
+
+      // Голосовое с телефона. Пока на экране бежит время, uiautomator его не читает: ждёт тишины. Поэтому на ходу —
+      // только нажатия по известным местам и снимки, а надписи — когда всё остановилось
+      const mic = middle(await need('voice-record'))
+      const press = (spot) => shell('input tap ' + spot.join(' '))
+      press(mic)
+      await allowMicrophone()
+      await h.sleep(3500)
+      shot('8м-запись')
+      // «Отправить» стоит там же, где был микрофон
+      press(mic)
+      check('голосовое дошло', await h.until(async () => (await last()).voice !== null && (await last()).voice.state === 'ready', 60000))
+      const mine = await last()
+      const voice = await pc('voice.read', { id: chat.id, pos: mine.pos })
+      const sound = path.join(shots, 'голос.webm')
+      fs.writeFileSync(sound, Buffer.from(voice.data, 'base64'))
+      const heard = media('voice', sound)
+      check('на компьютере оно играет, длина верная, перемотка работает, звук тот, что записывали', mine.voice.duration > 2500 && Math.abs(heard.duration * 1000 - mine.voice.duration) < 120 && Math.abs(heard.shown - heard.duration) < 0.1 && heard.seeked && heard.tones.length >= 2 && heard.tones.every((tone) => Math.abs(tone - 440) < 8), JSON.stringify({ ...heard, told: mine.voice.duration }))
+      check('полоска громкости посчитана: звук ровный', mine.voice.wave.length >= 24 && mine.voice.wave.slice(1, -1).every((bar) => bar >= 28), mine.voice.wave.join())
+      await need('voice-record')
+      press(mic)
+      await h.sleep(300)
+      press(mic)
+      check('случайное нажатие не отправляется', (await see({ text: 'Запись слишком короткая' })) !== null && (await last()).pos === mine.pos)
+      press(mic)
+      await h.sleep(3000)
+      key('HOME')
+      await h.sleep(3000)
+      open()
+      check('свернули посреди записи: она остановилась, но цела', (await see({ text: 'Запись остановлена' })) !== null && /^0:0[2-5]$/.test((await need('voice-time')).text))
+      await tap('voice-cancel')
+      check('запись можно выбросить', (await see('voice-record')) !== null && (await last()).pos === mine.pos)
+
+      // Голосовое с компьютера, записанное Chromium
+      await pc('voice.send', { id: chat.id, data: fs.readFileSync(path.join(samples, 'voice.webm')).toString('base64'), mime: 'audio/webm', duration: 5940, wave: Array.from({ length: 40 }, (_, i) => (i * 7) % 32) })
+      check('присланное голосовое готово слушать', await h.until(() => screen().filter((one) => one.id === 'message-voice-act').length === 2, 30000))
+      await h.sleep(1000)
+      const button = () => lowest('message-voice-act')
+      // Сколько прослушано, в секундах; null — ничего
+      const played = () => { const found = /(\d):(\d\d) \/ 0:0[56]/.exec(screen().map((one) => one.text).join(' ')); return found === null ? null : Number(found[2]) }
+      const spot = middle(button())
+      press(spot)
+      await h.sleep(2500)
+      shot('8н-слушаем')
+      press(spot)
+      await h.until(() => played() !== null, 10000)
+      const at = played()
+      check('голосовое играет и встаёт на паузу', at >= 1 && at <= 4 && button().desc.startsWith('Слушать'), String(at))
+      press(spot)
+      await h.sleep(1000)
+      check('с паузы доиграло до конца', await h.until(() => button() !== undefined && button().desc.startsWith('Слушать') && played() === null, 20000))
+      const wave = lowest('voice-wave')
+      press([Math.round(wave.box[0] + (wave.box[2] - wave.box[0]) * 0.7), middle(wave)[1]])
+      await h.sleep(500)
+      press(spot)
+      await h.until(() => played() !== null, 10000)
+      const later = played()
+      check('нажали на полоску ближе к концу — играет оттуда', later >= 4, String(later))
+      await tap('voice-speed')
+      check('скорость меняется', (await see({ id: 'voice-speed', text: '1,5×' }, 5000)) !== null)
+    })
+
+    await part(5, 'Группа', async () => {
       const group = await pc('groups.create', { title: 'Дачные коты', people: [address] })
       await back()
       check('приглашение в группу видно в списке', (await see({ text: 'Дачные коты' }, 30000)) !== null)
@@ -350,13 +723,19 @@ async function main() {
       shot('11-список')
     })
 
-    await part(5, 'Поиск и настройки', async () => {
+    await part(6, 'Поиск и настройки', async () => {
+      // Найденное лежит далеко: между ним и концом ленты сообщения самой разной высоты
+      for (let i = 0; i < 24; i++) await pc('msg.send', { id: chat.id, text: i % 3 === 0 ? LONG : 'Мяу ' + i })
+      for (let i = 0; i < 3 && (await either(['search-button', 'chat'], 10000)).id === 'chat'; i++) await back()
+      await h.sleep(3000)
       await tap('search-button')
       await type('search', 'hello')
       check('поиск нашёл сообщение', (await see('found-message', 20000)) !== null)
       shot('11а-поиск')
       await tap('found-message')
-      check('найденное открывается в переписке', (await see({ id: 'message-text', text: 'Hello from the phone' })) !== null)
+      const there = await see({ id: 'message-text', text: 'Hello from the phone' })
+      shot('11а-найденное')
+      check('найденное открывается в переписке', there !== null)
       await back()
       check('«Назад» вернуло к найденному', (await see('found-message')) !== null)
       if (shell('dumpsys input_method').includes('mInputShown=true')) await back()
@@ -401,7 +780,7 @@ async function main() {
       shell('settings put system accelerometer_rotation 0')
       shell('settings put system user_rotation 1')
       await h.sleep(2500)
-      check('телефон повернули — набранное на месте', (await see({ id: 'message-input', text: 'half a word' })) !== null)
+      check('телефон повернули — набранное на месте', (await see({ id: 'message-input', text: 'alf a word' })) !== null) // первую букву клавиатура то поднимает, то нет
       shot('11д-набок')
       shell('settings put system user_rotation 0')
       await h.sleep(2500)
@@ -409,7 +788,7 @@ async function main() {
       await back()
     })
 
-    await part(6, 'Работа в фоне', async () => {
+    await part(7, 'Работа в фоне', async () => {
       check('служба «Kot на связи» работает', service())
       key('HOME')
       await h.sleep(1500)
@@ -462,7 +841,7 @@ async function main() {
       check('окно открылось снова, переписка на месте', (await see({ text: 'Ночью' }, 30000)) !== null)
     })
 
-    await part(7, 'Телефон перезагрузили', async () => {
+    await part(8, 'Телефон перезагрузили', async () => {
       adb(['reboot'])
       await h.sleep(5000)
       adb(['wait-for-device'])
@@ -477,7 +856,7 @@ async function main() {
       check('переписка открывается', (await see({ text: 'С добрым утром' }, 60000)) !== null)
     })
 
-    await part(8, 'Код-пароль', async () => {
+    await part(9, 'Код-пароль', async () => {
       if (screen().some((one) => one.id === 'chat')) await back()
       await tap('settings-button')
       await pick('open-passcode')
@@ -506,7 +885,7 @@ async function main() {
       check('верный открывает, чаты на месте', (await see('chat-item', 60000)) !== null)
     })
 
-    await part(9, 'Телефон — второе устройство', async () => {
+    await part(10, 'Телефон — второе устройство', async () => {
       fresh(bootstrap)
       open()
       await tap('setup-pair', 60000)
@@ -523,6 +902,47 @@ async function main() {
       await tap({ id: 'chat-item', text: '' })
       check('у компьютера в списке два устройства', await h.until(async () => (await pc('devices.list')).devices.length === 2, 30000))
       shot('16-второе')
+    })
+
+    // Долгое: идёт, только если его назвать
+    if (only !== null && only.includes(11)) await part(11, 'Большой файл и настоящая запись', async () => {
+      const last = async () => (await feed(chat.id)).at(-1)
+      const memory = () => Math.round(Number((/TOTAL(?: PSS)?:?\s+(\d+)/.exec(shell('dumpsys meminfo ' + APP)) || [0, 0])[1]) / 1024)
+      shell(`rm -rf ${STORE}Download/*; dd if=/dev/urandom of=${STORE}Download/Big.bin bs=1048576 count=300`)
+      scan('Download/Big.bin')
+      const wanted = shell(`sha256sum ${STORE}Download/Big.bin`).split(' ')[0]
+      const before = memory()
+      await tap('attach-button')
+      await tap('attach-file')
+      await chooseFile('Big.bin')
+      await need('attach-draft', 30000)
+      const started = Date.now()
+      await tap('send')
+      await h.sleep(1500)
+      shot('17-большой-файл')
+      let peak = 0
+      check('файл в 300 МБ ушёл', await h.until(async () => { peak = Math.max(peak, memory()); return (await last()).file !== null }, 300000))
+      console.log(`       готовился ${Math.round((Date.now() - started) / 1000)} с; память ${before} МБ до, ${peak} МБ во время`)
+      const pos = (await last()).pos
+      await pc('file.fetch', { id: chat.id, pos })
+      check('и целиком дошёл', await h.until(async () => (await last()).file.state === 'ready', 600000))
+      const to = path.join(root, 'big.bin')
+      await computer.host.call('file.export', { id: chat.id, pos, to })
+      check('байт в байт', createHash('sha256').update(fs.readFileSync(to)).digest('hex') === wanted)
+
+      // Без тона: путь через настоящую запись Android. Эмулятор запускают с -no-audio, и слышит он тишину
+      shell(`run-as ${APP} sh -c 'cat > files/test.json'`, { input: JSON.stringify({ bootstrap }) })
+      const mic = middle(await need('voice-record'))
+      shell('input tap ' + mic.join(' '))
+      await allowMicrophone()
+      await h.sleep(4000)
+      shell('input tap ' + mic.join(' '))
+      check('запись с микрофона дошла', await h.until(async () => (await last()).voice !== null && (await last()).voice.state === 'ready', 60000))
+      const { pos: at, voice } = await last()
+      const sound = path.join(shots, 'тишина.webm')
+      fs.writeFileSync(sound, Buffer.from((await pc('voice.read', { id: chat.id, pos: at })).data, 'base64'))
+      const heard = media('voice', sound)
+      check('и длина у неё верная', voice.duration > 2500 && Math.abs(heard.duration * 1000 - voice.duration) < 120, JSON.stringify({ ...heard, told: voice.duration }))
     })
   } finally {
     await computer.host.close().catch(() => {})

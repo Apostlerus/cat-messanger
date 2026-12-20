@@ -332,6 +332,24 @@ export const ImageIcon = ({ size }: Props) => (
   </Icon>
 )
 
+// Фотоаппарат: снять и отправить. На компьютере такой кнопки нет, значок для телефона (mobile)
+export const PhotoIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M8.5 6.5l1.2-2h4.6l1.2 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z" />
+    <circle cx="12" cy="13" r="3.4" />
+  </Icon>
+)
+
+// Три точки, соединённые линиями: отдать другой программе. Тоже только для телефона
+export const ShareIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <circle cx="17.5" cy="5.5" r="2.5" />
+    <circle cx="6.5" cy="12" r="2.5" />
+    <circle cx="17.5" cy="18.5" r="2.5" />
+    <path d="M8.7 10.7l6.6-3.9M8.7 13.3l6.6 3.9" />
+  </Icon>
+)
+
 // QR-код: три угловых квадрата и точки
 export const QrIcon = ({ size }: Props) => (
   <Icon size={size}>

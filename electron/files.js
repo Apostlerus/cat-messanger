@@ -13,38 +13,13 @@
 const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
+const { PICTURE_EXT, diskName, runnable } = require('./filenames')
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
 // Ярлык живёт, пока окно собирает сообщение: человек может долго писать подпись
 const TICKET_TTL = 6 * 60 * 60 * 1000
 
-// Расширение файла картинки по её виду. Других картинок в чатах не бывает (IMAGE_TYPES в core/chat.js)
-const PICTURE_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif' }
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-
-// Что система запускает, а не открывает. Список с запасом и общий для Windows и Linux: лишнее просто откроется через папку
-const RUNNABLE = new Set(
-  (
-    'exe com scr pif bat cmd btm msi msp mst msc cpl ps1 ps1xml ps2 psc1 psd1 psm1 vbs vbe js jse wsf wsh ws hta jar lnk url ' +
-    'reg inf scf appref-ms application gadget vb sct shs diagcab msix msixbundle appx appxbundle chm dll sys drv ocx xll ' +
-    'sh bash zsh fish csh ksh run desktop appimage deb rpm snap flatpak flatpakref py pyw pyz pl rb'
-  ).split(' ')
-)
-
-const runnable = (name) => {
-  const ext = path.extname(name).slice(1).toLowerCase()
-  return RUNNABLE.has(ext)
-}
-
-// Имя, под которым файл ляжет на диск: без знаков, запрещённых в Windows, и не из зарезервированных
-function diskName(name) {
-  let clean = String(name || 'файл')
-    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_')
-    .replace(/[. ]+$/, '')
-  if (clean === '') clean = 'файл'
-  if (/^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(clean)) clean = '_' + clean
-  return clean
-}
 
 // Свободное имя в папке: «отчёт.pdf», «отчёт (2).pdf»…
 function freePath(dir, name) {
@@ -94,7 +69,7 @@ class Files {
   resolve(params) {
     const one = this.tickets.get(String(params.ticket || ''))
     if (one === undefined) throw new Error('Файл больше не выбран: выберите его ещё раз')
-    const { path: ignored, ...rest } = params
+    const { path: ignored, source: foreign, ...rest } = params
     return { ...rest, path: one.path, name: one.name }
   }
 

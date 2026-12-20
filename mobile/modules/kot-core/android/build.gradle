@@ -22,4 +22,6 @@ android {
 dependencies {
   // Движок Bare для Android (Holepunch). Версия точная: от неё зависит, запустится ли ядро
   implementation "com.github.holepunchto.bare-kit-kotlin:bare-kit-kotlin:v0.2.10"
+  // Opus на чистой Java: записывать голосовые там, где у Android своего кодировщика нет (Recorder.kt)
+  implementation "io.github.jaredmdobson:concentus:1.0.2"
 }

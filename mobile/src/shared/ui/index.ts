@@ -11,3 +11,4 @@ export { CardPage, Code, Header, Notice, Page, Pill, Wallpaper } from './Surface
 export { Avatar, hue, type Presence } from './Avatar'
 export { Counter, MenuRow, OptionRow, SwitchRow } from './List'
 export { Sheet } from './Sheet'
+export { Attachment, AttachmentAction, Waveform } from './Attachment'

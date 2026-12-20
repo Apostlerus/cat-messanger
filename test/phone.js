@@ -112,7 +112,48 @@ module.exports = async function (report) {
   await early.begin(start)
   report.check('пришло, пока Kot запускался, — уведомление есть; о старом и о перенесённом молчит', told.join() === 'notice.show новое', told.join())
 
-  report.step('5. Код-пароль')
+  report.step('5. Файлы, картинки и голосовые')
+  const find = async (one, id, fits) => ok(await one.ask('request', 'feed.read', { id })).entries.find(fits)
+  const bytes = b4a.alloc(300000, 'кот и рыба, ')
+  const source = path.join(folder('выбранное'), 'Отчёт за год.txt')
+  fs.writeFileSync(source, bytes)
+  a.system.picked.set('ярлык', source)
+  a.events.length = 0
+  ok(await a.ask('request', 'file.send', { id: chat.id, ticket: 'ярлык', text: 'вот он', path: '/чужой/путь', source: { chunks: ['x'], size: 1 } }))
+  report.check('ушёл именно выбранный файл, ярлык больше не нужен', a.system.picked.size === 0 && (await find(a, chat.id, (m) => m.file !== null && m.file.name === 'Отчёт за год.txt' && m.file.size === bytes.byteLength && m.text === 'вот он')) !== undefined)
+  report.check('окно видело, как файл записывается', a.events.some((e) => e.event === 'sending' && e.data.ticket === 'ярлык' && e.data.done === bytes.byteLength))
+  report.check('без ярлыка файл не отправить', (await a.ask('request', 'file.send', { id: chat.id, path: source })).error === 'Файл больше не выбран: выберите его ещё раз')
+  a.system.picked.set('чужой чат', source)
+  report.check('ядро отказало — выбранное остаётся выбранным', (await a.ask('request', 'file.send', { id: 'нет такого', ticket: 'чужой чат' })).ok === false && a.system.picked.has('чужой чат'))
+
+  let file2
+  await h.until(async () => (file2 = await find(b, idB, (m) => m.file !== null && m.file.state === 'ready')) !== undefined, 40000)
+  const at = { id: idB, pos: file2.pos, name: file2.file.name }
+  const savedAs = ok(await b.ask('files', 'save', at))
+  report.check('«Сохранить»: файл в «Загрузках» такой же, каким его отправили', savedAs.path === 'Отчёт за год.txt' && b4a.equals(fs.readFileSync(path.join(b.system.outside, 'downloads', 'Kot', savedAs.path)), bytes))
+  b.system.full = true
+  report.check('записать не вышло — ошибка, недописанного файла нет', (await b.ask('files', 'save', { ...at, name: 'мало места.txt' })).ok === false && !fs.existsSync(path.join(b.system.outside, 'downloads', 'Kot', 'мало места.txt')))
+  b.system.full = false
+  ok(await b.ask('files', 'open', at))
+  ok(await b.ask('files', 'share', at))
+  const [opened, shared] = b.system.shown
+  report.check('«Открыть» и «Поделиться» отдают одну временную копию', opened.share === false && shared.share === true && opened.path === shared.path && path.basename(opened.path) === 'Отчёт за год.txt' && b4a.equals(fs.readFileSync(opened.path), bytes))
+  report.check('программу Kot не открывает', /не ставит программы/.test((await b.ask('files', 'open', { ...at, name: 'Игра.APK' })).error) && b.system.shown.length === 2)
+  b.host.files.tidy(Date.now() + 59 * 60000)
+  const early2 = fs.existsSync(opened.path)
+  b.host.files.tidy(Date.now() + 61 * 60000)
+  report.check('через час копия стирается', early2 && !fs.existsSync(opened.path))
+
+  const png = b4a.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  ok(await a.ask('request', 'picture.send', { id: chat.id, data: b4a.toString(png, 'base64'), mime: 'image/png', width: 1, height: 1, text: '' }))
+  let picture
+  await h.until(async () => (picture = await find(b, idB, (m) => m.image !== null && m.image.state === 'ready')) !== undefined, 40000)
+  const shot = ok(await b.ask('files', 'savePicture', { id: idB, pos: picture.pos, name: 'Kot 2026-12-20' }))
+  report.check('картинка сохраняется в галерею с расширением по её виду', shot.path === 'Kot 2026-12-20.png' && b4a.equals(fs.readFileSync(path.join(b.system.outside, 'pictures', 'Kot', shot.path)), png))
+  ok(await b.ask('files', 'sharePicture', { id: idB, pos: picture.pos, name: 'Kot 2026-12-20' }))
+  report.check('картинкой можно поделиться', b.system.shown.length === 3 && b4a.equals(fs.readFileSync(b.system.shown[2].path), png))
+
+  report.step('6. Код-пароль')
   a.host.visible(true)
   ok(await a.ask('lock', 'set', { passcode: 'Кот-2026' }))
   a.events.length = 0
@@ -122,12 +163,17 @@ module.exports = async function (report) {
   a.host.visible(true)
   await a.host.gate.queue
   report.check('свернули ненадолго: Kot открыт', a.host.lock.locked === false)
+  ok(await a.ask('files', 'sharePicture', { id: chat.id, pos: (await find(a, chat.id, (m) => m.image !== null)).pos, name: 'x' }))
+  const copy = a.system.shown[0].path
+  const before = fs.existsSync(copy)
   a.host.visible(false)
   a.host.hiddenAt = Date.now() - 61000
   a.host.lock.activeAt = a.host.hiddenAt
   a.host.visible(true)
   await a.host.gate.queue
   report.check('свернули надолго: вернулись — Kot закрыт', a.host.lock.locked === true && a.events.some((e) => e.event === 'locked'))
+  report.check('вместе с Kot закрываются и временные копии: их больше нет', before && !fs.existsSync(copy))
+  report.check('закрытому окну файлов не отдают', (await a.ask('files', 'save', { id: chat.id, pos: 0, name: 'x' })).ok === false)
   report.check('закрытому окну ядро не отвечает', (await a.ask('request', 'chats.list')).ok === false)
   a.events.length = 0
   a.host.visible(false)
@@ -140,7 +186,7 @@ module.exports = async function (report) {
   report.check('неверный код — отказ', (await a.ask('lock', 'unlock', { passcode: 'не тот' })).error === 'Неверный код-пароль')
   report.check('верный открывает', ok(await a.ask('lock', 'unlock', { passcode: 'Кот-2026' })).stage === 'ready')
 
-  report.step('6. Пароль из «Сохранённых» и буфер обмена')
+  report.step('7. Пароль из «Сохранённых» и буфер обмена')
   const saved = ok(await a.ask('request', 'saved.open'))
   ok(await a.ask('request', 'saved.add', { card: { kind: 'secret', title: 'Почта', password: 'секрет-77', note: '' } }))
   const entry = ok(await a.ask('request', 'feed.read', { id: saved.id })).entries.find((m) => m.card && m.card.kind === 'secret')
@@ -149,7 +195,7 @@ module.exports = async function (report) {
   ok(await a.ask('secret', 'copy', { id: saved.id, pos: entry.pos }))
   report.check('скопированный пароль помечен секретным', a.system.clip === 'секрет-77' && a.system.secretClip === true)
 
-  report.step('7. Перезапуск и стирание')
+  report.step('8. Перезапуск и стирание')
   await a.host.close()
   report.check('скопированный пароль не переживает Kot', a.system.clip === '')
   a = phone(dir, options)

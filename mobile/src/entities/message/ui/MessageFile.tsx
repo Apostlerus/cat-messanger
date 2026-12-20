@@ -1,0 +1,50 @@
+import { describeFile, fetchFile, stopFile, useTransfer, type FeedEntry, type FileInfo } from '@/entities/message'
+import { useAction } from '@/shared/lib'
+import { Attachment, AttachmentAction } from '~/shared/ui'
+import { openAttachment, saveAttachment, shareAttachment } from '../lib/keep'
+
+interface Props {
+  chatId: string
+  entry: FeedEntry
+  file: FileInfo
+  onLongPress: () => void
+}
+
+// Файл в сообщении. Файл до 20 МБ скачивается сам, больше — по нажатию. Скачанный открывается нажатием
+export function MessageFile({ chatId, entry, file, onLongPress }: Props) {
+  const done = useTransfer(chatId, entry.pos, file.done)
+  const { busy, error, run } = useAction()
+  const { meta, loading, progress } = describeFile(file, done)
+  const ready = file.state === 'ready'
+
+  const fetch = () => void run(() => fetchFile(chatId, entry.pos))
+  const stop = () => void run(() => stopFile(chatId, entry.pos))
+  const open = () => void run(() => openAttachment(chatId, entry))
+  const act = ready ? open : loading ? stop : file.state === 'idle' ? fetch : undefined
+
+  return (
+    <Attachment
+      testID="message-file"
+      icon={file.state === 'idle' ? 'Download' : loading ? 'Close' : 'File'}
+      label={ready ? 'Открыть ' + file.name : loading ? 'Остановить загрузку' : file.state === 'idle' ? 'Скачать ' + file.name : 'Файл'}
+      onPress={busy ? undefined : act}
+      onLongPress={onLongPress}
+      progress={progress}
+      title={file.name}
+      meta={error ?? meta}
+      failed={error !== null}
+      actions={
+        ready && (
+          <>
+            <AttachmentAction testID="file-save" disabled={busy} onPress={() => void run(() => saveAttachment(chatId, entry))}>
+              Сохранить
+            </AttachmentAction>
+            <AttachmentAction testID="file-share" disabled={busy} onPress={() => void run(() => shareAttachment(chatId, entry))}>
+              Поделиться
+            </AttachmentAction>
+          </>
+        )
+      }
+    />
+  )
+}

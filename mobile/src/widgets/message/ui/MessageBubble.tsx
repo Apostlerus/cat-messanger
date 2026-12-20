@@ -3,10 +3,11 @@ import { Image, Pressable, StyleSheet, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 import { personName, type Person } from '@/entities/chat'
 import { quoteText, reactionOf, stickerOf, type FeedEntry } from '@/entities/message'
-import { emojiOnly, formatDuration, formatMoment, formatSize, formatTime, formatWritten } from '@/shared/lib'
+import { emojiOnly, formatMoment, formatTime, formatWritten } from '@/shared/lib'
 import { PersonAvatar } from '~/entities/chat'
+import { MessageFile, MessageVoice } from '~/entities/message'
 import { art } from '~/shared/art'
-import { font, hue, Icon, Text, useColors, type IconName } from '~/shared/ui'
+import { Attachment, font, hue, Icon, Text, useColors } from '~/shared/ui'
 import { MessagePicture } from './MessagePicture'
 
 interface Props {
@@ -27,26 +28,6 @@ interface Props {
   onQuote: (entry: FeedEntry) => void
   onReact: (entry: FeedEntry, cat: string, mine: boolean) => void
   onOpenPicture: (entry: FeedEntry, url: string) => void
-}
-
-// Чего телефон в сообщении пока не открывает: что это и сколько весит
-function Attached({ icon, title, note }: { icon: IconName; title: string; note: string }) {
-  const c = useColors()
-  return (
-    <View style={s.attached}>
-      <View style={[s.kind, { backgroundColor: c.accentSoft }]}>
-        <Icon name={icon} color={c.accent} />
-      </View>
-      <View style={s.fill}>
-        <Text weight="medium" numberOfLines={2}>
-          {title}
-        </Text>
-        <Text size="xs" tone="muted">
-          {note}
-        </Text>
-      </View>
-    </View>
-  )
 }
 
 const NBSP = '\u00A0'
@@ -130,10 +111,10 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
             </Pressable>
           )}
           {image !== null && <MessagePicture chatId={chatId} entry={entry} onOpen={(url) => onOpenPicture(entry, url)} onLongPress={menu} />}
-          {file !== null && <Attached icon="File" title={file.name} note={formatSize(file.size) + ' · пока открывается только на компьютере'} />}
-          {voice !== null && <Attached icon="Mic" title="Голосовое сообщение" note={formatDuration(voice.duration) + ' · пока слушается только на компьютере'} />}
-          {card !== null && card.kind !== 'remind' && <Attached icon={card.kind === 'todo' ? 'Checklist' : 'Key'} title={card.title || CARDS[card.kind]} note={CARDS[card.kind]} />}
-          {card !== null && card.kind === 'remind' && <Attached icon="Bell" title={card.text} note={'Напоминание · ' + formatMoment(card.at)} />}
+          {file !== null && <MessageFile chatId={chatId} entry={entry} file={file} onLongPress={menu} />}
+          {voice !== null && <MessageVoice chatId={chatId} entry={entry} voice={voice} onLongPress={menu} />}
+          {card !== null && card.kind !== 'remind' && <Attachment icon={card.kind === 'todo' ? 'Checklist' : 'Key'} label={CARDS[card.kind]} title={card.title || CARDS[card.kind]} meta={CARDS[card.kind]} />}
+          {card !== null && card.kind === 'remind' && <Attachment icon="Bell" label={CARDS.remind} title={card.text} meta={'Напоминание · ' + formatMoment(card.at)} />}
           {sticker !== null ? (
             <Image source={art(sticker.url)} style={s.sticker} accessibilityLabel={'Стикер «' + sticker.title + '»'} />
           ) : (
@@ -201,9 +182,6 @@ const s = StyleSheet.create({
   over: { right: 4, bottom: 4, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 1 },
   onPicture: { right: 16, bottom: 13 },
   quote: { borderLeftWidth: 3, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 },
-  attached: { flexDirection: 'row', alignItems: 'center', gap: 10, width: 264, maxWidth: '100%' },
-  kind: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  fill: { flex: 1 },
   reactions: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 4 },
   reaction: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 30, borderRadius: 15, paddingHorizontal: 7, elevation: 1 },
   cat: { width: 24, height: 24 }

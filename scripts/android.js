@@ -60,6 +60,9 @@ function core() {
   const hosts = Object.keys(ABIS).flatMap((host) => ['--host', host])
   node(path.join(ROOT, 'node_modules', 'bare-pack', 'bin.js'), ['--linked', ...hosts, '--out', path.join(assets, 'kot.bundle'), path.join(ROOT, 'phone', 'main.js')])
   node(path.join(ROOT, 'node_modules', 'bare-link', 'bin.js'), [...hosts, '--out', libs, path.join(ROOT, 'phone', 'main.js')])
+  // Лицензии сторонних частей едут вместе с программой
+  fs.cpSync(path.join(MOBILE, 'licenses'), path.join(assets, 'licenses'), { recursive: true })
+  fs.cpSync(path.join(ROOT, 'renderer', 'public', 'licenses'), path.join(assets, 'licenses', 'window'), { recursive: true })
   const size = (file) => (fs.statSync(file).size / 1e6).toFixed(1) + ' МБ'
   console.log('Ядро: ' + size(path.join(assets, 'kot.bundle')))
   for (const abi of Object.values(ABIS)) console.log('Библиотеки для ' + abi + ': ' + fs.readdirSync(path.join(libs, abi)).length)

@@ -8,7 +8,6 @@ let current: HTMLAudioElement | null = null
 let speed = 1
 
 export const voiceSpeed = () => speed
-export const SPEEDS = [1, 1.5, 2]
 
 export function setVoiceSpeed(value: number) {
   speed = value

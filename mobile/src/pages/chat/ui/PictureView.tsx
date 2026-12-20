@@ -1,18 +1,31 @@
 import { Image, Modal, Pressable, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { type FeedEntry } from '@/entities/message'
+import { saveAttachment, shareAttachment } from '~/entities/message'
+import { toast } from '~/shared/native'
 import { IconButton, useColors } from '~/shared/ui'
 
-// Картинка во весь экран. Закрывается нажатием и кнопкой «Назад»
-export function PictureView({ url, onClose }: { url: string; onClose: () => void }) {
+interface Props {
+  chatId: string
+  entry: FeedEntry
+  url: string
+  onClose: () => void
+}
+
+// Картинка во весь экран. Закрывается нажатием и кнопкой «Назад»; вверху — сохранить в галерею и отдать другой программе
+export function PictureView({ chatId, entry, url, onClose }: Props) {
   const c = useColors()
   const insets = useSafeAreaInsets()
+  const run = (action: () => Promise<unknown>) => () => void action().catch((err: Error) => toast(err.message))
   return (
     <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}>
       <View testID="picture-view" style={[s.fill, { backgroundColor: c.overlayLightbox }]}>
         <Pressable accessibilityLabel="Закрыть" style={s.fill} onPress={onClose}>
           <Image source={{ uri: url }} resizeMode="contain" style={s.fill} />
         </Pressable>
-        <View style={[s.close, { top: insets.top + 6 }]}>
+        <View style={[s.buttons, { top: insets.top + 6, backgroundColor: c.scrim }]}>
+          <IconButton name="Share" label="Поделиться" testID="picture-share" color={c.onDark} onPress={run(() => shareAttachment(chatId, entry))} />
+          <IconButton name="Download" label="Сохранить в галерею" testID="picture-save" color={c.onDark} onPress={run(() => saveAttachment(chatId, entry))} />
           <IconButton name="Close" label="Закрыть" color={c.onDark} onPress={onClose} />
         </View>
       </View>
@@ -22,5 +35,5 @@ export function PictureView({ url, onClose }: { url: string; onClose: () => void
 
 const s = StyleSheet.create({
   fill: { flex: 1 },
-  close: { position: 'absolute', right: 8 }
+  buttons: { position: 'absolute', right: 8, flexDirection: 'row', borderRadius: 24 }
 })

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatDuration } from '@/shared/lib'
 import { Attachment, AttachmentAction, PauseIcon, PlayIcon, Waveform } from '@/shared/ui'
-import { playVoice, setVoiceSpeed, SPEEDS, voiceSpeed, voiceUrl } from '../lib/voicePlayer'
+import { SPEEDS, speedText } from '../config/voice'
+import { playVoice, setVoiceSpeed, voiceSpeed, voiceUrl } from '../lib/voicePlayer'
 import { type FeedEntry, type VoiceInfo } from '../model/types'
 
 interface Props {
@@ -9,8 +10,6 @@ interface Props {
   entry: FeedEntry
   voice: VoiceInfo
 }
-
-const speedText = (value: number) => String(value).replace('.', ',') + '×'
 
 // Голосовое сообщение: кнопка, полоска громкости, по которой можно перейти к любому месту, время и скорость
 export function MessageVoice({ chatId, entry, voice }: Props) {

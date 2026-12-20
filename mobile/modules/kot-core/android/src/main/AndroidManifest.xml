@@ -7,7 +7,24 @@
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+  <!-- Голосовые. Спрашивается, когда человек впервые нажмёт на микрофон -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-feature
+    android:name="android.hardware.microphone"
+    android:required="false" />
+
   <application>
+    <!-- Файл из переписки, который человек открыл другой программой или переслал, и место для снимка камеры -->
+    <provider
+      android:name=".KotFiles"
+      android:authorities="${applicationId}.files"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/kot_files" />
+    </provider>
+
     <!-- Держит Kot на связи, когда окно закрыто. Другим приложениям служба не видна -->
     <service
       android:name=".KotService"

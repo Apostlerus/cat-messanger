@@ -1,9 +1,61 @@
 // То, что умеет только телефон: связь с ядром, служба в фоне, буфер обмена
 import './bridge'
-import { PermissionsAndroid, Platform } from 'react-native'
-import KotCore from '../../../modules/kot-core'
+import { PermissionsAndroid, Platform, ToastAndroid } from 'react-native'
+import KotCore, { type RecordState, type VoiceEvent } from '../../../modules/kot-core'
+
+export { type RecordState, type VoiceEvent }
 
 export const pasteText = () => KotCore.paste()
+
+// Короткое слово внизу экрана: что получилось
+export const toast = (text: string) => ToastAndroid.show(text, ToastAndroid.SHORT)
+
+// Выбранное к отправке. Картинка уже уменьшена и без сведений о месте съёмки; у файла — ярлык, под которым его
+// отправит ядро. null — человек передумал
+export type PickKind = 'gallery' | 'camera' | 'file'
+export type Picked =
+  | { kind: 'picture'; picture: { data: string; mime: string; width: number; height: number; size: number; reduced: boolean } }
+  | { kind: 'file'; file: { name: string; size: number; mime: string; ticket: string; data: null } }
+export async function pickAttachment(kind: PickKind): Promise<Picked | null> {
+  const picked = await KotCore.pick(kind)
+  return picked === null ? null : JSON.parse(picked)
+}
+
+// Запись голосового. Экран, пока она идёт, не гаснет
+export interface Recorded {
+  data: string
+  mime: string
+  duration: number
+  wave: number[]
+}
+export const recorder = {
+  async start() {
+    if (!(await allowed('android.permission.RECORD_AUDIO'))) throw new Error('Kot не может записывать: разрешите ему микрофон в настройках телефона, в разделе приложений')
+    await KotCore.recordStart()
+    await KotCore.keepScreen(true)
+  },
+  state: () => KotCore.recordState(),
+  hold: () => KotCore.recordHold(),
+  async finish(): Promise<Recorded> {
+    void KotCore.keepScreen(false)
+    return JSON.parse(await KotCore.recordFinish())
+  },
+  async cancel() {
+    void KotCore.keepScreen(false)
+    await KotCore.recordCancel()
+  }
+}
+
+// Проигрыватель голосовых: одно за раз
+export const player = {
+  open: (key: string, data: string) => KotCore.voiceOpen(key, data),
+  play: () => KotCore.voicePlay(),
+  pause: () => KotCore.voicePause(),
+  seek: (at: number) => KotCore.voiceSeek(Math.round(at)),
+  speed: (value: number) => KotCore.voiceSpeed(value),
+  stop: () => KotCore.voiceStop(),
+  listen: (listener: (event: VoiceEvent) => void) => KotCore.addListener('voice', listener)
+}
 
 // Какой чат просит открыть уведомление, которым запустили Kot. Отвечает один раз
 export const openedChat = () => KotCore.opened()
@@ -19,7 +71,11 @@ export const askUnrestricted = () => KotCore.askUnrestricted()
 // Уведомления: с Android 13 система спрашивает человека
 export async function askNotices(): Promise<boolean> {
   if (Number(Platform.Version) < 33) return true
-  const name = 'android.permission.POST_NOTIFICATIONS'
+  return allowed('android.permission.POST_NOTIFICATIONS')
+}
+
+// Есть ли разрешение; нет — система спросит человека
+async function allowed(name: 'android.permission.POST_NOTIFICATIONS' | 'android.permission.RECORD_AUDIO'): Promise<boolean> {
   if (await PermissionsAndroid.check(name)) return true
   return (await PermissionsAndroid.request(name)) === PermissionsAndroid.RESULTS.GRANTED
 }

@@ -6,7 +6,7 @@ import { loadPicture } from './pictureCache'
 const FAILED = 'Картинку не удалось прочитать'
 
 // Имени у картинок в Kot нет: файл называется по времени сообщения. Расширение добавит главный процесс, он видит байты
-function nameOf(ts: number): string {
+export function pictureName(ts: number): string {
   const at = new Date(ts)
   const two = (value: number) => String(value).padStart(2, '0')
   return (
@@ -19,7 +19,7 @@ function nameOf(ts: number): string {
 
 // «Сохранить как…»: байты те же, что прислали. null — человек передумал
 export const savePicture = (chatId: string, entry: FeedEntry) =>
-  filesRequest<{ path: string } | null>('savePicture', { id: chatId, pos: entry.pos, name: nameOf(entry.ts) })
+  filesRequest<{ path: string } | null>('savePicture', { id: chatId, pos: entry.pos, name: pictureName(entry.ts) })
 
 // В буфер обмена картинка идёт как PNG: его понимают все программы. У анимации это первый кадр
 export async function copyPicture(chatId: string, entry: FeedEntry): Promise<void> {

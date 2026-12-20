@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { formatSize } from '@/shared/lib'
 import { Attachment, AttachmentAction, CloseIcon, DownloadIcon, FileIcon } from '@/shared/ui'
 import { fetchFile, openFile, saveFile, showFile, stopFile } from '../api/messageApi'
+import { describeFile } from '../lib/describeFile'
 import { useTransfer } from '../lib/transfer'
 import { type FeedEntry, type FileInfo } from '../model/types'
 
@@ -9,12 +9,6 @@ interface Props {
   chatId: string
   entry: FeedEntry
   file: FileInfo
-}
-
-// Расширение файла большими буквами: «PDF», «ZIP». Пусто — расширения нет
-const kindOf = (name: string) => {
-  const dot = name.lastIndexOf('.')
-  return dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toUpperCase().slice(0, 8) : ''
 }
 
 // Файл в сообщении: имя, размер и что с ним можно сделать. Файл до 20 МБ скачивается сам, больше — по нажатию.
@@ -48,17 +42,7 @@ export function MessageFile({ chatId, entry, file }: Props) {
   const fetch = run(() => fetchFile(chatId, entry.pos))
   const stop = run(() => stopFile(chatId, entry.pos))
 
-  const kind = kindOf(file.name)
-  const size = formatSize(file.size)
-  const loading = file.state === 'auto' || file.state === 'asked'
-  const progress = loading ? (done ?? 0) / Math.max(1, file.size) : null
-
-  let meta: string
-  if (file.state === 'ready') meta = size + (kind === '' ? '' : ' · ' + kind)
-  else if (file.state === 'bad') meta = 'Файл пришёл испорченным'
-  else if (file.state === 'idle') meta = size + ' · сам не скачивается'
-  else if (done === null || done === 0) meta = size + ' · ждёт, когда в сети будет устройство, у которого он есть'
-  else meta = formatSize(done) + ' из ' + size
+  const { meta, loading, progress } = describeFile(file, done)
 
   return (
     <Attachment

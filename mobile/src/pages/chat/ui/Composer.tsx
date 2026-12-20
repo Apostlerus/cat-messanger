@@ -2,23 +2,36 @@ import { useState, type RefObject } from 'react'
 import { Image, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native'
 import { type useSendMessage } from '@/features/send-message'
 import { quoteText, STICKER_SETS, STICKERS, type StickerSet } from '@/entities/message'
+import { formatSize } from '@/shared/lib'
+import { AttachDraftBar, AttachSheet, type AttachDraft, type useAttachDraft } from '~/features/attach-file'
+import { RecordingBar, type useVoiceRecorder } from '~/features/record-voice'
 import { art } from '~/shared/art'
 import { useBack } from '~/shared/nav'
 import { font, Icon, IconButton, Text, useColors } from '~/shared/ui'
 
 interface Props {
-  message: ReturnType<typeof useSendMessage>
+  message: ReturnType<typeof useSendMessage<AttachDraft>>
+  attach: ReturnType<typeof useAttachDraft>
+  voice: ReturnType<typeof useVoiceRecorder>
   input: RefObject<TextInputInstance | null>
   nameOf: (address: string) => string
   placeholder: string
 }
 
-// Строка ввода: текст, стикеры и отправка. Над ней — к чему относится набранное: ответ или правка
-export function Composer({ message, input, nameOf, placeholder }: Props) {
+// Строка ввода: текст, стикеры, вложение, голосовое и отправка. Над ней — к чему относится набранное (ответ или
+// правка) и что приложено
+export function Composer({ message, attach, voice, input, nameOf, placeholder }: Props) {
   const c = useColors()
   const [stickers, setStickers] = useState(false)
+  const [attaching, setAttaching] = useState(false)
   useBack(stickers, () => setStickers(false))
-  const { target } = message
+  // «Назад» посреди записи её останавливает, но не выбрасывает: жестом по краю экрана легко задеть случайно
+  const recording = voice.phase !== 'idle'
+  useBack(recording, () => (voice.held ? voice.cancel() : voice.hold()))
+  const { target, writing } = message
+  const editing = target?.kind === 'edit'
+  // Нечего отправлять — на месте «Отправить» микрофон
+  const speak = message.empty && !editing && !attach.preparing && writing === null
   return (
     <View>
       {target !== null && (
@@ -35,7 +48,19 @@ export function Composer({ message, input, nameOf, placeholder }: Props) {
           <IconButton name="Close" label="Отменить" testID="target-cancel" onPress={message.cancel} />
         </View>
       )}
-      <View style={s.line}>
+      {!editing && (attach.preparing || attach.draft !== null) && <AttachDraftBar draft={attach.preparing ? null : attach.draft} onRemove={() => attach.setDraft(null)} />}
+      {writing !== null && (
+        <View style={[s.writing, { borderColor: c.border }]} testID="file-writing">
+          <Text size="s" tone="muted">
+            Готовим файл к отправке: {formatSize(writing.done)} из {formatSize(writing.total)}
+          </Text>
+          <View style={[s.track, { backgroundColor: c.accentSoft }]}>
+            <View style={[s.done, { backgroundColor: c.accent, width: `${(writing.done / writing.total) * 100}%` }]} />
+          </View>
+        </View>
+      )}
+      {recording && <RecordingBar voice={voice} />}
+      <View style={[s.line, recording && s.hidden]}>
         <IconButton
           name="Smile"
           label="Стикеры"
@@ -60,8 +85,25 @@ export function Composer({ message, input, nameOf, placeholder }: Props) {
           onFocus={() => setStickers(false)}
           style={[s.input, { color: c.text, fontSize: font('m') }]}
         />
-        <IconButton name={target?.kind === 'edit' ? 'Check' : 'Send'} label={target?.kind === 'edit' ? 'Сохранить' : 'Отправить'} testID="send" color={c.accent} disabled={message.empty || message.busy} onPress={() => void message.send()} />
+        {!editing && (
+          <IconButton
+            name="Attach"
+            label="Приложить картинку или файл"
+            testID="attach-button"
+            disabled={message.busy || attach.preparing}
+            onPress={() => {
+              Keyboard.dismiss()
+              setAttaching(true)
+            }}
+          />
+        )}
+        {speak ? (
+          <IconButton name="Mic" label="Записать голосовое" testID="voice-record" color={c.accent} disabled={message.busy} onPress={() => void voice.start()} />
+        ) : (
+          <IconButton name={editing ? 'Check' : 'Send'} label={editing ? 'Сохранить' : 'Отправить'} testID="send" color={c.accent} disabled={message.empty || message.busy || attach.preparing} onPress={() => void message.send()} />
+        )}
       </View>
+      {attaching && <AttachSheet onClose={() => setAttaching(false)} onPick={(kind) => void attach.pick(kind)} />}
       {stickers && (
         <Stickers
           onPick={(id) => {
@@ -107,6 +149,10 @@ const s = StyleSheet.create({
   fill: { flex: 1 },
   target: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 14, borderBottomWidth: StyleSheet.hairlineWidth },
   line: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 4, paddingVertical: 3 },
+  hidden: { display: 'none' },
+  writing: { paddingHorizontal: 14, paddingVertical: 8, gap: 6, borderBottomWidth: StyleSheet.hairlineWidth },
+  track: { height: 4, borderRadius: 2, overflow: 'hidden' },
+  done: { height: 4 },
   input: { flex: 1, maxHeight: 150, minHeight: 48, paddingVertical: 12, paddingHorizontal: 4 },
   sets: { flexDirection: 'row', paddingHorizontal: 8 },
   set: { paddingHorizontal: 14, height: 40, justifyContent: 'center', borderBottomWidth: 3, borderColor: 'transparent' },

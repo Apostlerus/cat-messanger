@@ -3,6 +3,7 @@ import { Image, Pressable, StyleSheet, View } from 'react-native'
 import { editable, keepMessage, REACTIONS, type FeedEntry, type RemoveScope } from '@/entities/message'
 import { copyToClipboard } from '@/shared/api'
 import { formatMoment } from '@/shared/lib'
+import { canKeep, saveAttachment, shareAttachment } from '~/entities/message'
 import { art } from '~/shared/art'
 import { MenuRow, Sheet, Text, useColors } from '~/shared/ui'
 
@@ -20,7 +21,7 @@ interface Props {
   onClose: () => void
 }
 
-// Меню сообщения по долгому нажатию: реакции, ответить, исправить, скопировать, удалить.
+// Меню сообщения по долгому нажатию: реакции, ответить, исправить, скопировать, сохранить вложение, удалить.
 // «Удалить» показывает на месте меню, у кого убрать
 export function MessageMenu({ chatId, entry, canWrite, group, saved, onReact, onReply, onEdit, onRemove, onError, onClose }: Props) {
   const c = useColors()
@@ -30,6 +31,8 @@ export function MessageMenu({ chatId, entry, canWrite, group, saved, onReact, on
     onClose()
     fn()
   }
+
+  const told = (action: Promise<unknown>) => void action.catch((err: Error) => onError(err.message))
 
   if (removing) {
     const own = entry.mine && canWrite
@@ -65,7 +68,9 @@ export function MessageMenu({ chatId, entry, canWrite, group, saved, onReact, on
       )}
       {canWrite && <MenuRow icon="Reply" label="Ответить" testID="menu-reply" onPress={act(onReply)} />}
       {canWrite && entry.mine && entry.card === null && editable(entry) && <MenuRow icon="Pencil" label="Изменить" testID="menu-edit" onPress={act(onEdit)} />}
-      {!saved && <MenuRow icon="Bookmark" label="В сохранённые" testID="menu-keep" onPress={act(() => void keepMessage(chatId, entry.pos).catch((err: Error) => onError(err.message)))} />}
+      {!saved && <MenuRow icon="Bookmark" label="В сохранённые" testID="menu-keep" onPress={act(() => told(keepMessage(chatId, entry.pos)))} />}
+      {canKeep(entry) && <MenuRow icon="Download" label={entry.file !== null ? 'Сохранить файл' : 'Сохранить в галерею'} testID="menu-save" onPress={act(() => told(saveAttachment(chatId, entry)))} />}
+      {canKeep(entry) && <MenuRow icon="Share" label="Поделиться" testID="menu-share" onPress={act(() => told(shareAttachment(chatId, entry)))} />}
       {entry.text !== '' && editable(entry) && <MenuRow icon="Copy" label="Копировать текст" testID="menu-copy" onPress={act(() => void copyToClipboard(entry.text))} />}
       <MenuRow icon="Trash" label="Удалить" testID="menu-remove" onPress={() => setRemoving(true)} />
       {entry.read !== null && (

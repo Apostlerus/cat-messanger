@@ -1,7 +1,6 @@
 package kot.core
 
 import android.content.Context
-import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.util.Log
 import java.io.ByteArrayOutputStream
@@ -47,6 +46,7 @@ internal object KotEngine {
   fun start(context: Context) {
     if (worklet != null) return
     app = context.applicationContext
+    Picked.clean(app)
     val engine = Worklet(app)
     val link = Ipc(engine)
     worklet = engine
@@ -59,13 +59,8 @@ internal object KotEngine {
   private fun options(): JSONObject {
     val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
     val dir = File(app.filesDir, "kot").apply { mkdirs() }
-    val options = JSONObject().put("dir", dir.path).put("version", version).put("deviceName", deviceName())
-    // Своя сеть для проверок. Только у отладочной сборки: у выпущенной этого файла никто не читает
-    val test = File(app.filesDir, "test.json")
-    if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && test.exists()) {
-      val extra = JSONObject(test.readText())
-      for (name in extra.keys()) options.put(name, extra.get(name))
-    }
+    val options = JSONObject().put("dir", dir.path).put("cache", File(app.cacheDir, "out").path).put("version", version).put("deviceName", deviceName())
+    Testing.options(app)?.let { for (name in it.keys()) options.put(name, it.get(name)) }
     return options
   }
 
@@ -129,7 +124,8 @@ internal object KotEngine {
       }
       'a' -> {
         val (id, what, params) = line.substring(2).split(' ', limit = 3)
-        answer(id, what, JSONObject(params))
+        // Файл из облака система открывает долго: остальные просьбы его не ждут. Порядок между ними важен
+        if (what.startsWith("file.")) scope.launch { answer(id, what, JSONObject(params)) } else answer(id, what, JSONObject(params))
       }
       's' -> Log.i(TAG, "ядро: " + line.substring(2))
     }
@@ -150,6 +146,11 @@ internal object KotEngine {
                 .let { null }
             "notice.hide" -> Notices.hide(app, params.getString("tag")).let { null }
             "notice.clear" -> Notices.clear(app).let { null }
+            "file.open" -> Picked.open(app, params.getString("ticket"))
+            "file.forget" -> Picked.forget(params.getString("ticket")).let { null }
+            "file.create" -> Outside.create(app, params.getString("where"), params.getString("name"))
+            "file.finish" -> Outside.finish(app, params.getString("uri"), params.getBoolean("ok"))
+            "file.show" -> Outside.show(app, params.getString("path"), params.getBoolean("share")).let { null }
             else -> throw IllegalArgumentException("Неизвестная просьба: $what")
           }
         JSONObject().put("answer", id.toLong()).put("result", result ?: JSONObject.NULL)
