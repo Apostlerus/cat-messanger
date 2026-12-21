@@ -56,6 +56,7 @@ interface Bridge {
   unread(count: number, quiet: boolean): void
   screen(action: string, payload?: unknown): Promise<Reply>
   files(action: string, payload?: unknown): Promise<Reply>
+  links(action: string, payload?: unknown): Promise<Reply>
   offerFile(file: File): Promise<Reply>
 }
 
@@ -98,6 +99,9 @@ export const reportUnread = (count: number, quiet: boolean) => native.unread(cou
 
 // Файл сообщения на диске компьютера: сохранить, открыть, показать в папке. Это делает главный процесс
 export const filesRequest = async <T>(action: string, payload: unknown = {}) => unwrap<T>(await native.files(action, payload))
+
+// Ссылки в сообщениях: их открывает и загружает по ним страницы главный процесс, у окна сети нет
+export const linksRequest = async <T>(action: string, payload: unknown) => unwrap<T>(await native.links(action, payload))
 
 // Выбранный человеком файл: ярлык, имя и размер. null — у файла нет места на диске (вставлен из буфера обмена)
 export interface OfferedFile {

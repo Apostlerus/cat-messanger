@@ -56,7 +56,7 @@ internal object Pictures {
       val reduced = bitmap.width < width
       val png = if (kind == "image/png") encode(bitmap, Bitmap.CompressFormat.PNG).takeIf { it.size <= PNG_LIMIT } else null
       if (png != null) return draft(png, "image/png", bitmap.width, bitmap.height, reduced)
-      val jpeg = encode(if (bitmap.hasAlpha()) onWhite(bitmap) else bitmap, Bitmap.CompressFormat.JPEG)
+      val jpeg = jpeg(bitmap)
       check(jpeg.size <= MAX_BYTES) { "Картинка и после сжатия больше 8 МБ" }
       return draft(jpeg, "image/jpeg", bitmap.width, bitmap.height, reduced)
     } finally {
@@ -64,8 +64,11 @@ internal object Pictures {
     }
   }
 
-  private fun encode(bitmap: Bitmap, format: Bitmap.CompressFormat) =
-    ByteArrayOutputStream().also { check(bitmap.compress(format, QUALITY, it)) { "Картинку не удалось обработать" } }.toByteArray()
+  /** Картинка в JPEG: ею же готовится превью ссылки (Web.kt). */
+  fun jpeg(bitmap: Bitmap, quality: Int = QUALITY) = encode(if (bitmap.hasAlpha()) onWhite(bitmap) else bitmap, Bitmap.CompressFormat.JPEG, quality)
+
+  private fun encode(bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int = QUALITY) =
+    ByteArrayOutputStream().also { check(bitmap.compress(format, quality, it)) { "Картинку не удалось обработать" } }.toByteArray()
 
   /** У JPEG прозрачности нет: под прозрачные места кладётся белый лист. */
   private fun onWhite(bitmap: Bitmap): Bitmap {

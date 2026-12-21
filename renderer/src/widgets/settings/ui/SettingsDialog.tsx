@@ -5,6 +5,7 @@ import { WallpaperChooser } from '@/features/choose-wallpaper'
 import { AboutForm, AvatarPicker, PresenceChooser, ReadsSwitch, SeenSwitch } from '@/features/edit-profile'
 import { PasscodePanel } from '@/features/manage-passcode'
 import { RenameSelfForm } from '@/features/rename-self'
+import { LinkPreviewSwitch } from '@/features/send-message'
 import { ThemeChooser } from '@/features/switch-theme'
 import { SoundSettings } from '@/features/tune-sounds'
 import { type DeviceList } from '@/entities/device'
@@ -108,6 +109,8 @@ export function SettingsDialog({ section: first, profile, devices, attention, lo
               <ThemeChooser choice={theme} onChange={onTheme} />
               <SectionHeading>Фон чата</SectionHeading>
               <WallpaperChooser />
+              <SectionHeading>Ссылки</SectionHeading>
+              <LinkPreviewSwitch />
             </>
           )}
           {section === 'calls' && <CallDevicesSettings />}

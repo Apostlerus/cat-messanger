@@ -74,6 +74,22 @@ export interface ReplyInfo {
   image: boolean
 }
 
+// Превью ссылки в сообщении (с 0.26.0). Составила его программа отправителя: какой адрес оно откроет, решает
+// previewUrl (lib/preview.ts), а не само превью
+export interface LinkPreview {
+  // Ссылка из текста, буква в букву
+  url: string
+  title: string
+  text: string
+  // Размеры картинки в точках; сама она читается отдельно
+  image: { width: number; height: number } | null
+}
+
+// Превью, готовое к отправке: картинка — JPEG строкой base64
+export interface PreviewDraft extends LinkPreview {
+  image: { data: string; width: number; height: number } | null
+}
+
 // Реакция на сообщение: какой кот и кто его поставил
 export interface ReactionInfo {
   cat: string
@@ -183,6 +199,8 @@ export interface FeedEntry {
   read: { count: number; at: number | null } | null
   // Ответ: на какое сообщение; null — не ответ
   reply: ReplyInfo | null
+  // Превью ссылки из текста; null — его нет
+  preview: LinkPreview | null
   // Когда исправлено, по часам автора; null — не исправлялось
   edited: number | null
   // 'others' — своё сообщение, убранное у собеседника или у участников группы: его видит только сам человек

@@ -18,6 +18,8 @@
 //                                                не осталось ни одного — null. Без cats (сборка до 0.16.0): cats = [cat]
 //   file, body / voice, body                     файл или голосовое и подпись к ним (с 0.17.0, core/attach.js).
 //                                                Могут стоять и в ответе: тогда это ответ файлом или голосом
+//   preview, body                                превью ссылки из текста (с 0.26.0, core/preview.js). Бывает и в ответе,
+//                                                и у сохранённого
 //   card                                         список дел, напоминание или пароль (с 0.21.0, core/cards.js).
 //                                                В правке (edit) — карточка целиком, какой она стала
 //   from, body                                   сохранённое из другого чата (с 0.21.0): откуда оно. Бывает
@@ -27,6 +29,7 @@ const { isKey } = require('./base')
 const { MAX_TEXT } = require('./chat')
 const attach = require('./attach')
 const cards = require('./cards')
+const { previewRef } = require('./preview')
 
 // Реакции: шесть котов. Имя уходит по сети, поэтому его не меняют; смайлик — для текста старым сборкам
 const REACTIONS = [
@@ -41,7 +44,7 @@ const CATS = REACTIONS.map(({ cat }) => cat)
 
 // С чего начинается текст записи каждого вида. Человек может набрать такое и сам: тогда в журнале
 // лишних полей не найдётся, и запись останется обычным сообщением
-const MARKS = { reply: '↩️ «', edit: '✏️ ', drop: '🗑 ', react: '🐱 Реакция', file: '📎 ', voice: '🎤 ', ...cards.MARKS }
+const MARKS = { reply: '↩️ «', edit: '✏️ ', drop: '🗑 ', react: '🐱 Реакция', file: '📎 ', voice: '🎤 ', link: '🔗 ', ...cards.MARKS }
 
 // Сколько текста исходного сообщения хранит ответ
 const QUOTE = 300
@@ -49,10 +52,18 @@ const QUOTE = 300
 const marked = (text) => typeof text === 'string' && Object.values(MARKS).some((mark) => text.startsWith(mark))
 // Метки того, что стоит в ленте само, а не меняет другое сообщение: карточки и сохранённое (core/cards.js)
 const carded = (text) => typeof text === 'string' && Object.values(cards.MARKS).some((mark) => text.startsWith(mark))
-// Ответ, вложение (файл или голосовое), карточка или заметка — по метке, пока самой записи из журнала ещё нет.
+// Ответ, вложение (файл или голосовое), ссылка с превью, карточка или заметка — по метке, пока самой записи из журнала ещё нет.
 // Всё, кроме заметки, стоит в ленте и до того, как запись придёт
 const markOf = (text) =>
-  text.startsWith(MARKS.reply) ? 'reply' : text.startsWith(MARKS.file) || text.startsWith(MARKS.voice) ? 'attach' : carded(text) ? 'card' : 'note'
+  text.startsWith(MARKS.reply)
+    ? 'reply'
+    : text.startsWith(MARKS.file) || text.startsWith(MARKS.voice)
+      ? 'attach'
+      : text.startsWith(MARKS.link)
+        ? 'link'
+        : carded(text)
+          ? 'card'
+          : 'note'
 
 const isId = (id) => {
   if (typeof id !== 'string' || id.length > 90) return false
@@ -104,20 +115,24 @@ function attachOf(op) {
 //   attach  { kind: 'attach', body, file } или { kind: 'attach', body, voice }; у ответа file или voice тоже бывают
 //   card    { kind: 'card', card, body }       body — карточка одним текстом; у правки карточки — поле card
 //   kept    { kind: 'kept', from, body }       сохранённое из другого чата; у вложения — поле from
+//   link    { kind: 'link', body, preview }    ссылка с превью; у ответа и сохранённого preview тоже бывает
 // Записи из сети не доверяем: всё, что составлено неверно, считается обычным сообщением
 function read(op) {
   if (op === null || typeof op !== 'object' || op.type !== 'msg') return null
   const extra = attachOf(op)
   if (extra === null) return null
+  const card = op.card === undefined ? null : cards.cardRef(op.card)
+  // Негодное превью сообщения не портит: оно остаётся без превью
+  const shown = op.preview === undefined || !isBody(op.body) ? null : previewRef(op.preview, op.body)
+  const preview = shown === null ? {} : { preview: shown }
   if (op.reply !== undefined) {
     const r = op.reply
     if (r === null || typeof r !== 'object' || !isId(r.id) || !isKey(r.identity)) return null
     if (typeof r.text !== 'string' || r.text.length > QUOTE || typeof r.image !== 'boolean' || !isBody(op.body)) return null
-    return { kind: 'reply', reply: { id: r.id, identity: r.identity, text: r.text, image: r.image }, body: op.body, ...extra }
+    return { kind: 'reply', reply: { id: r.id, identity: r.identity, text: r.text, image: r.image }, body: op.body, ...extra, ...preview }
   }
   const from = op.from === undefined ? null : cards.fromRef(op.from)
   if (extra !== undefined) return isBody(op.body) ? { kind: 'attach', body: op.body, ...extra, ...(from === null ? {} : { from }) } : null
-  const card = op.card === undefined ? null : cards.cardRef(op.card)
   if (op.edit !== undefined) {
     return isId(op.edit) && isBody(op.body) ? { kind: 'edit', of: op.edit, body: op.body, ...(card === null ? {} : { card }) } : null
   }
@@ -127,7 +142,8 @@ function read(op) {
     return { kind: 'react', of: op.react, cat: op.cat, cats: catsOf(op.cats, op.cat) }
   }
   if (card !== null) return { kind: 'card', card, body: cards.textOf(card) }
-  if (from !== null) return isBody(op.body) ? { kind: 'kept', from, body: op.body } : null
+  if (from !== null) return isBody(op.body) ? { kind: 'kept', from, body: op.body, ...preview } : null
+  if (op.preview !== undefined) return isBody(op.body) ? { kind: 'link', body: op.body, ...preview } : null
   return null
 }
 
@@ -164,6 +180,11 @@ function attached(what, body, to = null, from = null) {
     return { text: note.text, fields: { ...note.fields, ...what } }
   }
   return { text: fallback(shown), fields: { ...what, body, ...(from === null ? {} : { from }) } }
+}
+
+// Сообщение со ссылкой и её превью (previewRef в core/preview.js)
+function linked(body, preview) {
+  return { text: fallback(MARKS.link + body), fields: { body, preview } }
 }
 
 // Новая карточка чата «Сохранённые» и правка прежней (core/cards.js)
@@ -234,6 +255,8 @@ function apply(entry, notes, identity) {
     out.text = edited.body
     out.edited = edited.ts
   }
+  // Ссылку из текста убрали правкой — превью больше не к чему
+  if (out.preview !== undefined && !out.text.includes(out.preview.url)) delete out.preview
   if (scope === 'others') out.removed = 'others'
   const setOf = (note) => note.cats || (note.cat === null ? [] : [note.cat])
   const reactions = CATS.map((cat) => ({ cat, who: [...cats].filter(([, note]) => setOf(note).includes(cat)).map(([who]) => who) })).filter(
@@ -245,5 +268,5 @@ function apply(entry, notes, identity) {
 
 module.exports = {
   ...{ REACTIONS, CATS, MARKS, QUOTE, marked, markOf, carded, read, reply, attached, attachLabel, hasAttach },
-  ...{ carding, recard, kept, edit, drop, react, apply, short, cut, isId }
+  ...{ linked, carding, recard, kept, edit, drop, react, apply, short, cut, isId }
 }

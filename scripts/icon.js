@@ -108,8 +108,10 @@ async function drawBadge(win, name, sizes, label, color) {
       canvas.width = size
       canvas.height = size
       const ctx = canvas.getContext('2d')
-      ctx.drawImage(img, 0, 0, size, size)
-      const d = Math.round(size * 0.64)
+      // Морда выглядывает из-за счётчика. Верхний отступ внутри SVG — 11% стороны.
+      const side = Math.round(size * 0.86)
+      ctx.drawImage(img, 0, -Math.floor(side * 0.1), side, side)
+      const d = Math.round(size * 0.56)
       const w = label.length > 1 ? Math.round(size * 0.86) : d
       const x = size - w
       const y = size - d
@@ -121,7 +123,7 @@ async function drawBadge(win, name, sizes, label, color) {
       ctx.beginPath()
       ctx.roundRect(x, y, w, d, d / 2)
       ctx.fill()
-      const font = label.length > 1 ? Math.round(d * 0.78) : Math.round(d * 0.92)
+      const font = label.length > 1 ? Math.round(d * 0.87) : d
       ctx.fillStyle = '#ffffff'
       ctx.font = '700 ' + font + 'px "Segoe UI", sans-serif'
       ctx.textAlign = 'center'

@@ -3,11 +3,12 @@
 //
 // Ядро здесь же, в том же потоке Bare, поэтому запрос к нему — обычный вызов. Окно (React Native) и всё, что умеет
 // только система, — по другую сторону связи:
-//   окно      спрашивает: info, setup, lock, secret, update, request, files — как window.bridge на компьютере
+//   окно      спрашивает: info, setup, lock, secret, update, request, files, links — как window.bridge на компьютере
 //   система   сама сообщает, видно ли окно, будит Kot ко времени напоминания и передаёт, какую кнопку нажали
 //             в уведомлении, а по просьбе шифрует файлы, кладёт текст в буфер обмена и показывает уведомления
 const { createApi } = require('../worker/api')
 const { Lock } = require('../electron/lock')
+const { Previews } = require('../electron/previews')
 const { Secrets } = require('../electron/secrets')
 const { Session } = require('../electron/session')
 const { ACTIONS, Toasts } = require('../electron/toasts')
@@ -73,6 +74,8 @@ class Host {
       onidle: () => this.gate.turn(() => this.gate.lockNow())
     })
     this.files = new Files({ dir: cache, ask, call })
+    // Страницы для превью ссылок загружает система (Web.kt)
+    this.previews = new Previews({ web: { page: (url) => ask('web.page', { url }), picture: (url) => ask('web.picture', { url }) }, log })
     this.secrets = new Secrets({
       lock: this.lock,
       call,
@@ -97,6 +100,7 @@ class Host {
       onlock: () => {
         this.toasts.cover()
         this.files.clear()
+        this.previews.clear()
         this.later(this.notices.clear())
         this.emit({ event: 'locked', data: null })
       },
@@ -105,6 +109,7 @@ class Host {
         this.news = NO_NEWS
         this.toasts.clear()
         this.files.clear()
+        this.previews.clear()
         this.later(this.notices.reset())
         this.later(ask('notice.keep', { tags: [] }))
         this.later(ask('alarm.set', { at: null }))
@@ -347,6 +352,12 @@ class Host {
         return gate.request(method, params, (name, sent) => (name === 'file.send' ? this.files.send(sent) : this.call(name, sent)))
       case 'files':
         return gate.withCore(() => this.files.action(method, params))
+      // Открывает ссылку само окно: для этого ядро не нужно
+      case 'links':
+        return gate.withCore(() => {
+          if (method !== 'preview') throw new Error('Неизвестная команда: ' + method)
+          return this.previews.find(String(params.url))
+        })
       default:
         return { ok: false, error: 'Неизвестная команда: ' + channel }
     }

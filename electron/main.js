@@ -11,7 +11,7 @@
 //
 // Запуск: npm start
 // Второй экземпляр на этом же компьютере: npm start -- --name b
-const { app, BrowserWindow, ClipboardItem, Menu, Notification, Tray, ipcMain, clipboard, dialog, nativeTheme, session, powerMonitor, powerSaveBlocker, shell, utilityProcess } = require('electron')
+const { app, BrowserWindow, ClipboardItem, Menu, Notification, Tray, ipcMain, clipboard, dialog, nativeTheme, net, session, powerMonitor, powerSaveBlocker, shell, utilityProcess } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
@@ -22,6 +22,8 @@ const { Lock } = require('./lock')
 const { Session } = require('./session')
 const { ScreenShare } = require('./screen')
 const { Files } = require('./files')
+const { Previews } = require('./previews')
+const { Web } = require('./web')
 const { Secrets, privateClipboard } = require('./secrets')
 const { Toasts } = require('./toasts')
 const { linux, dataHome, hasTray } = require('./linux')
@@ -221,6 +223,10 @@ const files = new Files({
     else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })])
   }
 })
+// Ссылки в сообщениях: превью страницы (electron/previews.js) и открытие в браузере. Самопроверка браузера не открывает,
+// только запоминает адреса, а страницы загружает с этого же компьютера
+const linksOpened = []
+const previews = new Previews({ web: new Web({ request: (options) => net.request(options), session: () => session.fromPartition('kot-previews'), local: testFiles }), log })
 // Показ экрана в звонке: что можно показать и что человек выбрал. В самопроверке вместо экрана — подставные окна
 const screenShare = new ScreenShare({ test: args.selftest && !app.isPackaged, own: () => (win && !win.isDestroyed() ? win.getMediaSourceId() : null) })
 let worker = null
@@ -277,10 +283,12 @@ const gate = new Session({
   // Страница загружается заново: вместе с прежней пропадает всё, что она показывала и помнила
   onlock() {
     toasts.cover()
+    previews.clear()
     return loadPage()
   },
   onerase() {
     toasts.clear()
+    previews.clear()
     profile = null
     coreAlive = false
     callStage = null
@@ -575,6 +583,19 @@ ipcMain.handle('files', (evt, action, payload) => gate.withCore(() => files.acti
 // Человек выбрал файл или бросил его на окно: путь узнал preload, окно получит ярлык (electron/files.js)
 ipcMain.handle('files-offer', (evt, where) => gate.withCore(() => files.offer(where)))
 
+// Ссылки: open — открыть в браузере, preview — что на странице. Ответ { ok, result } или { ok: false, error }.
+// Системе отдаётся только адрес страницы: по чужой ссылке другого вида она запустила бы программу
+async function linkAction(action, { url }) {
+  if (action === 'preview') return previews.find(String(url))
+  if (action !== 'open') throw new Error('Неизвестная команда: ' + action)
+  const { protocol, href } = new URL(String(url))
+  if (protocol !== 'https:' && protocol !== 'http:') throw new Error('Это не адрес страницы')
+  if (testFiles) linksOpened.push(href)
+  else await shell.openExternal(href)
+  return null
+}
+ipcMain.handle('links', (evt, action, payload) => gate.withCore(() => linkAction(String(action), payload || {})))
+
 async function createWindow() {
   allowCallsOnly()
   win = new BrowserWindow({
@@ -799,6 +820,9 @@ function listenSelftest() {
         // Файлы: выдать ярлык на файл с диска, как если бы его выбрали; что открыли бы и показали бы в Проводнике
         if (message.action === 'offer') reply({ ok: true, value: await files.offer(message.path) })
         else reply({ ok: true, value: { ...filesSeen, downloads: path.join(dataDir, 'test-downloads') } })
+      } else if (message.cmd === 'links') {
+        // Какие ссылки открылись бы в браузере
+        reply({ ok: true, value: linksOpened })
       } else if (message.cmd === 'pick') {
         // Выбрать файлы в поле выбора файла окна, как это сделал бы человек: у файлов будет настоящий путь
         const dbg = win.webContents.debugger

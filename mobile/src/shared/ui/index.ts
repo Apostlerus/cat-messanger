@@ -13,3 +13,4 @@ export { CheckLine, CheckRow, Counter, MenuRow, OptionRow, SwitchRow } from './L
 export { Meter } from './Meter'
 export { Sheet } from './Sheet'
 export { Attachment, AttachmentAction, Waveform } from './Attachment'
+export { LinkCard } from './Link'

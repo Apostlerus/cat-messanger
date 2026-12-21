@@ -7,7 +7,7 @@
 //     --on emulator-N   какой эмулятор, если запущено несколько
 //     --only 4,7        только эти части (первые две идут всегда); 14 — большой файл и настоящая запись — идёт только так,
 //                       и эмулятор для неё нужен с -no-audio
-//                       15 меняет стоящий Kot на другую версию и потому идёт последней
+//                       15 меняет стоящий Kot на другую версию и потому идёт последней; 16 (ссылки) — перед ней
 //     --scene           эмулятор запущен с -camera-back virtualscene: в части 13 QR-код вешают на стену нарисованной
 //                       комнаты, и Kot читает его камерой. Без этого проверяется только, что вид с камеры открылся
 //
@@ -40,6 +40,11 @@ const APP = 'kot.messenger'
 let serial = null
 // Что не влезает в одну строку: время встаёт в конце последней
 const LONG = 'Манул, он же палласов кот, размером с домашнюю кошку, а шерсть у него самая густая среди кошачьих: до девяти тысяч волосков на квадратный сантиметр.\n\nБегает он плохо и от опасности прячется.'
+
+// Настоящая страница для превью ссылок (часть 16): свой сайт с https проверке взять неоткуда, а другого Kot не загружает
+const PAGE = 'en.wikipedia.org/wiki/Cat'
+// Картинка для карточки: кружок с глазами, JPEG 96 × 96
+const FACE = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqmx5moq6T/2wBDARweHigjKE4rK06kbl1upKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKT/wAARCABgAGADASIAAhEBAxEB/8QAGQABAAMBAQAAAAAAAAAAAAAAAAIEBQMB/8QALRAAAgIBAgQDBwUAAAAAAAAAAAECAxEEBSExUWESIkETFDJxgZGhIzNCcsH/xAAYAQEBAQEBAAAAAAAAAAAAAAAAAwQBAv/EAB4RAQEAAgICAwAAAAAAAAAAAAABAxECMRIiIUFC/9oADAMBAAIRAxEAPwC0ADYxAAAAAAAAAAAAAAAAABKMZTeIptgRBeq0kY8Z+Z9PQ7xjGKxFJLsiNzSdLTDb2ygarSksNJrozjZpYT4x8r7chM0+3bhv0oAnZXKuWJLHfqQLS7Rs0AAOAAA9SbeFxZoUVKqGObfNlXRwUrctcIrP1L5nzcvy04eP6AYe87tdRqPd9P5HDDlJpPOVyX3O2ybnZq3Ki/zWRXiU0sZWfX7kdLtYGdvO4S0NMVWv1LMqLfKOPX8mftm86iWqjVqX7SNjUU0knF/QaG9bWrYOL+/QzpxcJOL5o1CnroJSjNLnwZXFy1dI5uO5tVABpZQAAW9B/P6f6WyjopYtcc/EvyXjJlns14r6snddnert9vRKMbHwmpN4fc6bTta0KlZZJSuksZjySNIHjaqlum3x19KWfDZDLg/T5Mo7dscqNQrtTOMvA04xg3z7m2BsCvrf2V/YsFTXS+GGe7R6xz2ieS+tVAAbGMAAHqbi01zXE0qrFbDxLh1RmE67JVPMX811J5OHlFMfPxrTBxq1ELOGfDLozsZbLO2uWXoAOdl8K/ifHouYkt6LZO0pzUIOUuSM2ybsm5P1JW3StfHgvRHM1Y+Hj81lyc/L4gACiQAAAAAEoznFYjKSXZkQBJ2TksOcmujZEAOgADgAAP/Z'
 
 const failed = []
 let passed = 0
@@ -1662,6 +1667,63 @@ async function main() {
         await vera.close().catch(() => {})
         await mark.close().catch(() => {})
       }
+    })
+
+    await part(16, 'Ссылки, превью и набор стикеров', async () => {
+      const last = async () => (await feed(chat.id)).at(-1)
+      // Одни части до этой оставляют чат открытым, другие — список чатов
+      if ((await see('chat', 1500)) === null) await tap({ exact: 'Барсик' })
+      // В браузер Kot отдаёт только адрес: важно, что именно этот. Открылось ли окно выбора или сам браузер — всё равно
+      const opened = async (address) => h.until(async () => shell('dumpsys activity activities | grep -E "dat=https?://"', { quiet: true }).includes(address), 15000)
+      // Браузер открывается не сразу, и лишнее «Назад» увело бы Kot из чата: вместо него Kot просто зовут на экран
+      const fromBrowser = async () => {
+        await h.sleep(1500)
+        open()
+        await need('chat')
+      }
+      await pc('msg.send', { id: chat.id, text: 'Смотри: https://example.com/cat', preview: { url: 'https://example.com/cat', title: 'Манул Тимофей', text: 'Спит в коробке', image: { data: FACE } } })
+      check('ссылка с компьютера пришла карточкой', (await see('message-preview', 40000)) !== null && (await see({ text: 'Манул Тимофей' })) !== null)
+      await h.sleep(800)
+      shot('60-ссылка')
+      await tap('message-preview')
+      check('нажатие на карточку открывает страницу в браузере', await opened('example.com'))
+      await fromBrowser()
+      await pc('msg.send', { id: chat.id, text: 'https://example.org/' })
+      await tap({ id: 'message-text', text: 'example.org' }, 40000)
+      check('нажатие на ссылку в тексте — тоже', await opened('example.org'))
+      await fromBrowser()
+
+      const online = await fetch('https://' + PAGE, { method: 'HEAD', signal: AbortSignal.timeout(10000) }).then((reply) => reply.ok, () => false)
+      if (online) {
+        await type('message-input', 'Look: ' + PAGE)
+        check('над строкой ввода встало превью страницы', (await see('link-preview', 25000)) !== null)
+        await h.sleep(500)
+        shot('61-превью')
+        await lower()
+        await tap('send')
+        const got = await h.until(async () => (await last()).text === 'Look: ' + PAGE, 30000)
+        const { pos, preview } = await last()
+        check('на компьютер пришли заголовок и картинка', got && preview !== null && /Cat/.test(preview.title) && preview.image !== null, JSON.stringify(preview))
+        const picture = preview === null || preview.image === null ? null : Buffer.from(await pc('preview.read', { id: chat.id, pos }), 'base64')
+        check('картинка — небольшой JPEG', picture !== null && picture.readUInt16BE(0) === 0xffd8 && picture.length <= 48 * 1024 && Math.max(preview.image.width, preview.image.height) <= 560, picture && picture.length)
+        await h.sleep(1500)
+        shot('62-своя-ссылка')
+        await type('message-input', PAGE)
+        await tap('link-preview-refuse', 25000)
+        check('от превью отказались — полоски нет', await gone('link-preview', 5000))
+        await lower()
+        await tap('send')
+        // Клавиатура Android 16 сама ставит первую букву заглавной
+        check('и ушла ссылка без него', (await h.until(async () => (await last()).text.toLowerCase() === PAGE.toLowerCase(), 30000)) && (await last()).preview === null)
+      } else console.log('       интернета нет: превью настоящей страницы не проверено')
+
+      await pc('msg.send', { id: chat.id, text: '🐱 Стикер: Привет' })
+      await tap('message-sticker', 40000)
+      check('нажатие на стикер открыло его набор', (await see('sticker-set')) !== null)
+      await h.sleep(1000)
+      shot('63-набор')
+      await tap('sticker-love')
+      check('выбранный из набора ушёл, набор закрылся', (await h.until(async () => (await last()).mine === false && (await last()).text.startsWith('🐱 Стикер: '), 30000)) && (await gone('sticker-set', 5000)))
     })
 
     // Долгое: идёт, только если его назвать

@@ -1,6 +1,6 @@
 import { type ReactNode, type RefObject } from 'react'
 import { eventText, personName, personOf, type GroupPerson, type Person } from '@/entities/chat'
-import { layoutFeed, MessageBubble, type FeedEntry } from '@/entities/message'
+import { layoutFeed, MessageBubble, type FeedEntry, type Sticker } from '@/entities/message'
 import { Button, cx, IconButton, Pill, SmileIcon } from '@/shared/ui'
 import s from './Feed.module.css'
 
@@ -25,6 +25,8 @@ interface Props {
   onMenu: (entry: FeedEntry, x: number, y: number) => void
   // Нажали на цитату в ответе
   onQuote: (entry: FeedEntry) => void
+  // Нажали на стикер
+  onSticker: (sticker: Sticker) => void
   // Нажали на реакцию под сообщением
   onReact: (entry: FeedEntry, cat: string, mine: boolean) => void
   // Место сообщения, к которому только что перешли: оно подсвечено. null — такого нет
@@ -35,7 +37,7 @@ interface Props {
 
 // Лента сообщений: разделители дней, пачки сообщений одного человека и кнопка «Показать более ранние».
 // В группе у чужих сообщений ещё имя и кружок автора, а между ними — события: кто вступил, кто вышел
-export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, scroller, onScroll, onOpenPicture, nameOf, onMenu, onQuote, onReact, flash, cardOf }: Props) {
+export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, scroller, onScroll, onOpenPicture, nameOf, onMenu, onQuote, onSticker, onReact, flash, cardOf }: Props) {
   // Своё сообщение и чат на двоих подписи не требуют: там и так видно, чьё оно
   const authorOf = (entry: FeedEntry) => {
     if (entry.author === null || entry.mine) return null
@@ -79,6 +81,7 @@ export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, sc
                   onOpenPicture={onOpenPicture}
                   nameOf={nameOf}
                   onQuote={() => onQuote(entry)}
+                  onSticker={onSticker}
                   onReact={(cat, mine) => onReact(entry, cat, mine)}
                   onMenu={(x, y) => onMenu(entry, x, y)}
                   flash={flash === entry.pos}

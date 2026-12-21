@@ -247,7 +247,16 @@ module.exports = async function (report) {
   ok(await b.ask('files', 'sharePicture', { id: idB, pos: picture.pos, name: 'Kot 2026-12-20' }))
   report.check('картинкой можно поделиться', b.system.shown.length === 3 && b4a.equals(fs.readFileSync(b.system.shown[2].path), png))
 
-  report.step('7. Код-пароль')
+  report.step('7. Превью ссылок')
+  const site = 'https://kot.example/cat'
+  const jpeg = { mime: 'image/jpeg', data: 'AAAA', width: 8, height: 4 }
+  a.system.web = { [site]: '<meta property="og:title" content="Манул"><meta property="og:image" content="/cat.jpg">', 'https://kot.example/cat.jpg': jpeg }
+  const page = ok(await a.ask('links', 'preview', { url: site }))
+  report.check('страницу и картинку приносит приложение, разбирает их Kot', page.title === 'Манул' && page.picture.data === 'AAAA' && a.system.sites.join() === site + ',https://kot.example/cat.jpg', JSON.stringify(page))
+  report.check('страница не открылась — превью просто нет', ok(await a.ask('links', 'preview', { url: 'https://kot.example/нет' })) === null)
+  report.check('открыть ссылку Kot без окна не берётся', (await a.ask('links', 'open', { url: site })).ok === false)
+
+  report.step('8. Код-пароль')
   a.host.visible(true)
   ok(await a.ask('lock', 'set', { passcode: 'Кот-2026' }))
   a.events.length = 0
@@ -269,6 +278,8 @@ module.exports = async function (report) {
   report.check('вместе с Kot закрываются и временные копии: их больше нет', before && !fs.existsSync(copy))
   report.check('закрытому окну файлов не отдают', (await a.ask('files', 'save', { id: chat.id, pos: 0, name: 'x' })).ok === false)
   report.check('закрытому окну ядро не отвечает', (await a.ask('request', 'chats.list')).ok === false)
+  a.system.sites.length = 0
+  report.check('закрытый Kot на сайты не ходит, найденное раньше забыто', (await a.ask('links', 'preview', { url: site })).ok === false && a.system.sites.length === 0 && a.host.previews.known.size === 0)
   a.events.length = 0
   a.host.visible(false)
   ok(await b.ask('request', 'msg.send', { id: idB, text: 'пока закрыто' }))
@@ -283,7 +294,7 @@ module.exports = async function (report) {
 
   await countsPasscode(report)
 
-  report.step('8. Пароль из «Сохранённых» и буфер обмена')
+  report.step('9. Пароль из «Сохранённых» и буфер обмена')
   const saved = ok(await a.ask('request', 'saved.open'))
   ok(await a.ask('request', 'saved.add', { card: { kind: 'secret', title: 'Почта', password: 'секрет-77', note: '' } }))
   const entry = ok(await a.ask('request', 'feed.read', { id: saved.id })).entries.find((m) => m.card && m.card.kind === 'secret')
@@ -300,7 +311,7 @@ module.exports = async function (report) {
   report.check('Kot свёрнут, и буфер ему не прочесть — пароль стёрт всё равно', a.system.clip === '')
   a.system.blind = false
 
-  report.step('9. Напоминания')
+  report.step('10. Напоминания')
   const SOON = 1500
   const rung = () => [...a.system.notices.values()].filter((n) => n.kind === 'reminder')
   const remind = async (text) => {
@@ -334,7 +345,7 @@ module.exports = async function (report) {
   ok(await a.ask('secret', 'open', { passcode: 'Кот-2026' }))
   ok(await a.ask('secret', 'copy', { id: saved.id, pos: entry.pos }))
 
-  report.step('10. Перезапуск и стирание')
+  report.step('11. Перезапуск и стирание')
   await a.host.close()
   report.check('скопированный пароль не переживает Kot', a.system.clip === '')
   const stale = { kind: 'reminder', tag: 'x', text: 'давно сделано' }

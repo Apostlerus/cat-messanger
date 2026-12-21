@@ -225,7 +225,11 @@ class Saved {
 
     if (entry.text === '') throw new Error('Сохранять здесь нечего')
     const note = notes.kept(from, entry.text)
-    await target.send(note.text, Date.now(), null, note.fields)
+    if (entry.preview === undefined) return target.send(note.text, Date.now(), null, note.fields)
+    // Превью ссылки сохраняется вместе с сообщением: к сайту второй раз не ходим
+    const { image, ...preview } = entry.preview
+    const data = image === null ? null : await chat.feed.previewImage(pos)
+    await target.send(note.text, Date.now(), null, { ...note.fields, preview: data === null ? preview : { ...preview, image: { ...image, data } } })
   }
 
   // Откуда сохранено: имена такие, какими человек видит их сейчас

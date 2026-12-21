@@ -24,12 +24,14 @@
 // Проход 5, четыре экземпляра: звонок из группы, см. scripts/selftest-room.js.
 // Проход 6, три экземпляра: чат «Сохранённые», см. scripts/selftest-saved.js.
 // Проход 7, три экземпляра: «Пригласить в Kot», см. scripts/selftest-guests.js.
+// Проход 8, два экземпляра: ссылки, их превью и набор стикеров, см. scripts/selftest-links.js.
 //
 // Запуск: npm run selftest
 //   npm run selftest -- group       только групповой звонок;
 //   npm run selftest -- groupchat   только групповой чат;
 //   npm run selftest -- saved       только «Сохранённые»;
 //   npm run selftest -- guests      только «Пригласить в Kot»;
+//   npm run selftest -- links       только ссылки, превью и набор стикеров;
 //   по умолчанию экземпляры ищут друг друга через свои, местные узлы DHT: интернет не нужен;
 //   npm run selftest -- --public   через общую сеть Holepunch, как в обычной работе.
 require('../core/guard')
@@ -57,6 +59,7 @@ const groupChatPass = require('./selftest-groupchat')
 const roomPass = require('./selftest-room')
 const savedPass = require('./selftest-saved')
 const guestsPass = require('./selftest-guests')
+const linksPass = require('./selftest-links')
 
 const ROOT = path.join(__dirname, '..')
 const DATA = path.join(ROOT, '.data')
@@ -75,6 +78,7 @@ const onlyGroupChat = process.argv.includes('groupchat')
 const onlyRoom = process.argv.includes('room')
 const onlySaved = process.argv.includes('saved')
 const onlyGuests = process.argv.includes('guests')
+const onlyLinks = process.argv.includes('links')
 
 const q = (testId) => `document.querySelector('[data-testid="${testId}"]')`
 const sel = (selector) => `document.querySelector(${JSON.stringify(selector)})`
@@ -698,7 +702,7 @@ async function main() {
   const report = createReport('Самопроверка приложения: чат на двоих, имена, второе устройство, отзыв')
 
   // Каждый прогон начинается с чистых данных: личности создаются заново
-  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'app-selftest-w', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...savedPass.NAMES, ...roomPass.NAMES, ...guestsPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
+  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'app-selftest-w', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...savedPass.NAMES, ...roomPass.NAMES, ...guestsPass.NAMES, ...linksPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
     fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
   }
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -756,8 +760,8 @@ async function main() {
     process.exit(report.finish() === 0 ? 0 : 1)
   }
 
-  if (onlyGroup || onlyGroupChat || onlyRoom || onlySaved || onlyGuests) {
-    await runGroup(onlyGuests ? guestsPass : onlySaved ? savedPass : onlyRoom ? roomPass : onlyGroup ? groupPass : groupChatPass).catch(fail)
+  if (onlyGroup || onlyGroupChat || onlyRoom || onlySaved || onlyGuests || onlyLinks) {
+    await runGroup(onlyLinks ? linksPass : onlyGuests ? guestsPass : onlySaved ? savedPass : onlyRoom ? roomPass : onlyGroup ? groupPass : groupChatPass).catch(fail)
     return finish()
   }
 
@@ -4801,6 +4805,7 @@ async function main() {
     await runGroup(roomPass)
     await runGroup(savedPass)
     await runGroup(guestsPass)
+    await runGroup(linksPass)
     report.note('снимки окон: ' + SHOTS)
   } catch (err) {
     fail(err)

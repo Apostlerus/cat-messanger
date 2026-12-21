@@ -150,6 +150,7 @@ function feed(items) {
     author: null,
     event: null,
     reply: null,
+    preview: null,
     edited: null,
     removed: null,
     reactions: [],
@@ -278,6 +279,7 @@ function base() {
     // Что известно о новой версии приложения
     update: { state: 'none', version: null, notes: '', shell: false, done: 0, total: 0 },
     savedTo: { path: 'C:\\Документы\\файл' },
+    page: null,
     offered: { ticket: 'ticket1', name: 'Смета на ремонт.pdf', size: 1300000 },
     fail: {},
     slow: {}
@@ -518,6 +520,22 @@ const withStickers = (s) => {
   s.chats[0].last = last(sticker('Лайк'), NOON - 10 * MIN, true)
 }
 const stickers = [openChat(0), click('emoji-button'), click('sticker-tab')]
+const stickerSet = [openChat(0), click('message-sticker', 1), `await t.wait('sticker-set')`]
+
+// Ссылки: в тексте, с превью (широкая картинка, маленькая, без картинки), вместе с цитатой, под чужой ссылкой
+/** @type {Change} */
+const withLinks = (s) => {
+  s.feeds.c1 = feed([
+    { text: 'Смотри habr.com/ru и ещё https://ya.ru/search?text=манул, а почта kot@mail.ru ссылкой не станет :)', ts: NOON - 60 * MIN },
+    { text: 'https://www.instagram.com/p/DhKf7NKI1de/', ts: NOON - 50 * MIN, preview: { url: 'https://www.instagram.com/p/DhKf7NKI1de/', title: 'Манул Тимофей из Московского зоопарка завершил зажировку', text: 'Сейчас хищник весит 6,7 килограмма. Палласов кот питается два-три раза в день и всё чаще спит в домике', image: { width: 560, height: 294 } } },
+    { mine: true, text: 'Код вот тут: github.com/holepunchto/hyperswarm', ts: NOON - 40 * MIN, preview: { url: 'github.com/holepunchto/hyperswarm', title: 'Hyperswarm', text: 'Поиск собеседников без сервера', image: { width: 120, height: 120 } } },
+    { mine: true, text: 'И пример.рф', ts: NOON - 30 * MIN, reply: { id: 'log0', mine: false, author: ALICE, text: 'Смотри habr.com/ru', image: false }, preview: { url: 'пример.рф', title: 'Пример', text: '', image: null } },
+    { text: 'Чужое превью не показываем: https://ya.ru/', ts: NOON - 10 * MIN, preview: { url: 'https://habr.com/', title: 'Хабр', text: '', image: null } }
+  ])
+}
+/** @type {Change} */
+const withPage = (s) => (s.page = { title: 'Манул Тимофей из Московского зоопарка завершил зажировку', text: 'Сейчас хищник весит 6,7 килограмма', picture: { mime: 'image/png', data: pictureData(640, 336) } })
+const composed = [openChat(0), type('composer-input', 'Смотри: https://www.instagram.com/p/DhKf7NKI1de/')]
 
 // Ответы, правка, удаление и реакции в чате с Алисой
 /** @type {(cat: string, people: string[]) => ReactionInfo} */
@@ -1246,6 +1264,19 @@ const SCENES = [
   { name: 'sticker-feed-dark', state: withStickers, theme: 'dark', steps: [openChat(0), drawn] },
   { name: 'sticker-feed-top', state: withStickers, steps: [openChat(0), drawn, feedTop] },
   { name: 'sticker-sent', steps: [...stickers, type('composer-input', 'недописанное'), click('sticker-item', 8)] },
+  // С 0.26.0: нажатие на стикер открывает набор; ссылки нажимаются, у них бывает превью
+  { name: 'sticker-set', state: withStickers, steps: stickerSet },
+  { name: 'sticker-set-dark', state: withStickers, theme: 'dark', steps: stickerSet },
+  { name: 'sticker-set-min-size', state: withStickers, size: [720, 480], steps: stickerSet },
+  { name: 'sticker-set-send', state: withStickers, steps: [...stickerSet, click('sticker-set-item', 3)] },
+  { name: 'links-feed', state: withLinks, steps: [openChat(0), `await t.wait('message-preview')`, drawn] },
+  { name: 'links-feed-dark', state: withLinks, theme: 'dark', steps: [openChat(0), `await t.wait('message-preview')`, drawn] },
+  { name: 'links-feed-min-size', state: withLinks, size: [720, 480], steps: [openChat(0), `await t.wait('message-preview')`, drawn] },
+  { name: 'links-open', state: withLinks, steps: [openChat(0), click('message-link', 1)] },
+  { name: 'links-draft', state: withPage, steps: [...composed, `await t.wait('link-preview')`, drawn] },
+  { name: 'links-draft-dark', state: withPage, theme: 'dark', steps: [...composed, `await t.wait('link-preview')`, drawn] },
+  { name: 'links-draft-refused', state: withPage, steps: [...composed, `await t.wait('link-preview')`, click('link-preview-refuse'), pause(900)] },
+  { name: 'links-settings', steps: [...settings('look'), `t.q('link-previews-switch').scrollIntoView({ block: 'end' })`] },
   // С 0.14.0: темы «Манул» и «Буся», список тем в меню, стикеры с Бусей
   { name: 'menu-themes', steps: [menu, click('theme-button')] },
   { name: 'menu-themes-busya', steps: [...busya, menu, click('theme-button')] },

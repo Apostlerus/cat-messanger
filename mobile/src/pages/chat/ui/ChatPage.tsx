@@ -5,7 +5,7 @@ import { useToggleReaction } from '@/features/message-actions'
 import { useCardEditor } from '@/features/saved-notes'
 import { useSendMessage } from '@/features/send-message'
 import { answerInvite, canEraseIn, canWriteIn, chatKnown, chatStatus, chatTitle, eventText, isSaved, personName, personOf, type ChatInfo, type Person } from '@/entities/chat'
-import { layoutFeed, locateMessage, markFeedSeen, removeMessage, type FeedEntry, type FeedRow } from '@/entities/message'
+import { layoutFeed, locateMessage, markFeedSeen, removeMessage, type FeedEntry, type FeedRow, type Sticker } from '@/entities/message'
 import { shortAddress, useAction } from '@/shared/lib'
 import { useFeed } from '@/widgets/chat'
 import { useAttachDraft } from '~/features/attach-file'
@@ -23,6 +23,7 @@ import { Composer } from './Composer'
 import { InviteNotice } from './InviteNotice'
 import { MessageMenu } from './MessageMenu'
 import { PictureView } from './PictureView'
+import { StickerSetSheet } from './StickerSetSheet'
 
 // Почему сейчас нельзя писать: слова на месте поля ввода
 const CLOSED: Partial<Record<ChatInfo['state'], string>> = {
@@ -61,6 +62,8 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<FeedEntry | null>(null)
   const [picture, setPicture] = useState<{ entry: FeedEntry; url: string } | null>(null)
+  // Нажали на стикер: показан весь его набор
+  const [sticker, setSticker] = useState<Sticker | null>(null)
   // Вопрос «Удалить группу?»: нас в ней больше нет
   const [erasing, setErasing] = useState(false)
   const list = useRef<FlatList<FeedRow>>(null)
@@ -249,7 +252,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
                   {entry.event !== null ? (
                     <Pill>{eventText(entry.event, entry.author, group === null ? [] : group.people)}</Pill>
                   ) : (
-                    <MessageBubble entry={entry} chatId={chat.id} head={head} tail={tail} author={authorOf(entry)} nameOf={nameOf} flash={flash === entry.pos} ticked={!saved} onMenu={setMenu} onQuote={quote} onReact={react} onOpenPicture={openPicture} ensure={cards.gate.ensure} onCard={canWrite ? editCard : undefined} />
+                    <MessageBubble entry={entry} chatId={chat.id} head={head} tail={tail} author={authorOf(entry)} nameOf={nameOf} flash={flash === entry.pos} ticked={!saved} onMenu={setMenu} onQuote={quote} onReact={react} onOpenPicture={openPicture} onSticker={setSticker} ensure={cards.gate.ensure} onCard={canWrite ? editCard : undefined} />
                   )}
                 </View>
               )}
@@ -309,6 +312,20 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
           onError={setError}
           chatId={chat.id}
           onClose={() => setMenu(null)}
+        />
+      )}
+      {sticker !== null && (
+        <StickerSetSheet
+          sticker={sticker}
+          onPick={
+            canWrite
+              ? (one) => {
+                  setSticker(null)
+                  void message.sendSticker(one)
+                }
+              : null
+          }
+          onClose={() => setSticker(null)}
         />
       )}
       {erasing && <EraseSheet chat={chat} onErased={onBack} onClose={() => setErasing(false)} />}

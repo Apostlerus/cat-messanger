@@ -2,13 +2,16 @@ import { type ReactNode } from 'react'
 import { type AvatarRef, usePhoto } from '@/shared/api'
 import { bigEmoji, EmojiText } from '@/shared/emoji'
 import { formatMoment, formatTime, formatWritten } from '@/shared/lib'
-import { Avatar, Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, BubbleTicks, Quote, Reaction, Text } from '@/shared/ui'
+import { Avatar, Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, BubbleTicks, Clickable, Quote, Reaction, Text } from '@/shared/ui'
 import { reactionOf } from '../config/reactions'
 import { quoteText } from '../lib/quote'
+import { STICKER_SETS, type Sticker } from '../config/stickers'
 import { stickerOf } from '../lib/sticker'
 import { type FeedEntry, type KeptFrom } from '../model/types'
 import { MessageFile } from './MessageFile'
 import { MessagePicture } from './MessagePicture'
+import { MessagePreview } from './MessagePreview'
+import { MessageText } from './MessageText'
 import { MessageVoice } from './MessageVoice'
 import { StickerImage } from './StickerImage'
 import s from './MessageBubble.module.css'
@@ -61,6 +64,8 @@ interface Props {
   nameOf: (address: string) => string
   // Нажали на цитату: показать сообщение, на которое ответ
   onQuote: () => void
+  // Нажали на стикер: показать весь его набор
+  onSticker: (sticker: Sticker) => void
   // Нажали на реакцию под сообщением
   onReact: (cat: string, mine: boolean) => void
   // Меню сообщения: открыть у точки (x, y)
@@ -77,7 +82,7 @@ interface Props {
 
 // Одно сообщение в ленте: цитата, если это ответ, текст, стикер, картинка или файл с подписью, голосовое,
 // время, отметка доставки и реакции
-export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture, nameOf, onQuote, onReact, onMenu, action, flash, card, ticked = true }: Props) {
+export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture, nameOf, onQuote, onSticker, onReact, onMenu, action, flash, card, ticked = true }: Props) {
   // Есть вложение: картинка, файл или голосовое. Текст тогда — подпись к нему
   const attached = entry.image !== null || entry.file !== null || entry.voice !== null || card !== undefined
   // Сообщение из одних смайликов (до трёх, «:)» тоже считается) рисуется крупно. К подписи под вложением это не относится
@@ -181,12 +186,15 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
       {card !== undefined ? (
         card
       ) : sticker !== null ? (
-        <StickerImage sticker={sticker} size="chat" />
+        <Clickable className={s.sticker} title={'Весь набор «' + (STICKER_SETS.find((set) => set.id === sticker.set)?.title ?? '') + '»'} data-testid="message-sticker" onClick={() => onSticker(sticker)}>
+          <StickerImage sticker={sticker} size="chat" />
+        </Clickable>
       ) : (
         <BubbleText jumbo={big} data-testid="message-text">
-          <EmojiText text={entry.text} />
+          <MessageText text={entry.text} />
         </BubbleText>
       )}
+      {entry.preview !== null && <MessagePreview chatId={chatId} entry={entry} />}
       <BubbleMeta overlay={bare || plain}>
         {entry.edited !== null && (
           <span data-testid="message-edited" title={'Исправлено в ' + formatTime(entry.edited)}>

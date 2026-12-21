@@ -3,3 +3,8 @@
   margin-bottom: 2px;
   font-weight: var(--font-weight-medium);
 }
+
+/* Стикер нажимается, но стоит как картинка: время — под ним */
+.sticker {
+  display: block;
+}

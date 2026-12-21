@@ -203,14 +203,16 @@ function npm() {
   })
 }
 
-// Библиотеки Java и Kotlin: что вошло, знает Gradle, а под чем они — их описания (pom) в его кэше
+// Библиотеки Java и Kotlin: что вошло, знает Gradle, а под чем они — их описания (pom) в его кэше. Сборка только что была,
+// и всё нужное уже на диске: в сеть Gradle не ходит. С сетью, которая пропадает, он терял часть списка и молчал об этом
 function maven() {
-  const run = spawnSync(process.execPath, [path.join(__dirname, 'android.js'), 'run', path.join(MOBILE, 'android', 'gradlew.bat'), ':app:dependencies', '--configuration', 'releaseRuntimeClasspath', '--console=plain', '-q'], {
+  const run = spawnSync(process.execPath, [path.join(__dirname, 'android.js'), 'run', path.join(MOBILE, 'android', 'gradlew.bat'), ':app:dependencies', '--configuration', 'releaseRuntimeClasspath', '--console=plain', '-q', '--offline'], {
     cwd: path.join(MOBILE, 'android'),
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024
   })
   if (run.status !== 0) refuse('Gradle не назвал библиотеки:\n' + run.stderr)
+  if (/ FAILED\s*$/m.test(run.stdout)) refuse('Gradle назвал не все библиотеки. Сначала соберите APK: scripts/android.js test')
   const found = new Map()
   for (const line of run.stdout.split('\n')) {
     const match = /--- ([\w.-]+):([\w.-]+)(?::([^\s:]+))?(?: -> (\S+))?/.exec(line)
@@ -277,7 +279,11 @@ function build() {
     'Библиотеки, из которых собран Kot для Android, и их лицензии. Список составляет scripts/licenses.js\n',
     '='.repeat(78) + '\nApache License 2.0. Текст — в apache-2.0.txt\n' + '='.repeat(78) + '\n' + lines(apache) + '\n',
     '='.repeat(78) + '\nБиблиотеки Android с другими лицензиями\n' + '='.repeat(78) + '\n' + lines(other.map((one) => titled(one) + ' — ' + one.license).sort()) + '\n',
-    ...[...texts].map(([text, names]) => '='.repeat(78) + '\n' + [...new Set(names)].sort().join('\n') + '\n' + '='.repeat(78) + '\n' + text + '\n')
+    // По именам, а не в порядке сборки: он у каждой свой, и список «отставал» бы сам собой
+    ...[...texts]
+      .map(([text, names]) => [[...new Set(names)].sort().join('\n'), text])
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([names, text]) => '='.repeat(78) + '\n' + names + '\n' + '='.repeat(78) + '\n' + text + '\n')
   ].join('\n')
 }
 

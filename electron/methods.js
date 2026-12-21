@@ -54,6 +54,7 @@ const WINDOW_METHODS = new Set([
   'search.messages',
   'search.chat',
   'msg.send',
+  'preview.read',
   'msg.edit',
   'msg.remove',
   'msg.react',

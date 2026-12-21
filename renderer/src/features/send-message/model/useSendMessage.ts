@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { onCoreEvent } from '@/shared/api'
 import { editMessage, sendAttachment, sendText, stickerText, type FeedEntry, type OutgoingAttachment, type Sticker } from '@/entities/message'
+import { useLinkPreview } from './useLinkPreview'
 
 // К какому сообщению относится набранное: ответ на него или его новый текст
 export interface ComposeTarget {
@@ -61,6 +62,9 @@ export function useSendMessage<A extends OutgoingAttachment>({ chatId, attachmen
     else setTarget(null)
   }
 
+  // Превью ссылки прикладывается только к новому сообщению без вложения
+  const link = useLinkPreview(text, target?.kind !== 'edit' && attachment === null)
+
   // Правкой подпись к картинке или файлу можно и убрать; обычное сообщение пустым не бывает
   const canBeEmpty = target?.kind === 'edit' && (target.entry.image !== null || target.entry.file !== null)
 
@@ -72,6 +76,7 @@ export function useSendMessage<A extends OutgoingAttachment>({ chatId, attachmen
     if ((value.length === 0 && attached === null && !canBeEmpty) || busy) return
     setBusy(true)
     onError(null)
+    const preview = attached === null && aim?.kind !== 'edit' ? link.take(value) : null
     // Поле очищается сразу, а не после ответа ядра: иначе вместе с отправленным стёрлось бы и то,
     // что человек успел набрать, пока сообщение уходит
     setText('')
@@ -82,7 +87,7 @@ export function useSendMessage<A extends OutgoingAttachment>({ chatId, attachmen
       const reply = aim?.kind === 'reply' ? aim.entry.pos : null
       if (aim?.kind === 'edit') await editMessage(chatId, aim.entry.pos, value)
       else if (attached !== null) await sendAttachment(chatId, attached, value, reply)
-      else await sendText(chatId, value, reply)
+      else await sendText(chatId, value, reply, await preview)
       if (aim !== null) {
         if (aim.kind === 'edit') leave()
         else setTarget((now) => (now === aim ? null : now))
@@ -130,6 +135,9 @@ export function useSendMessage<A extends OutgoingAttachment>({ chatId, attachmen
     empty: text.trim().length === 0 && (attachment === null || target?.kind === 'edit') && !canBeEmpty,
     send,
     sendSticker,
+    // Превью ссылки, которое уйдёт вместе с сообщением; null — его нет. refuse — отправить без него
+    preview: link.shown,
+    refusePreview: link.refuse,
     // Ответ или правка, к которой относится набранное; null — обычное сообщение
     target,
     replyTo,

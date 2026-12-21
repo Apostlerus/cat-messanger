@@ -54,6 +54,7 @@ const zlib = require('zlib')
  * @property {SecretState} secrets
  * @property {{ password: string, note: string }} secret  пароль под карточкой
  * @property {UpdateInfo} update
+ * @property {import('../../renderer/src/shared/api').PageInfo | null} page  что нашлось на странице по ссылке; null — ничего
  * @property {{ path: string } | null} savedTo  куда человек сохранил файл; null — передумал
  * @property {OfferedFile} offered  ярлык выбранного файла
  * @property {Record<string, string>} fail  какие запросы отклоняются и с каким текстом. У запроса к ядру имя — сама
@@ -212,6 +213,10 @@ const RPC = {
     if (!entry || entry.image === null || entry.image.state !== 'ready') return null
     return { mime: 'image/png', data: pictureData(entry.image.width, entry.image.height) }
   },
+  'preview.read': (state, params) => {
+    const size = entryAt(state, params)?.preview?.image ?? null
+    return size === null ? null : pictureData(size.width, size.height)
+  },
   'file.send': () => null,
   'file.sendBytes': () => null,
   'file.fetch': () => null,
@@ -313,6 +318,13 @@ const FILES = {
   copyPicture: () => null
 }
 
+// Ссылки в сообщениях: что нашлось на странице. Браузера у стенда нет
+/** @satisfies {Answers} */
+const LINKS = {
+  open: () => null,
+  preview: (state) => state.page
+}
+
 // Запросы без действия: о себе и ярлык выбранного файла
 /** @satisfies {Answers} */
 const SINGLE = {
@@ -321,7 +333,7 @@ const SINGLE = {
 }
 
 // Каналы, у запросов которых есть действие. rpc — команды ядра
-const CHANNELS = { rpc: RPC, setup: SETUP, lock: LOCK, secret: SECRET, update: UPDATE, screen: SCREEN, files: FILES }
+const CHANNELS = { rpc: RPC, setup: SETUP, lock: LOCK, secret: SECRET, update: UPDATE, screen: SCREEN, files: FILES, links: LINKS }
 
 // Как запрос назван в fail и slow сцены
 const nameOf = (channel, action) => (channel === 'rpc' ? action : channel + '.' + action)

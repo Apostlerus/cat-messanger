@@ -1,16 +1,18 @@
-import { memo } from 'react'
+import { Fragment, memo, useMemo } from 'react'
 import { Image, Pressable, StyleSheet, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 import { type SecretGate } from '@/features/saved-notes'
 import { personName, type Person } from '@/entities/chat'
-import { quoteText, reactionOf, stickerOf, type FeedEntry } from '@/entities/message'
-import { emojiOnly, formatMoment, formatTime, formatWritten } from '@/shared/lib'
+import { quoteText, reactionOf, stickerOf, type FeedEntry, type Sticker } from '@/entities/message'
+import { openLink } from '@/shared/api'
+import { emojiOnly, formatMoment, formatTime, formatWritten, linkSpans } from '@/shared/lib'
 import { SavedCard } from '~/features/saved-notes'
 import { PersonAvatar } from '~/entities/chat'
 import { MessageFile, MessageVoice } from '~/entities/message'
 import { art } from '~/shared/art'
 import { font, hue, Icon, Text, useColors } from '~/shared/ui'
 import { MessagePicture } from './MessagePicture'
+import { MessagePreview } from './MessagePreview'
 
 interface Props {
   entry: FeedEntry
@@ -30,6 +32,8 @@ interface Props {
   onQuote: (entry: FeedEntry) => void
   onReact: (entry: FeedEntry, cat: string, mine: boolean) => void
   onOpenPicture: (entry: FeedEntry, url: string) => void
+  // Нажали на стикер: показать весь его набор
+  onSticker: (sticker: Sticker) => void
   // Карточка «Сохранённых»: спросить код для пароля и открыть правку. onCard нет — писать в чат сейчас нельзя
   ensure: SecretGate['ensure']
   onCard?: (entry: FeedEntry) => void
@@ -39,8 +43,27 @@ const NBSP = '\u00A0'
 // Совсем прозрачный цвет React Native принимает за «не задан» и берёт цвет текста вокруг
 const UNSEEN = 'rgba(0, 0, 0, 0.004)'
 
+// Текст сообщения: ссылки в нём нажимаются
+function LinkedText({ text, onLongPress }: { text: string; onLongPress: () => void }) {
+  const links = useMemo(() => linkSpans(text), [text])
+  if (links.length === 0) return text
+  return (
+    <>
+      {links.map((link, i) => (
+        <Fragment key={link.start}>
+          {text.slice(i === 0 ? 0 : links[i - 1].end, link.start)}
+          <Text testID="message-link" tone="accent" accessibilityRole="link" style={s.link} onPress={() => openLink(link.url)} onLongPress={onLongPress}>
+            {link.text}
+          </Text>
+        </Fragment>
+      ))}
+      {text.slice(links[links.length - 1].end)}
+    </>
+  )
+}
+
 // Одно сообщение в ленте: цитата, текст, стикер или картинка, время, отметка доставки и реакции
-export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, tail, author, nameOf, flash, ticked, onMenu, onQuote, onReact, onOpenPicture, ensure, onCard }: Props) {
+export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, tail, author, nameOf, flash, ticked, onMenu, onQuote, onReact, onOpenPicture, onSticker, ensure, onCard }: Props) {
   const c = useColors()
   const { mine, reply, image, file, voice, card } = entry
   const attached = image !== null || file !== null || voice !== null || card !== null
@@ -119,18 +142,26 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
           {voice !== null && <MessageVoice chatId={chatId} entry={entry} voice={voice} onLongPress={menu} />}
           {card !== null && <SavedCard chatId={chatId} pos={entry.pos} card={card} ensure={ensure} onEdit={onCard === undefined ? undefined : () => onCard(entry)} onLongPress={menu} />}
           {sticker !== null ? (
-            <Image source={art(sticker.url)} style={s.sticker} accessibilityLabel={'Стикер «' + sticker.title + '»'} />
+            <Pressable testID="message-sticker" accessibilityRole="imagebutton" accessibilityLabel={'Стикер «' + sticker.title + '»'} accessibilityHint="Показать весь набор" onPress={() => onSticker(sticker)} onLongPress={menu}>
+              <Image source={art(sticker.url)} style={s.sticker} />
+            </Pressable>
           ) : (
             !bare &&
             (card === null && entry.text !== '' ? (
               <Text testID="message-text" style={big ? s.big : undefined}>
-                {entry.text + ' '}
-                <Text style={{ fontSize: font('2xs'), color: UNSEEN }}>{room}</Text>
+                <LinkedText text={entry.text} onLongPress={menu} />
+                {entry.preview === null && <Text style={{ fontSize: font('2xs'), color: UNSEEN }}>{' ' + room}</Text>}
               </Text>
             ) : (
               // Слов нет: под вложением остаётся строка для времени
               <Text style={{ fontSize: font('2xs') }}> </Text>
             ))
+          )}
+          {entry.preview !== null && (
+            <>
+              <MessagePreview chatId={chatId} entry={entry} onLongPress={menu} />
+              <Text style={{ fontSize: font('2xs') }}> </Text>
+            </>
           )}
           {foot}
         </Pressable>
@@ -181,6 +212,7 @@ const s = StyleSheet.create({
   plain: { padding: 0 },
   sticker: { width: 168, height: 168 },
   big: { fontSize: 40, lineHeight: 50 },
+  link: { textDecorationLine: 'underline' },
   meta: { position: 'absolute', right: 10, bottom: 5, flexDirection: 'row', alignItems: 'center', gap: 3 },
   over: { right: 4, bottom: 4, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 1 },
   onPicture: { right: 16, bottom: 13 },

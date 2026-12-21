@@ -1,5 +1,5 @@
 // Чтение полученных картинок из ядра. Хранит и передаёт картинки ядро (core/pictures.js), окно их только показывает
-import { readPicture } from '../api/messageApi'
+import { readPicture, readPreviewImage } from '../api/messageApi'
 import { type FeedEntry } from '../model/types'
 
 // Полученные картинки держим в памяти окна, чтобы при каждом обновлении ленты не читать их с диска заново.
@@ -8,13 +8,11 @@ const CACHE_LIMIT = 96 * 1024 * 1024
 const cache = new Map<string, string>()
 let cached = 0
 
-// Адрес data: для картинки сообщения. null — на этом устройстве её пока нет
-export async function loadPicture(chatId: string, entry: FeedEntry): Promise<string | null> {
-  const key = chatId + ':' + entry.id
+async function remembered(key: string, read: () => Promise<{ mime: string; data: string } | null>): Promise<string | null> {
   const hit = cache.get(key)
   if (hit !== undefined) return hit
 
-  const picture = await readPicture(chatId, entry.pos)
+  const picture = await read()
   if (picture === null) return null
   const url = 'data:' + picture.mime + ';base64,' + picture.data
 
@@ -27,3 +25,13 @@ export async function loadPicture(chatId: string, entry: FeedEntry): Promise<str
   }
   return url
 }
+
+// Адрес data: для картинки сообщения. null — на этом устройстве её пока нет
+export const loadPicture = (chatId: string, entry: FeedEntry) => remembered(chatId + ':' + entry.id, () => readPicture(chatId, entry.pos))
+
+// То же для картинки в превью ссылки: она приходит вместе с сообщением
+export const loadPreviewImage = (chatId: string, entry: FeedEntry) =>
+  remembered(chatId + ':' + entry.id + ':link', async () => {
+    const data = await readPreviewImage(chatId, entry.pos)
+    return data === null ? null : { mime: 'image/jpeg', data }
+  })

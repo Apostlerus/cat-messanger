@@ -140,9 +140,9 @@ internal object KotEngine {
       }
       'a' -> {
         val (id, what, params) = line.substring(2).split(' ', limit = 3)
-        // Файл из облака система открывает долго, а обновление долго читает: остальные просьбы их не ждут. Порядок
-        // между ними важен
-        if (what.startsWith("file.") || what.startsWith("update.")) scope.launch { answer(id, what, JSONObject(params)) } else answer(id, what, JSONObject(params))
+        // Файл из облака система открывает долго, обновление долго читает, а страницу загружает из сети: остальные
+        // просьбы их не ждут. Порядок между ними важен
+        if (what.startsWith("file.") || what.startsWith("update.") || what.startsWith("web.")) scope.launch { answer(id, what, JSONObject(params)) } else answer(id, what, JSONObject(params))
       }
       's' -> Log.i(TAG, "ядро: " + line.substring(2))
     }
@@ -168,6 +168,8 @@ internal object KotEngine {
             "file.create" -> Outside.create(app, params.getString("where"), params.getString("name"))
             "file.finish" -> Outside.finish(app, params.getString("uri"), params.getBoolean("ok"))
             "file.show" -> Outside.show(app, params.getString("path"), params.getBoolean("share")).let { null }
+            "web.page" -> Web.page(params.getString("url"))
+            "web.picture" -> Web.picture(params.getString("url"))
             "update.metered" -> Installer.metered(app)
             "update.fit" -> Installer.fit(app, params.getString("path"))
             "update.allowed" -> Installer.allowed(app)

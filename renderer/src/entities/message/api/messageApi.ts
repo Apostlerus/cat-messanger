@@ -1,5 +1,5 @@
 import { filesRequest, request } from '@/shared/api'
-import { type FeedPage, type FoundPage, type MessageReader, type OutgoingAttachment, type PictureDraft, type RemoveScope } from '../model/types'
+import { type FeedPage, type FoundPage, type MessageReader, type OutgoingAttachment, type PictureDraft, type PreviewDraft, type RemoveScope } from '../model/types'
 
 // Последние limit записей ленты чата; before — место, раньше которого читать
 export const readFeed = (id: string, limit: number, before: number | null = null) => request<FeedPage>('feed.read', { id, limit, before })
@@ -11,8 +11,9 @@ export const markFeedSeen = (id: string, pos: number) => request<null>('feed.see
 // Кто прочитал своё сообщение на месте pos, новые первыми
 export const fetchReaders = (id: string, pos: number) => request<MessageReader[]>('feed.readers', { id, pos })
 
-// reply — место в ленте сообщения, на которое это ответ; null — не ответ
-export const sendText = (id: string, text: string, reply: number | null = null) => request<null>('msg.send', { id, text, reply })
+// reply — место в ленте сообщения, на которое это ответ; null — не ответ. preview — превью ссылки из текста
+export const sendText = (id: string, text: string, reply: number | null = null, preview: PreviewDraft | null = null) =>
+  request<null>('msg.send', { id, text, reply, preview })
 
 // В ядро уходят только четыре поля картинки, что бы ещё ни лежало в переданном объекте:
 // у подготовленной картинки рядом лежит её адрес data: для предпросмотра, а это те же байты второй раз
@@ -41,6 +42,9 @@ export const searchChat = (id: string, query: string) => request<{ total: number
 
 // Картинка сообщения, стоящего в ленте на месте pos. null — на этом устройстве её пока нет
 export const readPicture = (id: string, pos: number) => request<{ mime: string; data: string } | null>('picture.read', { id, pos })
+
+// Картинка превью ссылки у сообщения на месте pos: JPEG строкой base64. null — её нет
+export const readPreviewImage = (id: string, pos: number) => request<string | null>('preview.read', { id, pos })
 
 // Отправить файл, который человек выбрал: ticket — ярлык от главного процесса (offerFile в shared/api)
 export const sendFile = (id: string, ticket: string, text: string, reply: number | null = null) => request<null>('file.send', { id, ticket, text, reply })

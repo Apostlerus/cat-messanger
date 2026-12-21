@@ -35,6 +35,7 @@ const { Strangers } = require('./strangers')
 const { sniff } = require('./pictures')
 const { checkOwn } = require('./imagesize')
 const notes = require('./notes')
+const { previewRef } = require('./preview')
 const attach = require('./attach')
 const { openVault } = require('./vault')
 const { Calls } = require('./calls')
@@ -1052,16 +1053,26 @@ class Messenger extends EventEmitter {
     if (chat.refusal !== null) throw new Error(chat.refusal)
   }
 
-  // reply — место в ленте сообщения, на которое это ответ; null — не ответ
-  async send(id, text, { reply = null } = {}) {
+  // reply — место в ленте сообщения, на которое это ответ; null — не ответ.
+  // preview — превью ссылки из текста: { url, title, text, image } (core/preview.js); null — без него. Негодное превью
+  // отправке не мешает: сообщение уходит без него
+  async send(id, text, { reply = null, preview = null } = {}) {
     const chat = this._chat(id)
     const clean = String(text || '').trim()
     if (clean.length === 0) throw new Error('Пустое сообщение')
     if (clean.length > MAX_TEXT) throw new Error('Сообщение длиннее ' + MAX_TEXT + ' знаков')
     this.refuse(chat)
-    const note = reply === null ? null : notes.reply(await this._message(chat, reply), clean)
+    const seen = preview === null ? null : previewRef(preview, clean)
+    const note = reply !== null ? notes.reply(await this._message(chat, reply), clean) : seen !== null ? notes.linked(clean, seen) : null
     if (note === null) await chat.send(clean, Date.now())
-    else await chat.send(note.text, Date.now(), null, note.fields)
+    else await chat.send(note.text, Date.now(), null, seen === null ? note.fields : { ...note.fields, preview: seen })
+  }
+
+  // Картинка превью ссылки у сообщения на месте pos: JPEG строкой base64; null — её нет
+  async readPreview(id, pos) {
+    const chat = this._chat(id)
+    const entry = await this._message(chat, pos)
+    return entry.preview === undefined || entry.preview.image === null ? null : chat.feed.previewImage(pos)
   }
 
   // Сообщение ленты, к которому относится ответ или заметка: каким его видит этот человек.
@@ -1314,6 +1325,9 @@ class Messenger extends EventEmitter {
           m.reply === undefined
             ? null
             : { id: m.reply.id, mine: m.reply.identity === this.identity, author: address(m.reply.identity), text: m.reply.text, image: m.reply.image },
+        // Превью ссылки из текста (с 0.26.0): { url, title, text, image: { width, height } или null }.
+        // Саму картинку отдаёт readPreview
+        preview: m.preview === undefined ? null : m.preview,
         // Карточка чата «Сохранённые» (с 0.21.0): список дел, напоминание или пароль — без самого пароля.
         // from — откуда сохранено сообщение. В остальных чатах карточка — обычный текст
         card: saved ? this.saved.view(m) : null,

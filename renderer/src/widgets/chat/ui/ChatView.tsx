@@ -8,13 +8,13 @@ import { ContactDialog } from '@/features/edit-contact'
 import { GroupDialog } from '@/features/manage-group'
 import { useMarkRead } from '@/features/mark-read'
 import { MessageMenu, PictureView, useToggleReaction } from '@/features/message-actions'
-import { EmojiButton } from '@/features/pick-emoji'
+import { EmojiButton, StickerSetDialog } from '@/features/pick-emoji'
 import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-voice'
 import { CardDialog, KeptNotice, NewCardButton, SavedCard, SecretGateDialog, useCardEditor } from '@/features/saved-notes'
 import { ChatSearchBar, useChatSearch, useFoundPaint } from '@/features/search-in-chat'
-import { ComposeTargetBar, MessageField, SendButton, useSendMessage } from '@/features/send-message'
+import { ComposeTargetBar, LinkPreviewBar, MessageField, SendButton, useSendMessage } from '@/features/send-message'
 import { canCallIn, canEraseIn, canWriteIn, chatKnown, chatTitle, isSaved, personName, personOf, type ChatInfo } from '@/entities/chat'
-import { editable, keepMessage, loadPicture, locateMessage, removeMessage, type FeedEntry } from '@/entities/message'
+import { editable, keepMessage, loadPicture, locateMessage, removeMessage, type FeedEntry, type Sticker } from '@/entities/message'
 import { type EmojiFieldHandle } from '@/shared/emoji'
 import { formatSize, shortAddress } from '@/shared/lib'
 import { Bar, Meter, Text } from '@/shared/ui'
@@ -77,6 +77,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const [error, setError] = useState<string | null>(null)
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
   const [zoom, setZoom] = useState<{ entry: FeedEntry; url: string } | null>(null) // картинка, открытая во всё окно
+  const [stickers, setStickers] = useState<Sticker | null>(null) // нажали на стикер: показан весь его набор
   // Окно сведений о собеседнике или о группе: info — просто открыто, leave — и сразу с вопросом «Выйти из группы?»,
   // erase — с вопросом «Удалить группу?»
   const [contact, setContact] = useState<'info' | 'leave' | 'erase' | null>(null)
@@ -341,6 +342,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         nameOf={nameOf}
         onMenu={(entry, x, y) => setMenu({ entry, x, y })}
         onQuote={showQuoted}
+        onSticker={setStickers}
         onReact={(entry, cat, mine) => {
           if (canWrite) toggleReaction(entry.pos, cat, mine)
         }}
@@ -377,6 +379,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       {attach.draft !== null && (
         <AttachDraftBar draft={attach.draft} onRemove={() => attach.setDraft(null)} onDraw={canWrite ? (url) => setDrawing({ base: url }) : undefined} />
       )}
+      {message.preview !== null && canWrite && <LinkPreviewBar preview={message.preview} onRefuse={message.refusePreview} />}
       {message.writing !== null && (
         <Bar edge="top" className={s.writing} data-testid="file-writing">
           <Text as="span" tone="muted" size="s">
@@ -444,6 +447,21 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
             setDrawing(null)
             void attach.attach(file)
           }}
+        />
+      )}
+      {stickers !== null && (
+        <StickerSetDialog
+          set={stickers.set}
+          current={stickers.id}
+          onSticker={
+            canWrite
+              ? (sticker) => {
+                  setStickers(null)
+                  void message.sendSticker(sticker)
+                }
+              : null
+          }
+          onClose={() => setStickers(null)}
         />
       )}
       {zoom !== null && <PictureView chatId={chat.id} entry={zoom.entry} url={zoom.url} onClose={closeZoom} />}

@@ -29,6 +29,7 @@
 //   f/<место>      что с файлом или голосовым сообщения (core/attach.js): 'idle' — не скачан и сам не скачается
 //                  (большой файл), 'auto' — скачивается сам, 'asked' — человек попросил скачать, 'bad' — негоден.
 //                  Записи нет — лежит на диске
+//   l/<место>      картинка превью ссылки (core/preview.js): JPEG строкой base64. В записи ленты только её размеры
 //   c/<место>      вид карточки сообщения (core/cards.js): todo, remind или secret. По этим отметкам
 //                  напоминания находятся, не читая всю ленту
 //   cuts           [[журнал, число]]: сколько записей отозванных устройств считается (cut)
@@ -86,7 +87,7 @@ function putNote(batch, prefix, pos, m, note, base) {
   batch.put(prefix + 'x/' + note.of + '/' + posKey(pos), { ...value, ...where })
 }
 
-// Сообщение ответа, вложения или карточки: что из записи автора идёт в запись ленты. Файлу или голосовому —
+// Сообщение ответа, вложения, ссылки с превью или карточки: что из записи автора идёт в запись ленты. Файлу или голосовому —
 // ещё и отметка, скачивать ли их (f/): голосовое и небольшой файл скачиваются сами, большой — по просьбе.
 // Карточке — отметка её вида (c/)
 function putMessage(batch, prefix, pos, record, note) {
@@ -95,6 +96,11 @@ function putMessage(batch, prefix, pos, record, note) {
   if (note.file !== undefined) record.file = note.file
   if (note.voice !== undefined) record.voice = note.voice
   if (note.from !== undefined) record.from = note.from
+  if (note.preview !== undefined) {
+    const { image, ...preview } = note.preview
+    record.preview = { ...preview, image: image === null ? null : { width: image.width, height: image.height } }
+    if (image !== null) batch.put(prefix + 'l/' + posKey(pos), image.data)
+  }
   if (note.card !== undefined) {
     record.card = note.card
     batch.put(prefix + 'c/' + posKey(pos), note.card.kind)
@@ -105,8 +111,9 @@ function putMessage(batch, prefix, pos, record, note) {
   }
 }
 
-// Ответ, вложение, карточка и сохранённое остаются в ленте сообщениями, остальное — заметки о других сообщениях
-const MESSAGES = ['reply', 'attach', 'card', 'kept']
+// Ответ, вложение, ссылка с превью, карточка и сохранённое остаются в ленте сообщениями, остальное — заметки
+// о других сообщениях
+const MESSAGES = ['reply', 'attach', 'link', 'card', 'kept']
 const isMessage = (note) => MESSAGES.includes(note.kind)
 
 // Одна база чата в ленте: что из неё уже просмотрено
@@ -562,6 +569,7 @@ class Feed {
           batch.del(this.prefix + 'p/' + posKey(pos))
           batch.del(this.prefix + 'f/' + posKey(pos))
           batch.del(this.prefix + 'c/' + posKey(pos))
+          batch.del(this.prefix + 'l/' + posKey(pos))
           batch.del(this.prefix + 'q/' + posKey(pos))
           if (this.receipts !== null) batch.del(this.prefix + 'd/' + id)
           lost.push(id)
@@ -872,6 +880,11 @@ class Feed {
     if (found > 0) await batch.flush()
     else batch.discard()
     return found
+  }
+
+  // Картинка превью ссылки у сообщения на месте pos: JPEG строкой base64; null — её нет
+  previewImage(pos) {
+    return this.db.get(this.prefix + 'l/' + posKey(pos))
   }
 
   // Одна запись ленты по её месту; null, если такой нет

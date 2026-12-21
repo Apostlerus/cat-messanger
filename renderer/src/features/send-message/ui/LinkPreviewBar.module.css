@@ -1,0 +1,9 @@
+.root {
+  gap: var(--space-s);
+  padding: var(--space-xs) var(--space-s) var(--space-xs) var(--space-l);
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}

@@ -1,5 +1,6 @@
 // Связь окна с ядром: то же самое, что electron/preload.js на компьютере. Благодаря ей код из renderer/src
 // (запросы, события, настройки) работает в телефоне без изменений: он знает только window.bridge и localStorage.
+import { Linking } from 'react-native'
 import KotCore from '../../../modules/kot-core'
 
 type Reply = { ok: true; result: unknown } | { ok: false; error: string }
@@ -15,6 +16,15 @@ KotCore.addListener('message', ({ json }) => {
 })
 
 const later = (what: string) => async (): Promise<Reply> => ({ ok: false, error: what + ' на телефоне пока нет' })
+
+// Системе отдаётся только адрес страницы: по чужой ссылке другого вида она запустила бы программу
+async function openLink({ url }: { url: string }): Promise<Reply> {
+  if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'Это не адрес страницы' }
+  return Linking.openURL(url).then(
+    () => ({ ok: true, result: null }),
+    () => ({ ok: false, error: 'Ссылку нечем открыть' })
+  )
+}
 
 const bridge = {
   info: async () => {
@@ -36,6 +46,8 @@ const bridge = {
   unread: () => {},
   screen: later('Показа экрана'),
   files: (action: string, payload?: unknown) => ask('files', action, payload),
+  // open — открыть в браузере телефона, preview — что на странице
+  links: (action: string, payload?: unknown) => (action === 'open' ? openLink(payload as { url: string }) : ask('links', action, payload)),
   // Файл к отправке выбирает система, а не страница: ярлык приходит вместе с выбором (pickAttachment)
   offerFile: later('Отправки файла со страницы')
 }

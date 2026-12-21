@@ -1,14 +1,15 @@
 import { useState, type RefObject } from 'react'
-import { Image, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native'
+import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native'
 import { type useSendMessage } from '@/features/send-message'
-import { quoteText, STICKER_SETS, STICKERS, type Card, type StickerSet } from '@/entities/message'
+import { quoteText, STICKER_SETS, type Card, type Sticker, type StickerSet } from '@/entities/message'
 import { formatSize } from '@/shared/lib'
 import { AttachDraftBar, AttachSheet, type AttachDraft, type useAttachDraft } from '~/features/attach-file'
 import { RecordingBar, type useVoiceRecorder } from '~/features/record-voice'
 import { NewCardRows } from '~/features/saved-notes'
-import { art } from '~/shared/art'
 import { useBack } from '~/shared/nav'
 import { font, Icon, IconButton, Text, useColors } from '~/shared/ui'
+import { LinkPreviewBar } from './LinkPreviewBar'
+import { StickerGrid } from './StickerGrid'
 
 interface Props {
   message: ReturnType<typeof useSendMessage<AttachDraft>>
@@ -52,6 +53,7 @@ export function Composer({ message, attach, voice, input, nameOf, placeholder, o
         </View>
       )}
       {!editing && (attach.preparing || attach.draft !== null) && <AttachDraftBar draft={attach.preparing ? null : attach.draft} onRemove={() => attach.setDraft(null)} />}
+      {message.preview !== null && <LinkPreviewBar preview={message.preview} onRefuse={message.refusePreview} />}
       {writing !== null && (
         <View style={[s.writing, { borderColor: c.border }]} testID="file-writing">
           <Text size="s" tone="muted">
@@ -119,24 +121,17 @@ export function Composer({ message, attach, voice, input, nameOf, placeholder, o
         </AttachSheet>
       )}
       {stickers && (
-        <Stickers
-          onPick={(id) => {
-            const sticker = STICKERS.find((one) => one.id === id)
-            if (sticker !== undefined) void message.sendSticker(sticker)
-          }}
-        />
+        <Stickers onPick={(sticker) => void message.sendSticker(sticker)} />
       )}
     </View>
   )
 }
 
 // Панель стикеров: два набора, как на компьютере
-function Stickers({ onPick }: { onPick: (id: string) => void }) {
+function Stickers({ onPick }: { onPick: (sticker: Sticker) => void }) {
   const c = useColors()
   const { width } = useWindowDimensions()
   const [set, setSet] = useState<StickerSet>('manul')
-  const columns = Math.max(4, Math.floor(width / 96))
-  const side = Math.floor((width - 16) / columns)
   return (
     <View testID="stickers" style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
       <View style={s.sets}>
@@ -149,11 +144,7 @@ function Stickers({ onPick }: { onPick: (id: string) => void }) {
         ))}
       </View>
       <ScrollView style={s.panel} contentContainerStyle={s.grid}>
-        {STICKERS.filter((one) => one.set === set).map((one) => (
-          <Pressable key={one.id} testID={'sticker-' + one.id} accessibilityRole="button" accessibilityLabel={one.title} android_ripple={{ color: c.shadow }} onPress={() => onPick(one.id)} style={{ width: side, height: side, padding: 6 }}>
-            <Image source={art(one.url)} style={s.sticker} />
-          </Pressable>
-        ))}
+        <StickerGrid set={set} width={width - 16} onPick={onPick} />
       </ScrollView>
     </View>
   )
@@ -171,6 +162,5 @@ const s = StyleSheet.create({
   sets: { flexDirection: 'row', paddingHorizontal: 8 },
   set: { paddingHorizontal: 14, height: 40, justifyContent: 'center', borderBottomWidth: 3, borderColor: 'transparent' },
   panel: { height: 268 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 8, paddingBottom: 8 },
-  sticker: { width: '100%', height: '100%' }
+  grid: { paddingHorizontal: 8, paddingBottom: 8 }
 })

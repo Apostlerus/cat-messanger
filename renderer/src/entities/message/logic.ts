@@ -4,6 +4,8 @@ export {
   type CardDraft,
   type DueReminder,
   type KeptFrom,
+  type LinkPreview,
+  type PreviewDraft,
   type RemindCard,
   type Repeat,
   type SecretCard,
@@ -65,7 +67,8 @@ export { layoutFeed, type FeedRow } from './lib/feed'
 export { STICKER_SETS, STICKERS, type Sticker, type StickerSet } from './config/stickers'
 export { stickerOf, stickerText } from './lib/sticker'
 export { editable, quoteText } from './lib/quote'
-export { loadPicture } from './lib/pictureCache'
+export { loadPicture, loadPreviewImage } from './lib/pictureCache'
+export { previewUrl } from './lib/preview'
 export { copyPicture, pictureName, savePicture } from './lib/pictureFile'
 export { describeFile } from './lib/describeFile'
 export { useTransfer } from './lib/transfer'

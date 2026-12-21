@@ -49,6 +49,8 @@ import {
   InviteIcon,
   Label,
   Lightbox,
+  Link,
+  LinkCard,
   ListItem,
   ListHeading,
   ListItemAccent,
@@ -129,6 +131,7 @@ import {
 import s from './Samples.module.css'
 
 // Картинка для образцов: нарисована здесь же, из сети ничего не берётся
+const nothing = () => {}
 const PICTURE =
   'data:image/svg+xml;utf8,' +
   encodeURIComponent(
@@ -615,6 +618,20 @@ export function Samples() {
               <ImageFrameNote>Картинка загружается, 240 КБ</ImageFrameNote>
             </ImageFrame>
             <BubbleText>Картинки ещё нет</BubbleText>
+            <BubbleMeta>14:08</BubbleMeta>
+          </Bubble>
+          <Bubble side="out" tail>
+            <BubbleText>
+              Link: <Link onOpen={nothing}>kot.example/cat</Link>, под текстом LinkCard
+            </BubbleText>
+            <LinkCard href="https://kot.example/cat" site="kot.example" title="Заголовок страницы" text="Описание страницы. Картинка шире 300 точек стоит под ним" image={{ url: PICTURE, width: 320, height: 200 }} onOpen={nothing} />
+            <BubbleMeta>14:08</BubbleMeta>
+          </Bubble>
+          <Bubble side="in" tail>
+            <BubbleText>
+              <Link onOpen={nothing}>kot.example</Link>
+            </BubbleText>
+            <LinkCard href="https://kot.example" site="kot.example" title="Картинка поменьше" text="Она стоит справа" image={{ url: PICTURE, width: 120, height: 120 }} onOpen={nothing} />
             <BubbleMeta>14:08</BubbleMeta>
           </Bubble>
           <Bubble

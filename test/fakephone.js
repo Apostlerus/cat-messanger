@@ -15,10 +15,20 @@ function phone(dir, { left = [], ...options }) {
   const outside = dir + '-outside'
   // paid: телефон в мобильной сети. allowed: Kot разрешено ставить приложения, settings: сколько раз открывали настройки,
   // где это разрешают. installed: какие APK отданы системе. refuses: такой APK телефон не примет
+  // web: что отвечает сеть по адресам, sites: по каким адресам за ней ходили
   // alarm: на какое время поставлен будильник. kept: о каких напоминаниях велено помнить, что уже звонили. blind: Kot не на экране, и буфер обмена ему не прочесть
-  const system = { clip: '', secretClip: false, blind: false, notices: new Map(left), alarm: null, kept: null, picked: new Map(), shown: [], outside, full: false, paid: false, allowed: true, settings: 0, installed: [], refuses: null }
+  const system = { clip: '', secretClip: false, blind: false, notices: new Map(left), alarm: null, kept: null, picked: new Map(), shown: [], outside, full: false, paid: false, allowed: true, settings: 0, installed: [], refuses: null, web: {}, sites: [] }
   const pending = new Map()
   const answers = {
+    'web.page': ({ url }) => {
+      system.sites.push(url)
+      if (system.web[url] === undefined) throw new Error('Страница не открылась')
+      return { url, mime: 'text/html', html: system.web[url] }
+    },
+    'web.picture': ({ url }) => {
+      system.sites.push(url)
+      return system.web[url] ?? null
+    },
     seal: ({ text }) => b4a.toString(flip(b4a.from(text)), 'base64'),
     open: ({ data }) => b4a.toString(flip(b4a.from(data, 'base64'))),
     'clipboard.read': () => (system.blind || system.clip === '' ? null : system.clip),

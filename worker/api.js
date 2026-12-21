@@ -201,8 +201,10 @@ function createApi({ storage, bootstrap = null, lateTolerance, remindLate, emit,
     'feed.seen': ({ id, pos }) => core().markRead(id, pos),
     // Кто прочитал своё сообщение на месте pos (core/reads.js)
     'feed.readers': ({ id, pos }) => core().readers(id, pos),
-    // reply — место в ленте сообщения, на которое это ответ; null — не ответ
-    'msg.send': ({ id, text, reply = null }) => core().send(id, text, { reply }),
+    // reply — место в ленте сообщения, на которое это ответ; null — не ответ. preview — превью ссылки (core/preview.js)
+    'msg.send': ({ id, text, reply = null, preview = null }) => core().send(id, text, { reply, preview }),
+    // Картинка превью: JPEG строкой base64; null — её нет
+    'preview.read': ({ id, pos }) => core().readPreview(id, pos),
     // Ответы, правка, удаление и реакции (core/notes.js). pos — место сообщения в ленте
     'msg.edit': ({ id, pos, text }) => core().edit(id, pos, text),
     // scope: me — у себя, others — у остальных, all — у всех

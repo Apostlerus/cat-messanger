@@ -80,7 +80,9 @@ app.whenReady().then(async () => {
       `export const REACTION_FILES: Record<string, number> = {\n${rows.reactions.join(',\n')}\n}\n`
   )
 
-  fs.writeFileSync(path.join(ASSETS, 'adaptive.png'), await draw(win, path.join(ROOT, 'build', 'icon.svg'), ICON, { type: 'image/png', scale: HEAD }))
+  const portrait = path.join(ROOT, 'build', 'icon.svg')
+  fs.writeFileSync(path.join(ASSETS, 'icon.png'), await draw(win, portrait, 256, { type: 'image/png' }))
+  fs.writeFileSync(path.join(ASSETS, 'adaptive.png'), await draw(win, portrait, ICON, { type: 'image/png', scale: HEAD }))
   for (const [density, size] of Object.entries(NOTICE)) {
     const dir = path.join(RES, 'drawable-' + density)
     fs.mkdirSync(dir, { recursive: true })
