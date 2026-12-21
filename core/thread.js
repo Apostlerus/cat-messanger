@@ -249,6 +249,7 @@ class Thread {
     // Картинки лежат в своём пространстве имён хранилища, рядом с базой, но не в ней
     part.pictures = new Pictures(m.store.namespace(part.ns.replace(/^chat-/, 'pictures-')), unhex(part.encryptionKey))
     this.parts.set(part.key, part)
+    part.openedAt = Date.now()
     // Ищем собеседника и свои устройства по ключу каждой базы: отставшие знают только прежнюю
     m.swarm.join(part.base.discoveryKey, { server: true, client: true })
   }

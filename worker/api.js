@@ -50,7 +50,8 @@ async function pour(blocks, out) {
 // lateTolerance  порог опоздания сообщения в миллисекундах
 // remindLate     порог опоздания напоминания к запуску (core/messenger.js); нужен только телефону
 // emit           (событие, данные) — отдать событие тому, кто ядро запустил
-// updater        чем разжимать и пробовать новый Electron (worker/shell.js); есть только на компьютере
+// updater        чем обновлению помогает система: на компьютере — разжать и попробовать новый Electron
+//                (worker/shell.js), на телефоне — что за сеть и примет ли Android файл (phone/host.js)
 function createApi({ storage, bootstrap = null, lateTolerance, remindLate, emit, updater = () => ({}) }) {
   let app = null
   let closing = null
@@ -150,6 +151,10 @@ function createApi({ storage, bootstrap = null, lateTolerance, remindLate, emit,
     // Окно их не зовёт: только главный процесс, по кнопкам плашки и настроек
     'update.skip': ({ version }) => core().skipUpdate(version === undefined ? null : version),
     'update.check': () => core().checkUpdate(),
+    // Телефону: качать и по мобильной сети; где лежит готовый файл (null — его нет); собрать его заново
+    'update.fetch': () => core().fetchUpdate(),
+    'update.file': () => core().updateFile(),
+    'update.redo': () => core().redoUpdate(),
     // Аватарка: картинка строкой base64, как у картинок в чате. crop — квадрат, который показывать (у анимации)
     'profile.avatar': ({ data, mime, width, height, crop = null }) =>
       core().profiles.setAvatar({ bytes: b4a.from(String(data || ''), 'base64'), mime, width, height, crop }),

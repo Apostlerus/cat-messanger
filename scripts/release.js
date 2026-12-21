@@ -1,8 +1,10 @@
 // Выпуск новой версии по сети. Что это и как устроено — core/releases.js и core/updates.js.
 //
 //   npm run release:key                     один раз: создать ключ выпуска и записать его адрес в package.json
-//   npm run release                         собрать версию из package.json для Windows и Linux, выпустить и раздавать
+//   npm run release                         собрать версию из package.json для Windows, Linux и Android, выпустить
+//                                           и раздавать
 //   npm run release -- "Что нового"         то же, с текстом для людей
+//   npm run release -- --no-phone "…"       без Android: телефоны останутся на прежней версии до следующего выпуска
 //   npm run release:serve                   только раздавать то, что уже выпущено
 //   npm run release:reserve -- E:\           один раз: создать запасной ключ и положить его в эту папку (флешка)
 //   npm run release:switch -- E:\kot-reserve.key   ключ выпуска украден или потерян: назначить новый запасным
@@ -13,6 +15,9 @@
 //   previous.json     что было до замены ключа: по этим адресам ищут раздающего те, кто ещё не обновился
 //   release.new.key   новый ключ, пока замена не доведена до конца: команду надо повторить
 //
+// APK для телефона подписан ещё и своим ключом: scripts/release/apkkey.js. Файл для первой установки остаётся
+// в out/android
+//
 // Запасной ключ версий не выпускает. Он умеет одно, и один раз: назвать новый ключ выпуска. Его место — там,
 // где нет основного. С 0.23.0 Kot знает его адрес (reserveKey в package.json) и замене поверит
 //
@@ -20,8 +25,6 @@
 require('../core/guard')
 const { spawnSync } = require('child_process')
 const crypto = require('hypercore-crypto')
-const readline = require('readline')
-const { Writable } = require('stream')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
@@ -29,9 +32,9 @@ const b4a = require('b4a')
 const { sealSecret, unsealSecret } = require('../core/passcode')
 const { logKey, newer, fits, WINDOWS } = require('../core/releases')
 const { Publisher } = require('./release/publisher')
+const { ROOT, readPackage, writeField, askPassword, Refusal, refuse } = require('./release/common')
+const { findApkKey, openApkKey, usual } = require('./release/apkkey')
 
-const ROOT = path.join(__dirname, '..')
-const PACKAGE = path.join(ROOT, 'package.json')
 const DIR = path.resolve(process.env.KOT_RELEASE_DIR || path.join(os.homedir(), 'kot-release'))
 const STORE = path.join(DIR, 'store')
 const KEY_FILE = path.join(DIR, 'release.key')
@@ -41,37 +44,11 @@ const RESERVE_NAME = 'kot-reserve.key'
 const BOOTSTRAP = process.env.KOT_RELEASE_BOOTSTRAP ? process.env.KOT_RELEASE_BOOTSTRAP.split(',') : null
 const MIN_PASSWORD = 8
 const LINUX = 'linux-x64'
+const PHONE = 'android-arm64'
 const TITLES = { [WINDOWS]: 'Windows', [LINUX]: 'Linux' }
 const RECOVER = 60000
 
-const readPackage = () => JSON.parse(fs.readFileSync(PACKAGE, 'utf8'))
 const hex = (buf) => b4a.toString(buf, 'hex')
-
-class Refusal extends Error {}
-const refuse = (text) => {
-  throw new Refusal(text)
-}
-
-// Пароль набирают в терминале, на экране он не появляется. Не из терминала — строкой на входе
-let piped = null
-function askPassword(question) {
-  process.stdout.write(question)
-  if (!process.stdin.isTTY) {
-    if (piped === null) piped = fs.readFileSync(0, 'utf8').split(/\r?\n/)
-    process.stdout.write('\n')
-    return Promise.resolve(piped.shift() || '')
-  }
-  return new Promise((resolve) => {
-    // Всё, что readline хочет нарисовать в ответ на нажатия, уходит в никуда
-    const nowhere = new Writable({ write: (chunk, encoding, done) => done() })
-    const input = readline.createInterface({ input: process.stdin, output: nowhere, terminal: true })
-    input.question('', (answer) => {
-      input.close()
-      process.stdout.write('\n')
-      resolve(answer)
-    })
-  })
-}
 
 async function newPassword(what) {
   console.log('Придумайте пароль ' + what + ', не короче ' + MIN_PASSWORD + ' знаков. Восстановить забытый пароль нельзя.\n')
@@ -110,13 +87,6 @@ async function openKey({ publicKey, sealed }, question = 'Пароль ключ�
   return pair
 }
 
-// Адреса журналов в package.json: они не секрет и уходят к людям вместе с Kot
-function writeAddress(field, address) {
-  const text = fs.readFileSync(PACKAGE, 'utf8')
-  fs.writeFileSync(PACKAGE, text.replace(new RegExp('"' + field + '": "[^"]*"'), '"' + field + '": "' + address + '"'))
-  if (readPackage()[field] !== address) refuse('Не получилось записать ' + field + ' в package.json: впишите сами "' + address + '"')
-}
-
 async function createKey() {
   if (fs.existsSync(KEY_FILE)) refuse('Ключ уже есть: ' + KEY_FILE + '. Второй не нужен: приложения у людей знают только первый')
   if (readPackage().releaseKey) refuse('В package.json уже записан адрес выпусков. Верните файл ключа в ' + KEY_FILE)
@@ -126,7 +96,7 @@ async function createKey() {
   const publisher = await openPublisher(pair.publicKey)
   await publisher.start(pair)
   await publisher.close()
-  writeAddress('releaseKey', hex(logKey(pair.publicKey)))
+  writeField('releaseKey', hex(logKey(pair.publicKey)))
 
   console.log('\nГотово. Ключ: ' + KEY_FILE)
   console.log('Скопируйте этот файл в другое место (другой компьютер, диск): без него обновлять Kot по сети будет нельзя.')
@@ -158,7 +128,7 @@ async function createReserve(folder) {
 
   console.log('Запасной ключ нужен на случай, если основной украдут или он потеряется: он назначит новый. Версий он не выпускает.')
   const pair = await writeKey(file, await newPassword('к запасному ключу, не такой, как у основного'))
-  writeAddress('reserveKey', hex(logKey(pair.publicKey)))
+  writeField('reserveKey', hex(logKey(pair.publicKey)))
 
   console.log('\nГотово. Запасной ключ: ' + file)
   console.log('Храните его отдельно от этого компьютера и от основного ключа. Хорошо иметь и вторую копию в другом месте.')
@@ -200,8 +170,8 @@ async function switchKey(file) {
   fs.writeFileSync(PREVIOUS_FILE, JSON.stringify(previous, null, 2) + '\n')
   if (fs.existsSync(KEY_FILE)) fs.renameSync(KEY_FILE, path.join(DIR, 'release.old-' + Date.now() + '.key'))
   fs.renameSync(NEW_KEY_FILE, KEY_FILE)
-  writeAddress('releaseKey', address)
-  writeAddress('reserveKey', '')
+  writeField('releaseKey', address)
+  writeField('reserveKey', '')
 
   console.log('\nГотово. Новый ключ выпуска: ' + KEY_FILE + '. Скопируйте его в другое место.')
   console.log('Адреса в package.json изменились, их надо закоммитить. Дальше по порядку:')
@@ -261,7 +231,24 @@ function build(pkg, script, system) {
   return { code: path.join(shell, 'resources', 'kot'), electron, base, shell }
 }
 
-async function release(notes) {
+// Собирает APK (scripts/android.js). Пароль уходит ему на вход: в командной строке его видели бы все программы
+function buildApk(pkg, password) {
+  const built = spawnSync('npm run apk', { cwd: ROOT, shell: true, input: password + '\n', stdio: ['pipe', 'ignore', 'inherit'] })
+  if (built.status !== 0) refuse('Сборка для Android не удалась. Подробности: npm run apk')
+  return path.join(ROOT, 'out', 'android', 'Kot-' + pkg.version + '.apk')
+}
+
+// Пароль ключа APK. null — телефон в этот выпуск не войдёт
+async function phonePassword(phone) {
+  const file = phone ? findApkKey() : null
+  if (file !== null) return openApkKey(file)
+  console.log((phone ? 'Ключа APK нет (' + usual() + ')' : 'Выпуск без Android') + ': телефоны останутся на прежней версии.')
+  return null
+}
+
+const inMb = (bytes) => Math.max(1, Math.round(bytes / (1024 * 1024))) + ' МБ'
+
+async function release(notes, phone) {
   const key = readKey()
   const pkg = readPackage()
   if (!pkg.reserveKey) {
@@ -269,6 +256,7 @@ async function release(notes) {
     console.log('Создать: npm run release:reserve -- E:\\ (флешка). Прервать этот выпуск: Ctrl+C.\n')
   }
   const pair = await openKey(key)
+  const password = await phonePassword(phone)
   const publisher = await openPublisher(key.publicKey)
   try {
     await ensureLog(publisher)
@@ -277,6 +265,8 @@ async function release(notes) {
       refuse('Уже выпущена версия ' + last.version + ', а в package.json стоит ' + pkg.version + '.\nПоднять версию: npm version patch --no-git-tag-version')
     }
 
+    if (password !== null) console.log('\nСобираю версию ' + pkg.version + ' для Android: это несколько минут…')
+    const apks = password === null ? {} : { [PHONE]: buildApk(pkg, password) }
     console.log('\nСобираю версию ' + pkg.version + ' для Windows и Linux…')
     const windows = build(pkg, 'package', 'win32')
     const linux = build(pkg, 'package:linux', 'linux')
@@ -285,10 +275,14 @@ async function release(notes) {
       if (electron !== base && (had === null || had.shell === null || had.shell.version !== electron)) console.log('Укладываю Electron ' + electron + ' (' + TITLES[platform] + ') для тех, у кого он прежний: это несколько минут…')
     }
 
-    const result = await publisher.publish({ ...windows, others: { [LINUX]: linux }, notes, keyPair: pair })
+    const result = await publisher.publish({ ...windows, others: { [LINUX]: linux }, apks, notes, keyPair: pair })
     console.log('Выпущена версия ' + result.version + ' для Windows и Linux: файлов ' + result.total + ', из них новых или изменённых ' + result.added.files + ' (' + Math.ceil(result.added.bytes / 1024) + ' КБ)')
     for (const [platform, shell] of Object.entries(result.shells)) {
       if (shell !== null && shell.bytes > 0) console.log('С ней придёт Electron ' + shell.version + ' (' + TITLES[platform] + '): ' + Math.round(shell.bytes / (1024 * 1024)) + ' МБ тем, у кого он прежний')
+    }
+    if (password !== null) {
+      console.log('Для Android: телефоны, где стоит прежняя версия, скачают около ' + inMb(result.phone.bytes) + ', остальное у них уже есть')
+      console.log('Файл для первой установки: ' + path.relative(ROOT, apks[PHONE]))
     }
     // Версия не подойдёт тем, кто остался на прошлой, если код больше не работает в их Electron
     if (last !== null && !fits(await publisher.last(), last.electron)) {
@@ -313,7 +307,7 @@ async function main() {
     await ensureLog(publisher)
     return serve(publisher)
   }
-  if (command === 'publish') return release(rest.join(' ').trim())
+  if (command === 'publish') return release(rest.filter((word) => word !== '--no-phone').join(' ').trim(), !rest.includes('--no-phone'))
   refuse('Команды: npm run release:key, npm run release, npm run release:serve, npm run release:reserve, npm run release:switch')
 }
 

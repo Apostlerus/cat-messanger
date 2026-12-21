@@ -173,9 +173,14 @@ class Updates {
     const key = await this._appointed()
     if (key === null || this.closed || key === b4a.toString(this.log.key, 'hex')) return false
     await this.log.close().catch(() => {})
-    for (const name of ['kot.next', 'shell.next']) removeDir(path.join(this.root, name))
+    this._drop()
     await this._openLog(key)
     return true
+  }
+
+  // Выбросить собранное
+  _drop() {
+    for (const name of ['kot.next', 'shell.next']) removeDir(path.join(this.root, name))
   }
 
   // Смотрит последний выпуск. Вызовы идут по одному; пришедшее по ходу изменение даёт ещё один проход
@@ -231,13 +236,18 @@ class Updates {
     if (state === 'loading') for (const answer of this.looking) answer()
   }
 
-  async _check() {
+  // Последний выпуск. null — для этой системы его нет, undefined — журнала мы ещё не видели
+  async _latest() {
     this.target = null
     await this._follow(false)
-    if (this.closed || this.log.length === 0) return
+    if (this.closed || this.log.length === 0) return undefined
     const block = await this.log.get(this.log.length - 1)
-    if (block === null) return
-    const release = parseRelease(block, this.platform)
+    return block === null ? undefined : parseRelease(block, this.platform)
+  }
+
+  async _check() {
+    const release = await this._latest()
+    if (release === undefined) return
     const code = release !== null && newer(release.version, this.version) && release.version !== this.bad
     // Electron меняем и тогда, когда код этой версии уже работает: он мог прийти раньше
     const current = code || (release !== null && release.version === this.version)
@@ -329,23 +339,21 @@ class Updates {
     }
   }
 
-  // Собирает новый Electron целиком. Не заработал на этом компьютере — запоминаем и больше не берём
-  async _stageShell(release) {
-    const { shell } = release
-    const part = path.join(this.root, 'shell.part')
-    const next = path.join(this.root, 'shell.next')
-    this._emptyDir(part)
-    const files = await this._openFiles(release)
-
-    const total = shell.files.reduce((sum, file) => sum + file.bytes, 0)
+  // Ход загрузки: сколько байтов из этих мест журнала уже есть и сколько ещё скачать. spans — [{ at, blocks, bytes }]
+  async _progress(release, files, spans) {
+    const total = spans.reduce((sum, { bytes }) => sum + bytes, 0)
     const missing = new Map()
-    for (const file of shell.files) {
-      for (let i = 0; i < file.blocks; i++) if (!(await files.has(file.at + i))) missing.set(file.at + i, Math.min(FILE_BLOCK, file.bytes - i * FILE_BLOCK))
-    }
     let left = 0
-    for (const bytes of missing.values()) left += bytes
+    for (const { at, blocks, bytes } of spans) {
+      for (let i = 0; i < blocks; i++) {
+        if (missing.has(at + i) || (await files.has(at + i))) continue
+        missing.set(at + i, Math.min(FILE_BLOCK, bytes - i * FILE_BLOCK))
+        left += missing.get(at + i)
+      }
+    }
     let told = 0
-    const tell = () => this._set('loading', release, { done: total - left, total })
+    const state = () => ({ done: total - left, total })
+    const tell = () => this._set('loading', release, state())
     const onblock = (index) => {
       if (!missing.has(index)) return
       left -= missing.get(index)
@@ -354,10 +362,21 @@ class Updates {
       told = Date.now()
       tell()
     }
-    tell()
     files.on('download', onblock)
+    return { left: () => left, state, tell, stop: () => files.off('download', onblock) }
+  }
+
+  // Собирает новый Electron целиком. Не заработал на этом компьютере — запоминаем и больше не берём
+  async _stageShell(release) {
+    const { shell } = release
+    const part = path.join(this.root, 'shell.part')
+    const next = path.join(this.root, 'shell.next')
+    this._emptyDir(part)
+    const files = await this._openFiles(release)
+    const progress = await this._progress(release, files, shell.files)
+    progress.tell()
     try {
-      for (const file of shell.files) if (file.blocks > 0) this.ranges.add(files.download({ start: file.at, end: file.at + file.blocks }))
+      for (const file of shell.files) this._range(files, file.at, file.blocks)
       for (const file of shell.files) {
         if (this.closed) return
         const to = path.join(part, ...file.path.split('/'))
@@ -387,7 +406,7 @@ class Updates {
       if (err.stale) this.again = true
       throw err
     } finally {
-      files.off('download', onblock)
+      progress.stop()
       this._stopRanges()
     }
   }
@@ -428,7 +447,7 @@ class Updates {
       if (await this._same(own, file)) await this._write(to, file, (onchunk) => eachChunk(own, onchunk))
       else {
         wanted.push({ file, to })
-        this._want(file)
+        this._range(this.files, file.at, blocksOf(file.size))
       }
     }
     for (const { file, to } of wanted) {
@@ -457,8 +476,9 @@ class Updates {
     }
   }
 
-  _want(file) {
-    if (file.size > 0) this.ranges.add(this.files.download({ start: file.at, end: file.at + blocksOf(file.size) }))
+  // Просит сразу все блоки с этого места
+  _range(files, at, blocks) {
+    if (blocks > 0) this.ranges.add(files.download({ start: at, end: at + blocks }))
   }
 
   // Такой ли файл уже есть в работающей версии
@@ -471,27 +491,35 @@ class Updates {
     }
   }
 
-  // Записывает файл и сверяет записанное с отпечатком
-  async _write(to, file, source) {
+  // Дописывает в открытый файл то, что даёт source, и сверяет это с размером и отпечатком. Отвечает первым куском
+  async _pour(handle, { path: name = 'APK', size: wanted, hash }, source) {
     const digest = new Digest()
     let size = 0
-    let program = false
+    let first = null
+    await source(async (chunk) => {
+      if (first === null) first = chunk
+      digest.update(chunk)
+      size += chunk.byteLength
+      if (size > wanted) throw new Error('Файл выпуска больше обещанного: ' + name)
+      for (let done = 0; done < chunk.byteLength; ) {
+        const { bytesWritten } = await handle.write(chunk, done, chunk.byteLength - done)
+        done += bytesWritten
+      }
+    })
+    if (size !== wanted || digest.final() !== hash) throw new Error('Файл выпуска не сошёлся с отпечатком: ' + name)
+    return first
+  }
+
+  // Записывает файл целиком
+  async _write(to, file, source) {
     const handle = await fs.promises.open(to, 'w')
+    let program = false
     try {
-      await source(async (chunk) => {
-        if (size === 0) program = isProgram(chunk)
-        digest.update(chunk)
-        size += chunk.byteLength
-        if (size > file.size) throw new Error('Файл выпуска больше обещанного: ' + file.path)
-        for (let done = 0; done < chunk.byteLength; ) {
-          const { bytesWritten } = await handle.write(chunk, done, chunk.byteLength - done)
-          done += bytesWritten
-        }
-      })
+      const first = await this._pour(handle, file, source)
+      program = first !== null && isProgram(first)
     } finally {
       await handle.close()
     }
-    if (size !== file.size || digest.final() !== file.hash) throw new Error('Файл выпуска не сошёлся с отпечатком: ' + file.path)
     // В Linux программу запустят, только если файл помечен исполняемым. В записи выпуска такой пометки нет:
     // она ни к чему, программу и так видно по началу файла
     if (program) fs.chmodSync(to, 0o755)
@@ -533,4 +561,4 @@ function writeText(dir, name, text) {
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-module.exports = { Updates }
+module.exports = { Updates, readVersion, writeText }

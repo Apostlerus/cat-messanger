@@ -8,4 +8,6 @@ apache-2.0.txt CameraX (The Android Open Source Project) — кадры с ка�
                ZXing core (ZXing authors) — находит QR-код в кадре и на картинке, Apache-2.0.
                https://github.com/zxing/zxing
 
+libraries.txt  Все остальные библиотеки: списком и с текстами лицензий. Составляет его scripts/licenses.js
+
 Общие с компьютером — рядом, в папке window.

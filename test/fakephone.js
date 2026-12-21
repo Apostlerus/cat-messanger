@@ -13,8 +13,10 @@ function phone(dir, { left = [], ...options }) {
   // notices: что сейчас показано уведомлениями. picked: выбранные файлы по ярлыкам. shown: что отдано другим
   // программам. Папка dir/../<имя>-outside — «Загрузки» и галерея
   const outside = dir + '-outside'
+  // paid: телефон в мобильной сети. allowed: Kot разрешено ставить приложения, settings: сколько раз открывали настройки,
+  // где это разрешают. installed: какие APK отданы системе. refuses: такой APK телефон не примет
   // alarm: на какое время поставлен будильник. kept: о каких напоминаниях велено помнить, что уже звонили. blind: Kot не на экране, и буфер обмена ему не прочесть
-  const system = { clip: '', secretClip: false, blind: false, notices: new Map(left), alarm: null, kept: null, picked: new Map(), shown: [], outside, full: false }
+  const system = { clip: '', secretClip: false, blind: false, notices: new Map(left), alarm: null, kept: null, picked: new Map(), shown: [], outside, full: false, paid: false, allowed: true, settings: 0, installed: [], refuses: null }
   const pending = new Map()
   const answers = {
     seal: ({ text }) => b4a.toString(flip(b4a.from(text)), 'base64'),
@@ -57,7 +59,12 @@ function phone(dir, { left = [], ...options }) {
       if (!ok) fs.rmSync(file)
       return ok ? path.basename(file) : null
     },
-    'file.show': (params) => void system.shown.push(params)
+    'file.show': (params) => void system.shown.push(params),
+    'update.metered': () => system.paid,
+    'update.fit': ({ path: file }) => system.refuses === null || !fs.readFileSync(file).equals(fs.readFileSync(system.refuses)),
+    'update.allowed': () => system.allowed,
+    'update.allow': () => void system.settings++,
+    'update.install': ({ path: file, version }) => void system.installed.push({ version, bytes: fs.readFileSync(file) })
   }
   const host = new Host({
     dir,

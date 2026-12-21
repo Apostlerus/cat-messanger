@@ -286,7 +286,10 @@ const UPDATE = {
   check: (state) => state.update,
   skip: (state) => Object.assign(state.update, { state: 'skipped' }),
   unskip: (state) => Object.assign(state.update, { state: 'ready' }),
-  restart: () => null
+  restart: () => null,
+  // Только у телефона
+  fetch: (state) => state.update,
+  allow: (state) => state.update
 }
 
 // Показ экрана в звонке

@@ -12,7 +12,7 @@ import org.json.JSONObject
 
 /**
  * Уведомления о новых сообщениях и напоминания. Когда и какие показать, решает ядро: о сообщениях — phone/notices.js,
- * о напоминаниях — phone/host.js.
+ * о напоминаниях — phone/host.js. Что Kot обновился, говорит Installer.
  */
 internal object Notices {
   private const val CHAT = "kot.chat"
@@ -23,7 +23,8 @@ internal object Notices {
   /** Вид уведомления. Номер у каждого свой: у «Kot на связи» (KotService) он первый. */
   private enum class Kind(val id: Int, val channel: String, val title: String, val category: String) {
     MESSAGE(2, "messages", "Сообщения", Notification.CATEGORY_MESSAGE),
-    REMINDER(3, "reminders", "Напоминания", Notification.CATEGORY_REMINDER)
+    REMINDER(3, "reminders", "Напоминания", Notification.CATEGORY_REMINDER),
+    UPDATE(4, "updates", "Обновления", Notification.CATEGORY_STATUS)
   }
 
   private fun kindOf(notice: JSONObject) = if (notice.getString("kind") == "reminder") Kind.REMINDER else Kind.MESSAGE
@@ -94,8 +95,28 @@ internal object Notices {
     remember(context, rung.put(tag, (rung.optJSONObject(tag) ?: return).put("gone", true)))
   }
 
-  /** Убрать всё, кроме «Kot на связи». */
-  fun clear(context: Context) = remove(context) { true }
+  /** Kot обновился по просьбе человека и потому закрылся: нажмите, чтобы вернуться. */
+  fun updated(context: Context, version: String) {
+    val kind = Kind.UPDATE
+    // Плашкой поверх экрана, но без звука: человек сам только что нажал «Обновить»
+    manager(context).createNotificationChannel(NotificationChannel(kind.channel, kind.title, NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
+    val notice =
+      Notification.Builder(context, kind.channel)
+        .setSmallIcon(R.drawable.kot_notice)
+        .setContentTitle("Kot обновлён до $version")
+        .setContentText("Нажмите, чтобы открыть")
+        .setCategory(kind.category)
+        .setAutoCancel(true)
+        .setContentIntent(open(context, null))
+        .build()
+    manager(context).notify(kind.id, notice)
+  }
+
+  /** Kot открыли: звать обратно незачем. */
+  fun opened(context: Context) = manager(context).cancel(Kind.UPDATE.id)
+
+  /** Убрать всё о переписке: «Kot на связи» и слово об обновлении остаются. */
+  fun clear(context: Context) = remove(context) { (kind) -> kind != Kind.UPDATE }
 
   /** Из напоминаний оставить только эти. */
   @Synchronized
@@ -107,7 +128,7 @@ internal object Notices {
     remember(context, rung)
   }
 
-  private fun remove(context: Context, test: (Pair<Kind, String>) -> Boolean) {
+  private fun remove(context: Context, test: (Pair<Kind, String?>) -> Boolean) {
     for (shown in manager(context).activeNotifications) {
       val kind = Kind.entries.find { it.id == shown.id } ?: continue
       if (test(kind to shown.tag)) manager(context).cancel(shown.tag, shown.id)

@@ -114,6 +114,7 @@ class Keyring {
     }
     this.record = record
     this.base = await this._open(record)
+    this.openedAt = Date.now()
 
     if (record.key === null) {
       if ((await readOne(this.base, 'meta/init')) === null) {

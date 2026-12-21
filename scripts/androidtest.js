@@ -1,11 +1,13 @@
 // Проверка Kot для Android на виртуальном телефоне: экраны, переписка с Kot на компьютере, работа в фоне, замок.
 //
-//   node scripts/node22.js scripts/android.js test     сборка для проверок: out/android/Kot-test.apk
+//   node scripts/node22.js scripts/android.js test 0.99.0   сборки для проверок: out/android/Kot-test.apk и та же
+//                                                      с версией 0.99.0, Kot-test-next.apk — на неё Kot обновляется в части 15
 //   node scripts/node22.js scripts/androidtest.js      установить её и пройти по экранам
 //     --installed       не устанавливать: взять то, что уже стоит
 //     --on emulator-N   какой эмулятор, если запущено несколько
 //     --only 4,7        только эти части (первые две идут всегда); 14 — большой файл и настоящая запись — идёт только так,
 //                       и эмулятор для неё нужен с -no-audio
+//                       15 меняет стоящий Kot на другую версию и потому идёт последней
 //     --scene           эмулятор запущен с -camera-back virtualscene: в части 13 QR-код вешают на стену нарисованной
 //                       комнаты, и Kot читает его камерой. Без этого проверяется только, что вид с камеры открылся
 //
@@ -20,13 +22,17 @@ const { createHash } = require('crypto')
 const jsQR = require('jsqr')
 const qrcode = require('qrcode-generator')
 const createTestnet = require('hyperdht/testnet')
+const crypto = require('hypercore-crypto')
 const electron = require('electron') // из Node это путь к electron.exe
 const h = require('../test/helpers')
 const { phone: fakePhone } = require('../test/fakephone')
+const { Publisher } = require('./release/publisher')
+const { KEYTOOL, ALIAS } = require('./release/apkkey')
 
 const ROOT = path.join(__dirname, '..')
 const ADB = path.join(process.env.KOT_ANDROID || 'F:\\android', 'sdk', 'platform-tools', 'adb.exe')
 const APK = path.join(ROOT, 'out', 'android', 'Kot-test.apk')
+const NEXT = path.join(ROOT, 'out', 'android', 'Kot-test-next.apk')
 // Снимки экрана; своя папка у каждой версии Android
 let shots = path.join(ROOT, '.data', 'android')
 const APP = 'kot.messenger'
@@ -1697,6 +1703,143 @@ async function main() {
       fs.writeFileSync(sound, Buffer.from((await pc('voice.read', { id: chat.id, pos: at })).data, 'base64'))
       const heard = media('voice', sound)
       check('и длина у неё верная', voice.duration > 2500 && Math.abs(heard.duration * 1000 - voice.duration) < 120, JSON.stringify({ ...heard, told: voice.duration }))
+    })
+
+    // Последней: после неё на телефоне стоит другая версия
+    await part(15, 'Новая версия Kot', async () => {
+      const pair = crypto.keyPair()
+      const publisher = new Publisher({ dir: path.join(root, 'release'), publicKey: pair.publicKey, bootstrap: testnet.bootstrap })
+      await publisher.open()
+      await publisher.start(pair)
+      const code = path.join(root, 'code')
+      fs.mkdirSync(code, { recursive: true })
+      const release = (version, apk, notes) => {
+        fs.writeFileSync(path.join(code, 'package.json'), JSON.stringify({ name: 'kot', version }))
+        return publisher.publish({ code, electron: '45.0.0', apks: { 'android-x64': apk }, notes, keyPair: pair })
+      }
+      const installed = () => (/versionName=(\S+)/.exec(shell('dumpsys package ' + APP)) || [])[1]
+      const sdk = Number(shell('getprop ro.build.version.sdk'))
+      const before = installed()
+      const size = fs.statSync(NEXT).size
+      try {
+        // Тот же Kot новее, но подписан чужим ключом: так выглядела бы подмена
+        const foreign = path.join(root, 'foreign.apk')
+        const keys = path.join(root, 'foreign.jks')
+        const run = (command, args) => {
+          const { status, stdout, stderr } = spawnSync(`"${command}"`, args.map((arg) => `"${arg}"`), { shell: true, env: { ...process.env, JAVA_HOME: path.join(path.dirname(KEYTOOL), '..') } })
+          if (status !== 0) throw new Error(path.basename(command) + ': ' + stdout + stderr)
+        }
+        run(KEYTOOL, ['-genkeypair', '-keystore', keys, '-storetype', 'PKCS12', '-alias', ALIAS, '-keyalg', 'RSA', '-keysize', '2048', '-validity', '30', '-dname', 'CN=Test', '-storepass', 'test-only-1'])
+        const tools = path.join(path.dirname(ADB), '..', 'build-tools')
+        const newest = fs.readdirSync(tools).filter((dir) => fs.existsSync(path.join(tools, dir, 'apksigner.bat'))).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop()
+        run(path.join(tools, newest, 'apksigner.bat'), ['sign', '--ks', keys, '--ks-key-alias', ALIAS, '--ks-pass', 'pass:test-only-1', '--v4-signing-enabled', 'false', '--out', foreign, NEXT])
+        await release('0.98.0', foreign, 'Подмена.')
+        await publisher.serve()
+
+        // Мобильная сеть: Kot сам не качает
+        shell('svc wifi disable')
+        shell(`run-as ${APP} sh -c 'cat > files/test.json'`, { input: JSON.stringify({ bootstrap, tone: 440, update: { key: publisher.key, reserve: null } }) })
+        shell('am force-stop ' + APP)
+        await h.sleep(4000)
+        open()
+        await need('chats', 60000)
+        const wait = await see('update-fetch', 90000)
+        check('в мобильной сети Kot сам не качает, а говорит, сколько в обновлении', wait !== null && (await see({ text: 'Телефон сейчас не в Wi-Fi' }, 2000)) !== null, JSON.stringify(wait))
+        shot('50-ждём-wifi')
+        const button = wait === null ? '' : screen().map((one) => one.text).find((text) => text.startsWith('Скачать ')) || ''
+        const need2 = parseFloat(button.replace('Скачать ', '').replace(',', '.')) * (button.includes('КБ') ? 1024 : 1024 * 1024)
+        check('и это малая часть APK: остальное берётся из того, что стоит', need2 > 0 && need2 < size / 2, button + ' из ' + (size / 1048576).toFixed(0) + ' МБ')
+        console.log('       ' + button + ' из ' + (size / 1048576).toFixed(0) + ' МБ')
+        await tap('update-fetch')
+        check('APK с чужой подписью собран, но поставить его Kot не предлагает', (await see({ text: 'Сама она на этот телефон не встанет' }, 180000)) !== null && (await gone('update-restart', 1000)) && installed() === before)
+        check('и отказал именно из-за подписи', shell('logcat -d -s Kot:W').includes('0.99.0, нужен Android 29, подпись чужая'), shell('logcat -d -s Kot:W').trim().split('\n').pop())
+        shot('51-чужая-подпись')
+        await tap('update-later')
+        check('«Позже» прячет полосу', await gone('update-notice', 5000))
+
+        await release('0.99.0', NEXT, 'Проверочная.')
+        await tap('settings-button')
+        await pick('open-update')
+        check('в настройках видно, что стоит', (await see({ id: 'update-current', text: before }, 5000)) !== null)
+        shell('svc wifi enable')
+        await h.sleep(6000)
+        for (let i = 0; i < 20 && (await see('update-restart', 5000)) === null; i++) {
+          const fetch = screen().find((one) => one.id === 'update-fetch' || one.id === 'update-check')
+          if (fetch !== undefined) shell('input tap ' + middle(fetch).join(' '))
+        }
+        check('настоящая новая версия скачана и готова', (await see({ id: 'update-title', text: 'Готова версия 0.99.0' }, 5000)) !== null)
+        shot('52-готова')
+
+        // Android просит сначала разрешить Kot ставить приложения
+        await tap('update-restart')
+        check('сказано, что нужно разрешение Android', (await see('update-allow', 10000)) !== null)
+        shot('53-разрешение')
+        const was = pid()
+        await tap('update-allow')
+        check('открылись настройки Android', await h.until(() => !topIsKot(), 10000))
+        await h.sleep(1500)
+        shot('54-настройки-android')
+        await tap({ text: 'Allow from this source' }, 10000)
+        await h.sleep(1500)
+        console.log('       Kot при этом ' + (pid() === was ? 'работает дальше' : 'закрыт системой'))
+        await back()
+        if (!topIsKot()) open()
+        // Процесс цел — установка продолжилась сама, закрыт — «Обновить» нажимают ещё раз. Спросить может сам Android, а где
+        // есть сервисы Google — ещё и Play Защита. Сборку на проверку в Google отсюда не отправляем
+        const ask = [{ exact: 'Install' }, { exact: 'INSTALL' }, { exact: 'Update' }, { exact: 'UPDATE' }, { exact: 'Scan app' }]
+        const guard = (node) => node.text === 'Scan app'
+        const agree = async (node) => {
+          if (!guard(node)) return shell('input tap ' + middle(node).join(' '))
+          await tap({ exact: 'More details' })
+          await h.sleep(1000)
+          // «Поставить без проверки» — ссылка в последней строке текста
+          const { box } = await need({ text: 'Install without scanning' })
+          const line = Math.round((Number((/density: (\d+)/.exec(shell('wm density')) || [0, 420])[1]) / 160) * 10)
+          shell(`input tap ${Math.round((box[0] + box[2]) / 2)} ${box[3] - line}`)
+        }
+        const answered = async () => {
+          for (let i = 0; i < 40; i++) {
+            if (installed() === '0.99.0') return null
+            const node = screen().find((one) => one.id === 'update-restart' || ask.some((what) => matches(one, what)))
+            if (node !== undefined && node.id !== 'update-restart') return node
+            if (node !== undefined && i > 4 && i % 5 === 0) shell('input tap ' + middle(node).join(' '))
+            await h.sleep(1000)
+          }
+          return null
+        }
+        let question = await answered()
+        console.log('       ' + (question === null ? 'Android поставил без вопроса' : guard(question) ? 'спросила Play Защита' : 'спросил Android'))
+        if (question !== null) {
+          shot('55-вопрос')
+          await tap(guard(question) ? { exact: "Don't install app" } : { text: /^[A-Z]+$/.test(question.text) ? 'CANCEL' : 'Cancel' })
+          await h.sleep(1500)
+          if (!topIsKot()) open()
+          check('отказались ставить: версия ждёт, ошибки нет', (await see('update-restart', 20000)) !== null && (await see('update-error', 500)) === null && installed() === before)
+          await tap('update-restart')
+          for (let i = 0; i < 3 && (question = await answered()) !== null; i++) {
+            await agree(question)
+            await h.until(() => installed() === '0.99.0', 8000)
+          }
+        }
+        check('новая версия встала', await h.until(() => installed() === '0.99.0', 60000), installed())
+        check('Kot закрылся и позвал обратно уведомлением', await h.until(() => notices().some((one) => one.title === 'Kot обновлён до 0.99.0'), 30000), JSON.stringify(notices()))
+        check('связь держит дальше, хоть его и не открывали', await h.until(service, 30000))
+        shot('56-обновлён')
+        await pc('msg.send', { id: chat.id, text: 'После обновления' })
+        check('и сообщение приходит', await h.until(() => notices().some((one) => one.text === 'После обновления'), 60000), JSON.stringify(notices()))
+        if (sdk < 31 && screen().some((one) => /^DONE$/i.test(one.text))) await tap({ text: screen().find((one) => /^DONE$/i.test(one.text)).text })
+        open()
+        check('личность и переписка на месте', (await see({ exact: 'Барсик' }, 60000)) !== null)
+        check('Kot открыт — уведомление об обновлении ушло', await h.until(() => !notices().some((one) => one.title.startsWith('Kot обновлён')), 10000))
+        await tap('settings-button')
+        await pick('open-update')
+        check('в настройках новая версия, и новее ничего нет', (await see({ id: 'update-current', text: '0.99.0' }, 10000)) !== null && (await see('update-none', 30000)) !== null)
+        shot('57-новее-нет')
+        check('файла обновления на телефоне не осталось', !shell(`run-as ${APP} ls files/kot/update`).includes('.apk'))
+      } finally {
+        shell('svc wifi enable')
+        await publisher.close().catch(() => {})
+      }
     })
   } finally {
     await computer.host.close().catch(() => {})

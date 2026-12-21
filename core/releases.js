@@ -16,10 +16,14 @@
 //   store     ключ журнала, в котором лежат файлы
 //   files     [{ path, size, hash, at }]: путь от корня кода, размер, отпечаток, первый блок в журнале
 //   others    то же для других систем (с 0.24.0): { 'linux-x64': { electron, shell, without, files } }
+//             и для телефонов (с 0.26.0): { 'android-arm64': { version, notes, date, files } }
 //
 // electron, shell и files верхнего уровня — для Windows. Код почти весь общий, поэтому у другой системы записана только
 // разница: without — каких файлов из общего списка в ней нет, files — какие есть только в ней или другие.
 // Сборки для Windows до 0.24.0 поля others не знают и берут своё, как раньше.
+//
+// У телефона files — это APK по кускам (core/apk.js), подряд: [{ size, hash, at }]. Версия, слова о ней и дата у него
+// свои: компьютеры можно обновить и без телефона, и тогда новая запись повторяет прежний APK — его ещё не все забрали.
 //
 // Файлы режутся на блоки так же, как картинки. Файл, не изменившийся с прошлого выпуска, второй раз
 // в журнал не кладётся: новая запись показывает на прежнее место.
@@ -82,17 +86,17 @@ function parseRelease(block, platform = WINDOWS) {
     data = JSON.parse(b4a.toString(block))
   } catch {}
   if (data === null || typeof data !== 'object' || data.kind !== 'release') return null
+  if (isPhone(platform)) return parseApk(data, platform)
   const { version, notes, date, store } = data
   const own = platform === WINDOWS ? data : forPlatform(data, platform)
   if (own === null) return null
   const { electron, files } = own
-  if (!VERSION.test(version) || typeof electron !== 'string' || !HEX.test(store)) return null
-  if (typeof notes !== 'string' || notes.length > MAX_NOTES || !isCount(date, Number.MAX_SAFE_INTEGER)) return null
+  if (!isAbout(data) || typeof electron !== 'string' || !HEX.test(store)) return null
   if (!Array.isArray(files) || files.length === 0 || files.length > MAX_FILES) return null
   const seen = new Set()
   for (const file of files) {
     if (file === null || typeof file !== 'object' || !isInnerPath(file.path) || seen.has(file.path.toLowerCase())) return null
-    if (!isCount(file.size, MAX_FILE) || !HEX.test(file.hash) || !isCount(file.at, Number.MAX_SAFE_INTEGER)) return null
+    if (!isStored(file)) return null
     seen.add(file.path.toLowerCase())
   }
   // По package.json запускатель узнаёт, что запускать: без него выпуск не запустится
@@ -100,10 +104,40 @@ function parseRelease(block, platform = WINDOWS) {
   return { version, electron, notes, date, store, files, shell: parseShell(own.shell) }
 }
 
+const isPhone = (platform) => platform.startsWith('android-')
+const isAbout = ({ version, notes, date }) => VERSION.test(version) && typeof notes === 'string' && notes.length <= MAX_NOTES && isCount(date, Number.MAX_SAFE_INTEGER)
+const isStored = ({ size, hash, at }) => isCount(size, MAX_FILE) && HEX.test(hash) && isCount(at, Number.MAX_SAFE_INTEGER)
+
+function otherOf({ others }, platform) {
+  const other = others !== undefined && others !== null && typeof others === 'object' && Object.hasOwn(others, platform) ? others[platform] : null
+  return typeof other === 'object' ? other : null
+}
+
+// APK в записи о выпуске
+function parseApk(data, platform) {
+  const own = otherOf(data, platform)
+  if (own === null || !isAbout(own) || !HEX.test(data.store)) return null
+  const { version, notes, date, files } = own
+  if (!Array.isArray(files) || files.length === 0 || files.length > MAX_FILES) return null
+  if (!files.every((piece) => piece !== null && typeof piece === 'object' && isStored(piece) && piece.size > 0)) return null
+  if (files.reduce((sum, { size }) => sum + size, 0) > MAX_FILE) return null
+  return { version, electron: null, notes, date, store: data.store, files, shell: null }
+}
+
+// Для каких телефонов в записи что-то есть
+function phonesIn(block) {
+  try {
+    const { others } = JSON.parse(b4a.toString(block))
+    return Object.keys(others).filter((platform) => isPhone(platform) && parseRelease(block, platform) !== null)
+  } catch {
+    return []
+  }
+}
+
 // Что в записи лежит для другой системы, с полным списком файлов кода
 function forPlatform(data, platform) {
-  const other = data.others !== null && typeof data.others === 'object' && Object.hasOwn(data.others, platform) ? data.others[platform] : null
-  if (other === null || typeof other !== 'object' || !Array.isArray(data.files) || !Array.isArray(other.without) || !Array.isArray(other.files)) return null
+  const other = otherOf(data, platform)
+  if (other === null || !Array.isArray(data.files) || !Array.isArray(other.without) || !Array.isArray(other.files)) return null
   const without = new Set(other.without)
   return { electron: other.electron, shell: other.shell, files: [...data.files.filter((file) => file === null || !without.has(file.path)), ...other.files] }
 }
@@ -118,7 +152,7 @@ function parseShell(shell) {
     if (file === null || typeof file !== 'object' || !isInnerPath(file.path) || seen.has(file.path.toLowerCase())) return null
     // В resources лежит сам Kot: файлы Electron туда попасть не должны
     if (file.path.toLowerCase().split('/')[0] === 'resources') return null
-    if (!isCount(file.size, MAX_FILE) || !HEX.test(file.hash) || !isCount(file.at, Number.MAX_SAFE_INTEGER)) return null
+    if (!isStored(file)) return null
     if (!isCount(file.blocks, blocksOf(MAX_FILE)) || !isCount(file.bytes, MAX_FILE)) return null
     seen.add(file.path.toLowerCase())
   }
@@ -155,30 +189,33 @@ class Digest {
   }
 }
 
-// Файл с диска кусками по блоку
-async function eachChunk(file, onchunk) {
+// Файл с диска кусками по блоку: весь или length байтов с места start
+async function eachChunk(file, onchunk, start = 0, length = Infinity) {
   const handle = await fs.promises.open(file, 'r')
   try {
-    for (;;) {
-      const chunk = b4a.allocUnsafeSlow(FILE_BLOCK)
+    for (let at = start; at < start + length; ) {
+      const want = Math.min(FILE_BLOCK, start + length - at)
+      const chunk = b4a.allocUnsafeSlow(want)
       let size = 0
-      while (size < FILE_BLOCK) {
-        const { bytesRead } = await handle.read(chunk, size, FILE_BLOCK - size)
+      while (size < want) {
+        const { bytesRead } = await handle.read(chunk, size, want - size, at + size)
         if (bytesRead === 0) break
         size += bytesRead
       }
       if (size > 0) await onchunk(chunk.subarray(0, size))
-      if (size < FILE_BLOCK) return
+      if (size < want) return
+      at += size
     }
   } finally {
     await handle.close()
   }
 }
 
-async function hashFile(file) {
+async function hashPart(file, start, length) {
   const digest = new Digest()
-  await eachChunk(file, (chunk) => digest.update(chunk))
+  await eachChunk(file, (chunk) => digest.update(chunk), start, length)
   return digest.final()
 }
+const hashFile = (file) => hashPart(file, 0, Infinity)
 
-module.exports = { logManifest, logKey, newer, fits, isInnerPath, parseRelease, parseSwitch, Digest, eachChunk, hashFile, blocksOf, FILE_BLOCK, MAX_NOTES, WINDOWS }
+module.exports = { logManifest, logKey, newer, fits, isInnerPath, parseRelease, phonesIn, parseSwitch, Digest, eachChunk, hashFile, hashPart, blocksOf, FILE_BLOCK, MAX_NOTES, WINDOWS }

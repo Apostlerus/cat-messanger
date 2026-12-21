@@ -2,12 +2,13 @@
   "name": "kot",
   "productName": "Kot",
   "private": true,
-  "version": "0.25.0",
+  "version": "0.26.0",
   "description": "Децентрализованный мессенджер на модулях Holepunch. Ступени 1 и 2: чат на двоих, группы, несколько устройств одного человека, звонки",
   "type": "commonjs",
   "main": "electron/start.js",
   "releaseKey": "f7d7241754e96c6067fb44246d9458b7d44d76e02c842f1895aeeb020566fdf8",
   "reserveKey": "12f5058bd41e24dd70731d4283646c3c6cbc69a0acfcca42b6d94aa7f47c59b0",
+  "apkCert": "",
   "electronBase": {
     "win32": "45.6.1",
     "linux": "45.8.2"
@@ -34,6 +35,7 @@
     "package:linux": "vite build && electron-forge package --platform linux --arch x64",
     "make": "vite build && electron-forge make",
     "make:linux": "npm run package:linux && node scripts/deb.js",
+    "apk": "node scripts/node22.js scripts/android.js apk",
     "packtest": "node scripts/node22.js scripts/packtest.js",
     "updatetest": "node scripts/node22.js scripts/updatetest.js",
     "releasetest": "node scripts/node22.js scripts/releasetest.js",

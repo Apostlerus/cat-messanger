@@ -8,7 +8,8 @@ const Hyperswarm = require('hyperswarm')
 const path = require('path')
 const fs = require('fs')
 const b4a = require('b4a')
-const { logManifest, parseRelease, parseSwitch, newer, hashFile, eachChunk, blocksOf, FILE_BLOCK, MAX_NOTES, WINDOWS } = require('../../core/releases')
+const { logManifest, parseRelease, phonesIn, parseSwitch, newer, hashFile, hashPart, eachChunk, blocksOf, FILE_BLOCK, MAX_NOTES, WINDOWS } = require('../../core/releases')
+const { cutApk } = require('../../core/apk')
 
 // Столько блоков уходит в журнал за одну запись
 const BATCH = 64
@@ -137,31 +138,44 @@ class Publisher {
     return { version, files }
   }
 
-  // Код из папки code. known — что уже лежит в журнале, added — счёт того, что пришлось добавить
+  // Кладёт файл или его часть, если такой ещё нет. known — что уже лежит в журнале, added — счёт того, что пришлось
+  // добавить. Отвечает, где лежит
+  async _put(full, { start, size }, known, added) {
+    const hash = await hashPart(full, start, size)
+    let at = known.get(hash + ':' + size)
+    if (at === undefined) {
+      at = this.files.length
+      let blocks = []
+      const onchunk = async (chunk) => {
+        blocks.push(chunk)
+        if (blocks.length < BATCH) return
+        await this.files.append(blocks)
+        blocks = []
+      }
+      await eachChunk(full, onchunk, start, size)
+      if (blocks.length > 0) await this.files.append(blocks)
+      if (this.files.length !== at + blocksOf(size)) throw new Error('Файл изменился во время выпуска: ' + full)
+      known.set(hash + ':' + size, at)
+      added.files++
+      added.bytes += size
+    }
+    return { size, hash, at }
+  }
+
+  // Код из папки code
   async _addCode(code, known, added) {
     const files = []
     for (const file of listFiles(code)) {
       const full = path.join(code, ...file.split('/'))
-      const { size } = fs.statSync(full)
-      const hash = await hashFile(full)
-      let at = known.get(hash + ':' + size)
-      if (at === undefined) {
-        at = this.files.length
-        let blocks = []
-        await eachChunk(full, async (chunk) => {
-          blocks.push(chunk)
-          if (blocks.length < BATCH) return
-          await this.files.append(blocks)
-          blocks = []
-        })
-        if (blocks.length > 0) await this.files.append(blocks)
-        if (this.files.length !== at + blocksOf(size)) throw new Error('Файл изменился во время выпуска: ' + file)
-        known.set(hash + ':' + size, at)
-        added.files++
-        added.bytes += size
-      }
-      files.push({ path: file, size, hash, at })
+      files.push({ path: file, ...(await this._put(full, { start: 0, size: fs.statSync(full).size }, known, added)) })
     }
+    return files
+  }
+
+  // APK по кускам
+  async _addApk(file, known, added) {
+    const files = []
+    for (const piece of await cutApk(file)) files.push(await this._put(file, piece, known, added))
     return files
   }
 
@@ -180,7 +194,9 @@ class Publisher {
   //   base      самый ранний Electron, в котором этот код работает; он же, если не сказано другое
   //   shell     папка собранного приложения: из неё берётся Electron для тех, у кого он прежний
   //   others    сборки той же версии для других систем: { 'linux-x64': { code, electron, base, shell } }
-  async publish({ code, electron, base = electron, shell = null, others = {}, notes = '', keyPair, date = Date.now() }) {
+  //   apks      она же для телефонов: { 'android-arm64': файл }. Нет — в записи остаётся прежний APK: его ещё не все
+  //             забрали
+  async publish({ code, electron, base = electron, shell = null, others = {}, apks = {}, notes = '', keyPair, date = Date.now() }) {
     if (this.log.length === 0) throw new Error('Журнал выпусков пуст: хранилище потеряно или не начато')
     const { version } = JSON.parse(fs.readFileSync(path.join(code, 'package.json'), 'utf8'))
     if (notes.length > MAX_NOTES) throw new Error('«Что нового» длиннее ' + MAX_NOTES + ' знаков')
@@ -191,7 +207,8 @@ class Publisher {
 
     const store = b4a.toString(this.files.key, 'hex')
     const before = new Map()
-    for (const platform of [WINDOWS, ...Object.keys(others)]) {
+    const had = this.log.length < 2 ? [] : phonesIn(await this.log.get(this.log.length - 1))
+    for (const platform of [WINDOWS, ...Object.keys(others), ...had]) {
       const release = await this.last(platform)
       if (release !== null && release.store === store) before.set(platform, release)
     }
@@ -217,14 +234,25 @@ class Publisher {
       shells[platform] = theirs === null ? null : { version: theirs.version, bytes: size }
     }
 
+    const phones = {}
+    const phone = { files: 0, bytes: 0 }
+    for (const platform of had) {
+      if (!before.has(platform)) continue
+      const { version, notes, date, files } = before.get(platform)
+      phones[platform] = { version, notes, date, files }
+    }
+    for (const [platform, file] of Object.entries(apks)) phones[platform] = { version, notes, date, files: await this._addApk(file, known, phone) }
+    if (Object.keys(phones).length > 0) entry.others = { ...entry.others, ...phones }
+
     const block = b4a.from(JSON.stringify(entry))
     // Теми же глазами, какими выпуск увидит приложение в каждой системе: то, что оно не примет, в журнал не попадёт
     for (const [platform, sent] of Object.entries(shells)) {
       const seen = parseRelease(block, platform)
       if (seen === null || (sent !== null && seen.shell === null)) throw new Error('Такой выпуск приложение не примет: проверьте версию и имена файлов')
     }
+    for (const platform of Object.keys(phones)) if (parseRelease(block, platform) === null) throw new Error('Такой APK телефон не примет')
     await this.log.append(block, { keyPair })
-    return { version, total: files.length, added, shell: shells[WINDOWS], shells }
+    return { version, total: files.length, added, shell: shells[WINDOWS], shells, phone }
   }
 
   // Выйти в сеть и отдавать выпуски, пока открыт

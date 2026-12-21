@@ -2,11 +2,13 @@
 // строками JSON (phone/lines.js).
 //
 // Из приложения:
-//   { start: { dir, cache, version, deviceName, bootstrap } }   первое сообщение: где данные и кто мы
+//   { start: { dir, cache, version, deviceName, apk, bootstrap, update } }   первое сообщение: где данные и кто мы.
+//                                                        Два последних — только у сборки для проверок
 //   { id, channel, method, params }                      вопрос окна
 //   { answer, result } или { answer, error }             ответ на нашу просьбу
 //   { visible }                                          видно ли окно
-//   { id, system, params }                               пора напомнить (alarm) или нажали кнопку уведомления (button)
+//   { id, system, params }                               пора напомнить (alarm), нажали кнопку уведомления (button)
+//                                                        или обновление не встало (install)
 //   { stop: true }                                       закрыть хранилища: приложение завершается
 // В приложение — слово, номер и JSON: большие ответы (картинки) приложение не разбирает, а отдаёт окну как есть.
 //   r <номер> { ok, result }      ответ окну; при отказе { ok, error }
@@ -15,6 +17,7 @@
 //   s ready                       ядро поднялось или ждёт человека
 //   s stopped                     хранилища закрыты
 /* global Bare */
+const { releaseKey, reserveKey } = require('../package.json')
 const { Lines } = require('./lines')
 const { Host } = require('./host')
 
@@ -52,7 +55,10 @@ async function onMessage(message) {
     else waiting.resolve(message.result)
   } else if (message.start !== undefined) {
     if (host !== null) return
-    host = new Host({ ...message.start, ask, emit: (event) => lines.send('e', event) })
+    const { update = {}, ...start } = message.start
+    // Откуда брать новые версии: адрес журнала выпусков тот же, что у компьютера
+    const from = { key: releaseKey, reserve: reserveKey || null, platform: Bare.platform + '-' + Bare.arch, ...update }
+    host = new Host({ ...start, update: from, ask, emit: (event) => lines.send('e', event) })
     await host.start().catch((err) => lines.send('e', { event: 'fatal', data: { text: 'Kot не запустился: ' + err.message } }))
     lines.send('s ready')
   } else if (message.visible !== undefined) {

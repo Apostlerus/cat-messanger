@@ -27,6 +27,11 @@
     android:name="android.hardware.camera.any"
     android:required="false" />
 
+  <!-- Обновление самого Kot: APK он собирает сам, а ставит его Android. Второе разрешение позволяет Android 12 и новее
+       не переспрашивать -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
   <application>
     <!-- Файл из переписки, который человек открыл другой программой или переслал, и место для снимка камеры -->
     <provider
@@ -52,6 +57,11 @@
     <!-- Будильник напоминаний и кнопки в их уведомлениях. Зовёт его только сама система -->
     <receiver
       android:name=".KotWaker"
+      android:exported="false" />
+
+    <!-- Чем кончилась установка обновления. Зовёт его только сама система -->
+    <receiver
+      android:name=".KotInstalled"
       android:exported="false" />
 
     <!-- После включения телефона и после обновления Kot служба запускается снова -->

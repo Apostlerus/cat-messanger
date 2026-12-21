@@ -46,6 +46,7 @@ const { Guests } = require('./guests')
 const { Saved } = require('./saved')
 const { Reminders } = require('./reminders')
 const { Updates } = require('./updates')
+const { ApkUpdates } = require('./apkupdates')
 const { openSecret, attestPairing } = require('./identity')
 const { encodeAddress, decodeAddress, encodeInvite, decodeInvite } = require('./codec')
 
@@ -53,6 +54,13 @@ const { encodeAddress, decodeAddress, encodeInvite, decodeInvite } = require('./
 const JOIN_RETRY = 3000
 
 const HOUR = 60 * 60 * 1000
+// Hyperswarm, не найдя никого или трижды не соединившись, вернётся к поиску через 10–12 минут. Для слабой связи это
+// долго, поэтому ищем и сами:
+//   данных чата или списка своих устройств ещё нет — каждые 15 секунд, первые пять минут;
+//   остальные чаты — пять раз после запуска и после смены сети: через 15 и 30 секунд, 1, 2 и 4 минуты
+const SEEK = 15 * 1000
+const SEEK_FOR = 5 * 60 * 1000
+const SEEK_TURNS = [1, 2, 4, 8, 16]
 const DAY = 24 * HOUR
 // Через столько молчания своё устройство считается заброшенным, и приложение напоминает о нём
 const SILENT_AFTER = 14 * DAY
@@ -104,6 +112,7 @@ class Messenger extends EventEmitter {
     leadAfter = LEAD_AFTER,
     remindLate = 0,
     guests = {},
+    seek = SEEK,
     update = null
   }) {
     super()
@@ -127,6 +136,7 @@ class Messenger extends EventEmitter {
     // При сокращённом пороге (проверки) — не реже четверти порога
     this.seenInterval = Math.min(DAY, Math.max(1, Math.floor(silentAfter / 4)))
     this.tick = Math.max(250, Math.min(HOUR, Math.floor(this.seenInterval / 2)))
+    this.seek = seek
 
     this.store = null
     this.db = null
@@ -183,6 +193,8 @@ class Messenger extends EventEmitter {
     this.again = false
     this.queue = Promise.resolve()
     this.timer = null
+    this.seeker = null
+    this.turn = 0
     this.closed = false
     this.closing = null
   }
@@ -204,6 +216,13 @@ class Messenger extends EventEmitter {
     this.wakeup = new Wakeup()
     this.swarm = new Hyperswarm(this.bootstrap ? { bootstrap: this.bootstrap } : {})
     this.swarm.on('connection', (connection, info) => this._connected(connection, info))
+    const { dht } = this.swarm
+    let online = dht.online
+    dht.on('network-change', () => (this.turn = 0))
+    dht.on('network-update', () => {
+      if (dht.online && !online) this.turn = 0
+      online = dht.online
+    })
 
     await this.keyring.open(this.paired)
 
@@ -229,9 +248,12 @@ class Messenger extends EventEmitter {
     await this.saved.start()
     await this.reminders.start()
     this.timer = setInterval(() => this.reconcile().catch(() => {}), this.tick)
+    this.seeker = setInterval(() => this._seek(), this.seek)
 
     if (this.updateOptions !== null) {
-      this.updates = new Updates({
+      // apk — это телефон: обновление там — файл для Android, а не папка
+      const Kind = this.updateOptions.apk === undefined ? Updates : ApkUpdates
+      this.updates = new Kind({
         ...this.updateOptions,
         store: this.store,
         swarm: this.swarm,
@@ -268,6 +290,22 @@ class Messenger extends EventEmitter {
     this.emit('peers', this.peers())
   }
 
+  // Ищет ещё раз тех, кто не нашёлся (когда — у SEEK)
+  _seek() {
+    const everyone = SEEK_TURNS.includes(++this.turn)
+    const met = new Set([...this.links.values()].flatMap((info) => info.topics.map(hex)))
+    const seek = ({ base, openedAt }, waiting) => {
+      if (met.has(hex(base.discoveryKey)) || !(everyone || (waiting && Date.now() - openedAt < SEEK_FOR))) return
+      const discovery = this.swarm.status(base.discoveryKey)
+      if (discovery !== null) discovery.refresh().catch(() => {})
+    }
+    seek(this.keyring, !this.keyring.base.writable)
+    for (const chat of this.chats.values()) {
+      const waiting = chat.state === 'waiting' || chat.state === 'joining'
+      for (const part of chat.parts.values()) seek(part, waiting)
+    }
+  }
+
   // На том конце знают ключ одной из наших баз: теперь можно обмениваться журналами. Одно соединение обслуживает
   // личную базу и все общие с этим устройством чаты. Репликации хранилища мало: о новых журналах базы (например,
   // журнале входящего устройства) другая сторона узнаёт по протоколу пробуждения. Без него вход устройства до
@@ -299,6 +337,19 @@ class Messenger extends EventEmitter {
 
   async checkUpdate() {
     if (this.updates !== null) await this.updates.look()
+  }
+
+  // Только на телефоне (core/apkupdates.js): качать и по мобильной сети; готовый файл; собрать его заново
+  async fetchUpdate() {
+    if (this.updates !== null) await this.updates.fetch()
+  }
+
+  updateFile() {
+    return this.updates === null ? null : this.updates.file()
+  }
+
+  async redoUpdate() {
+    if (this.updates !== null) await this.updates.redo()
   }
 
   // Нынешняя личная база
@@ -1337,6 +1388,7 @@ class Messenger extends EventEmitter {
   async _close() {
     this.closed = true
     if (this.timer !== null) clearInterval(this.timer)
+    if (this.seeker !== null) clearInterval(this.seeker)
     this.groups.close()
     this.search.close()
     await this.profiles.close()

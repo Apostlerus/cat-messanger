@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { useUpdate } from '@/features/apply-update'
 import { fetchLock } from '@/entities/identity'
 import { silentDevices } from '@/entities/device'
 import { appInfo } from '@/shared/api'
+import { updateTitle } from '~/features/apply-update'
 import { useKot } from '~/entities/messenger'
 import { CopyButton } from '~/shared/clipboard'
 import { isOnline, isUnrestricted } from '~/shared/native'
@@ -14,6 +16,7 @@ import { Avatar, Code, Heading, MenuRow, Page, Row, Text, THEME_TITLES, useTheme
 export function SettingsPage({ navigation }: ScreenProps<'Settings'>) {
   const { profile, devices } = useKot()
   const { choice } = useTheme()
+  const { info } = useUpdate()
   const [version, setVersion] = useState('')
   const [locked, setLocked] = useState<boolean | null>(null)
   const [online, setOnline] = useState(true)
@@ -62,6 +65,7 @@ export function SettingsPage({ navigation }: ScreenProps<'Settings'>) {
         <MenuRow icon="Lock" label="Код-пароль" note={locked === null ? undefined : locked ? 'Включён' : 'Выключен'} testID="open-passcode" onPress={() => navigation.navigate('Passcode')} />
         <MenuRow icon="Bell" label="Работа в фоне" note={online ? 'Сообщения приходят сразу' : 'Сообщения могут приходить с опозданием'} testID="open-background" onPress={() => navigation.navigate('Background')} />
         <MenuRow icon="Palette" label="Оформление" note={THEME_TITLES[choice]} testID="open-look" onPress={() => navigation.navigate('Look')} />
+        <MenuRow icon="Download" label="Обновление" note={updateTitle(info) ?? 'Новее версии нет'} testID="open-update" onPress={() => navigation.navigate('Update')} />
       </View>
 
       <Text size="xs" tone="muted" style={s.version} testID="version">

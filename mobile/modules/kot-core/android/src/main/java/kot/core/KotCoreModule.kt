@@ -39,7 +39,10 @@ class KotCoreModule : Module() {
       KotEngine.window = null
       Player.tell = null
     }
-    OnActivityEntersForeground { KotEngine.visible(true) }
+    OnActivityEntersForeground {
+      Notices.opened(context)
+      KotEngine.visible(true)
+    }
     OnActivityEntersBackground {
       KotEngine.visible(false)
       // Свёрнутому приложению Android микрофон не даёт: дальше писалась бы тишина

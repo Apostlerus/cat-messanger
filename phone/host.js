@@ -15,7 +15,9 @@ const { Files } = require('./files')
 const { Notices } = require('./notices')
 const { createStore } = require('./secretfile')
 
-// Обновления по сети на телефоне ещё не сделаны
+// Что ядро знает о новой версии Kot (core/apkupdates.js). У телефона к этому добавляется:
+//   allow     Android просит сначала разрешить Kot ставить приложения
+//   trouble   почему прошлая попытка поставить её не удалась
 const NO_NEWS = { state: 'none', version: null, notes: '', shell: false, done: 0, total: 0 }
 // Больше трёх кнопок Android под уведомлением не показывает. «Завтра утром» остаётся в самом Kot
 const BUTTONS = ACTIONS.slice(0, 3)
@@ -29,16 +31,27 @@ class Host {
   // cache       папка временных файлов: система может очистить её сама
   // version     версия приложения
   // deviceName  имя устройства по умолчанию
+  // apk         файл, из которого мы запущены
+  // update      откуда брать новые версии: { key, reserve, platform }, null — ниоткуда
   // ask         (что, параметры) — просьба к системе, отвечает обещанием
   // emit        (сообщение) — событие окну { event, data }
   // bootstrap, lateTolerance, silentAfter, leadAfter — для проверок, как у worker/main.js
-  constructor({ dir, cache, version, deviceName, ask, emit, log = console.log, bootstrap = null, lateTolerance, silentAfter, leadAfter }) {
+  constructor({ dir, cache, version, deviceName, apk = null, update = null, ask, emit, log = console.log, bootstrap = null, lateTolerance, silentAfter, leadAfter }) {
     this.version = version
     this.deviceName = deviceName
     this.ask = ask
     this.emit = emit
     this.log = log
-    this.options = { bootstrap, lateTolerance, remindLate: REMIND_LATE }
+    this.options = {
+      bootstrap,
+      lateTolerance,
+      remindLate: REMIND_LATE,
+      updater: () => ({ metered: () => ask('update.metered', {}), fit: (path) => ask('update.fit', { path }) })
+    }
+    this.updateFrom = update === null ? null : { ...update, root: dir + '/update', version, apk }
+    this.news = NO_NEWS
+    // Человек ушёл в настройки Android разрешать установку: вернётся — продолжим
+    this.allowing = false
     this.bootOptions = { silentAfter, leadAfter }
 
     this.core = null
@@ -89,6 +102,7 @@ class Host {
       },
       onerase: () => {
         this.callStage = null
+        this.news = NO_NEWS
         this.toasts.clear()
         this.files.clear()
         this.later(this.notices.reset())
@@ -167,6 +181,12 @@ class Host {
       this.due = data.due
       this.toasts.update(data.due)
     }
+    if (event === 'update') {
+      // Почему прошлая попытка не удалась, помним, пока речь о той же версии: файл в это время собирается заново
+      const { version, trouble } = this.news
+      this.news = trouble !== undefined && data.version === version ? { ...data, trouble } : data
+      return this.toWindow({ event, data: this.news })
+    }
     if (event === 'alarm') return this.later(this.ask('alarm.set', data))
     this.toWindow(message)
   }
@@ -181,7 +201,7 @@ class Host {
   async boot(secret) {
     const since = Date.now()
     this.booting = true
-    const profile = await this.call('boot', { secret, deviceName: this.deviceName, ...this.bootOptions, update: null }).finally(() => {
+    const profile = await this.call('boot', { secret, deviceName: this.deviceName, ...this.bootOptions, update: this.updateFrom }).finally(() => {
       this.booting = false
     })
     this.log('адрес ' + profile.address)
@@ -218,15 +238,83 @@ class Host {
       this.lock.tick()
       this.files.tidy()
       this.later(this.notices.seen())
+      if (this.allowing) this.later(this.allowed())
+      // Обновление ждало Wi-Fi: может быть, он уже есть
+      if (this.news.state === 'waiting') this.later(this.call('update.check', {}))
     } else if (this.hiddenAt === null) this.hiddenAt = Date.now()
   }
 
-  // Система разбудила Kot: пришло время напоминания (alarm) или нажали кнопку в уведомлении о нём (button).
-  // Процесса могло не быть, поэтому сначала дожидаемся запуска
+  // ---------------------------------------------------------------- новая версия Kot
+
+  //   state    что известно о новой версии
+  //   check    посмотреть, нет ли новой, прямо сейчас
+  //   fetch    скачать, не дожидаясь Wi-Fi
+  //   restart  поставить готовую: Android закроет Kot и заменит его. Сам Kot обновление не ставит никогда
+  //   allow    открыть настройки Android, где Kot разрешают ставить приложения
+  //   skip     пропустить версию; unskip — всё-таки взять пропущенную
+  async updateAction(action) {
+    const open = !this.lock.locked && this.gate.stage === 'ready'
+    if (action === 'state') return open ? this.news : NO_NEWS
+    const { state, version } = this.news
+    if (open && action === 'check') await this.call('update.check', {})
+    else if (open && action === 'fetch' && state === 'waiting') await this.call('update.fetch', {})
+    else if (open && action === 'skip' && ['ready', 'waiting', 'manual', 'blocked'].includes(state)) await this.call('update.skip', { version })
+    else if (open && action === 'unskip' && state === 'skipped') await this.call('update.skip', { version: null })
+    else if (open && action === 'restart' && state === 'ready') await this.install()
+    else if (open && action === 'allow' && state === 'ready') {
+      await this.ask('update.allow', {})
+      this.allowing = true
+    } else throw new Error('Сейчас это действие недоступно')
+    return this.news
+  }
+
+  async install() {
+    if (this.calling()) throw new Error('Сначала завершите звонок')
+    const { version } = this.news
+    const path = await this.call('update.file', {})
+    if (path === null) {
+      await this.call('update.redo', {})
+      throw new Error('Файл обновления пропал. Kot соберёт его ещё раз')
+    }
+    if (!(await this.ask('update.allowed', {}))) return this.tellNews({ allow: true })
+    this.tellNews()
+    this.log('ставим версию ' + version)
+    await this.ask('update.install', { path, version })
+  }
+
+  // Вернулись из настроек Android. Разрешили — ставим, нет — просьба остаётся на экране
+  async allowed() {
+    this.allowing = false
+    if (!(await this.ask('update.allowed', {}))) return
+    const { ok, error } = await this.gate.turn(() => this.updateAction('restart'))
+    if (!ok) this.tellNews({ trouble: error })
+  }
+
+  // Android не поставил обновление
+  async installFailed({ reason, message }) {
+    if (this.news.state !== 'ready') return
+    // Передумал сам человек: объяснять нечего
+    if (reason === 'aborted') return this.tellNews()
+    this.log('обновление не встало: ' + reason + ' ' + message)
+    if (reason === 'invalid') await this.call('update.redo', {})
+    const why = { storage: 'не хватает места', invalid: 'файл обновления испорчен, Kot собрал его ещё раз', blocked: 'установку запретила защита телефона' }[reason] || message || 'причину он не назвал'
+    this.tellNews({ trouble: 'Android не поставил обновление: ' + why })
+  }
+
+  // allow и trouble живут до следующего нажатия или до следующей вести от ядра
+  tellNews({ allow, trouble } = {}) {
+    const { state, version, notes, shell, done, total } = this.news
+    this.news = { state, version, notes, shell, done, total, ...(allow && { allow }), ...(trouble && { trouble }) }
+    this.toWindow({ event: 'update', data: this.news })
+  }
+
+  // Что случилось в системе: пришло время напоминания (alarm), нажали кнопку в уведомлении о нём (button) или
+  // не встало обновление (install). Процесса могло не быть, поэтому сначала дожидаемся запуска
   async system(method, params) {
     const { gate } = this
     await gate.started
     if (method === 'button') return gate.withCore(() => this.press(params))
+    if (method === 'install') return gate.turn(() => this.installFailed(params))
     if (method !== 'alarm') return { ok: false, error: 'Неизвестная команда: ' + method }
     if (gate.stage === 'ready') await this.call('saved.reminders')
     else if (gate.stage === 'locked') await this.ask('notice.show', COVERED)
@@ -254,7 +342,7 @@ class Host {
       case 'secret':
         return gate.secret(method, params)
       case 'update':
-        return method === 'state' ? { ok: true, result: NO_NEWS } : { ok: false, error: 'Сейчас это действие недоступно' }
+        return gate.turn(() => this.updateAction(String(method)))
       case 'request':
         return gate.request(method, params, (name, sent) => (name === 'file.send' ? this.files.send(sent) : this.call(name, sent)))
       case 'files':

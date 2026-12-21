@@ -65,6 +65,7 @@ class KotStarter : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
     KotWaker.arm(context)
+    if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Installer.updated(context)
     if (KotService.wanted(context) == true) KotService.start(context)
   }
 }

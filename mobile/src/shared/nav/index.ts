@@ -22,6 +22,7 @@ export type Screens = {
   Passcode: undefined
   Look: undefined
   Background: undefined
+  Update: undefined
 }
 
 export type ScreenProps<Name extends keyof Screens> = NativeStackScreenProps<Screens, Name>

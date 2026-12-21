@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { onCoreEvent } from '@/shared/api'
-import { checkUpdate, fetchUpdate, restartToUpdate, skipUpdate, unskipUpdate } from '../api/updateApi'
+import { allowUpdate, checkUpdate, downloadUpdate, fetchUpdate, restartToUpdate, skipUpdate, unskipUpdate } from '../api/updateApi'
 import { type UpdateInfo } from './types'
 
 const NOTHING: UpdateInfo = { state: 'none', version: null, notes: '', shell: false, done: 0, total: 0 }
@@ -75,6 +75,8 @@ export function useUpdate() {
   }, [info.version])
 
   const skip = useCallback(() => act(async () => setInfo(await skipUpdate())), [act])
+  const download = useCallback(() => act(async () => setInfo(await downloadUpdate())), [act])
+  const allow = useCallback(() => act(allowUpdate), [act])
   const unskip = useCallback(() => act(async () => setInfo(await unskipUpdate())), [act])
   const check = useCallback(
     () =>
@@ -88,7 +90,7 @@ export function useUpdate() {
   // Плашку прячем, пока версия отложена «на потом» или пропущена совсем
   const hidden = info.state === 'skipped' || (later !== null && later.version === info.version && later.until > now)
 
-  return { info, hidden, error, busy, checked, restart, postpone, skip, unskip, check }
+  return { info, hidden, error, busy, checked, restart, postpone, skip, unskip, check, download, allow }
 }
 
 export type Update = ReturnType<typeof useUpdate>

@@ -6,6 +6,7 @@
 //
 // Сценарий повторяет то, что человек делает в окне: адрес, чат, приглашение, вход, переписка, перезапуск.
 const createTestnet = require('hyperdht/testnet')
+const Hyperswarm = require('hyperswarm')
 const path = require('path')
 const b4a = require('b4a')
 const Messenger = require('../core/messenger')
@@ -22,7 +23,8 @@ module.exports = async function messengerCheck(report) {
       storage: path.join(root, name),
       secret: secrets[name],
       bootstrap: testnet.bootstrap,
-      ackInterval: 100
+      ackInterval: 100,
+      seek: 500
     })
     await app.ready()
     return app
@@ -57,7 +59,13 @@ module.exports = async function messengerCheck(report) {
 
   // ---------------------------------------------------------------
   report.step('3. А вставляет приглашение и входит в чат по справке')
+  // Первый поиск сорвался: так бывает при слабой связи. Сам Hyperswarm вернулся бы к нему минут через десять
+  const meet = a.swarm._handlePeer
+  let lost = 0
+  a.swarm._handlePeer = () => lost++
   const accepted = await a.acceptInvite(created.invite)
+  report.check('собеседник сразу не нашёлся: чат ждёт данных', (await h.until(() => lost > 0, 15000)) && (await stateOf(a, accepted.id)).state === 'waiting')
+  a.swarm._handlePeer = meet
   const joined = await h.until(async () => (await stateOf(a, accepted.id)).state === 'ready', 30000)
   report.check('устройство А нашло Б через Hyperswarm и стало писателем', joined)
   report.check('А видит собеседником адрес Б', (await stateOf(a, accepted.id)).peer === addressB)
@@ -126,9 +134,15 @@ module.exports = async function messengerCheck(report) {
   const pending = (await a.readFeed(accepted.id)).entries.pop()
   report.check('сообщение без собеседника в ленте есть, но не закреплено', pending.text === 'написано без собеседника' && !pending.fixed)
 
+  // Чат давно готов, но и тут первый поиск после запуска мог сорваться
+  const find = Hyperswarm.prototype._handlePeer
+  let missed = 0
+  Hyperswarm.prototype._handlePeer = () => missed++
   b = await start('b')
+  await h.until(() => missed > 0, 15000)
+  Hyperswarm.prototype._handlePeer = find
   const late = await h.until(async () => (await texts(b, created.id)).includes('он: написано без собеседника'), 30000)
-  report.check('когда Б вернулся, сообщение дошло', late)
+  report.check('когда Б вернулся, сообщение дошло, хоть он и не нашёл А с первого раза', missed > 0 && late)
   const confirmed = await h.until(async () => (await a.readFeed(accepted.id)).entries.every((m) => m.fixed))
   report.check('и закрепилось у А', confirmed)
 

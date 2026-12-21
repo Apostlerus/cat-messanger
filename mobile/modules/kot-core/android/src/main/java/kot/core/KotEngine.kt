@@ -60,7 +60,7 @@ internal object KotEngine {
   private fun options(): JSONObject {
     val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
     val dir = File(app.filesDir, "kot").apply { mkdirs() }
-    val options = JSONObject().put("dir", dir.path).put("cache", File(app.cacheDir, "out").path).put("version", version).put("deviceName", deviceName())
+    val options = JSONObject().put("dir", dir.path).put("cache", File(app.cacheDir, "out").path).put("version", version).put("deviceName", deviceName()).put("apk", app.applicationInfo.sourceDir)
     Testing.options(app)?.let { for (name in it.keys()) options.put(name, it.get(name)) }
     return options
   }
@@ -94,7 +94,7 @@ internal object KotEngine {
     return answer.await()
   }
 
-  /** Сообщить ядру, что система разбудила Kot: alarm или button (phone/host.js). done — готово или вышло время limit. */
+  /** Сообщить ядру, что случилось в системе: alarm, button или install (phone/host.js). done — готово или вышло время limit. */
   fun tell(what: String, params: JSONObject, limit: Long, done: () -> Unit) {
     scope.launch {
       try {
@@ -140,8 +140,9 @@ internal object KotEngine {
       }
       'a' -> {
         val (id, what, params) = line.substring(2).split(' ', limit = 3)
-        // Файл из облака система открывает долго: остальные просьбы его не ждут. Порядок между ними важен
-        if (what.startsWith("file.")) scope.launch { answer(id, what, JSONObject(params)) } else answer(id, what, JSONObject(params))
+        // Файл из облака система открывает долго, а обновление долго читает: остальные просьбы их не ждут. Порядок
+        // между ними важен
+        if (what.startsWith("file.") || what.startsWith("update.")) scope.launch { answer(id, what, JSONObject(params)) } else answer(id, what, JSONObject(params))
       }
       's' -> Log.i(TAG, "ядро: " + line.substring(2))
     }
@@ -167,6 +168,11 @@ internal object KotEngine {
             "file.create" -> Outside.create(app, params.getString("where"), params.getString("name"))
             "file.finish" -> Outside.finish(app, params.getString("uri"), params.getBoolean("ok"))
             "file.show" -> Outside.show(app, params.getString("path"), params.getBoolean("share")).let { null }
+            "update.metered" -> Installer.metered(app)
+            "update.fit" -> Installer.fit(app, params.getString("path"))
+            "update.allowed" -> Installer.allowed(app)
+            "update.allow" -> Installer.ask(app).let { null }
+            "update.install" -> Installer.install(app, params.getString("path"), params.getString("version")).let { null }
             else -> throw IllegalArgumentException("Неизвестная просьба: $what")
           }
         JSONObject().put("answer", id.toLong()).put("result", result ?: JSONObject.NULL)

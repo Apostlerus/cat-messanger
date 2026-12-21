@@ -4,14 +4,17 @@
 //
 // Команды меняют package.json, поэтому работают в копии проекта: .data/releasetest. Ключи и пароли там
 // проверочные, сеть — местные узлы DHT. Настоящих ключей и package.json проекта проверка не трогает.
-// Сборку заменяет заглушка: настоящую делает npm run updatetest.
-const { spawn } = require('child_process')
+// Сборку заменяет заглушка: настоящую делает npm run updatetest. Ключ APK создаёт и открывает настоящий keytool,
+// а домашняя папка у команд своя: до ключа выпускающего проверке не добраться.
+const { spawn, spawnSync } = require('child_process')
 const createTestnet = require('hyperdht/testnet')
 const path = require('path')
 const fs = require('fs')
 const { createReport, sleep } = require('../test/helpers')
 const { createSecret } = require('../core/identity')
 const Messenger = require('../core/messenger')
+const { KEYTOOL, ALIAS } = require('./release/apkkey')
+const { zip } = require('../test/apk')
 
 const ROOT = path.join(__dirname, '..')
 const DIR = path.join(ROOT, '.data', 'releasetest')
@@ -22,6 +25,10 @@ const RESERVE = path.join(FLASH, 'kot-reserve.key')
 const MAIN = 'первый пароль'
 const SPARE = 'запасной пароль'
 const HEIR = 'второй пароль'
+const HOME = path.join(DIR, 'home')
+const APK_KEY = path.join(DIR, 'проверочный.jks')
+const APK_PASSWORD = 'apk-password-1'
+const PHONE = 'android-arm64'
 
 const readPackage = () => JSON.parse(fs.readFileSync(path.join(COPY, 'package.json'), 'utf8'))
 const writePackage = (change) => fs.writeFileSync(path.join(COPY, 'package.json'), JSON.stringify({ ...readPackage(), ...change }, null, 2))
@@ -32,11 +39,18 @@ async function until(test, timeout = 30000) {
   return false
 }
 
-// Вместо npm run package и package:linux: папка сборки из двух файлов Electron и крошечного кода
+// Вместо npm run package и package:linux: папка сборки из двух файлов Electron и крошечного кода. Вместо npm run apk —
+// заготовленный файл; какой пароль ей передали, сборка записывает
 const STUB = `
 const fs = require('fs')
 const pkg = require('./package.json')
 const system = process.argv[2]
+if (system === 'android') {
+  fs.mkdirSync('out/android', { recursive: true })
+  fs.appendFileSync('apk-passwords', fs.readFileSync(0, 'utf8'))
+  fs.copyFileSync('next.apk', 'out/android/Kot-' + pkg.version + '.apk')
+  process.exit(0)
+}
 const out = 'out/' + pkg.productName + '-' + system + '-x64'
 fs.rmSync(out, { recursive: true, force: true })
 fs.mkdirSync(out + '/resources/kot', { recursive: true })
@@ -60,20 +74,21 @@ fs.mkdirSync = (dir, ...rest) => {
 async function main() {
   const report = createReport('Команды выпуска')
   fs.rmSync(DIR, { recursive: true, force: true })
-  for (const dir of [COPY, FLASH]) fs.mkdirSync(dir, { recursive: true })
+  for (const dir of [COPY, FLASH, HOME]) fs.mkdirSync(dir, { recursive: true })
   for (const name of ['core', 'scripts']) fs.cpSync(path.join(ROOT, name), path.join(COPY, name), { recursive: true })
   fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(COPY, 'node_modules'), 'junction')
   fs.writeFileSync(path.join(COPY, 'stub.js'), STUB)
   fs.writeFileSync(path.join(COPY, 'root.js'), DRIVE_ROOT)
   fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(COPY, 'package.json'))
-  writePackage({ version: '1.0.0', releaseKey: '', reserveKey: '', electronBase: { win32: '45.0.0', linux: '45.0.0' }, scripts: { package: 'node stub.js win32', 'package:linux': 'node stub.js linux' } })
+  writePackage({ version: '1.0.0', releaseKey: '', reserveKey: '', apkCert: '', electronBase: { win32: '45.0.0', linux: '45.0.0' }, scripts: { package: 'node stub.js win32', 'package:linux': 'node stub.js linux', apk: 'node stub.js android' } })
 
   const testnet = await createTestnet(3)
   const bootstrap = testnet.bootstrap.map(({ host, port }) => host + ':' + port).join()
   const running = new Set()
   // Запускает команду; answers — что человек наберёт на вопросы о паролях
+  let apkKey
   const start = (args, answers = [], electron = '45.0.0') => {
-    const env = { ...process.env, KOT_RELEASE_DIR: KEYS, KOT_RELEASE_BOOTSTRAP: bootstrap, STUB_ELECTRON: electron, NODE_OPTIONS: '--require ./root.js' }
+    const env = { ...process.env, USERPROFILE: HOME, KOT_APK_KEY: apkKey || '', KOT_RELEASE_DIR: KEYS, KOT_RELEASE_BOOTSTRAP: bootstrap, STUB_ELECTRON: electron, NODE_OPTIONS: '--require ./root.js' }
     const child = spawn(process.execPath, [path.join(COPY, 'scripts', 'release.js'), ...args], { cwd: COPY, env, windowsHide: true })
     const run = { child, text: '', code: null }
     running.add(child)
@@ -97,12 +112,12 @@ async function main() {
 
   // Kot на чужом компьютере: собран с теми адресами, какие были в package.json в тот день
   const apps = []
-  const install = async (name, platform = 'win32-x64') => {
+  const install = async (name, platform = 'win32-x64', own = {}) => {
     const pkg = readPackage()
     const root = path.join(DIR, name)
     fs.mkdirSync(path.join(root, 'kot'), { recursive: true })
     fs.writeFileSync(path.join(root, 'kot', 'package.json'), JSON.stringify(pkg))
-    const update = { key: pkg.releaseKey, reserve: pkg.reserveKey || null, root, version: pkg.version, electron: '45.0.0', platform, unpack: require('../worker/shell').unpack, probe: async () => true }
+    const update = { key: pkg.releaseKey, reserve: pkg.reserveKey || null, root, version: pkg.version, electron: '45.0.0', platform, unpack: require('../worker/shell').unpack, probe: async () => true, ...own }
     const app = new Messenger({ storage: path.join(root, 'data'), secret: await createSecret(), bootstrap: testnet.bootstrap, deviceName: name, update })
     await app.ready()
     apps.push(app)
@@ -144,6 +159,7 @@ async function main() {
     writePackage({ version: '1.1.0' })
     let serving = start(['publish', 'Новый', 'Electron'], [MAIN], '46.0.0')
     report.check('версия выпущена вместе с Electron и раздаётся', (await says(serving, /Раздаю версию 1\.1\.0/)) && /Укладываю Electron 46\.0\.0 \(Windows\)/.test(serving.text) && /Укладываю Electron 46\.0\.0 \(Linux\)/.test(serving.text) && !/ВНИМАНИЕ|Запасного ключа нет/.test(serving.text), tail(serving))
+    report.check('ключа APK нет: выпуск идёт без телефона и говорит об этом', /Ключа APK нет .*телефоны останутся на прежней версии/.test(serving.text) && !/Пароль ключа APK/.test(serving.text) && !fs.existsSync(path.join(COPY, 'apk-passwords')))
     report.check('Kot у человека получил и код, и Electron', (await ready(user, '1.1.0')) && fs.readFileSync(path.join(DIR, 'user', 'shell.next', 'version'), 'utf8') === '46.0.0')
     const own = (name) => [...fs.readdirSync(path.join(DIR, name, 'kot.next')), ...fs.readdirSync(path.join(DIR, name, 'shell.next'))].sort().join()
     report.check('Kot в Linux получил свою сборку той же версии', (await ready(penguin, '1.1.0')) && own('penguin') === 'Kot,linux.node,package.json,version' && own('user') === 'Kot.exe,package.json,version,win32.node', own('penguin'))
@@ -186,6 +202,39 @@ async function main() {
     report.check('и дошла', await ready(user, '1.2.0'), JSON.stringify(user.updates.state()))
     const arrived = JSON.parse(fs.readFileSync(path.join(DIR, 'user', 'kot.next', 'package.json'), 'utf8'))
     report.check('в ней оба новых адреса', arrived.releaseKey === second && arrived.reserveKey === readPackage().reserveKey)
+    await stop(serving)
+
+    report.step('5. Вместе с телефоном')
+    const newKey = (file) => spawnSync(KEYTOOL, ['-genkeypair', '-keystore', file, '-storetype', 'PKCS12', '-alias', ALIAS, '-keyalg', 'RSA', '-keysize', '2048', '-validity', '30', '-dname', 'CN=Test', '-storepass', APK_PASSWORD]).status === 0
+    const other = path.join(DIR, 'другой.jks')
+    if (![APK_KEY, other].every(newKey)) throw new Error('keytool не создал проверочный ключ')
+    const engine = require('crypto').randomBytes(300000)
+    const apk = (file, code) => fs.writeFileSync(file, zip({ 'classes.dex': require('crypto').randomBytes(code), 'lib/arm64-v8a/libbare-kit.so': engine }))
+    const old = path.join(DIR, 'old.apk')
+    apk(old, 100000)
+    apk(path.join(COPY, 'next.apk'), 120000)
+    const built = () => (fs.existsSync(path.join(COPY, 'apk-passwords')) ? fs.readFileSync(path.join(COPY, 'apk-passwords'), 'utf8') : '')
+    const handset = await install('handset', PHONE, { apk: old })
+    writePackage({ version: '1.3.0' })
+    apkKey = path.join(DIR, 'нет.jks')
+    run = await command(['publish'], [HEIR, APK_PASSWORD], '46.0.0')
+    report.check('названного ключа нет — отказ, а не выпуск без телефона', run.code === 1 && /Ключа подписи нет/.test(run.text), tail(run))
+    apkKey = APK_KEY
+    run = await command(['publish'], [HEIR, 'не тот'], '46.0.0')
+    report.check('пароль неверный: сказано до сборки', run.code === 1 && /Неверный пароль ключа APK/.test(run.text) && built() === '' && readPackage().apkCert === '', tail(run))
+    serving = start(['publish', 'Для всех'], [HEIR, APK_PASSWORD], '46.0.0')
+    report.check('выпущено и для телефона', (await says(serving, /Раздаю версию 1\.3\.0/)) && /Файл для первой установки: out.android.Kot-1\.3\.0\.apk/.test(serving.text), tail(serving))
+    const cert = readPackage().apkCert
+    report.check('пароль дошёл до сборки, на экран не попал, отпечаток ключа записан', built().trim() === APK_PASSWORD && !serving.text.includes(APK_PASSWORD) && /^[0-9a-f]{64}$/.test(cert), cert)
+    report.check('телефон собрал новый APK', (await ready(handset, '1.3.0')) && fs.readFileSync(handset.updateFile()).equals(fs.readFileSync(path.join(COPY, 'next.apk'))) && handset.updates.state().notes === 'Для всех', JSON.stringify(handset.updates.state()))
+    await stop(serving)
+    writePackage({ version: '1.4.0' })
+    apkKey = other
+    run = await command(['publish'], [HEIR, APK_PASSWORD], '46.0.0')
+    report.check('другим ключом APK не выпустить', run.code === 1 && /Это другой ключ/.test(run.text) && readPackage().apkCert === cert, tail(run))
+    serving = start(['publish', '--no-phone', 'Только компьютер'], [HEIR], '46.0.0')
+    report.check('--no-phone: ключ APK не нужен', (await says(serving, /Раздаю версию 1\.4\.0/)) && /Выпуск без Android/.test(serving.text), tail(serving))
+    report.check('компьютер получил её, телефон остался при своей', (await ready(user, '1.4.0')) && user.updates.state().notes === 'Только компьютер' && (await ready(handset, '1.3.0')) && handset.updates.state().notes === 'Для всех', JSON.stringify(handset.updates.state()))
     await stop(serving)
   } finally {
     for (const app of apps) await app.close()

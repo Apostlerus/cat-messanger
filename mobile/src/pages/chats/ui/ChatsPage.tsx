@@ -8,6 +8,7 @@ import { fetchLock, lockNow } from '@/entities/identity'
 import { openSaved, type FoundMessage } from '@/entities/message'
 import { formatWhen } from '@/shared/lib'
 import { useChatTab } from '@/widgets/sidebar'
+import { UpdateNotice } from '~/features/apply-update'
 import { ReminderNotice } from '~/features/saved-notes'
 import { GuestsNotice } from '~/features/welcome-guests'
 import { ChatAvatar, ChatRow } from '~/entities/chat'
@@ -108,6 +109,7 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
       )}
 
       {!revoked && <GuestsNotice />}
+      <UpdateNotice />
 
       {asked.trim() === '' && row.length > 1 && (
         <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
