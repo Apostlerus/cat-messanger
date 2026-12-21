@@ -1,4 +1,4 @@
-// Стикеры встроены в приложение. Манула рисует scripts/stickers.js, Буся хранится в готовых WebP.
+// Оба набора встроены в приложение в виде готовых WebP.
 //
 // Собеседнику уходит обычное сообщение с текстом вида «🐱 Стикер: Привет», а рисунок подставляет окно. Поэтому
 // ядро о стикерах не знает, а сборка без них или без нового стикера покажет понятные слова.
@@ -23,10 +23,9 @@ export const STICKER_SETS: { id: StickerSet; title: string }[] = [
   { id: 'busya', title: 'Буся' }
 ]
 
-const sticker = (id: string, title: string, set: StickerSet = 'manul'): Sticker => {
-  const ext = set === 'busya' ? 'webp' : 'svg'
-  return { id, title, url: STICKER_FILES[`./stickers/${id}.${ext}`], set }
-}
+const sticker = (id: string, title: string, set: StickerSet = 'manul'): Sticker => ({
+  id, title, url: STICKER_FILES[`./stickers/${id}.webp`], set
+})
 const busya = (id: string, title: string) => sticker('busya-' + id, title, 'busya')
 
 export const STICKERS: Sticker[] = [

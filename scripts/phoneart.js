@@ -1,5 +1,5 @@
 // Рисунки для телефона: стикеры, реакции, значок приложения и значок уведомления.
-// SVG манула растрируем из-за фильтров обводки. Готовые WebP Буси копируем без перекодирования.
+// Стикеры копируем без перекодирования. Реакции и значки рисуем из SVG.
 //
 //   npx electron scripts/phoneart.js      после правки рисунков; готовое лежит в git
 const { app, BrowserWindow } = require('electron')
@@ -12,7 +12,6 @@ const ASSETS = path.join(ROOT, 'mobile', 'assets')
 const RES = path.join(ROOT, 'mobile', 'modules', 'kot-core', 'android', 'src', 'main', 'res')
 const LIST = path.join(ROOT, 'mobile', 'src', 'shared', 'art', 'files.ts')
 
-const STICKER = 480
 const REACTION = 144
 // Значок приложения: 108 точек Android при самой большой плотности. Голова занимает среднюю часть: края система
 // обрезает по своей форме — кругу, квадрату или «капле»
@@ -57,14 +56,15 @@ app.whenReady().then(async () => {
 
   const rows = {}
   let total = 0
-  for (const [kind, size] of [['stickers', STICKER], ['reactions', REACTION]]) {
+  for (const kind of ['stickers', 'reactions']) {
+    const ext = kind === 'stickers' ? '.webp' : '.svg'
     const out = path.join(ASSETS, kind)
     fs.rmSync(out, { recursive: true, force: true })
     fs.mkdirSync(out, { recursive: true })
     rows[kind] = []
-    for (const name of fs.readdirSync(path.join(CONFIG, kind)).filter((name) => /\.(svg|webp)$/.test(name)).sort()) {
+    for (const name of fs.readdirSync(path.join(CONFIG, kind)).filter((name) => name.endsWith(ext)).sort()) {
       const file = path.join(CONFIG, kind, name)
-      const data = name.endsWith('.webp') ? fs.readFileSync(file) : await draw(win, file, size)
+      const data = kind === 'stickers' ? fs.readFileSync(file) : await draw(win, file, REACTION)
       const id = path.parse(name).name
       fs.writeFileSync(path.join(out, id + '.webp'), data)
       total += data.length

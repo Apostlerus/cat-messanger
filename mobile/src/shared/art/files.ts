@@ -1,8 +1,8 @@
 // Этот файл пишет scripts/phoneart.js. Руками не править.
 // Имена слева — те же, под которыми рисунки знает окно компьютера (entities/message/config)
 export const STICKER_FILES: Record<string, number> = {
-  './stickers/angry.svg': require('../../../assets/stickers/angry.webp'),
-  './stickers/box.svg': require('../../../assets/stickers/box.webp'),
+  './stickers/angry.webp': require('../../../assets/stickers/angry.webp'),
+  './stickers/box.webp': require('../../../assets/stickers/box.webp'),
   './stickers/busya-angry.webp': require('../../../assets/stickers/busya-angry.webp'),
   './stickers/busya-beans.webp': require('../../../assets/stickers/busya-beans.webp'),
   './stickers/busya-bed.webp': require('../../../assets/stickers/busya-bed.webp'),
@@ -49,20 +49,20 @@ export const STICKER_FILES: Record<string, number> = {
   './stickers/busya-tree.webp': require('../../../assets/stickers/busya-tree.webp'),
   './stickers/busya-wait.webp': require('../../../assets/stickers/busya-wait.webp'),
   './stickers/busya-washer.webp': require('../../../assets/stickers/busya-washer.webp'),
-  './stickers/bye.svg': require('../../../assets/stickers/bye.webp'),
-  './stickers/call.svg': require('../../../assets/stickers/call.webp'),
-  './stickers/cry.svg': require('../../../assets/stickers/cry.webp'),
-  './stickers/fish.svg': require('../../../assets/stickers/fish.webp'),
-  './stickers/hello.svg': require('../../../assets/stickers/hello.webp'),
-  './stickers/hooray.svg': require('../../../assets/stickers/hooray.webp'),
-  './stickers/hug.svg': require('../../../assets/stickers/hug.webp'),
-  './stickers/laugh.svg': require('../../../assets/stickers/laugh.webp'),
-  './stickers/like.svg': require('../../../assets/stickers/like.webp'),
-  './stickers/love.svg': require('../../../assets/stickers/love.webp'),
-  './stickers/shock.svg': require('../../../assets/stickers/shock.webp'),
-  './stickers/sleep.svg': require('../../../assets/stickers/sleep.webp'),
-  './stickers/think.svg': require('../../../assets/stickers/think.webp'),
-  './stickers/work.svg': require('../../../assets/stickers/work.webp')
+  './stickers/bye.webp': require('../../../assets/stickers/bye.webp'),
+  './stickers/call.webp': require('../../../assets/stickers/call.webp'),
+  './stickers/cry.webp': require('../../../assets/stickers/cry.webp'),
+  './stickers/fish.webp': require('../../../assets/stickers/fish.webp'),
+  './stickers/hello.webp': require('../../../assets/stickers/hello.webp'),
+  './stickers/hooray.webp': require('../../../assets/stickers/hooray.webp'),
+  './stickers/hug.webp': require('../../../assets/stickers/hug.webp'),
+  './stickers/laugh.webp': require('../../../assets/stickers/laugh.webp'),
+  './stickers/like.webp': require('../../../assets/stickers/like.webp'),
+  './stickers/love.webp': require('../../../assets/stickers/love.webp'),
+  './stickers/shock.webp': require('../../../assets/stickers/shock.webp'),
+  './stickers/sleep.webp': require('../../../assets/stickers/sleep.webp'),
+  './stickers/think.webp': require('../../../assets/stickers/think.webp'),
+  './stickers/work.webp': require('../../../assets/stickers/work.webp')
 }
 
 export const REACTION_FILES: Record<string, number> = {
