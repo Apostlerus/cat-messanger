@@ -456,6 +456,42 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
       ids(tabs) + ' / ' + (await rows(b)).join()
     )
 
+    // Убрать группу из вкладки прямо из её меню. Вкладка у группы последняя: сначала окно, и «Отмена» ничего не меняет
+    const groupEl = `document.querySelector('${GROUP}')`
+    const pickIn = (id) => `[data-testid="chat-tab-pick"][data-tab="${id}"]`
+    const openTab = (id) => b.clickSel(`[data-testid="chat-tab"][data-tab="${id}"]`)
+    const untabMenu = await rightClick(b, groupEl, 'chat-menu')
+    await b.click('chat-menu-untab')
+    const warned = await b.waitFor(`(${q('tab-part-question')} || {}).textContent`, 'вопрос о последней вкладке').catch(() => '')
+    await b.shot('6-b-untab')
+    await b.click('tab-part-cancel')
+    const stayed = await rows(b)
+    await rightClick(b, groupEl, 'chat-menu')
+    await b.click('chat-menu-untab')
+    await b.click('tab-part-confirm')
+    const emptied = await until(() => rows(b), (r) => r.length === 0)
+    report.check(
+      '«Убрать из вкладки…»: окно говорит, что вкладка у чата последняя; «Отмена» — группа на месте, «Убрать» — вкладка пустая',
+      untabMenu.includes('chat-menu-untab') && /последняя из ваших вкладок/.test(warned) && stayed.join() === 'group' && emptied.length === 0 && !(await b.has('dialog')),
+      warned + ' / ' + stayed.join() + ' / ' + emptied.join()
+    )
+    await openTab('all')
+    const outside = await rightClick(b, groupEl, 'chat-menu')
+    await b.click('chat-menu-tabs')
+    await b.waitFor(`!!${q('chat-tabs')}`, 'вкладки чата')
+    const nowhere = await b.has('chat-tabs-nowhere')
+    await b.clickSel(pickIn(dacha.id))
+    await b.waitFor(`document.querySelector('${pickIn(dacha.id)}').getAttribute('aria-checked') === 'true'`, 'группа снова во вкладке')
+    const somewhere = await b.has('chat-tabs-nowhere')
+    await b.click('chat-tabs-done')
+    await openTab(dacha.id)
+    const again = await until(() => rows(b), (r) => r.join() === 'group')
+    report.check(
+      'в «Все» убирать не из чего; «Во вкладку…» говорит, что чата нет ни в одной своей вкладке; отметили — он снова там',
+      !outside.includes('chat-menu-untab') && nowhere && !somewhere && again.join() === 'group',
+      outside.join() + ' / ' + nowhere + ' / ' + somewhere + ' / ' + again.join()
+    )
+
     // Правка из меню вкладки: имя и галочка «все чаты на двоих»
     const ownMenu = await rightClick(b, tabEl(dacha.id), 'tab-menu')
     report.check('меню своей вкладки: изменить, удалить, новая, настроить', ownMenu.join() === 'tab-menu-edit,tab-menu-remove,tab-menu-new,tab-menu-list', ownMenu.join())
@@ -468,11 +504,53 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
     const both = await until(() => rows(b), (r) => r.length === 2)
     report.check('переименовали и добавили «все чаты на двоих»: во вкладке и группа, и Анна', ids(tabs) === 'all,personal,groups,Дача и Анна' && both.length === 2, ids(tabs) + ' / ' + both.join())
 
+    // Анна во вкладке галочкой: по одной её не убрать, и пункт говорит почему
+    await rightClick(b, `document.querySelector('${toAnna}')`, 'chat-menu')
+    const locked = await b.eval(`({ off: ${q('chat-menu-untab')}.disabled, why: ${q('chat-menu-untab')}.title })`)
+    await b.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    await b.waitFor(`!${q('chat-menu')}`, 'меню закрыто')
+    report.check('чат, который во вкладке галочкой, по одному не убрать, и сказано почему', locked.off === true && /все чаты на двоих/.test(locked.why), JSON.stringify(locked))
+
+    // Ничего не выбрали — вкладка пустая. Группу кладём в неё и убираем: у группы есть и другая вкладка, вопроса нет
+    await b.click('tab-new')
+    await b.waitFor(`!!${q('tab-editor')}`, 'правка вкладки')
+    const said = await b.text('tab-nothing')
+    await b.type('tab-name', 'Пустая')
+    await save(b)
+    tabs = await until(() => row(b), (t) => t.some((x) => x.label === 'Пустая' && x.on))
+    const blank = (tabs.find((x) => x.label === 'Пустая') || {}).id
+    const blankText = await b.waitFor(`(${q('chat-tab-empty')} || {}).textContent`, 'пустая вкладка').catch(() => '')
+    report.check('ничего не выбрали — вкладка создаётся пустой', /будет пустой/.test(said) && (await rows(b)).length === 0 && /пока нет чатов/.test(blankText), said + ' / ' + blankText)
+    await openTab('all')
+    await rightClick(b, groupEl, 'chat-menu')
+    await b.click('chat-menu-tabs')
+    await b.clickSel(pickIn(blank))
+    await b.waitFor(`document.querySelector('${pickIn(blank)}').getAttribute('aria-checked') === 'true'`, 'группа в «Пустой»')
+    await b.click('chat-tabs-done')
+    await openTab(blank)
+    const put = await until(() => rows(b), (r) => r.join() === 'group')
+    await rightClick(b, groupEl, 'chat-menu')
+    const plain = await b.text('chat-menu-untab')
+    await b.click('chat-menu-untab')
+    const took = await until(() => rows(b), (r) => r.length === 0)
+    report.check('чат есть и в другой своей вкладке — убирается сразу, без вопроса', put.join() === 'group' && !plain.includes('…') && took.length === 0 && !(await b.has('dialog')), plain + ' / ' + put.join() + ' / ' + took.join())
+    await rightClick(b, tabEl(blank), 'tab-menu')
+    await b.click('tab-menu-edit')
+    await b.click('tab-remove')
+    const sureText = await b.waitFor(`(${q('tab-remove-question')} || {}).textContent`, 'вопрос об удалении').catch(() => '')
+    await b.shot('6-b-tab-remove')
+    await b.click('tab-remove-confirm')
+    await b.waitFor(`!${q('dialog')}`, 'окна закрыты')
+    tabs = await until(() => row(b), (t) => !t.some((x) => x.label === 'Пустая'))
+    report.check('«Удалить вкладку…» в правке спрашивает отдельным окном; удалили — открыта «Все»', /никуда не денутся/.test(sureText) && !tabs.some((x) => x.label === 'Пустая') && tabs[0].on, sureText + ' / ' + ids(tabs))
+    await openTab(dacha.id)
+    await until(() => rows(b), (r) => r.length === 2)
+
     // «Во вкладку…» из меню группы: снять группу с вкладки
     await rightClick(b, `document.querySelector('${GROUP}')`, 'chat-menu')
     await b.click('chat-menu-tabs')
     await b.waitFor(`!!${q('chat-tabs')}`, 'вкладки чата')
-    const pick = `[data-testid="chat-tab-pick"][data-tab="${dacha.id}"]`
+    const pick = pickIn(dacha.id)
     const before = await b.eval(`document.querySelector('${pick}').getAttribute('aria-checked')`)
     await b.shot('6-b-chat-in-tabs')
     await b.clickSel(pick)
@@ -575,13 +653,17 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
     await b.clickSel(`[data-testid="chat-tab"][data-tab="${novoe}"]`)
     await rightClick(b, tabEl(novoe), 'tab-menu')
     await b.click('tab-menu-remove')
-    const asked = await b.text('tab-menu-remove')
+    const asked = await b.waitFor(`(${q('tab-remove-question')} || {}).textContent`, 'вопрос об удалении').catch(() => '')
+    await b.click('tab-remove-cancel')
+    const kept = (await row(b)).some((x) => x.label === 'Новое')
+    await rightClick(b, tabEl(novoe), 'tab-menu')
     await b.click('tab-menu-remove')
+    await b.click('tab-remove-confirm')
     tabs = await until(() => row(b), (t) => !t.some((x) => x.label === 'Новое'))
     const back = await until(() => rows(b), (r) => r.length === 2)
     report.check(
-      '«Удалить вкладку» сначала переспрашивает; удалили открытую — открыта «Все», оба чата на месте',
-      /Точно удалить/.test(asked) && ids(tabs) === 'all,Дача и Анна,personal,groups' && tabs[0].on && back.length === 2,
+      '«Удалить вкладку…» спрашивает отдельным окном, «Отмена» оставляет вкладку; удалили открытую — открыта «Все», оба чата на месте',
+      /никуда не денутся/.test(asked) && kept && ids(tabs) === 'all,Дача и Анна,personal,groups' && tabs[0].on && back.length === 2,
       asked + ' / ' + ids(tabs) + ' / ' + back.join()
     )
     // Дальше проверки ждут открытой группу

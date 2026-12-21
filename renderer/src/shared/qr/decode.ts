@@ -1,18 +1,13 @@
 import jsQR from 'jsqr'
+import { restoreQr } from './encode'
 
 // Сколько точек по большей стороне оставлять картинке перед поиском кода: крупнее — медленнее, а код не читается лучше
 const MAX_SIDE = 1600
 
-// Строки Kot в QR лежат заглавными (см. encode.ts): возвращаем им прежний вид
-function restore(text: string): string {
-  const trimmed = text.trim()
-  return /^[A-Z0-9]+$/.test(trimmed) ? trimmed.toLowerCase() : trimmed
-}
-
 // Ищет QR-код в кадре. null — кода нет или он не читается
 export function readQr(frame: ImageData): string | null {
   const found = jsQR(frame.data, frame.width, frame.height, { inversionAttempts: 'attemptBoth' })
-  return found === null || found.data.trim() === '' ? null : restore(found.data)
+  return found === null || found.data.trim() === '' ? null : restoreQr(found.data)
 }
 
 // Кадр из картинки, видео или холста, уменьшенный до max точек по большей стороне

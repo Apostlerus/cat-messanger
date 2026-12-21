@@ -4,8 +4,10 @@
 //   node scripts/node22.js scripts/androidtest.js      установить её и пройти по экранам
 //     --installed       не устанавливать: взять то, что уже стоит
 //     --on emulator-N   какой эмулятор, если запущено несколько
-//     --only 4,7        только эти части (первые две идут всегда); 13 — большой файл и настоящая запись — идёт только так,
+//     --only 4,7        только эти части (первые две идут всегда); 14 — большой файл и настоящая запись — идёт только так,
 //                       и эмулятор для неё нужен с -no-audio
+//     --scene           эмулятор запущен с -camera-back virtualscene: в части 13 QR-код вешают на стену нарисованной
+//                       комнаты, и Kot читает его камерой. Без этого проверяется только, что вид с камеры открылся
 //
 // Нужен запущенный эмулятор (scripts/android.js run emulator -avd …). Настоящих телефонов проверка не трогает: в начале она стирает данные Kot.
 // Сеть своя: узлы DHT работают на этом компьютере. Нажатия и набор — через adb, что на экране — через uiautomator.
@@ -13,7 +15,10 @@ const { spawnSync } = require('child_process')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
+const zlib = require('zlib')
 const { createHash } = require('crypto')
+const jsQR = require('jsqr')
+const qrcode = require('qrcode-generator')
 const createTestnet = require('hyperdht/testnet')
 const electron = require('electron') // из Node это путь к electron.exe
 const h = require('../test/helpers')
@@ -172,12 +177,14 @@ async function pick(id) {
 // знаки. Тогда стирает набранное и набирает снова
 async function type(what, text) {
   for (let attempt = 1; ; attempt++) {
+    const part = attempt === 1 ? 100 : 25 // не вышло сразу — кусками покороче: эмулятор занят
     await tap(what)
-    for (let at = 0; at < text.length; at += 100) shell("input text '" + text.slice(at, at + 100).replace(/ /g, '%s').replace(/'/g, "'\\''") + "'")
+    for (let at = 0; at < text.length; at += part) shell("input text '" + text.slice(at, at + part).replace(/ /g, '%s').replace(/'/g, "'\\''") + "'")
     await h.sleep(300)
-    if (text.length < 40 || attempt === 3) return
+    if (text.length < 40) return
     const now = (await need(what)).text
     if (now === text) return
+    if (attempt === 6) throw new Error('эмулятор теряет набранные знаки: ' + JSON.stringify(what))
     shell('input keyevent KEYCODE_MOVE_END')
     shell('input keyevent ' + new Array(now.length + 4).fill('KEYCODE_DEL').join(' '))
     await h.sleep(300)
@@ -202,6 +209,14 @@ async function reveal(what) {
   if (node !== null && middle(node)[1] < size()[1] * 0.88) return tap(what)
   await scroll(true)
   await pick(what)
+}
+// Открывает панель участника группы. Список мог перестроиться между чтением экрана и нажатием: тогда нажимает снова
+async function member(name) {
+  for (let i = 0; i < 3; i++) {
+    await reveal({ id: 'member', text: name })
+    if ((await see('person-address', 5000)) !== null) return
+  }
+  throw new Error('Панель участника не открылась: ' + name)
 }
 // Убирает клавиатуру, если она открыта: на маленьком экране она закрывает кнопки под полем
 async function lower() {
@@ -283,8 +298,14 @@ async function takePhoto() {
   shell('input tap ' + middle(done).join(' '))
   return true
 }
-async function allowMicrophone() {
+// true — разрешение спрашивали
+async function allow() {
   const node = await either([{ text: 'While using the app' }, { text: 'Only while using' }, { exact: 'ALLOW' }, { exact: 'Allow' }], 15000)
+  if (node !== null) shell('input tap ' + middle(node).join(' '))
+  return node !== null
+}
+async function refuse() {
+  const node = await either([{ text: 'Don’t allow' }, { text: "Don't allow" }, { exact: 'DENY' }, { exact: 'Deny' }], 15000)
   if (node !== null) shell('input tap ' + middle(node).join(' '))
 }
 
@@ -373,12 +394,52 @@ function blinking() {
   return Buffer.concat([Buffer.from('GIF89a'), Buffer.from([side, 0, side, 0, 0xf0, 0, 0, 220, 20, 20, 20, 40, 220]), Buffer.from([0x21, 0xff, 11]), Buffer.from('NETSCAPE2.0'), Buffer.from([3, 1, 0, 0, 0]), frame(0), frame(1), Buffer.from([0x3b])])
 }
 
-// Цвет одной точки экрана
-function pixel([x, y]) {
+// Точки экрана, по четыре байта
+function points() {
   const raw = adb(['exec-out', 'screencap'], { binary: true })
   const width = raw.readUInt32LE(0)
-  const at = raw.length - width * raw.readUInt32LE(4) * 4 + (y * width + x) * 4
-  return [...raw.subarray(at, at + 3)]
+  const height = raw.readUInt32LE(4)
+  return { width, height, data: raw.subarray(raw.length - width * height * 4) }
+}
+// Цвет одной точки экрана
+function pixel([x, y]) {
+  const { width, data } = points()
+  const at = (y * width + x) * 4
+  return [...data.subarray(at, at + 3)]
+}
+
+// QR-код: прочитать с точек; null — его нет. Адреса и приглашения в коде заглавные
+function readQr({ width, height, data }) {
+  const found = jsQR(new Uint8ClampedArray(data), width, height)
+  return found === null ? null : /^[A-Z0-9]+$/.test(found.data) ? found.data.toLowerCase() : found.data
+}
+// Картинка PNG с кодом: клетка в 12 точек, белая рамка в 4 клетки
+function qrPng(text) {
+  const qr = qrcode(0, 'M')
+  qr.addData(text.toUpperCase(), 'Alphanumeric')
+  qr.make()
+  const side = qr.getModuleCount() + 8
+  const dark = (x, y) => x >= 4 && y >= 4 && x < side - 4 && y < side - 4 && qr.isDark(y - 4, x - 4)
+  const rows = []
+  for (let y = 0; y < side * 12; y++) {
+    const row = Buffer.alloc(1 + side * 12, 255)
+    row[0] = 0
+    for (let x = 0; x < side * 12; x++) if (dark(Math.floor(x / 12), Math.floor(y / 12))) row[1 + x] = 0
+    rows.push(row)
+  }
+  const chunk = (name, body) => {
+    const named = Buffer.concat([Buffer.from(name), body])
+    const out = Buffer.alloc(named.length + 8)
+    out.writeUInt32BE(body.length, 0)
+    named.copy(out, 4)
+    out.writeUInt32BE(zlib.crc32(named), named.length + 4)
+    return out
+  }
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(side * 12, 0)
+  head.writeUInt32BE(side * 12, 4)
+  head[8] = 8
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))])
 }
 
 const STORE = '/storage/emulated/0/'
@@ -626,6 +687,7 @@ async function main() {
 
       // Снимок камерой
       await attach('camera')
+      check('первый раз Kot спрашивает о камере', await allow())
       if (await takePhoto()) {
         check('снимок камерой встал над полем ввода', (await see({ text: 'Картинка ' }, 30000)) !== null)
         await tap('attach-remove')
@@ -691,7 +753,7 @@ async function main() {
       const mic = middle(await need('voice-record'))
       const press = (spot) => shell('input tap ' + spot.join(' '))
       press(mic)
-      await allowMicrophone()
+      await allow()
       await h.sleep(3500)
       shot('8м-запись')
       // «Отправить» стоит там же, где был микрофон
@@ -704,11 +766,20 @@ async function main() {
       const heard = media('voice', sound)
       check('на компьютере оно играет, длина верная, перемотка работает, звук тот, что записывали', mine.voice.duration > 2500 && Math.abs(heard.duration * 1000 - mine.voice.duration) < 120 && Math.abs(heard.shown - heard.duration) < 0.1 && heard.seeked && heard.tones.length >= 2 && heard.tones.every((tone) => Math.abs(tone - 440) < 8), JSON.stringify({ ...heard, told: mine.voice.duration }))
       check('полоска громкости посчитана: звук ровный', mine.voice.wave.length >= 24 && mine.voice.wave.slice(1, -1).every((bar) => bar >= 28), mine.voice.wave.join())
-      await need('voice-record')
-      press(mic)
-      await h.sleep(300)
-      press(mic)
-      check('случайное нажатие не отправляется', (await see({ text: 'Запись слишком короткая' })) !== null && (await last()).pos === mine.pos)
+      // Занятый эмулятор второе нажатие задерживает, и случайное становится настоящей записью. А на быстром оно приходит,
+      // пока запись только включается, и «Отправить» ещё не нажать: запись идёт дальше. Тогда выбрасываем её (корзина стоит
+      // на месте кнопки стикеров) и ждём между нажатиями чуть дольше
+      const bin = middle(await need('stickers-button'))
+      let before = mine.pos
+      let short = false
+      for (let i = 0; i < 6 && !short; i++) {
+        await need('voice-record')
+        before = (await last()).pos
+        shell(`input tap ${mic.join(' ')}; sleep ${i * 0.1}; input tap ${mic.join(' ')}`)
+        short = (await see({ text: 'Запись слишком короткая' }, 6000)) !== null
+        if (!short && (await see('voice-record', 2000)) === null) press(bin)
+      }
+      check('случайное нажатие не отправляется', short && (await last()).pos === before)
       press(mic)
       await h.sleep(3000)
       key('HOME')
@@ -716,11 +787,11 @@ async function main() {
       open()
       check('свернули посреди записи: она остановилась, но цела', (await see({ text: 'Запись остановлена' })) !== null && /^0:0[2-5]$/.test((await need('voice-time')).text))
       await tap('voice-cancel')
-      check('запись можно выбросить', (await see('voice-record')) !== null && (await last()).pos === mine.pos)
+      check('запись можно выбросить', (await see('voice-record')) !== null && (await last()).pos === before)
 
       // Голосовое с компьютера, записанное Chromium
       await pc('voice.send', { id: chat.id, data: fs.readFileSync(path.join(samples, 'voice.webm')).toString('base64'), mime: 'audio/webm', duration: 5940, wave: Array.from({ length: 40 }, (_, i) => (i * 7) % 32) })
-      check('присланное голосовое готово слушать', await h.until(() => screen().filter((one) => one.id === 'message-voice-act').length === 2, 30000))
+      check('присланное голосовое готово слушать', await h.until(async () => { const one = await last(); return one.voice !== null && one.voice.duration === 5940 && screen().filter((node) => node.id === 'message-voice-act').length >= 2 }, 30000))
       await h.sleep(1000)
       const button = () => lowest('message-voice-act')
       // Сколько прослушано, в секундах; null — ничего
@@ -836,7 +907,7 @@ async function main() {
         check('новое название видно у участников', await h.until(async () => (await groupOf(pc, 'Dacha 2')) !== null, 30000))
 
         // Помощник
-        await reveal({ id: 'member', text: 'Барсик' })
+        await member('Барсик')
         shot('6б-участник')
         await tap('person-help')
         check('перед назначением — вопрос', (await see('person-question')) !== null)
@@ -845,7 +916,7 @@ async function main() {
         check('Барсик теперь помощник: у него и на экране', await h.until(async () => (await groupOf(pc, 'Dacha 2')).group.helping && hintOf('Барсик') === 'помощник', 30000))
 
         // Исключить
-        await reveal({ id: 'member', text: 'Мурка' })
+        await member('Мурка')
         await tap('person-remove')
         await tap('person-confirm')
         check('Мурку исключили: у неё группа закрылась', await h.until(async () => (await groupOf(mk, 'Dacha 2')).state === 'removed', 60000))
@@ -873,7 +944,7 @@ async function main() {
         check('приглашение отозвано', await gone('invited', 30000))
 
         // Передать группу
-        await reveal({ id: 'member', text: 'Барсик' })
+        await member('Барсик')
         await tap('person-hand')
         await tap('person-confirm')
         check('группу ведёт Барсик', await h.until(async () => (await groupOf(pc, 'Dacha 2')).group.leading, 60000))
@@ -916,7 +987,7 @@ async function main() {
         await need('chat-info')
         await scroll()
         check('помощник зовёт людей, а исключить ведущего не может', await h.until(() => hintOf('Вы') === 'помощник' && screen().some((one) => one.id === 'group-invite-open'), 30000))
-        await reveal({ id: 'member', text: 'Мурка' })
+        await member('Мурка')
         await need('person-address')
         check('у ведущего в панели только адрес', screen().every((one) => !['person-remove', 'person-help', 'person-hand'].includes(one.id)))
         await back()
@@ -1107,12 +1178,11 @@ async function main() {
       shell('am force-stop ' + APP)
       open()
       check('после перезапуска нужен код', (await see('unlock-input', 60000)) !== null)
+      // Кнопку не нажимаем: код набран целиком — Kot проверяет его сам
       await type('unlock-input', '1111')
-      await tap('unlock-submit')
       check('неверный код не подходит', (await see('unlock-error', 30000)) !== null)
       await type('unlock-input', '2580')
-      await tap('unlock-submit')
-      check('верный открывает, чаты на месте', (await see('chat-item', 60000)) !== null)
+      check('верный открывает без кнопки, чаты на месте', (await see('chat-item', 60000)) !== null)
     })
 
     // Телефон входит под личностью компьютера: чаты и «Сохранённые» у них теперь общие
@@ -1165,6 +1235,15 @@ async function main() {
       const zone = /([+-])(\d\d)(\d\d)/.exec(shell('date +%z'))
       const shift = (zone[1] === '-' ? -1 : 1) * (Number(zone[2]) * 60 + Number(zone[3])) * 60000
       const nine = (ms) => { const there = new Date(ms + shift); return there.getUTCHours() === 9 && there.getUTCMinutes() === 0 }
+
+      // Своя вкладка, которую на компьютере создали пустой: на телефоне она тоже пустая (до 0.25.0 в ней были бы все чаты)
+      open()
+      if ((await either(['chats', 'chat'], 60000)).id === 'chat') await back()
+      const home = await pc('tabs.save', { tab: { id: null, name: 'Дом', chats: [], personal: false, groups: false, unread: false } })
+      await tap({ exact: 'Дом' }, 60000)
+      check('вкладка, созданная пустой, пустая и на телефоне', (await see({ text: 'В этой вкладке пока нет чатов' })) !== null && screen().every((one) => one.id !== 'chat-item'))
+      await pc('tabs.remove', { id: home })
+      check('на компьютере её удалили — на телефоне снова все чаты', (await see('chat-item', 60000)) !== null && !screen().some((one) => one.text === 'Дом'))
 
       // Список дел
       await pc('saved.add', { card: { kind: 'todo', title: 'Купить', items: [{ text: 'Молоко' }, { text: 'Хлеб' }], seen: [] } })
@@ -1281,9 +1360,14 @@ async function main() {
       key('HOME')
       shell('cmd statusbar expand-notifications')
       await h.sleep(3000)
-      const [x, y] = middle(await need({ text: 'Проветрить' }))
-      shell(`input swipe ${x} ${y} ${x * 2 + 400} ${y} 200`)
-      check('уведомление смахивается', await h.until(() => !notices().some((one) => one.text === 'Проветрить'), 10000))
+      // Занятый эмулятор движение пальца может и не заметить: тогда смахиваем ещё раз
+      let swiped = false
+      for (let i = 0; i < 4 && !swiped; i++) {
+        const [x, y] = middle(await need({ text: 'Проветрить' }))
+        shell(`input swipe ${x} ${y} ${x * 2 + 400} ${y} 200`)
+        swiped = await h.until(() => !notices().some((one) => one.text === 'Проветрить'), 5000)
+      }
+      check('уведомление смахивается', swiped)
       shell('cmd statusbar collapse')
       const old = pid()
       kill(old)
@@ -1407,7 +1491,6 @@ async function main() {
       shot('31-под-замком')
       open()
       await type('unlock-input', '2580')
-      await tap('unlock-submit')
       check('открыли — напоминания на месте', (await see({ id: 'reminder-text', text: 'Тайное дело' }, 30000)) !== null)
       shot('32-открыли')
       await tap({ exact: 'Сохранённые' })
@@ -1415,17 +1498,168 @@ async function main() {
       check('после замка пароль снова просит код', (await see('secret-gate')) !== null)
       shot('33-код-для-пароля')
       await type('passcode-current', '1111')
-      key('ENTER')
       check('неверный код не подходит', (await see('dialog-error', 30000)) !== null)
-      // Первое «Назад» убирает клавиатуру, но после Enter она могла уйти и сама
+      // Первое «Назад» убирает клавиатуру, если она ещё на экране
       await lower()
       check('вопрос о коде ещё на экране', (await see('secret-gate')) !== null)
       await back()
       check('«Назад» закрывает вопрос, а не чат', (await gone('secret-gate', 5000)) && (await see('chat')) !== null)
     })
 
+    await part(13, 'QR-код и «Пригласить в Kot»', async () => {
+      const toList = async () => {
+        open()
+        for (let i = 0; i < 6 && (await see('chats', 2500)) === null; i++) await back()
+        await need('chats')
+      }
+      const person = async (name) => {
+        const one = fakePhone(h.tmpRoot('android-' + name), { bootstrap, deviceName: name })
+        await one.host.start()
+        ok(await one.ask('setup', 'create'))
+        const call = async (method, params) => ok(await one.ask('request', method, params))
+        await call('profile.rename', { name })
+        return { call, close: () => one.host.close(), chat: async () => (await call('chats.list')).find((chat) => chat.group === null && chat.state === 'ready') }
+      }
+      const chooser = () => h.until(() => /mCurrentFocus=.*(Chooser|Resolver|intentresolver)/i.test(shell('dumpsys window | grep mCurrentFocus')), 15000)
+      const vera = await person('Вера')
+      const mark = await person('Марк')
+      try {
+        // Показать свой адрес кодом
+        await toList()
+        await tap('settings-button')
+        const own = (await need('my-address')).text
+        await reveal('my-address-qr')
+        await need('qr-code')
+        await h.sleep(1200)
+        shot('35-мой-адрес-кодом')
+        const shown = readQr(points())
+        check('код на экране читается, и в нём свой адрес', shown === own, shown)
+        await back()
+        check('«Назад» закрывает код', await gone('qr-code', 5000))
+
+        // Создать приглашение и отправить
+        await toList()
+        await tap('add-button')
+        shot('36-плюс')
+        await tap('invite-button')
+        check('приглашения ещё нет: предложено создать', (await see('kot-invite-make')) !== null)
+        shot('37-приглашения-нет')
+        await tap('kot-invite-make')
+        const invite = (await need('kot-invite', 20000)).text
+        check('приглашение создано', /^[a-z0-9]{104}$/.test(invite), invite)
+        await h.sleep(500)
+        shot('38-приглашение')
+        await reveal('kot-invite-share')
+        check('«Отправить» открывает выбор программы', await chooser())
+        await h.sleep(1500)
+        shot('39-отправить')
+        await back()
+        await need('kot-invite')
+        await reveal('kot-invite-share-qr')
+        check('«Отправить картинкой» — тоже', await chooser())
+        await h.sleep(1500)
+        shot('40-отправить-картинкой')
+        const sent = path.join(shots, 'приглашение.png')
+        fs.writeFileSync(sent, adb(['exec-out', `run-as ${APP} sh -c 'cat cache/sent/*.png'`], { binary: true }))
+        const gray = media('gray', sent)
+        const inside = readQr({ ...gray, data: Buffer.from(gray.data, 'base64').reduce((out, value, i) => out.fill(value, i * 4, i * 4 + 3).fill(255, i * 4 + 3, i * 4 + 4), Buffer.alloc(gray.width * gray.height * 4)) })
+        check('на картинке то же приглашение', inside === invite, inside)
+        await back()
+        await need('kot-invite')
+
+        // Гость просится, пока Kot свёрнут
+        key('HOME')
+        await h.sleep(1500)
+        await vera.call('chats.join', { invite: 'Пиши мне в Kot:\n' + invite })
+        check('о просьбе сказало уведомление', await h.until(() => notices().some((one) => one.title === 'Вера' && one.text === 'Хочет написать вам'), 60000), JSON.stringify(notices()))
+        shell('cmd statusbar expand-notifications')
+        await h.sleep(3000)
+        shot('41-просьба-уведомлением')
+        await tap({ text: 'Хочет написать вам' })
+        check('нажатие открыло список, просьба над ним', (await see({ id: 'guest-name', text: 'Вера' }, 20000)) !== null && (await see('chats', 1000)) !== null)
+        shot('42-просьба')
+        await tap('guest-accept')
+        check('приняли — чат появился у обоих', (await h.until(async () => (await vera.chat()) !== undefined, 60000)) && (await gone('guest')) && (await see({ exact: 'Вера' }, 20000)) !== null)
+        await vera.call('msg.send', { id: (await vera.chat()).id, text: 'Спасибо, что приняли' })
+        check('и в нём можно писать', (await see({ text: 'Спасибо, что приняли' }, 40000)) !== null)
+        await mark.call('chats.join', { invite })
+        await need({ id: 'guest-name', text: 'Марк' }, 60000)
+        await tap('guest-decline')
+        check('отклонили — просьбы нет, и чата нет', (await gone('guest')) && (await mark.chat()) === undefined)
+
+        // Самому войти по приглашению: код с картинки, камеру не разрешили
+        const back2 = await mark.call('guests.invite')
+        shell(`pm revoke ${APP} android.permission.CAMERA`, { quiet: true })
+        await h.sleep(1500)
+        await toList()
+        shell(`rm -rf ${STORE}DCIM/Camera`)
+        put(fs.readFileSync(path.join(ROOT, 'mobile', 'assets', 'icon.png')), 'DCIM/Camera/kot-icon.png')
+        await tap('add-button')
+        await tap('join-button')
+        await tap('join-scan')
+        await refuse()
+        check('камеру не разрешили: сказано, где разрешить', (await see('qr-camera-error')) !== null)
+        await tap('qr-picture')
+        await h.sleep(2500)
+        await choosePhoto('kot-icon')
+        check('на картинке без кода так и сказано', (await see('qr-error', 20000)) !== null)
+        shot('43-кода-нет')
+        put(qrPng(back2), 'DCIM/Camera/kot-qr.png')
+        await h.sleep(1500)
+        await tap('qr-picture')
+        await h.sleep(2500)
+        await choosePhoto('kot-qr')
+        check('приглашение с картинки встало в поле', (await gone('qr-scan', 20000)) && (await need('join-invite')).text === back2, (await need('join-invite')).text)
+        await reveal('join-submit')
+        check('сказано, что просьба отправлена', (await see('join-asked', 20000)) !== null)
+        shot('44-просьба-отправлена')
+        await tap('join-asked-done')
+        check('над списком видно, чьего ответа ждём', (await see('ask', 10000)) !== null)
+        shot('45-ждём-ответа')
+        await h.until(async () => (await mark.call('guests')).guests.length > 0, 60000)
+        const [plea] = (await mark.call('guests')).guests
+        check('просьба дошла', plea !== undefined)
+        await mark.call('guests.accept', { address: plea.address })
+        check('нас приняли — чат появился сам', (await see({ exact: 'Марк' }, 60000)) !== null && (await gone('ask')))
+
+        // Камера
+        await tap('add-button')
+        await tap('new-chat-button')
+        // Комната такая, какой её оставила прошлая проверка: снимаем код со стены и отходим от неё
+        const walk = (macro) => adb(['emu', 'automation', 'play', path.join(path.dirname(ADB), '..', 'emulator', 'resources', 'macros', macro)])
+        if (process.argv.includes('--scene')) {
+          adb(['emu', 'virtualscene-image', 'wall'])
+          walk('Reset_position')
+        }
+        await tap('new-chat-scan')
+        await allow()
+        await h.sleep(5000)
+        check('разрешили — вид с камеры открылся', (await see('qr-scan', 1000)) !== null && (await see('qr-camera-error', 500)) === null)
+        shot('46-камера')
+        if (process.argv.includes('--scene')) {
+          const wall = path.join(root, 'wall.png')
+          fs.writeFileSync(wall, qrPng(address))
+          adb(['emu', 'virtualscene-image', 'wall', wall])
+          walk('Walk_to_image_room')
+          check('код прочитан камерой', (await gone('qr-scan', 40000)) && (await need('new-chat-address')).text === address)
+          shot('47-код-камерой')
+        } else await tap('back')
+        await toList()
+
+        // Отключить
+        await tap('add-button')
+        await tap('invite-button')
+        await reveal('kot-invite-stop')
+        await reveal('kot-invite-stop-yes')
+        check('приглашение отключено', (await see('kot-invite-make', 10000)) !== null)
+      } finally {
+        await vera.close().catch(() => {})
+        await mark.close().catch(() => {})
+      }
+    })
+
     // Долгое: идёт, только если его назвать
-    if (only !== null && only.includes(13)) await part(13, 'Большой файл и настоящая запись', async () => {
+    if (only !== null && only.includes(14)) await part(14, 'Большой файл и настоящая запись', async () => {
       const last = async () => (await feed(chat.id)).at(-1)
       const memory = () => Math.round(Number((/TOTAL(?: PSS)?:?\s+(\d+)/.exec(shell('dumpsys meminfo ' + APP)) || [0, 0])[1]) / 1024)
       shell(`rm -rf ${STORE}Download/*; dd if=/dev/urandom of=${STORE}Download/Big.bin bs=1048576 count=300`)
@@ -1439,7 +1673,7 @@ async function main() {
       const started = Date.now()
       await tap('send')
       await h.sleep(1500)
-      shot('34-большой-файл')
+      shot('48-большой-файл')
       let peak = 0
       check('файл в 300 МБ ушёл', await h.until(async () => { peak = Math.max(peak, memory()); return (await last()).file !== null }, 300000))
       console.log(`       готовился ${Math.round((Date.now() - started) / 1000)} с; память ${before} МБ до, ${peak} МБ во время`)
@@ -1454,7 +1688,7 @@ async function main() {
       shell(`run-as ${APP} sh -c 'cat > files/test.json'`, { input: JSON.stringify({ bootstrap }) })
       const mic = middle(await need('voice-record'))
       shell('input tap ' + mic.join(' '))
-      await allowMicrophone()
+      await allow()
       await h.sleep(4000)
       shell('input tap ' + mic.join(' '))
       check('запись с микрофона дошла', await h.until(async () => (await last()).voice !== null && (await last()).voice.state === 'ready', 60000))

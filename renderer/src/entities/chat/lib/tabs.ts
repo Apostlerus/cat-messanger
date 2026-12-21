@@ -37,13 +37,18 @@ export function tabRow(layout: TabLayout | null, all = false): TabEntry[] {
 // В чате есть что-то новое: непрочитанное или приглашение в группу
 export const chatFresh = (chat: ChatInfo) => chat.unread > 0 || chat.state === 'invited'
 
-// Выбран ли чат во вкладке вручную или галочкой. Без выбора совсем — «все чаты» (так бывает у вкладки
-// из одной галочки «только непрочитанные»)
-function picked(chat: ChatInfo, tab: CustomTab) {
-  if (tab.chats.length === 0 && !tab.personal && !tab.groups) return true
-  // «Сохранённые» — не чат на двоих и не группа: в свою вкладку они попадают, только если их выбрали
-  return (chat.key !== null && tab.chats.includes(chat.key)) || (tab.personal && chat.group === null) || (tab.groups && isGroup(chat))
-}
+// Чат во вкладке галочкой «все чаты на двоих» или «все группы»: по одному его оттуда не убрать.
+// «Сохранённые» — не чат на двоих и не группа: в свою вкладку они попадают, только если их выбрали
+export const inTabByFlag = (chat: ChatInfo, tab: Pick<CustomTab, 'personal' | 'groups'>) => (tab.personal && chat.group === null) || (tab.groups && isGroup(chat))
+// Чат отметили во вкладке вручную
+export const inTabByHand = (chat: ChatInfo, tab: CustomTab) => chat.key !== null && tab.chats.includes(chat.key)
+
+// Не выбраны ни чаты, ни «все чаты на двоих», ни «все группы»
+const unpicked = (tab: CustomTab) => tab.chats.length === 0 && !tab.personal && !tab.groups
+
+// Место ли чату во вкладке. Ничего не выбрано — вкладка пустая. Но с одной галочкой «только непрочитанные»
+// выбирать нечего: в ней все чаты, где есть новое
+const belongs = (chat: ChatInfo, tab: CustomTab) => (unpicked(tab) ? tab.unread : inTabByHand(chat, tab) || inTabByFlag(chat, tab))
 
 // Чаты вкладки. keep — чат, открытый из этой вкладки: во вкладке «только непрочитанные» он не пропадает, пока его читают
 export function chatsInTab(chats: ChatInfo[], entry: TabEntry, keep: string | null = null) {
@@ -51,7 +56,7 @@ export function chatsInTab(chats: ChatInfo[], entry: TabEntry, keep: string | nu
   // «Сохранённые» стоят среди личных
   if (entry.custom === null) return chats.filter((chat) => isGroup(chat) === (entry.id === 'groups'))
   const tab = entry.custom
-  return chats.filter((chat) => picked(chat, tab) && (!tab.unread || chatFresh(chat) || chat.id === keep))
+  return chats.filter((chat) => belongs(chat, tab) && (!tab.unread || chatFresh(chat) || chat.id === keep))
 }
 
 // Число у вкладки: в скольких её чатах есть новое
@@ -62,7 +67,26 @@ export function emptyTabText(entry: TabEntry) {
   if (entry.id === 'groups') return 'Групп пока нет. Новая группа — в меню слева вверху.'
   if (entry.id === 'personal') return 'Чатов на двоих пока нет. Новый чат — в меню слева вверху.'
   if (entry.custom !== null && entry.custom.unread) return 'Здесь всё прочитано.'
-  return 'Во вкладке пока нет чатов. Добавить — правой кнопкой по вкладке → «Изменить вкладку».'
+  return 'Во вкладке пока нет чатов. Добавить — правой кнопкой по чату → «Во вкладку…» или по самой вкладке → «Изменить вкладку…».'
+}
+
+// Что выйдет, если убрать чат из своей вкладки
+export interface TabParting {
+  // Вкладка без этого чата
+  rest: CustomTab
+  // Больше чата нет ни в одной своей вкладке
+  last: boolean
+  // Выбирать во вкладке стало нечего, и она откроется всем чатам, где есть новое
+  opens: boolean
+}
+
+// Убрать чат из вкладки. Строка вместо ответа — почему по одному его не убрать
+export function leaveTab(chat: ChatInfo, tab: CustomTab, layout: TabLayout | null): TabParting | string {
+  if (inTabByFlag(chat, tab)) return chat.group === null ? 'Во вкладке все чаты на двоих' : 'Во вкладке все группы'
+  if (!inTabByHand(chat, tab)) return 'Во вкладке все чаты, где есть новое'
+  const rest = { ...tab, chats: tab.chats.filter((key) => key !== chat.key) }
+  const others = layout === null ? [] : layout.tabs.filter((one) => one.id !== tab.id)
+  return { rest, last: !others.some((one) => inTabByHand(chat, one) || inTabByFlag(chat, one)), opens: unpicked(rest) && rest.unread }
 }
 
 // Новый порядок, когда вкладку moved перетащили к вкладке target: встаёт перед ней (before) или после

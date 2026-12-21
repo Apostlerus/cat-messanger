@@ -396,6 +396,7 @@ class Keyring {
       m.groups.share(link)
       m.pins.share(link)
       m.tabs.share(link)
+      m.guests.share(link)
       m.profiles.soon()
       // Сравниваем снова, только если с прошлого раза что-то изменилось: их база, наша или список отозванных
       const pair = link.offer === null ? '' : [link.offer.key, this.record.key, this.next === null ? '' : this.next.record.key, gone.size].join('|')
@@ -444,6 +445,12 @@ class Keyring {
     if (message.type === 'tabs') {
       if (this.trustsLink(link)) this.messenger.tabs.heard(message)
       else if (link.keeps) link.tabsLater = message
+      return
+    }
+    // Приглашения в Kot и кто по ним просится (core/guests.js) — так же
+    if (message.type === 'guests') {
+      if (this.trustsLink(link)) this.messenger.guests.heard(message)
+      else if (link.keeps) link.guestsLater = message
       return
     }
     if (message.type === 'gone') {

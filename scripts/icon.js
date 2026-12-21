@@ -5,6 +5,8 @@
 //                    → build/tray/unread-1.ico … unread-9.ico и unread-9plus.ico: он же с красным кружком,
 //                      в кружке число непрочитанных, от десяти — «9+»; quiet-*.ico — то же с серым кружком,
 //                      когда стоит «Не беспокоить"
+//                    → electron/badge/16.png … 32.png: одни кружки с числом, без головы, — на кнопку Kot в панели
+//                      задач Windows (electron/badge.js); в файле все двадцать в ряд
 //   Для Linux (с 0.24.0): tray.png и build/tray/*.png — те же значки трея в 48 точках, linux/icons — значок
 //   приложения по файлу на размер
 // Сами рисунки делает scripts/stickers.js (npm run stickers): манул в них тот же, что в стикерах.
@@ -130,6 +132,34 @@ async function drawBadge(win, name, sizes, label, color) {
   })()`)
 }
 
+// Кружки с числом для кнопки в панели задач: один размер — одна картинка, в ней они стоят в ряд. Здесь кружок сам по
+// себе, поэтому он во весь размер. Порядок тот же, что в electron/badge.js
+async function drawOverlays(win, size, badges) {
+  const data = await win.webContents.executeJavaScript(`(() => {
+    const size = ${size}
+    const badges = ${JSON.stringify(badges)}
+    const canvas = document.createElement('canvas')
+    canvas.width = size * badges.length
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'alphabetic'
+    badges.forEach(([label, color], i) => {
+      ctx.fillStyle = color
+      ctx.beginPath()
+      ctx.arc(i * size + size / 2, size / 2, size / 2, 0, 2 * Math.PI)
+      ctx.fill()
+      const font = Math.round(size * (label.length > 1 ? 0.62 : 0.8))
+      ctx.fillStyle = '#ffffff'
+      ctx.font = '700 ' + font + 'px "Segoe UI", sans-serif'
+      const box = ctx.measureText('9')
+      ctx.fillText(label, i * size + size / 2, Math.round((size + box.actualBoundingBoxAscent) / 2))
+    })
+    return canvas.toDataURL('image/png').split(',')[1]
+  })()`)
+  return Buffer.from(data, 'base64')
+}
+
 const png = (drawn, size) => Buffer.from(drawn.find((item) => item.size === size).png, 'base64')
 
 // Пишет .ico, значок трея для Linux и картинки для проверки
@@ -164,8 +194,15 @@ app.whenReady().then(async () => {
   // Значки с числом: имя файла — unread-3.ico, unread-9plus.ico, quiet-3.ico. Тот же список чисел — в electron/main.js
   fs.rmSync(path.join(BUILD, 'tray'), { recursive: true, force: true })
   fs.mkdirSync(path.join(BUILD, 'tray'))
-  for (const [kind, color] of [['unread', '#e5243b'], ['quiet', '#7b8494']]) {
-    for (const label of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '9+']) {
+  const kinds = [['unread', '#e5243b'], ['quiet', '#7b8494']]
+  const labels = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '9+']
+  const overlays = path.join(__dirname, '..', 'electron', 'badge')
+  fs.mkdirSync(overlays, { recursive: true })
+  for (const size of [16, 20, 24, 32]) {
+    fs.writeFileSync(path.join(overlays, size + '.png'), await drawOverlays(win, size, kinds.flatMap(([, color]) => labels.map((label) => [label, color]))))
+  }
+  for (const [kind, color] of kinds) {
+    for (const label of labels) {
       const file = kind + '-' + label.replace('+', 'plus')
       save(await drawBadge(win, 'tray.svg', BADGE_SIZES, label, color), path.join('tray', file + '.ico'), 'tray-' + file)
     }

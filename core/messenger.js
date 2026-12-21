@@ -42,6 +42,7 @@ const { Search } = require('./search')
 const { Profiles } = require('./profiles')
 const { Pins } = require('./pins')
 const { Tabs } = require('./tabs')
+const { Guests } = require('./guests')
 const { Saved } = require('./saved')
 const { Reminders } = require('./reminders')
 const { Updates } = require('./updates')
@@ -102,6 +103,7 @@ class Messenger extends EventEmitter {
     rekeyWait = REKEY_WAIT,
     leadAfter = LEAD_AFTER,
     remindLate = 0,
+    guests = {},
     update = null
   }) {
     super()
@@ -155,6 +157,7 @@ class Messenger extends EventEmitter {
     this.profiles = new Profiles(this) // профиль сверх имени: аватарка, о себе, состояние, «был в сети»
     this.pins = new Pins(this) // какие чаты закреплены сверху списка, одинаково на всех своих устройствах
     this.tabs = new Tabs(this) // свои вкладки над списком чатов, тоже на всех своих устройствах
+    this.guests = new Guests(this, guests) // приглашение в Kot, одно на всех, и кто по нему просится
     this.groups = new Groups(this) // группы человека: приглашения и свои устройства
     this.erased = new Erased(this) // удалённые группы: что ещё не стёрто с диска
     this.saved = new Saved(this) // чат «Сохранённые»: заметки, списки дел, напоминания и пароли
@@ -196,6 +199,7 @@ class Messenger extends EventEmitter {
     await this.profiles.open()
     await this.pins.open()
     await this.tabs.open()
+    await this.guests.open()
 
     this.wakeup = new Wakeup()
     this.swarm = new Hyperswarm(this.bootstrap ? { bootstrap: this.bootstrap } : {})
@@ -221,6 +225,7 @@ class Messenger extends EventEmitter {
     await this.reconcile()
     await this.unite()
     this.groups.review()
+    this.guests.start()
     await this.saved.start()
     await this.reminders.start()
     this.timer = setInterval(() => this.reconcile().catch(() => {}), this.tick)
@@ -250,6 +255,7 @@ class Messenger extends EventEmitter {
       this.calls.addConnection(connection)
       this.keyring.handover.addConnection(connection)
       this.handover.addConnection(connection)
+      this.guests.handover.addConnection(connection)
     }
     connection.on('close', () => {
       info.off('topic', welcome)
@@ -937,11 +943,19 @@ class Messenger extends EventEmitter {
     })
   }
 
+  // Приглашение, которое вставил человек. В чат — входим сразу; в Kot — просим хозяина о чате (core/guests.js),
+  // и тогда id — null, пока он не согласится
+  async acceptInvite(invite) {
+    const asked = decodeInvite(invite)
+    if (!asked.open) return this.enter(asked)
+    if (this.revoked !== null) throw new Error('Это устройство отозвано: входить в чаты с него нельзя')
+    return this.guests.ask(asked)
+  }
+
   // Открывает чужой чат по приглашению. Устройство войдёт в него само,
   // когда получит данные чата от создателя
-  acceptInvite(invite) {
+  enter({ key, encryptionKey }) {
     return this._exclusive(async () => {
-      const { key, encryptionKey } = decodeInvite(invite)
       if (this.revoked !== null) throw new Error('Это устройство отозвано: входить в чаты с него нельзя')
       const existing = this.owners.get(hex(key))
       if (existing !== undefined) return { id: existing.id, existing: true }
@@ -1328,6 +1342,7 @@ class Messenger extends EventEmitter {
     await this.profiles.close()
     await this.pins.close()
     await this.tabs.close()
+    await this.guests.close()
     this.reminders.close()
     await this.saved.close()
     if (this.updates !== null) await this.updates.close()

@@ -189,8 +189,7 @@ async function main() {
   const PASSCODE = 'кот 2580'
   const unlock = async () => {
     await app.waitFor(`!!${q('unlock-input')}`, 'экран блокировки', 60000)
-    await app.type('unlock-input', PASSCODE)
-    await app.click('unlock-submit')
+    await app.type('unlock-input', PASSCODE) // набранный целиком код окно проверяет само (с 0.25.0)
     await app.waitFor(`!!${q('app')}`, 'приложение открылось', 60000)
   }
 
@@ -295,7 +294,6 @@ async function main() {
     }
     report.check('три запуска без ввода кода прежнюю версию не возвращают', locked === 3 && versionIn('kot') === '1.0.7' && launcherState().trial === '1.0.7', JSON.stringify(launcherState()))
     await app.type('unlock-input', PASSCODE)
-    await app.click('unlock-submit')
     await app.waitFor(`!!${q('app')}`, 'приложение открылось', 60000)
     report.check('после ввода кода версия признана рабочей, личность та же', (await still('1.0.7')).good && launcherState().trial === undefined && (await app.address()) === address)
 

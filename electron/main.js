@@ -28,6 +28,7 @@ const { linux, dataHome, hasTray } = require('./linux')
 const update = require('./update')
 const engine = require('./shell')
 const shortcuts = require('./shortcuts')
+const { Badge } = require('./badge')
 
 // Рисунок из build: в Windows это .ico со всеми размерами сразу, в Linux — .png
 const picture = (name) => path.join(__dirname, '..', 'build', name + (process.platform === 'win32' ? '.ico' : '.png'))
@@ -598,6 +599,7 @@ async function createWindow() {
     }
   })
   win.setMenuBarVisibility(false)
+  if (badge !== null) badge.attach(win)
   // Крестик прячет окно в трей, если он есть: Kot работает дальше. Закрывается окно, только когда
   // выходит само приложение: «Выйти» в трее, перезапуск ради новой версии, выключение Windows.
   // В Linux трей показывает не всякий рабочий стол. Спрятать окно там, где значка нет, — потерять его, поэтому Kot выходит
@@ -655,6 +657,8 @@ let unreadQuiet = false
 const trayState = { image: 'tray', tooltip: trayTitle }
 // Подсказку «Kot работает в трее» показываем один раз на устройстве: отметка лежит в папке данных
 const trayHintFile = path.join(dataDir, 'tray-hint.shown')
+// То же число на кнопке Kot в панели задач: так умеет только Windows
+const badge = process.platform === 'win32' ? new Badge() : null
 
 function createTray() {
   if (args.hidden && !args.tray) return
@@ -691,6 +695,7 @@ function setUnread(count, quiet) {
   const changed = image !== trayState.image
   trayState.image = image
   trayState.tooltip = next > 0 ? trayTitle + ' — непрочитанных: ' + next : trayTitle
+  if (badge !== null) badge.set(next > 0 ? image : null, next)
   if (tray === null) return
   if (changed) tray.setImage(trayFile(image))
   tray.setToolTip(trayState.tooltip)
@@ -775,7 +780,10 @@ function listenSelftest() {
         // message.image — спросить про файл другого значка (unread-9plus и т. п.): лежат ли все в сборке
         const alive = win !== null && !win.isDestroyed()
         const exists = fs.existsSync(trayFile(typeof message.image === 'string' ? message.image : trayState.image))
-        reply({ ok: true, value: { tray: tray !== null, ...trayState, unread, quiet: unreadQuiet, exists, visible: alive && win.isVisible(), destroyed: !alive } })
+        // taskbar — кружок на кнопке в панели задач: какой он и сколько в его картинке точек
+        const shown = badge === null || badge.name === null ? null : badge.image(badge.name)
+        const taskbar = shown === null ? null : { image: badge.name, size: shown.getSize().width, empty: shown.isEmpty() }
+        reply({ ok: true, value: { tray: tray !== null, taskbar, ...trayState, unread, quiet: unreadQuiet, exists, visible: alive && win.isVisible(), destroyed: !alive } })
       } else if (message.cmd === 'toasts') {
         // Напоминания: какие уведомления сейчас показаны. click и action — нажать на уведомление или на его кнопку
         const shown = testToasts.filter((toast) => toast.open)

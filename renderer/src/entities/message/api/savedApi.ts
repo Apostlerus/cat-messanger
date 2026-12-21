@@ -22,10 +22,11 @@ export const snoozeReminder = (id: string, pos: number, until: Snooze) => reques
 export const fetchReminders = () => request<{ due: DueReminder[]; next: number | null }>('saved.reminders')
 
 // Пароли открывает код-пароль Kot (electron/secrets.js). enabled — задан ли он; until — до какого времени пароли
-// открыты, null — закрыты. Об изменении сообщает событие secrets
+// открыты, null — закрыты; length — сколько в коде знаков, null — неизвестно. Об изменении сообщает событие secrets
 export interface SecretState {
   enabled: boolean
   until: number | null
+  length?: number | null
 }
 export const fetchSecretState = () => secretRequest<SecretState>('state')
 export const openSecrets = (passcode: string) => secretRequest<SecretState>('open', { passcode })

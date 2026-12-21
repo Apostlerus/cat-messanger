@@ -84,7 +84,7 @@ export function CreateChatDialog({ onClose, onCreated }: Props) {
           </Text>
           <DialogActions>
             <CopyButton text={invite} label="Скопировать приглашение" />
-            <ShowQrButton text={invite} title="Приглашение в чат" hint={'На другом компьютере: «Войти по приглашению» → «Сканировать QR». Приглашение — секрет чата: показывайте код только тому, кого приглашаете.'} testId="invite-qr" />
+            <ShowQrButton text={invite} title="Приглашение в чат" hint={'На другом устройстве: «Войти по приглашению» → «Сканировать QR». Приглашение — секрет чата: показывайте код только тому, кого приглашаете.'} testId="invite-qr" />
             <Button onClick={onClose}>Готово</Button>
           </DialogActions>
         </div>

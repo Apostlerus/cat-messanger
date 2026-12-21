@@ -2,8 +2,14 @@ import qrcode from 'qrcode-generator'
 
 // Адрес, приглашение, запрос и ответ на подключение — строчные латинские буквы и цифры (z32).
 // Заглавными они помещаются в «буквенно-цифровой» режим QR: код выходит заметно мельче и легче читается камерой.
-// При чтении такие строки снова делают строчными (см. decode.ts)
+// При чтении такие строки снова делают строчными (restoreQr)
 const PLAIN = /^[a-z0-9]+$/
+
+// Строка из прочитанного кода в прежнем виде
+export function restoreQr(text: string): string {
+  const trimmed = text.trim()
+  return /^[A-Z0-9]+$/.test(trimmed) ? trimmed.toLowerCase() : trimmed
+}
 
 // Клетки QR-кода по строкам: true — тёмная. Запас на повреждение — средний (M): код читается и с бликом на экране
 export function qrModules(text: string): boolean[][] {

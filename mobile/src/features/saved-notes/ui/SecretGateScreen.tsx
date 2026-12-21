@@ -14,7 +14,7 @@ export function SecretGateScreen({ gate }: { gate: SecretGate }) {
   if (gate.asking.enabled) {
     return (
       <Cover title="Код-пароль Kot" onClose={close} testID="secret-gate">
-        <PasscodeForm askNow submit="Открыть" hint="Пароли будут открыты 5 минут, потом спрошу снова." action={openSecrets} onDone={done} onCancel={close} />
+        <PasscodeForm askNow submit="Открыть" length={gate.asking.length} hint="Пароли будут открыты 5 минут, потом спрошу снова." action={openSecrets} onDone={done} onCancel={close} />
       </Cover>
     )
   }

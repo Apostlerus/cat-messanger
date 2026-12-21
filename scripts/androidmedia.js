@@ -6,6 +6,7 @@
 //                                                      и три — 880 Гц
 //   electron scripts/androidmedia.js voice <файл>      играет ли файл и что в нём: { duration, seeked, tones }
 //   electron scripts/androidmedia.js picture <файл>    { width, height, corners } — цвета четырёх углов
+//   electron scripts/androidmedia.js gray <файл>       { width, height, data } — яркость точек, по байту, строкой base64
 const { app, BrowserWindow } = require('electron')
 const path = require('path')
 const fs = require('fs')
@@ -102,6 +103,18 @@ const page = {
     await new Promise((resolve) => setTimeout(resolve, 400))
     return { duration: audio.duration, shown: el.duration, seeked: el.currentTime > audio.duration / 2, tones }
   },
+  async gray(data) {
+    const bitmap = await createImageBitmap(await (await fetch('data:image/*;base64,' + data)).blob())
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    const c = canvas.getContext('2d')
+    c.drawImage(bitmap, 0, 0)
+    const { data: points } = c.getImageData(0, 0, bitmap.width, bitmap.height)
+    let text = ''
+    for (let i = 0; i < points.length; i += 4) text += String.fromCharCode(points[i + 1])
+    return { width: bitmap.width, height: bitmap.height, data: btoa(text) }
+  },
   async look(data) {
     const bitmap = await createImageBitmap(await (await fetch('data:image/*;base64,' + data)).blob())
     const canvas = document.createElement('canvas')
@@ -125,7 +138,7 @@ app.whenReady().then(async () => {
       fs.writeFileSync(path.join(target, 'photo.jpg'), Buffer.from(await run('photo'), 'base64'))
       fs.writeFileSync(path.join(target, 'video.webm'), Buffer.from(await run('video'), 'base64'))
       fs.writeFileSync(path.join(target, 'voice.webm'), Buffer.from(await run('voice'), 'base64'))
-    } else console.log(JSON.stringify(await run(mode === 'voice' ? 'listen' : 'look', fs.readFileSync(target, 'base64'))))
+    } else console.log(JSON.stringify(await run({ voice: 'listen', gray: 'gray' }[mode] || 'look', fs.readFileSync(target, 'base64'))))
     app.exit(0)
   } catch (err) {
     console.error(err.message)

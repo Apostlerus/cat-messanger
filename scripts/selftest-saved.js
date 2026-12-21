@@ -337,9 +337,11 @@ module.exports = async function savedPass({ report, launch, create, stop, q, cha
   await a.click('secret-open')
   const wrong = await a.waitFor(`(${q('dialog-error')} || {}).textContent`, 'отказ', 60000)
   report.check('снова спрашивает код; неверный не подходит', /[Кк]од/.test(wrong) && !(await a.eval(`!!${inCard('secret', 'secret-password')}`)), wrong)
-  await a.type('secret-passcode', CODE)
-  // После неверного кода замок держит паузу: ждём, пока примет
-  await a.waitFor(`(() => { const b = ${q('secret-open')}; if (!b) return true; if (!b.disabled) b.click(); return false })()`, 'код принят', 60000)
+  // Код набран целиком — окно проверяет его само. После неверного замок может держать паузу: набираем, пока не примет
+  for (let i = 0; i < 40 && (await a.has('secret-passcode')); i++) {
+    await a.type('secret-passcode', CODE).catch(() => {})
+    await sleep(1500)
+  }
   report.check('верный код открывает', (await a.waitFor(textIn('secret', 'secret-password'), 'пароль показан').catch(() => '')) === PASSWORD)
   await clickIn(a, 'secret', 'secret-copy')
   await a.waitFor(`!!${inCard('secret', 'secret-copied')}`, 'подпись о копировании')

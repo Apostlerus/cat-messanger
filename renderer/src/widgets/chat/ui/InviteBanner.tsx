@@ -22,7 +22,7 @@ export function InviteBanner({ chat }: { chat: ChatInfo }) {
       <Code data-testid="chat-invite">{invite}</Code>
       <Row>
         <CopyButton text={invite} label="Скопировать приглашение" />
-        <ShowQrButton text={invite} title="Приглашение в чат" hint={'На другом компьютере: «Войти по приглашению» → «Сканировать QR». Приглашение — секрет чата: показывайте код только тому, кого приглашаете.'} testId="chat-invite-qr" />
+        <ShowQrButton text={invite} title="Приглашение в чат" hint={'На другом устройстве: «Войти по приглашению» → «Сканировать QR». Приглашение — секрет чата: показывайте код только тому, кого приглашаете.'} testId="chat-invite-qr" />
         <Text as="span" tone="muted">
           Кто видел приглашение, может читать этот чат, пока вы не смените ключ в сведениях о собеседнике.
         </Text>

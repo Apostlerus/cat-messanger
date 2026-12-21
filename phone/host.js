@@ -99,6 +99,7 @@ class Host {
     const locked = () => this.lock.locked
     this.notices = new Notices({
       list: () => call('chats.list'),
+      guests: async () => (await call('guests')).guests,
       ask,
       hidden: () => this.hiddenAt !== null,
       locked,
@@ -161,7 +162,7 @@ class Host {
       const ring = this.gate.onCall(data)
       if (ring !== undefined) this.emit({ event: 'ring', data: { ring } })
     }
-    if (event === 'chats') this.notices.soon()
+    if (event === 'chats' || event === 'guests') this.notices.soon()
     if (event === 'reminders') {
       this.due = data.due
       this.toasts.update(data.due)

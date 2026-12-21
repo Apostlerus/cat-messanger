@@ -6,6 +6,7 @@ import { useKot } from '~/entities/messenger'
 import { CopyButton } from '~/shared/clipboard'
 import { pasteText } from '~/shared/native'
 import { type ScreenProps } from '~/shared/nav'
+import { ScanQrButton, ShowQrButton } from '~/shared/qr'
 import { Button, Code, ErrorText, Heading, Input, Page, Row, Text, useColors } from '~/shared/ui'
 
 // Свои устройства и подключение ещё одного. Отзывают устройства пока на компьютере
@@ -70,6 +71,7 @@ function Attest() {
         <Code testID="attest-response">{response}</Code>
         <Row>
           <CopyButton text={response} label="Скопировать ответ" />
+          <ShowQrButton text={response} title="Ответ новому устройству" hint="На новом устройстве, во втором шаге подключения: «Сканировать QR». Код крупный: поднесите камеру поближе." testID="attest-response-qr" />
         </Row>
       </>
     )
@@ -80,13 +82,14 @@ function Attest() {
       <Text>Запустите Kot на новом устройстве и выберите «Это моё второе устройство». Оно покажет запрос. Вставьте его сюда:</Text>
       <Input code multiline testID="attest-request" value={request} placeholder="53 знака" onChangeText={setRequest} style={{ marginTop: 8 }} />
       <Text size="s" tone="warning" style={{ marginTop: 8 }}>
-        Вставляйте только запрос, который сами видите на экране своего нового устройства. Запрос, который вам прислали, вставлять нельзя: устройство, показавшее запрос, получит все ваши чаты и сможет писать от вашего имени.
+        Берите только запрос, который сами видите на экране своего нового устройства. Запрос, который вам прислали, брать нельзя: устройство, показавшее запрос, получит все ваши чаты и сможет писать от вашего имени.
       </Text>
       {error !== null && <ErrorText testID="attest-error">{error}</ErrorText>}
       <Row>
         <Button testID="attest-submit" disabled={busy || request.trim() === ''} onPress={() => run(() => attestDevice(request), setResponse)}>
           Выдать ответ
         </Button>
+        <ScanQrButton testID="attest-scan" onRead={setRequest} />
         <Button variant="soft" onPress={() => void pasteText().then(setRequest)}>
           Вставить
         </Button>

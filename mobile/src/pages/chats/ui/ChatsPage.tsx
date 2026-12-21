@@ -9,6 +9,7 @@ import { openSaved, type FoundMessage } from '@/entities/message'
 import { formatWhen } from '@/shared/lib'
 import { useChatTab } from '@/widgets/sidebar'
 import { ReminderNotice } from '~/features/saved-notes'
+import { GuestsNotice } from '~/features/welcome-guests'
 import { ChatAvatar, ChatRow } from '~/entities/chat'
 import { useKot } from '~/entities/messenger'
 import { useBack, type ScreenProps } from '~/shared/nav'
@@ -55,7 +56,7 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
   }
   useBack(searching, stopSearch)
   const saved = () => void openSaved().then(({ id }) => navigation.navigate('Chat', { id }), (err: Error) => setError(err.message))
-  const go = (screen: 'NewChat' | 'NewGroup' | 'JoinChat') => () => {
+  const go = (screen: 'NewChat' | 'NewGroup' | 'JoinChat' | 'InviteToKot') => () => {
     setAdding(false)
     navigation.navigate(screen)
   }
@@ -106,6 +107,8 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
         </Notice>
       )}
 
+      {!revoked && <GuestsNotice />}
+
       {asked.trim() === '' && row.length > 1 && (
         <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>
@@ -148,7 +151,7 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
           asked.trim() === '' ? (
             waiting ? undefined : (
               <Text tone="muted" style={s.empty}>
-                {chats.length === 0 ? 'Чатов пока нет. Начните первый кнопкой «+» или примите приглашение.' : current.custom !== null && current.custom.unread ? 'Здесь всё прочитано.' : 'В этой вкладке пока нет чатов.'}
+                {chats.length === 0 ? 'Чатов пока нет. Нажмите «+»: там можно пригласить человека в Kot или войти по его приглашению.' : current.custom !== null && current.custom.unread ? 'Здесь всё прочитано.' : 'В этой вкладке пока нет чатов.'}
               </Text>
             )
           ) : found.length === 0 && search.fresh ? (
@@ -180,7 +183,8 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
         <Sheet onClose={() => setAdding(false)} testID="add-menu">
           <MenuRow icon="NewChat" label="Новый чат" note="По адресу собеседника" testID="new-chat-button" onPress={go('NewChat')} />
           <MenuRow icon="Group" label="Новая группа" note="Название и кого позвать из своих чатов" testID="new-group-button" onPress={go('NewGroup')} />
-          <MenuRow icon="Invite" label="Войти по приглашению" note="Собеседник уже создал чат и прислал строку" testID="join-button" onPress={go('JoinChat')} />
+          <MenuRow icon="Invite" label="Войти по приглашению" note="Вам прислали строку, сообщение или QR-код" testID="join-button" onPress={go('JoinChat')} />
+          <MenuRow icon="AddPerson" label="Пригласить в Kot" note="Одно приглашение, хоть сразу нескольким людям" testID="invite-button" onPress={go('InviteToKot')} />
         </Sheet>
       )}
       {menuChat !== null && <ChatMenu chat={menuChat} canWrite={canWriteIn(menuChat, revoked)} onInfo={() => navigation.navigate('ChatInfo', { id: menuChat.id })} onClose={() => setMenu(null)} />}

@@ -2,8 +2,12 @@
 // шифрует секрет кодом ядро (core/passcode.js), а поверх — защищённое хранилище системы (electron/secretfile.js,
 // на телефоне phone/secretfile.js).
 //
-// Без кода в файле лежит сам секрет. С кодом — запись { locked, autoLock, sealed }: sealed открывается
+// Без кода в файле лежит сам секрет. С кодом — запись { locked, autoLock, length, sealed }: sealed открывается
 // только кодом. Код и открытый секрет главный процесс не держит: каждый раз читает файл.
+//
+// length — сколько в коде знаков. По нему окно видит, что код набран целиком, и проверяет его само, без кнопки, как
+// ПИН-код в Windows. Подбирать код это помогает, поэтому число лежит только там, где всю запись шифрует хранилище
+// системы. Нет хранилища — оно только в памяти. У кода, заданного до 0.25.0, его узнаём, когда код введут.
 //
 // В Linux без связки ключей хранилища системы нет, и код-пароль — единственный замок (required). Тогда его задают
 // ещё до того, как появится личность, и убрать его нельзя, пока связки нет.
@@ -23,6 +27,9 @@ const TICK = 5000
 const FREE_TRIES = 3
 const FIRST_PAUSE = 10000
 const LONGEST_PAUSE = MINUTE
+
+// Считаем, как окно (entities/identity/lib/whole.ts), и в том же виде, в каком код запечатывает ядро (core/passcode.js)
+const lengthOf = (passcode) => [...String(passcode || '').normalize('NFKC')].length
 
 const parse = (text) => {
   const data = JSON.parse(text)
@@ -48,6 +55,7 @@ class Lock {
 
     this.enabled = false // задан ли код
     this.autoLock = DEFAULT_AUTO_LOCK
+    this.length = null // сколько в коде знаков; null — кода нет или это неизвестно
     this.locked = false // закрыто ли сейчас
     this.required = false // без кода нельзя: хранилища системы нет
 
@@ -75,6 +83,7 @@ class Lock {
     this.enabled = this.locked = data !== null
     if (data === null) return text
     this.autoLock = AUTO_LOCK.includes(data.autoLock) ? data.autoLock : DEFAULT_AUTO_LOCK
+    this.length = Number.isInteger(data.length) && data.length > 0 ? data.length : null
     return null
   }
 
@@ -104,18 +113,27 @@ class Lock {
     this.waitUntil = 0
     // Код ввёл человек, значит, он здесь. Иначе следующий такт помнил бы прежний перерыв и закрыл бы снова
     this.activeAt = Date.now()
+    if (this.length !== lengthOf(passcode)) {
+      this.length = lengthOf(passcode)
+      // Не записалось — не беда: код верный, а число знаков узнаем в следующий раз
+      if (!this.required) await this._write(sealed).catch(() => {})
+    }
     return secret
   }
 
   async _seal(secret, passcode) {
     const sealed = await this.call('secret.seal', { secret, passcode: String(passcode || '') })
-    await this._write(sealed)
+    // Число знаков меняем, только когда новый код записан. Иначе прежний код, если он длиннее, проверялся бы раньше
+    // времени и стирался из поля: набрать его было бы нельзя
+    await this._write(sealed, lengthOf(passcode))
+    this.length = lengthOf(passcode)
     this.enabled = true
     this.activeAt = Date.now()
   }
 
-  _write(sealed) {
-    return this.store.write(this.file, JSON.stringify({ locked: 1, autoLock: this.autoLock, sealed }), { sealed: true })
+  _write(sealed, length = this.length) {
+    const known = this.required || length === null ? {} : { length }
+    return this.store.write(this.file, JSON.stringify({ locked: 1, autoLock: this.autoLock, ...known, sealed }), { sealed: true })
   }
 
   async set(passcode) {
@@ -134,6 +152,7 @@ class Lock {
     if (await this.check()) throw new Error('В системе нет связки ключей: без код-пароля ключ личности ничем не защищён')
     await this.save(await this.open(current))
     this.enabled = false
+    this.length = null
   }
 
   async setAutoLock(value) {
@@ -149,6 +168,7 @@ class Lock {
   reset() {
     this.enabled = this.locked = false
     this.autoLock = DEFAULT_AUTO_LOCK
+    this.length = null
     this.failures = 0
     this.waitUntil = 0
   }

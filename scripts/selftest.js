@@ -23,11 +23,13 @@
 // Проход 4, четыре экземпляра: групповой чат, см. scripts/selftest-groupchat.js.
 // Проход 5, четыре экземпляра: звонок из группы, см. scripts/selftest-room.js.
 // Проход 6, три экземпляра: чат «Сохранённые», см. scripts/selftest-saved.js.
+// Проход 7, три экземпляра: «Пригласить в Kot», см. scripts/selftest-guests.js.
 //
 // Запуск: npm run selftest
 //   npm run selftest -- group       только групповой звонок;
 //   npm run selftest -- groupchat   только групповой чат;
 //   npm run selftest -- saved       только «Сохранённые»;
+//   npm run selftest -- guests      только «Пригласить в Kot»;
 //   по умолчанию экземпляры ищут друг друга через свои, местные узлы DHT: интернет не нужен;
 //   npm run selftest -- --public   через общую сеть Holepunch, как в обычной работе.
 require('../core/guard')
@@ -54,6 +56,7 @@ const groupPass = require('./selftest-group')
 const groupChatPass = require('./selftest-groupchat')
 const roomPass = require('./selftest-room')
 const savedPass = require('./selftest-saved')
+const guestsPass = require('./selftest-guests')
 
 const ROOT = path.join(__dirname, '..')
 const DATA = path.join(ROOT, '.data')
@@ -71,6 +74,7 @@ const onlyGroup = process.argv.includes('group')
 const onlyGroupChat = process.argv.includes('groupchat')
 const onlyRoom = process.argv.includes('room')
 const onlySaved = process.argv.includes('saved')
+const onlyGuests = process.argv.includes('guests')
 
 const q = (testId) => `document.querySelector('[data-testid="${testId}"]')`
 const sel = (selector) => `document.querySelector(${JSON.stringify(selector)})`
@@ -603,10 +607,11 @@ class Instance {
   }
 
   // Набрать код на экране блокировки. Возвращает текст отказа или null, если приложение открылось
+  // Набранный целиком код окно проверяет само, и кнопка уже выключена; остальным её нажимаем
   async unlock(passcode) {
-    await this.type('unlock-input', passcode)
     await this.eval(`(${q('unlock-error')} || { remove() {} }).textContent = ''`)
-    await this.click('unlock-submit')
+    await this.type('unlock-input', passcode)
+    await this.eval(`(() => { const el = ${q('unlock-submit')}; if (el && !el.disabled) el.click() })()`)
     return this.waitFor(
       `${q('app')} ? { error: null } : (${q('unlock-error')} || {}).textContent ? { error: ${q('unlock-error')}.textContent } : null`,
       'ответ на код',
@@ -693,7 +698,7 @@ async function main() {
   const report = createReport('Самопроверка приложения: чат на двоих, имена, второе устройство, отзыв')
 
   // Каждый прогон начинается с чистых данных: личности создаются заново
-  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'app-selftest-w', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...savedPass.NAMES, ...roomPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
+  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'app-selftest-w', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...savedPass.NAMES, ...roomPass.NAMES, ...guestsPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
     fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
   }
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -751,8 +756,8 @@ async function main() {
     process.exit(report.finish() === 0 ? 0 : 1)
   }
 
-  if (onlyGroup || onlyGroupChat || onlyRoom || onlySaved) {
-    await runGroup(onlySaved ? savedPass : onlyRoom ? roomPass : onlyGroup ? groupPass : groupChatPass).catch(fail)
+  if (onlyGroup || onlyGroupChat || onlyRoom || onlySaved || onlyGuests) {
+    await runGroup(onlyGuests ? guestsPass : onlySaved ? savedPass : onlyRoom ? roomPass : onlyGroup ? groupPass : groupChatPass).catch(fail)
     return finish()
   }
 
@@ -3212,6 +3217,7 @@ async function main() {
         lastTray = state
         return /^quiet-/.test(state.image) && state
       }, 10000).catch(() => null)
+      report.check('«Не беспокоить»: кружок на кнопке в панели задач остаётся, тоже серый', quietTray !== null && quietTray.taskbar !== null && /^quiet-/.test(quietTray.taskbar.image) && !quietTray.taskbar.empty, JSON.stringify(quietTray && quietTray.taskbar))
       const quietRow = await a.eval(`(() => { const row = document.querySelector('${chatItem(profileB.address)}'); return row ? { mail: !!row.querySelector('[data-testid="avatar-mail"]'), fresh: row.dataset.fresh || '', unread: row.dataset.unread || '' } : null })()`)
       report.check(
         '«Не беспокоить»: в трее кружок с числом серый, в списке у чата нет конвертика',
@@ -3365,6 +3371,8 @@ async function main() {
       unreadTray !== null && unreadTray.unread === 1 && unreadTray.exists && !unreadTray.quiet && unreadTray.tooltip === 'Kot: selftest-a — непрочитанных: 1' && (await a.waitMessage(toTray)) !== null,
       JSON.stringify(unreadTray)
     )
+    const onBar = (state) => (state === null || !state.taskbar ? '' : state.taskbar.image + ', ' + state.taskbar.size + (state.taskbar.empty ? ', пустая' : ''))
+    report.check('такой же кружок — на кнопке Kot в панели задач', /^unread-1, (16|20|24|32)$/.test(onBar(unreadTray)), onBar(unreadTray))
     // Значки с числом лежат все: 1–9 и «9+», красные и серые
     const badgeFiles = []
     for (const kind of ['unread', 'quiet']) {
@@ -3389,7 +3397,7 @@ async function main() {
       const state = await trayOf()
       return state.image === 'tray' && state
     }, 20000).catch(() => null)
-    report.check('прочитано — кружок пропал, подсказка снова просто имя', readTray !== null && readTray.unread === 0 && readTray.tooltip === 'Kot: selftest-a', JSON.stringify(readTray))
+    report.check('прочитано — кружок пропал, подсказка снова просто имя', readTray !== null && readTray.unread === 0 && readTray.taskbar === null && readTray.tooltip === 'Kot: selftest-a', JSON.stringify(readTray))
     const readRow = await a.eval(`(() => { const row = document.querySelector('${chatItem(profileB.address)}'); return row ? { mail: !!row.querySelector('[data-testid="avatar-mail"]'), fresh: row.dataset.fresh || '' } : null })()`)
     report.check('прочитано — конвертик пропал', readRow !== null && !readRow.mail && readRow.fresh !== 'true', JSON.stringify(readRow))
 
@@ -4083,7 +4091,12 @@ async function main() {
     await a.waitFor(`!!${q('lock-button')}`, 'кнопка «Заблокировать»')
     await a.eval(ctrlL)
     report.check('Ctrl+L блокирует и в русской раскладке', await a.waitLocked())
-    await a.unlock(CODE)
+    await a.type('unlock-input', CODE.slice(0, -1))
+    await sleep(1500)
+    const tooSoon = (await a.has('unlock-error')) || (await a.has('app'))
+    await a.type('unlock-input', CODE)
+    const byItself = await a.waitFor(`!!${q('app')}`, 'приложение открылось само', 20000).catch(() => false)
+    report.check('код набран целиком — Kot открывается без кнопки, а раньше его не проверяет', byItself === true && !tooSoon)
 
     await a.menu('passcode-button')
     await a.choose('auto-lock', 60 * 1000)
@@ -4787,6 +4800,7 @@ async function main() {
     await runGroup(groupChatPass)
     await runGroup(roomPass)
     await runGroup(savedPass)
+    await runGroup(guestsPass)
     report.note('снимки окон: ' + SHOTS)
   } catch (err) {
     fail(err)

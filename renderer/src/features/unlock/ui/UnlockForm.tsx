@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { unlock, type SetupState } from '@/entities/identity'
+import { isWhole, unlock, type SetupState } from '@/entities/identity'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Input } from '@/shared/ui'
 import s from './UnlockForm.module.css'
 
-// Ввод кода. Неверный код стирается из поля: его всё равно набирают заново
-export function UnlockForm({ onState }: { onState: (state: SetupState) => void }) {
+// Ввод кода. Набран целиком — проверяем сразу, кнопку нажимать не надо. length — сколько в нём знаков, null — неизвестно.
+// Неверный код стирается из поля: его всё равно набирают заново
+export function UnlockForm({ length, onState }: { length: number | null; onState: (state: SetupState) => void }) {
   const [passcode, setPasscode] = useState('')
   const { busy, error, run } = useAction()
   const field = useRef<HTMLInputElement>(null)
 
+  const check = (code: string) => {
+    if (!busy) void run(() => unlock(code), onState)
+  }
   const submit = (evt: FormEvent) => {
     evt.preventDefault()
-    run(() => unlock(passcode), onState)
+    check(passcode)
   }
 
   useEffect(() => {
@@ -34,7 +38,10 @@ export function UnlockForm({ onState }: { onState: (state: SetupState) => void }
         autoFocus
         autoComplete="off"
         maxLength={128}
-        onChange={(evt) => setPasscode(evt.target.value)}
+        onChange={(evt) => {
+          setPasscode(evt.target.value)
+          if (isWhole(evt.target.value, length)) check(evt.target.value)
+        }}
       />
       <Button type="submit" size="l" block data-testid="unlock-submit" disabled={busy || passcode === ''}>
         {busy ? 'Проверяем…' : 'Разблокировать'}

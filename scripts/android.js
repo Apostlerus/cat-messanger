@@ -89,6 +89,8 @@ function newKey(file) {
   const where = path.resolve(file)
   if (inProject(where)) fail('Ключ не должен лежать в папке проекта: она в git')
   if (fs.existsSync(where)) fail('Такой файл уже есть: ' + where)
+  const { root } = path.parse(where)
+  if (!fs.existsSync(root)) fail('Ключ не создан: диска ' + root + ' на этом компьютере нет. Назовите другое место')
   fs.mkdirSync(path.dirname(where), { recursive: true })
   // 4096 бит, на сто лет: Google требует, чтобы ключ жил дольше 2033 года
   run(path.join(env.JAVA_HOME, 'bin', 'keytool.exe'), ['-genkeypair', '-keystore', where, '-storetype', 'PKCS12', '-alias', ALIAS, '-keyalg', 'RSA', '-keysize', '4096', '-validity', '36500', '-dname', 'CN=Kot'])

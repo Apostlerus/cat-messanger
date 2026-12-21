@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { createChat, renameContact } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
-import { CopyButton } from '~/shared/clipboard'
+import { CopyButton, ShareButton } from '~/shared/clipboard'
 import { pasteText } from '~/shared/native'
 import { type ScreenProps } from '~/shared/nav'
+import { ScanQrButton, ShowQrButton } from '~/shared/qr'
 import { Button, Code, ErrorText, Field, Input, Page, Row, Text } from '~/shared/ui'
 
 // Новый чат: адрес собеседника, а в ответ — приглашение для него
@@ -29,6 +30,7 @@ export function NewChatPage({ navigation }: ScreenProps<'NewChat'>) {
             <Input code multiline testID="new-chat-address" value={address} placeholder="52 знака: собеседник видит свой адрес у себя в меню" onChangeText={setAddress} />
           </Field>
           <Row>
+            <ScanQrButton testID="new-chat-scan" onRead={setAddress} />
             <Button variant="soft" onPress={() => void pasteText().then(setAddress)}>
               Вставить
             </Button>
@@ -51,7 +53,9 @@ export function NewChatPage({ navigation }: ScreenProps<'NewChat'>) {
             Собеседник вставит его у себя в «Войти по приглашению». Приглашение — секрет чата: кто его видел, может читать переписку. Писать в чат сможет только владелец адреса, который вы указали.
           </Text>
           <Row>
+            <ShareButton text={made.invite} variant="soft" label="Отправить" testID="invite-share" />
             <CopyButton text={made.invite} label="Скопировать приглашение" testID="invite-copy" />
+            <ShowQrButton text={made.invite} title="Приглашение в чат" hint="На другом устройстве: «Войти по приглашению» → «Сканировать QR». Приглашение — секрет чата: показывайте код только тому, кого приглашаете." testID="invite-qr" />
             <Button testID="new-chat-open" onPress={() => navigation.replace('Chat', { id: made.id })}>
               Открыть чат
             </Button>

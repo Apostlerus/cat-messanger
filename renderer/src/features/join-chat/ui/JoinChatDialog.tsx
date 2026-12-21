@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { joinChat } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
 import { ScanQrButton } from '@/shared/qr'
-import { Button, Dialog, DialogActions, ErrorText, Field, TextArea } from '@/shared/ui'
+import { Button, Dialog, DialogActions, ErrorText, Field, Text, TextArea } from '@/shared/ui'
 import s from './JoinChatDialog.module.css'
 
 interface Props {
@@ -11,16 +11,34 @@ interface Props {
   onJoined: (id: string) => void
 }
 
-// Приглашённый вставляет строку, полученную от создателя чата
+// Приглашённый вставляет строку, полученную от создателя чата, или приглашение в Kot — одно на всех. По второму
+// чат сразу не начинается: сначала тот, кто приглашал, должен согласиться
 export function JoinChatDialog({ onClose, onJoined }: Props) {
   const [invite, setInvite] = useState('')
+  const [asked, setAsked] = useState(false)
   const { busy, error, run } = useAction()
 
   const submit = (evt: FormEvent) => {
     evt.preventDefault()
     run(
       () => joinChat(invite),
-      (joined) => onJoined(joined.id)
+      (joined) => (joined.id === null ? setAsked(true) : onJoined(joined.id))
+    )
+  }
+
+  if (asked) {
+    return (
+      <Dialog title="Просьба отправлена" onClose={onClose}>
+        <Text as="p" data-testid="join-asked">
+          Это приглашение в Kot. Тот, кто его прислал, увидит вашу просьбу, когда вы оба будете в сети. Примет её — и чат сам
+          появится в списке.
+        </Text>
+        <DialogActions>
+          <Button data-testid="join-asked-done" onClick={onClose}>
+            Понятно
+          </Button>
+        </DialogActions>
+      </Dialog>
     )
   }
 
@@ -30,7 +48,7 @@ export function JoinChatDialog({ onClose, onJoined }: Props) {
         <Field
           label="Приглашение"
           htmlFor="join-invite"
-          hint="Войти получится, когда создатель чата окажется в сети одновременно с вами."
+          hint="Войти получится, когда тот, кто вас зовёт, окажется в сети одновременно с вами."
         >
           <TextArea
             id="join-invite"
@@ -39,7 +57,7 @@ export function JoinChatDialog({ onClose, onJoined }: Props) {
             autoFocus
             spellCheck={false}
             value={invite}
-            placeholder="104 знака: строку выдаёт создатель чата"
+            placeholder="Приглашение или всё сообщение, в котором оно пришло"
             onChange={(evt) => setInvite(evt.target.value)}
           />
         </Field>

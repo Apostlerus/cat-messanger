@@ -38,6 +38,8 @@ const NEAR = 60
 // Сколько миллисекунд после нового сообщения лента добирается до низа. Пока она растёт, срок идёт заново: слабый телефон
 // разбирает большую картинку дольше секунды
 const CHASE = 5000
+// Как часто в этот срок проверять, что она там
+const CHASE_CHECK = 1000
 
 export function ChatPage({ navigation, route }: ScreenProps<'Chat'>) {
   const chat = useChat(route.params.id)
@@ -120,6 +122,16 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
   const chase = useRef(0)
   useLayoutEffect(() => {
     if (bottom.current) chase.current = Date.now() + CHASE
+  }, [last])
+  // Плавную прокрутку обрывает сдвиг, которым список удерживает место при вставке. Если после неё лента больше не росла,
+  // она так и стояла бы выше последнего, а Kot считал бы, что оно на экране. Поэтому доводим её до низа ещё раз
+  useEffect(() => {
+    if (Date.now() >= chase.current) return // читают раннее: новое ленту не трогает
+    const timer = setInterval(() => {
+      if (chase.current !== 0) list.current?.scrollToOffset({ offset: 0, animated: false })
+      if (Date.now() >= chase.current) clearInterval(timer)
+    }, CHASE_CHECK)
+    return () => clearInterval(timer)
   }, [last])
 
   useEffect(() => {

@@ -20,6 +20,13 @@
     android:name="android.hardware.microphone"
     android:required="false" />
 
+  <!-- QR-код. Спрашивается, когда человек впервые нажмёт «Сканировать QR» или «Снять фото»: раз разрешение названо здесь,
+       без него Android не пустит и в программу камеры -->
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-feature
+    android:name="android.hardware.camera.any"
+    android:required="false" />
+
   <application>
     <!-- Файл из переписки, который человек открыл другой программой или переслал, и место для снимка камеры -->
     <provider

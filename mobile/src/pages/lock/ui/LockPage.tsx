@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
-import { eraseDevice, unlock, type Ring, type SetupState } from '@/entities/identity'
+import { eraseDevice, isWhole, unlock, type Ring, type SetupState } from '@/entities/identity'
 import { onCoreEvent } from '@/shared/api'
 import { useAction } from '@/shared/lib'
 import { Button, CardPage, ErrorText, Icon, Input, Row, Text, Title, useColors } from '~/shared/ui'
@@ -31,8 +31,14 @@ export function LockPage({ state, onState }: Props) {
     if (error !== null) setPasscode('')
   }, [error])
 
-  const submit = () => {
-    if (!busy && passcode !== '') run(() => unlock(passcode), onState)
+  const check = (code: string) => {
+    if (!busy && code !== '') void run(() => unlock(code), onState)
+  }
+  const submit = () => check(passcode)
+  // Код набран целиком — проверяем сразу, без кнопки
+  const enter = (code: string) => {
+    setPasscode(code)
+    if (isWhole(code, state.length)) check(code)
   }
   return (
     <CardPage testID="lock">
@@ -43,7 +49,7 @@ export function LockPage({ state, onState }: Props) {
       {ring === 'ringing' && <Text tone="accent" weight="medium">Вам звонят</Text>}
       {ring === 'missed' && <Text>Есть пропущенный звонок</Text>}
       {fatal !== null && <ErrorText>{fatal}</ErrorText>}
-      <Input secureTextEntry autoFocus testID="unlock-input" accessibilityLabel="Код-пароль" placeholder="Код-пароль" value={passcode} maxLength={128} autoCapitalize="none" autoCorrect={false} onChangeText={setPasscode} onSubmitEditing={submit} submitBehavior="submit" />
+      <Input secureTextEntry autoFocus testID="unlock-input" accessibilityLabel="Код-пароль" placeholder="Код-пароль" value={passcode} maxLength={128} autoCapitalize="none" autoCorrect={false} onChangeText={enter} onSubmitEditing={submit} submitBehavior="submit" />
       <Button block testID="unlock-submit" disabled={busy || passcode === ''} onPress={submit}>
         {busy ? 'Проверяем…' : 'Разблокировать'}
       </Button>

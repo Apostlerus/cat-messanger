@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DefaultTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native'
+import { DefaultTheme, NavigationContainer, StackActions, createNavigationContainerRef } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
@@ -11,7 +11,7 @@ import { ChatPage } from '~/pages/chat'
 import { ChatInfoPage, GroupInvitePage } from '~/pages/chat-info'
 import { ChatsPage } from '~/pages/chats'
 import { LockPage } from '~/pages/lock'
-import { JoinChatPage, NewChatPage, NewGroupPage } from '~/pages/new-chat'
+import { InviteToKotPage, JoinChatPage, NewChatPage, NewGroupPage } from '~/pages/new-chat'
 import { BackgroundPage, DevicesPage, LookPage, PasscodePage, ProfilePage, SettingsPage } from '~/pages/settings'
 import { SetupPage } from '~/pages/setup'
 import { askedToOpen, askNotices, hideRecents, isOnline, setOnline } from '~/shared/native'
@@ -67,6 +67,8 @@ function Root() {
 async function openAsked() {
   const asked = askedToOpen()
   if (asked === null) return
+  // Просьбы о чате: они стоят над списком чатов (phone/notices.js)
+  if (asked.id === 'guests') return void (navigation.isReady() && navigation.dispatch(StackActions.popToTop()))
   const pos = asked.msg === null ? null : await locateMessage(asked.id, asked.msg).catch(() => null)
   if (navigation.isReady()) navigation.navigate('Chat', { id: asked.id, pos: pos ?? undefined, asked: Date.now() })
 }
@@ -99,6 +101,7 @@ function Messenger() {
             <Stack.Screen name="NewChat" component={NewChatPage} />
             <Stack.Screen name="NewGroup" component={NewGroupPage} />
             <Stack.Screen name="JoinChat" component={JoinChatPage} />
+            <Stack.Screen name="InviteToKot" component={InviteToKotPage} />
             <Stack.Screen name="Settings" component={SettingsPage} />
             <Stack.Screen name="Profile" component={ProfilePage} />
             <Stack.Screen name="Devices" component={DevicesPage} />

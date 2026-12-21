@@ -1,14 +1,17 @@
-import { canEraseIn, chatKnown, isGroup, isSaved, markChatRead, pinChat, type ChatInfo } from '@/entities/chat'
+import { canEraseIn, chatKnown, isGroup, isSaved, leaveTab, markChatRead, pinChat, saveTab, type ChatInfo, type CustomTab, type TabLayout } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
-import { CameraIcon, ContextMenu, DoubleCheckIcon, ErrorText, InfoIcon, LeaveIcon, MenuItem, PhoneIcon, PinIcon, TabsIcon, TrashIcon, UnpinIcon } from '@/shared/ui'
+import { CameraIcon, CloseIcon, ContextMenu, DoubleCheckIcon, ErrorText, InfoIcon, LeaveIcon, MenuItem, PhoneIcon, PinIcon, TabsIcon, TrashIcon, UnpinIcon } from '@/shared/ui'
 import s from './ChatMenu.module.css'
 
 // Что из меню делает не само меню: позвонить, позвонить с видео, показать сведения, спросить «Выйти из группы?»
-// и «Удалить группу?» — это открытый чат; выбрать вкладки чата (tabs) — список чатов
-export type ChatAction = 'call' | 'video' | 'info' | 'leave' | 'erase' | 'tabs'
+// и «Удалить группу?» — это открытый чат; выбрать вкладки чата (tabs) и спросить «Убрать из вкладки?» (untab) — список чатов
+export type ChatAction = 'call' | 'video' | 'info' | 'leave' | 'erase' | 'tabs' | 'untab'
 
 interface Props {
   chat: ChatInfo
+  // Своя вкладка, в которой открыли меню: чат можно из неё убрать. null — вкладка готовая или идёт поиск
+  tab: CustomTab | null
+  layout: TabLayout | null
   // Где открыть меню: точка в окне
   x: number
   y: number
@@ -22,13 +25,16 @@ interface Props {
 
 // Меню чата по правой кнопке мыши. Закрепить и «прочитано» меню делает само, остальное — открытый чат.
 // У группы звонок только голосом, как и в шапке; видео включают уже в звонке
-export function ChatMenu({ chat, x, y, canCall, canWrite, onAction, onClose }: Props) {
+export function ChatMenu({ chat, tab, layout, x, y, canCall, canWrite, onAction, onClose }: Props) {
   const { busy, error, run } = useAction()
   const group = isGroup(chat)
   // «Сохранённые»: звонить некому, смотреть сведения не о ком, а в списке они и так первые
   const saved = isSaved(chat)
   // Ключ для закрепления — собеседник; пока он неизвестен, закреплять нечего
   const pinnable = group || chat.peer !== null
+  // Убрать из вкладки: сразу, а если об этом надо предупредить — спросив. Строка — почему нельзя
+  const parting = tab === null ? null : leaveTab(chat, tab, layout)
+  const warn = parting !== null && typeof parting !== 'string' && (parting.last || parting.opens)
   const act = (action: ChatAction) => () => {
     onClose()
     onAction(action)
@@ -58,6 +64,16 @@ export function ChatMenu({ chat, x, y, canCall, canWrite, onAction, onClose }: P
         />
       )}
       {chat.key !== null && <MenuItem icon={<TabsIcon />} label="Во вкладку…" title="Свои вкладки над списком чатов" data-testid="chat-menu-tabs" onClick={act('tabs')} />}
+      {parting !== null && (
+        <MenuItem
+          icon={<CloseIcon />}
+          label={warn ? 'Убрать из вкладки…' : 'Убрать из вкладки'}
+          title={typeof parting === 'string' ? parting : undefined}
+          disabled={busy || typeof parting === 'string'}
+          data-testid="chat-menu-untab"
+          onClick={warn ? act('untab') : () => typeof parting !== 'string' && run(() => saveTab(parting.rest), onClose)}
+        />
+      )}
       {chat.unread > 0 && (
         <MenuItem
           icon={<DoubleCheckIcon size={24} />}

@@ -68,17 +68,27 @@ internal object Outside {
     return context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
   }
 
+  /** Своя временная картинка для других программ. Прежняя с тем же именем заменяется, остаток стирает Picked.clean. */
+  fun temp(context: Context, name: String) = File(context.cacheDir, "sent").apply { mkdirs() }.resolve(name)
+
+  /** «Поделиться» текстом, а если есть picture — картинкой с этим текстом под ней. Кому, человек выбирает сам. */
+  fun send(context: Context, text: String, picture: File?) {
+    val send = Intent(Intent.ACTION_SEND).setType(if (picture == null) "text/plain" else typeOf(picture.name)).putExtra(Intent.EXTRA_TEXT, text)
+    if (picture != null) attach(send, uri(context, picture))
+    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+  }
+
+  private fun attach(send: Intent, uri: Uri) {
+    send.putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    send.clipData = ClipData.newRawUri("", uri)
+  }
+
   /** Открыть временную копию другой программой или поделиться ею. */
   fun show(context: Context, path: String, share: Boolean) {
     val file = File(path)
     val uri = uri(context, file)
     val type = typeOf(file.name)
-    val intent =
-      if (share) {
-        val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        send.clipData = ClipData.newRawUri("", uri)
-        Intent.createChooser(send, null)
-      } else Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
+    val intent = if (share) Intent.createChooser(Intent(Intent.ACTION_SEND).setType(type).also { attach(it, uri) }, null) else Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
     try {
       context.startActivity(intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {

@@ -11,6 +11,7 @@ const h = require('./helpers')
 const { Lines } = require('../phone/lines')
 const { Notices } = require('../phone/notices')
 const { flip, phone } = require('./fakephone')
+const { Lock } = require('../electron/lock')
 
 // Поток, который отдаёт записанное другой стороне кусками по 7 байтов: строка почти всегда рвётся
 function wire() {
@@ -21,6 +22,43 @@ function wire() {
       for (let at = 0; at < data.byteLength; at += 7) for (const fn of listeners) fn(data.subarray(at, at + 7))
     }
   }
+}
+
+// Сколько в коде знаков: где это лежит и откуда берётся. Замок на компьютере тот же (electron/lock.js). Хранилище и сам
+// замок на секрете здесь подставные: что код запечатывает секрет, проверяет набор vault
+async function countsPasscode(report) {
+  const lockWith = async (strong, text) => {
+    const disk = { text }
+    const store = { read: async () => disk.text, write: async (_, next) => { if (disk.full) throw new Error('Нет места'); disk.text = next }, strong: async () => strong }
+    const call = async (method, { secret, sealed, passcode }) => {
+      if (method === 'secret.seal') return passcode + '|' + secret
+      return sealed.startsWith(passcode + '|') ? sealed.slice(passcode.length + 1) : null
+    }
+    const lock = new Lock({ file: '', store, call, idle: () => 0, busy: () => false, onidle() {} })
+    clearInterval(lock.timer)
+    await lock.check()
+    if (text !== '') await lock.load()
+    return { lock, disk }
+  }
+  const old = JSON.stringify({ locked: 1, autoLock: 60000, sealed: 'кот 2580|секрет' })
+  const { lock, disk } = await lockWith(true, old)
+  const wrong = await lock.open('кот 2581').catch((err) => err.message)
+  report.check('код задан прежней сборкой: число знаков неизвестно, и неверный код его не выдаёт', wrong === 'Неверный код-пароль' && lock.length === null && disk.text === old)
+  const opened = await lock.open('кот 2580')
+  const record = JSON.parse(disk.text)
+  report.check('верный код ввели — число знаков записано, остальное в записи прежнее', opened === 'секрет' && lock.length === 8 && record.length === 8 && record.autoLock === 60000 && record.sealed === 'кот 2580|секрет', disk.text)
+  await lock.change('кот 2580', 'ко\u0438\u0306 1')
+  report.check('код сменили — число новое; буква из двух частей считается за одну', lock.length === 5 && JSON.parse(disk.text).length === 5, String(lock.length))
+  disk.full = true
+  const refused = await lock.change('ко\u0438\u0306 1', 'кот').catch((err) => err.message)
+  disk.full = false
+  report.check('новый код не записался — ждём столько знаков, сколько в прежнем', refused === 'Нет места' && lock.length === 5 && (await lock.open('ко\u0438\u0306 1')) === 'секрет', refused)
+  await lock.remove('ко\u0438\u0306 1')
+  report.check('код убрали — и число забыто', lock.length === null && disk.text === 'секрет')
+  const weak = await lockWith(false, '')
+  await weak.lock.save('секрет', 'сова 22')
+  await weak.lock.open('сова 22')
+  report.check('хранилища системы нет — на диск число знаков не пишется', weak.lock.length === 7 && !('length' in JSON.parse(weak.disk.text)), weak.disk.text)
 }
 
 module.exports = async function (report) {
@@ -100,6 +138,7 @@ module.exports = async function (report) {
   const talk = (id, at, unread = 1, history = false) => ({ id, state: 'ready', group: null, peer: address, peerName: id, contactName: '', unread, last: { text: 'слова', image: false, file: null, voice: false, at, history, mine: false } })
   const told = []
   const early = new Notices({
+    guests: async () => [{ address: 'a'.repeat(52), name: 'Давний', at: start - 1000 }],
     list: async () => [talk('старое', start - 1000), talk('новое', start + 5), talk('прочитано', start + 5, 0), talk('с другого устройства', start + 5, 1, true)],
     ask: async (what, params) => void told.push(what + ' ' + params.tag),
     hidden: () => true,
@@ -112,7 +151,62 @@ module.exports = async function (report) {
   await early.begin(start)
   report.check('пришло, пока Kot запускался, — уведомление есть; о старом и о перенесённом молчит', told.join() === 'notice.show новое', told.join())
 
-  report.step('5. Файлы, картинки и голосовые')
+  report.step('5. Просьбы о чате по приглашению в Kot')
+  const c = phone(folder('c'), options)
+  await c.host.start()
+  ok(await c.ask('setup', 'create'))
+  ok(await c.ask('request', 'profile.rename', { name: 'Вера' }))
+  const open = ok(await b.ask('request', 'guests.invite'))
+  b.host.visible(false)
+  const asked = ok(await c.ask('request', 'chats.join', { invite: 'Пиши мне в Kot:\n' + open }))
+  report.check('по приглашению в Kot чат сразу не начинается: просьба отправлена', asked.id === null && ok(await c.ask('request', 'guests')).asks.length === 1, JSON.stringify(asked))
+  const plea = () => b.system.notices.get('guests')
+  report.check('хозяину сказано, кто хочет написать', (await h.until(() => plea() !== undefined, 40000)) && plea().title === 'Вера' && plea().text === 'Хочет написать вам' && plea().chat === 'guests', JSON.stringify(plea()))
+  report.check('окно узнало событием', b.events.some((e) => e.event === 'guests'))
+  const [guest] = ok(await b.ask('request', 'guests')).guests
+  ok(await b.ask('request', 'guests.accept', { address: guest.address }))
+  report.check('приняли — уведомления о просьбе нет', await h.until(() => plea() === undefined, 10000))
+  report.check('и чат есть у обоих', await h.until(async () => (await listed(c)).some((one) => one.state === 'ready' && one.peer === addressB) && (await listed(b)).some((one) => one.state === 'ready' && one.peer === guest.address), 40000))
+  b.host.visible(true)
+  await c.host.close()
+
+  let covered = false
+  let still = false
+  let people = []
+  const said = []
+  const many = new Notices({
+    list: async () => [],
+    guests: async () => people,
+    ask: async (what, { tag, title = '', text = '' }) => void said.push([what.slice(7), tag, title, text].join('|')),
+    hidden: () => true,
+    locked: () => covered,
+    quiet: async () => still,
+    onerror: (err) => said.push(err.message)
+  })
+  await many.begin(start)
+  const ask = (name) => ({ address: (name || 'x').charCodeAt(0) + 'a'.repeat(50), name, at: start + 5 })
+  const next = async (list) => {
+    people = list
+    said.length = 0
+    await many.soon()
+    return said.join()
+  }
+  await next([ask('Анна')])
+  const both = await next([ask('Анна'), ask('Борис')])
+  report.check('просят несколько — уведомление одно на всех', both === 'show|guests|Просьбы о чате: 2|Анна, Борис', both)
+  const fewer = await next([ask('Борис')])
+  report.check('на одну ответили — о прежних второй раз не звонит', fewer === '', fewer)
+  still = true
+  const calm = await next([ask('Борис'), ask('Вера')])
+  still = false
+  report.check('«Не беспокоить» — молчит', calm === '', calm)
+  covered = true
+  const dark = await next([ask('Борис'), ask('Вера'), ask('Глеб')])
+  report.check('под замком — без имени', dark === 'show|hidden|Kot|Вас просят начать чат. Введите код, чтобы посмотреть', dark)
+  const gone = await next([])
+  report.check('ответили на другом своём устройстве — уведомления ушли', gone === 'hide|guests||,hide|hidden||', gone)
+
+  report.step('6. Файлы, картинки и голосовые')
   const find = async (one, id, fits) => ok(await one.ask('request', 'feed.read', { id })).entries.find(fits)
   const bytes = b4a.alloc(300000, 'кот и рыба, ')
   const source = path.join(folder('выбранное'), 'Отчёт за год.txt')
@@ -153,7 +247,7 @@ module.exports = async function (report) {
   ok(await b.ask('files', 'sharePicture', { id: idB, pos: picture.pos, name: 'Kot 2026-12-20' }))
   report.check('картинкой можно поделиться', b.system.shown.length === 3 && b4a.equals(fs.readFileSync(b.system.shown[2].path), png))
 
-  report.step('6. Код-пароль')
+  report.step('7. Код-пароль')
   a.host.visible(true)
   ok(await a.ask('lock', 'set', { passcode: 'Кот-2026' }))
   a.events.length = 0
@@ -183,10 +277,13 @@ module.exports = async function (report) {
   report.check('уведомление закрытого Kot не говорит, кто и что написал', await h.until(() => a.system.notices.size === 1, 10000) && [...a.system.notices.values()].every((n) => n.title === 'Kot' && n.chat === '' && !n.text.includes('пока')), [...a.system.notices.values()].map((n) => n.text).join())
   a.host.visible(true)
   report.check('Kot открыли — уведомление ушло', await h.until(() => a.system.notices.size === 0, 5000))
+  report.check('окно знает, сколько в коде знаков: набранный целиком проверит само', ok(await a.ask('setup', 'state')).length === 8)
   report.check('неверный код — отказ', (await a.ask('lock', 'unlock', { passcode: 'не тот' })).error === 'Неверный код-пароль')
   report.check('верный открывает', ok(await a.ask('lock', 'unlock', { passcode: 'Кот-2026' })).stage === 'ready')
 
-  report.step('7. Пароль из «Сохранённых» и буфер обмена')
+  await countsPasscode(report)
+
+  report.step('8. Пароль из «Сохранённых» и буфер обмена')
   const saved = ok(await a.ask('request', 'saved.open'))
   ok(await a.ask('request', 'saved.add', { card: { kind: 'secret', title: 'Почта', password: 'секрет-77', note: '' } }))
   const entry = ok(await a.ask('request', 'feed.read', { id: saved.id })).entries.find((m) => m.card && m.card.kind === 'secret')
@@ -203,7 +300,7 @@ module.exports = async function (report) {
   report.check('Kot свёрнут, и буфер ему не прочесть — пароль стёрт всё равно', a.system.clip === '')
   a.system.blind = false
 
-  report.step('8. Напоминания')
+  report.step('9. Напоминания')
   const SOON = 1500
   const rung = () => [...a.system.notices.values()].filter((n) => n.kind === 'reminder')
   const remind = async (text) => {
@@ -237,7 +334,7 @@ module.exports = async function (report) {
   ok(await a.ask('secret', 'open', { passcode: 'Кот-2026' }))
   ok(await a.ask('secret', 'copy', { id: saved.id, pos: entry.pos }))
 
-  report.step('9. Перезапуск и стирание')
+  report.step('10. Перезапуск и стирание')
   await a.host.close()
   report.check('скопированный пароль не переживает Kot', a.system.clip === '')
   const stale = { kind: 'reminder', tag: 'x', text: 'давно сделано' }
@@ -246,7 +343,8 @@ module.exports = async function (report) {
   report.check('от прошлого запуска уведомлений с текстом не остаётся', await h.until(() => a.system.notices.size === 0, 5000))
   ok(await a.host.system('alarm', {}))
   report.check('будильник при закрытом Kot просит его открыть и молчит о чём', rung().length === 1 && rung()[0].text === 'Откройте Kot, чтобы прочитать')
-  report.check('после перезапуска нужен код', ok(await a.ask('setup', 'state')).stage === 'locked')
+  const asleep = ok(await a.ask('setup', 'state'))
+  report.check('после перезапуска нужен код, и сколько в нём знаков, не забыто', asleep.stage === 'locked' && asleep.length === 8, JSON.stringify(asleep))
   ok(await a.ask('lock', 'unlock', { passcode: 'Кот-2026' }))
   const names = () => rung().map(({ title, text, actions }) => title + ': ' + text + ' ' + actions.length).sort()
   report.check('открыли — видно, о чём напоминания, а просьба открыть ушла', (await h.until(() => rung().length === 2, 5000)) && names().join() === 'Напоминание: Вынести мусор 3,Напоминание: Полить цветы 3', names().join())

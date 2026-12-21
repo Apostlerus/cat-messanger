@@ -41,7 +41,7 @@ export function LockPage({ state, onState }: Props) {
         )}
         {ring === 'missed' && <Text data-testid="lock-ring">Есть пропущенный звонок</Text>}
         {fatal !== null && <ErrorText>{fatal}</ErrorText>}
-        <UnlockForm onState={onState} />
+        <UnlockForm length={state.length ?? null} onState={onState} />
         <ForgotPasscode onState={onState} />
       </Card>
     </Wallpaper>

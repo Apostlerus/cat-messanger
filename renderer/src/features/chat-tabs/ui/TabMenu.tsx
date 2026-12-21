@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { arrangeTabs, MAX_TABS, removeTab, TAB_ALL, type TabEntry, type TabLayout } from '@/entities/chat'
+import { arrangeTabs, MAX_TABS, TAB_ALL, type TabEntry, type TabLayout } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
 import { ContextMenu, ErrorText, HideIcon, MenuItem, PencilIcon, PlusIcon, TabsIcon, TrashIcon } from '@/shared/ui'
 import s from './TabMenu.module.css'
@@ -12,13 +11,14 @@ interface Props {
   // Открыть окно вкладок: на правке этой (или новой — null) или на списке всех
   onEdit: (id: string | null) => void
   onList: () => void
+  // Спросить «Удалить вкладку?»
+  onRemove: () => void
   onClose: () => void
 }
 
 // Меню вкладки по правой кнопке мыши. Свою — изменить или удалить, готовую — спрятать. «Все» не прячется
-export function TabMenu({ entry, layout, x, y, onEdit, onList, onClose }: Props) {
+export function TabMenu({ entry, layout, x, y, onEdit, onList, onRemove, onClose }: Props) {
   const { busy, error, run } = useAction()
-  const [sure, setSure] = useState(false) // «Удалить вкладку» нажали один раз: спросили, точно ли
   const own = layout === null ? 0 : layout.tabs.length
   const order = layout === null ? ['personal', 'groups'] : layout.order
   const hidden = layout === null ? [] : layout.hidden
@@ -41,14 +41,7 @@ export function TabMenu({ entry, layout, x, y, onEdit, onList, onClose }: Props)
         />
       )}
       {entry.custom !== null && (
-        <MenuItem
-          icon={<TrashIcon />}
-          tone="danger"
-          label={sure ? 'Точно удалить? Чаты останутся' : 'Удалить вкладку'}
-          disabled={busy}
-          data-testid="tab-menu-remove"
-          onClick={() => (sure ? run(() => removeTab(entry.id), onClose) : setSure(true))}
-        />
+        <MenuItem icon={<TrashIcon />} tone="danger" label="Удалить вкладку…" data-testid="tab-menu-remove" onClick={open(onRemove)} />
       )}
       <MenuItem icon={<PlusIcon />} label="Новая вкладка…" disabled={own >= MAX_TABS} data-testid="tab-menu-new" onClick={open(() => onEdit(null))} />
       <MenuItem icon={<TabsIcon />} label="Настроить вкладки…" data-testid="tab-menu-list" onClick={open(onList)} />

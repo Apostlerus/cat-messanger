@@ -1,4 +1,6 @@
-import { NativeModule, requireNativeModule } from 'expo'
+import { type ComponentType } from 'react'
+import { type ViewProps } from 'react-native'
+import { NativeModule, requireNativeModule, requireNativeView } from 'expo'
 
 // Что делает проигрыватель голосовых: какая запись взята, звучит ли она и на какой миллисекунде
 export interface VoiceEvent {
@@ -22,6 +24,10 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
   paste(): Promise<string>
   // Выбрать к отправке: gallery — фото и видео, camera — снять, file — любой файл. Ответ — текст JSON, null — передумали
   pick(kind: string): Promise<string | null>
+  // QR-код с картинки из галереи: null — передумали, пустая строка — кода на ней нет
+  readQr(): Promise<string | null>
+  // «Поделиться» текстом; rows — клетки QR-кода строками из 0 и 1: тогда уходит картинка с кодом, а текст — под ней
+  share(text: string, rows: string[] | null): Promise<void>
   // Записать голосовое. Готовое — текст JSON { data, mime, duration, wave }
   recordStart(): Promise<void>
   recordState(): RecordState
@@ -57,3 +63,7 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
 }
 
 export default requireNativeModule<KotCore>('KotCore')
+
+// Живой вид с камеры, который ищет QR-код. Камера работает, пока он на экране
+type Said = (event: { nativeEvent: { text: string } }) => void
+export const ScannerView: ComponentType<ViewProps & { onRead: Said; onFail: Said }> = requireNativeView('KotCore')

@@ -25,7 +25,23 @@ export { chatKeyState, chatStatus } from './lib/summary'
 export { isGroup, isSaved, SAVED_HINT, SAVED_TITLE } from './lib/saved'
 export { canCallIn, canEraseIn, canWriteIn, chatKnown } from './lib/abilities'
 export { addressesOf, candidatesOf, NOBODY_TO_INVITE, presentIn, REACH_TEXTS } from './lib/reach'
-export { BUILT_IN_TABS, chatFresh, chatsInTab, emptyTabText, MAX_TAB_NAME, MAX_TABS, moveTab, TAB_ALL, tabRow, tabUnread, type TabEntry } from './lib/tabs'
+export {
+  BUILT_IN_TABS,
+  chatFresh,
+  chatsInTab,
+  emptyTabText,
+  inTabByFlag,
+  inTabByHand,
+  leaveTab,
+  MAX_TAB_NAME,
+  MAX_TABS,
+  moveTab,
+  TAB_ALL,
+  tabRow,
+  tabUnread,
+  type TabEntry,
+  type TabParting
+} from './lib/tabs'
 export { type CustomTab, type TabDraft, type TabLayout } from './model/tabs'
 export { arrangeTabs, fetchTabs, removeTab, saveTab } from './api/tabApi'
 export { chatPreview, chatWhen, unreadLabel } from './lib/summary'

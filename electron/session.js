@@ -149,7 +149,7 @@ class Session {
 
   // Что показать окну: выбор, ожидание ответа (вместе с запросом), ввод кода или обычную работу
   async state() {
-    if (this.lock.locked) return { stage: 'locked', ring: this.ring }
+    if (this.lock.locked) return { stage: 'locked', ring: this.ring, length: this.lock.length }
     if (this.stage === 'choose' && this.lock.required && this.firstPasscode === null) return { stage: 'passcode' }
     if (this.stage !== 'pairing') return { stage: this.stage }
     return { stage: this.stage, request: await this.call('pair.request', { pending: await this._readPairing() }) }

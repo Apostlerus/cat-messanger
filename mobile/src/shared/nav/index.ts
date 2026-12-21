@@ -15,6 +15,7 @@ export type Screens = {
   NewChat: undefined
   NewGroup: undefined
   JoinChat: undefined
+  InviteToKot: undefined
   Settings: undefined
   Profile: undefined
   Devices: undefined

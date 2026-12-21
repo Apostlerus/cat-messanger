@@ -1,6 +1,8 @@
 // Канал, по которому отдают ключи новых баз, когда ключ сменили. Таких каналов два вида:
 //   kot/devices  между своими устройствами: ключи личной базы (core/keyring.js)
 //   kot/chats    между устройствами собеседников: ключи чата (core/conversation.js)
+// Третий, kot/guests, — между хозяином приглашения в Kot и его гостем (core/guests.js). Общей базы у них ещё нет,
+// и вместо её ключа там секрет приглашения.
 // Что говорить и чему верить, решают они; здесь только сам канал и ответ на вопрос «кто на другом конце».
 //
 // Почему не записью в прежней базе. Её читает и отозванное устройство, а прежние сборки такой записи
@@ -110,7 +112,8 @@ class Link {
 class Handover {
   // protocol   вид канала: 'kot/devices' или 'kot/chats'
   // device     { keyPair, proof } этого устройства
-  // accept     (identity) => нужна ли нам эта личность на другом конце
+  // accept     (identity, link) => нужна ли нам эта личность на другом конце
+  // first      (key) => представляемся ли мы, не дожидаясь, кто на том конце. Иначе — только тому, кого приняли
   // keys       () => ключи баз, которые это устройство знает (hex)
   // onmeet     (link) => устройство представилось
   // onmessage  (link, message) => оно что-то сказало
@@ -118,12 +121,13 @@ class Handover {
   // onproof    (connection) => на том конце знают ключ одной из наших баз: прислали приветствие, подписанное по нему.
   //            Примут ли самого собеседника (accept), не важно
   // onfault    (err) => сказанное там разобрать не удалось
-  constructor({ protocol, device, accept, keys, onmeet, onmessage, onleave = () => {}, onproof = () => {}, onfault = () => {} }) {
+  constructor({ protocol, device, accept, first = () => true, keys, onmeet, onmessage, onleave = () => {}, onproof = () => {}, onfault = () => {} }) {
     this.protocol = protocol
     const [channel, hello] = crypto.namespace(protocol, 2)
     this.ns = { channel, hello }
     this.device = device
     this.accept = accept
+    this.first = first
     this.keys = keys
     this.onmeet = onmeet
     this.onmessage = onmessage
@@ -184,9 +188,7 @@ class Handover {
       onopen: () => {
         // Что канал открылся, ещё ничего не доказывает: его имя мы назвали первыми, и повторить его может кто угодно.
         // Ключ базы тот конец знает, только если подписал по нему приветствие (_hello)
-        const { keyPair, proof } = this.device
-        const signed = IdentityKey.attestData(helloData(this.ns.hello, link, connection.isInitiator), keyPair, proof)
-        link.say({ type: 'hello', proof: hex(signed), groups: true, rooms: true, bases: VERSION })
+        if (this.first(key)) this._introduce(link)
       },
       onclose: () => {
         this.links.delete(link)
@@ -196,6 +198,12 @@ class Handover {
     if (link.channel === null) return // такой канал уже открыт
     this.links.add(link)
     link.channel.open()
+  }
+
+  _introduce(link) {
+    const { keyPair, proof } = this.device
+    const signed = IdentityKey.attestData(helloData(this.ns.hello, link, link.connection.isInitiator), keyPair, proof)
+    link.say({ type: 'hello', proof: hex(signed), groups: true, rooms: true, bases: VERSION })
   }
 
   _receive(link, text) {
@@ -225,10 +233,11 @@ class Handover {
     }
     // Подпись по ключу базы и по этому соединению: ни подделать, ни повторить её без ключа нельзя
     this.onproof(link.connection)
-    if (!this.accept(who.identity)) {
+    if (!this.accept(who.identity, link)) {
       link.channel.close()
       return
     }
+    if (!this.first(link.key)) this._introduce(link)
     link.identity = who.identity
     link.device = who.device
     link.chain = proofChain(m.proof)

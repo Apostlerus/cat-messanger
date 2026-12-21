@@ -113,6 +113,7 @@ function createApi({ storage, bootstrap = null, lateTolerance, remindLate, emit,
       messenger.on('chats', batched('chats'))
       messenger.on('devices', batched('devices'))
       messenger.on('profile', batched('profile'))
+      messenger.on('guests', batched('guests'))
       messenger.on('feed', (data) => emit('feed', data))
       // Ход загрузки файла: { id, pos, done, total }
       messenger.on('transfer', (data) => emit('transfer', data))
@@ -171,6 +172,14 @@ function createApi({ storage, bootstrap = null, lateTolerance, remindLate, emit,
     'chats.join': ({ invite }) => core().acceptInvite(invite),
     'chats.invite': ({ id }) => core().getInvite(id),
     'chats.rekey': ({ id }) => core().rekeyChat(id),
+    // «Пригласить в Kot»: одно приглашение на всех, и чат только с согласия (core/guests.js). address — адрес того,
+    // кто просит, а у guests.cancel — того, кого просим мы
+    guests: () => core().guests.state(),
+    'guests.invite': () => core().guests.invite(),
+    'guests.stop': () => core().guests.stop(),
+    'guests.accept': ({ address }) => core().guests.accept(address),
+    'guests.decline': ({ address }) => core().guests.decline(address),
+    'guests.cancel': ({ address }) => core().guests.cancel(address),
     // Чат «Сохранённые» (core/saved.js). card — { kind: 'todo' | 'remind' | 'secret', … }
     'saved.open': () => core().saved.open(),
     'saved.keep': ({ id, pos }) => core().saved.keep(id, pos),

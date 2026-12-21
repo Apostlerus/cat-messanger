@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { PASSCODE_HINT, PasscodeFields, setPasscode } from '@/entities/identity'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { isWhole, PASSCODE_HINT, PasscodeFields, setPasscode } from '@/entities/identity'
 import { openSecrets } from '@/entities/message'
 import { useAction } from '@/shared/lib'
 import { Button, Dialog, DialogActions, ErrorText, Field, Input, Text } from '@/shared/ui'
@@ -11,7 +11,7 @@ export function SecretGateDialog({ gate }: { gate: SecretGate }) {
   if (gate.asking === null) return null
   const close = () => gate.answer(false)
   const done = () => gate.answer(true)
-  if (gate.asking.enabled) return <EnterPasscode onClose={close} onDone={done} />
+  if (gate.asking.enabled) return <EnterPasscode length={gate.asking.length} onClose={close} onDone={done} />
   return (
     <Dialog title="Сначала код-пароль" onClose={close}>
       <Text data-testid="secret-no-passcode">
@@ -36,13 +36,23 @@ export function SecretGateDialog({ gate }: { gate: SecretGate }) {
   )
 }
 
-function EnterPasscode({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+// Как на экране блокировки: код набран целиком — проверяется сам, неверный стирается
+function EnterPasscode({ length, onClose, onDone }: { length: number | null; onClose: () => void; onDone: () => void }) {
   const [passcode, setValue] = useState('')
   const { busy, error, run } = useAction()
+  const field = useRef<HTMLInputElement>(null)
+  const check = (code: string) => {
+    if (!busy) void run(() => openSecrets(code), onDone)
+  }
   const submit = (evt: FormEvent) => {
     evt.preventDefault()
-    run(() => openSecrets(passcode), onDone)
+    check(passcode)
   }
+  useEffect(() => {
+    if (error === null) return
+    setValue('')
+    field.current?.focus()
+  }, [error])
   return (
     <Dialog title="Код-пароль" onClose={onClose}>
       <form onSubmit={submit}>
@@ -50,13 +60,17 @@ function EnterPasscode({ onClose, onDone }: { onClose: () => void; onDone: () =>
           <Input
             block
             autoFocus
+            ref={field}
             id="secret-passcode"
             data-testid="secret-passcode"
             type="password"
             value={passcode}
             autoComplete="off"
             maxLength={128}
-            onChange={(evt) => setValue(evt.target.value)}
+            onChange={(evt) => {
+              setValue(evt.target.value)
+              if (isWhole(evt.target.value, length)) check(evt.target.value)
+            }}
           />
         </Field>
         {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}

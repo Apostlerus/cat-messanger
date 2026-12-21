@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fetchInvite, type ChatInfo } from '@/entities/chat'
-import { CopyButton } from '~/shared/clipboard'
+import { CopyButton, ShareButton } from '~/shared/clipboard'
+import { ShowQrButton } from '~/shared/qr'
 import { Code, Notice, Row, Text } from '~/shared/ui'
 
 // Пока собеседник не вошёл, создателю показываем приглашение
@@ -16,7 +17,9 @@ export function InviteNotice({ chat }: { chat: ChatInfo }) {
       <Text size="s">Передайте собеседнику это приглашение: он вставит его у себя в «Войти по приглашению». Сообщения, написанные до его входа, дойдут, когда вы оба окажетесь в сети.</Text>
       <Code testID="chat-invite">{invite}</Code>
       <Row>
+        <ShareButton text={invite} variant="soft" label="Отправить" />
         <CopyButton text={invite} label="Скопировать приглашение" />
+        <ShowQrButton text={invite} title="Приглашение в чат" hint="На другом устройстве: «Войти по приглашению» → «Сканировать QR». Приглашение — секрет чата: показывайте код только тому, кого приглашаете." testID="chat-invite-qr" />
       </Row>
     </Notice>
   )

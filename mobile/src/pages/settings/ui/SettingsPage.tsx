@@ -7,6 +7,7 @@ import { useKot } from '~/entities/messenger'
 import { CopyButton } from '~/shared/clipboard'
 import { isOnline, isUnrestricted } from '~/shared/native'
 import { type ScreenProps } from '~/shared/nav'
+import { ShowQrButton } from '~/shared/qr'
 import { Avatar, Code, Heading, MenuRow, Page, Row, Text, THEME_TITLES, useTheme } from '~/shared/ui'
 
 // Настройки: кто я, мой адрес и разделы
@@ -51,6 +52,7 @@ export function SettingsPage({ navigation }: ScreenProps<'Settings'>) {
       {profile !== null && (
         <Row>
           <CopyButton text={profile.address} label="Скопировать" testID="my-address-copy" />
+          <ShowQrButton text={profile.address} title="Мой адрес" hint="На другом устройстве: «Новый чат» → «Сканировать QR». Адрес не секрет: по нему вам только напишут." testID="my-address-qr" />
         </Row>
       )}
 

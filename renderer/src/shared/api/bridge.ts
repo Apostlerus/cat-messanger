@@ -10,6 +10,7 @@
 // transfer — ход загрузки файла { id, pos, done, total }; sending — ход записи отправляемого файла { id, ticket, done, total }.
 // reminders — какие напоминания сработали (core/reminders.js); remind — нажали на уведомление: показать это напоминание;
 // secrets — пароли чата «Сохранённые» открылись или закрылись (electron/secrets.js).
+// guests — приглашение в Kot или просьбы о чате изменились (core/guests.js).
 // Заблокированное окно получает только fatal и ring (звонят или звонок пропущен): их шлёт главный процесс
 export interface CoreEvent {
   event:
@@ -31,6 +32,7 @@ export interface CoreEvent {
     | 'reminders'
     | 'remind'
     | 'secrets'
+    | 'guests'
   data: any
 }
 

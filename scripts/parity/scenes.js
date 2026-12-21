@@ -72,6 +72,14 @@ const VERA = 'n6q8wye4r7t9y1u3i5o7p9a1s3d5f7g9h1jymeh4k3m9x7c1o5b8'
 const GLEB = 'tbnmqwertyuiopasdfghjk1345679xcbnkx7p3w9d5s1g6h8j4zc'
 const DEVICES = ['d1aa', 'd2bb', 'd3cc', 'd4dd', 'd5ee', 'd6ff'].map((head) => head + '9x7c1o5b8n6q8wye4r7t9y1u3i5o7p9a1s3d5f7g9h1j3k5m7p9r')
 
+// Кто просит о чате по приглашению в Kot
+/** @type {import('../../renderer/src/entities/guest/model/types').Guest[]} */
+const GUESTS = [
+  { address: BORIS, name: 'Борис', at: 1 },
+  { address: BORIS.replace('k', 'm'), name: '', at: 2 },
+  { address: BORIS.replace('k', 'n'), name: 'Константин Константинопольский-Задунайский', at: 3 },
+  { address: BORIS.replace('k', 'o'), name: 'Пятый', at: 4 }
+]
 const INVITE = 'inv1' + 'yr8f4k3m9x7c1o5b8n6q8wye4r7t9y1u3i5o7p9a1s3d5f7g3j5k'.repeat(3)
 const PAIR_REQUEST = 'req1' + 'kx7p3w9d5s1g6h8j4zctbnmqwertyuiopasdfghjk1345679xcbn'.repeat(4)
 const PAIR_RESPONSE = 'res1' + 'bq6nd1e8p5t3zwx7c4hkm9gsu3a5i7o1rfy4j8w6e3t5z7nbk1mc'.repeat(6)
@@ -253,6 +261,8 @@ function base() {
     devices: devices(),
     invite: INVITE,
     existing: false,
+    guests: { invite: null, guests: [], asks: [] },
+    asked: false,
     pairRequest: PAIR_REQUEST,
     attestResponse: PAIR_RESPONSE,
     call: null,
@@ -917,6 +927,21 @@ const SCENES = [
   { name: 'dialog-new-dark', theme: 'dark', steps: [menu, click('new-chat-button')] },
   { name: 'dialog-join', steps: [menu, click('join-button')] },
   { name: 'dialog-join-error', state: (s) => (s.fail['chats.join'] = 'Приглашение не разобрано'), steps: [menu, click('join-button'), type('join-invite', 'abc'), click('join-submit')] },
+  { name: 'dialog-join-asked', state: (s) => (s.asked = true), steps: [menu, click('join-button'), type('join-invite', INVITE), click('join-submit')] },
+
+  // «Пригласить в Kot» и просьбы о чате над списком
+  { name: 'invite-off', steps: [menu, click('invite-button')] },
+  { name: 'invite-on', state: (s) => (s.guests.invite = INVITE), steps: [menu, click('invite-button')] },
+  { name: 'invite-on-dark', theme: 'dark', state: (s) => (s.guests.invite = INVITE), steps: [menu, click('invite-button')] },
+  { name: 'invite-stop', state: (s) => (s.guests.invite = INVITE), steps: [menu, click('invite-button'), click('kot-invite-stop')] },
+  { name: 'invite-qr', state: (s) => (s.guests.invite = INVITE), steps: [menu, click('invite-button'), click('kot-invite-qr')] },
+  { name: 'guests-one', state: (s) => (s.guests.guests = GUESTS.slice(0, 1)) },
+  { name: 'guests-many', state: (s) => (s.guests.guests = GUESTS), steps: [openChat(0)] },
+  { name: 'guests-many-dark', theme: 'dark', state: (s) => (s.guests.guests = GUESTS) },
+  { name: 'guests-min-size', size: [720, 480], state: (s) => (s.guests.guests = GUESTS) },
+  { name: 'guests-error', state: (s) => ((s.guests.guests = GUESTS.slice(0, 1)), (s.fail['guests.accept'] = 'Этой просьбы больше нет')), steps: [click('guest-accept')] },
+  { name: 'guests-accept', state: (s) => (s.guests.guests = GUESTS.slice(0, 1)), steps: [click('guest-accept'), `await t.wait('chat')`] },
+  { name: 'asks', state: (s) => (s.guests.asks = [{ address: BORIS, at: NOON - HOUR, told: false }, { address: ZOYA, at: NOON, told: true }]) },
   { name: 'dialog-name', steps: [...settings('profile')] },
   { name: 'dialog-name-dark', theme: 'dark', steps: [...settings('profile')] },
 
@@ -1321,13 +1346,22 @@ const SCENES = [
   { name: 'tabs-menu-ready', state: withTabs, steps: tabMenu(2) },
   { name: 'tabs-menu-remove', state: withTabs, steps: [...tabMenu(1), click('tab-menu-remove')] },
   { name: 'tabs-menu-refused', state: (s) => (withTabs(s), (s.fail['tabs.arrange'] = 'Вкладки не записаны')), steps: [...tabMenu(2), click('tab-menu-hide'), `await t.wait('tab-menu-error')`] },
-  { name: 'tabs-menu-removed', state: withTabs, steps: [...tabMenu(1), click('tab-menu-remove'), click('tab-menu-remove')] },
+  { name: 'tabs-menu-removed', state: withTabs, steps: [...tabMenu(1), click('tab-menu-remove'), click('tab-remove-confirm')] },
+  { name: 'tabs-menu-remove-refused', state: (s) => (withTabs(s), (s.fail['tabs.remove'] = 'Такой вкладки нет')), steps: [...tabMenu(1), click('tab-menu-remove'), click('tab-remove-confirm'), `await t.wait('tab-remove-error')`] },
   { name: 'tabs-new', steps: [click('tab-new'), `await t.wait('tab-editor')`] },
   { name: 'tabs-new-dark', theme: 'dark', steps: [click('tab-new'), `await t.wait('tab-editor')`] },
   { name: 'tabs-new-filled', steps: [click('tab-new'), type('tab-name', 'Семья'), click('tab-chat', 1), click('tab-unread')] },
   { name: 'tabs-new-request', steps: [click('tab-new'), type('tab-name', 'Семья'), click('tab-chat', 1), click('tab-save')] },
   { name: 'tabs-new-refused', state: (s) => (s.fail['tabs.save'] = 'Вкладка с таким именем уже есть'), steps: [click('tab-new'), type('tab-name', 'Семья'), click('tab-chat', 1), click('tab-save'), `await t.wait('dialog-error')`] },
   { name: 'tabs-edit', state: withTabs, steps: [...tabMenu(1), click('tab-menu-edit'), `await t.wait('tab-editor')`] },
+  { name: 'tabs-edit-remove', state: withTabs, theme: 'dark', steps: [...tabMenu(1), click('tab-menu-edit'), click('tab-remove'), `await t.wait('tab-remove-question')`] },
+  // Во вкладке ничего не выбрано — она пустая. Чат из вкладки убирают меню чата: сразу или, если вкладка последняя, спросив
+  { name: 'tabs-empty', state: (s) => (withTabs(s), (s.tabs.tabs[0].chats = [])), steps: [tabById(WORK)] },
+  { name: 'tabs-untab', state: withTabs, steps: [tabById(WORK), ...chatMenu(0)] },
+  { name: 'tabs-untab-last', state: withTabs, steps: [tabById(WORK), ...chatMenu(0), click('chat-menu-untab'), `await t.wait('tab-part-question')`] },
+  { name: 'tabs-untab-opens', state: (s) => (withTabs(s), Object.assign(s.tabs.tabs[0], { chats: ['pc2'], unread: true })), theme: 'dark', steps: [tabById(WORK), ...chatMenu(0), click('chat-menu-untab'), `await t.wait('tab-part-question')`] },
+  { name: 'tabs-untab-request', state: (s) => (withTabs(s), (s.tabs.tabs[1] = customTab(FRESH, 'Семья', { groups: true, chats: ['pc2'] }))), steps: [tabById(WORK), ...chatMenu(0), click('chat-menu-untab')] },
+  { name: 'tabs-untab-flag', state: (s) => (withTabs(s), (s.tabs.tabs[0].groups = true)), steps: [tabById(WORK), ...chatMenu(0)] },
   { name: 'tabs-list', state: withTabs, steps: tabList },
   { name: 'tabs-list-min-size', size: [720, 480], state: withTabs, steps: tabList },
   { name: 'tabs-list-move', state: withTabs, steps: [...tabList, click('tab-list-down')] },

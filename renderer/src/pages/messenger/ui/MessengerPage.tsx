@@ -13,6 +13,7 @@ import { AvatarDialog } from '@/features/edit-profile'
 import { JoinChatDialog } from '@/features/join-chat'
 import { ReminderNotice, useReminders } from '@/features/saved-notes'
 import { useTheme } from '@/features/switch-theme'
+import { InviteToKotDialog } from '@/features/welcome-guests'
 import { type ChatInfo } from '@/entities/chat'
 import { openSaved } from '@/entities/message'
 import { silentDevices } from '@/entities/device'
@@ -25,7 +26,7 @@ import { useMessenger } from '../model/useMessenger'
 import s from './MessengerPage.module.css'
 
 // Окна поверх приложения, которые открываются из меню
-type DialogName = 'new' | 'group' | 'join' | 'gather' | 'add' | 'room' | 'screen' | 'settings' | null
+type DialogName = 'new' | 'group' | 'join' | 'invite' | 'gather' | 'add' | 'room' | 'screen' | 'settings' | null
 
 // Основное окно: слева список чатов, справа открытый чат. Меню, диалоги и звонок открываются поверх
 export function MessengerPage({ info }: { info: AppInfo }) {
@@ -165,6 +166,10 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           openAt(chatId, pos)
         }}
         onSaved={openSavedChat}
+        onGuest={(id) => {
+          session.collapse()
+          openChat(id)
+        }}
         onMenu={() => setMenu(true)}
         onDevices={() => openSettings('devices')}
         onLock={lock.enabled ? lock.lock : null}
@@ -250,6 +255,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           onNew={() => open('new')}
           onNewGroup={() => open('group')}
           onJoin={() => open('join')}
+          onInvite={() => open('invite')}
           onGather={revoked || calling ? null : () => open('gather')}
           onSettings={() => openSettings(silent.length > 0 && !revoked ? 'devices' : 'profile')}
           onAvatar={(file) => {
@@ -280,6 +286,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           }}
         />
       )}
+      {dialog === 'invite' && <InviteToKotDialog onClose={closeDialog} />}
       {dialog === 'room' && active !== null && active.group !== null && (
         <RoomCallDialog chat={active} present={[]} adding={false} onCall={(people) => session.startRoom(active.id, people)} onClose={closeDialog} />
       )}

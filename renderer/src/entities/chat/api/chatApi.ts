@@ -6,7 +6,8 @@ export const fetchChats = () => request<ChatInfo[]>('chats.list')
 // Чат с владельцем адреса. existing: такой чат уже был, вернулся он же
 export const createChat = (address: string) => request<{ id: string; invite: string; existing: boolean }>('chats.create', { address })
 
-export const joinChat = (invite: string) => request<{ id: string; existing: boolean }>('chats.join', { invite })
+// Войти по приглашению. id: null — это было приглашение в Kot: о чате попросили, и он появится, когда нас примут
+export const joinChat = (invite: string) => request<{ id: string | null; existing: boolean }>('chats.join', { invite })
 
 // Приглашение в чат: строка, которую создатель передаёт собеседнику
 export const fetchInvite = (id: string) => request<string>('chats.invite', { id })

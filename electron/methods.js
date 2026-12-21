@@ -18,6 +18,13 @@ const WINDOW_METHODS = new Set([
   'chats.join',
   'chats.invite',
   'chats.rekey',
+  // «Пригласить в Kot» (с 0.25.0)
+  'guests',
+  'guests.invite',
+  'guests.stop',
+  'guests.accept',
+  'guests.decline',
+  'guests.cancel',
   'groups.create',
   'groups.invite',
   'groups.uninvite',

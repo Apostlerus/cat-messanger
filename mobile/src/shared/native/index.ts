@@ -1,9 +1,9 @@
 // То, что умеет только телефон: связь с ядром, служба в фоне, буфер обмена
 import './bridge'
 import { PermissionsAndroid, Platform, ToastAndroid } from 'react-native'
-import KotCore, { type RecordState, type VoiceEvent } from '../../../modules/kot-core'
+import KotCore, { ScannerView, type RecordState, type VoiceEvent } from '../../../modules/kot-core'
 
-export { type RecordState, type VoiceEvent }
+export { ScannerView, type RecordState, type VoiceEvent }
 
 export const pasteText = () => KotCore.paste()
 
@@ -17,9 +17,21 @@ export type Picked =
   | { kind: 'picture'; picture: { data: string; mime: string; width: number; height: number; size: number; reduced: boolean } }
   | { kind: 'file'; file: { name: string; size: number; mime: string; ticket: string; data: null } }
 export async function pickAttachment(kind: PickKind): Promise<Picked | null> {
+  if (kind === 'camera' && !(await allowCamera())) throw new Error(NO_CAMERA)
   const picked = await KotCore.pick(kind)
   return picked === null ? null : JSON.parse(picked)
 }
+
+// Камера: для снимка и для QR-кода
+export const NO_CAMERA = 'Kot не может снимать: разрешите ему камеру в настройках телефона, в разделе приложений'
+export const allowCamera = () => allowed('android.permission.CAMERA')
+
+// QR-код с картинки из галереи: null — человек передумал, пустая строка — кода на ней не нашлось
+export const readQrPicture = () => KotCore.readQr()
+
+// «Поделиться»: кому и какой программой, человек выбирает в окне системы. rows — клетки QR-кода строками из 0 и 1:
+// тогда уходит картинка с кодом, а текст идёт под ней
+export const share = (text: string, rows: string[] | null = null) => KotCore.share(text, rows)
 
 // Запись голосового. Экран, пока она идёт, не гаснет
 export interface Recorded {
@@ -84,7 +96,7 @@ export async function askNotices(): Promise<boolean> {
 }
 
 // Есть ли разрешение; нет — система спросит человека
-async function allowed(name: 'android.permission.POST_NOTIFICATIONS' | 'android.permission.RECORD_AUDIO'): Promise<boolean> {
+async function allowed(name: 'android.permission.POST_NOTIFICATIONS' | 'android.permission.RECORD_AUDIO' | 'android.permission.CAMERA'): Promise<boolean> {
   if (await PermissionsAndroid.check(name)) return true
   return (await PermissionsAndroid.request(name)) === PermissionsAndroid.RESULTS.GRANTED
 }

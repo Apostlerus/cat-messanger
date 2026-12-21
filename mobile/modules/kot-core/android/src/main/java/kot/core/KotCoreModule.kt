@@ -59,6 +59,16 @@ class KotCoreModule : Module() {
     // Выбрать картинку или файл к отправке; null — передумали
     AsyncFunction("pick") Coroutine { kind: String -> pick(kind) }
 
+    // QR-код: живой вид с камеры, который его ищет, и чтение с картинки. null — передумали, "" — кода на ней нет
+    View(ScannerView::class) { Events("onRead", "onFail") }
+    AsyncFunction("readQr") Coroutine { -> readQr() }
+
+    // «Поделиться»: текст или картинка с QR-кодом и этот же текст. rows — клетки кода, строки из 0 и 1
+    AsyncFunction("share") Coroutine { text: String, rows: List<String>? ->
+      val picture = if (rows == null) null else withContext(Dispatchers.IO) { Qr.draw(context, rows) }
+      withContext(Dispatchers.Main) { Outside.send(context, text, picture) }
+    }
+
     // Голосовое: записать
     AsyncFunction("recordStart") { -> Recorder.start(context) }
     Function("recordState") { -> Recorder.state() }
@@ -117,19 +127,26 @@ class KotCoreModule : Module() {
     Function("askUnrestricted") { -> askUnrestricted() }
   }
 
+  private suspend fun choose(kind: String, shot: String?): Uri? =
+    try {
+      picker.launch(Choice(kind, shot))
+    } catch (_: ActivityNotFoundException) {
+      throw IllegalStateException(if (kind == "camera") "На телефоне нет программы камеры" else "На телефоне нет программы для выбора файлов")
+    }
+
   private suspend fun pick(kind: String): String? {
     val shot = if (kind == "camera") Picked.shot(context) else null
     try {
-      val uri =
-        try {
-          picker.launch(Choice(kind, shot?.path)) ?: return null
-        } catch (_: ActivityNotFoundException) {
-          throw IllegalStateException(if (kind == "camera") "На телефоне нет программы камеры" else "На телефоне нет программы для выбора файлов")
-        }
+      val uri = choose(kind, shot?.path) ?: return null
       return withContext(Dispatchers.IO) { Picked.take(context, kind, uri).toString() }
     } finally {
       shot?.delete()
     }
+  }
+
+  private suspend fun readQr(): String? {
+    val uri = choose("picture", null) ?: return null
+    return withContext(Dispatchers.Default) { Qr.read(context, uri) ?: "" }
   }
 
   // В магазине Google такая просьба разрешена не всем, но Kot раздаётся не через магазин, а без неё сообщения

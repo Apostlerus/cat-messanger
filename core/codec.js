@@ -2,11 +2,15 @@
 //
 //   адрес        ключ личности, 32 байта                              -> 52 знака
 //   приглашение  версия 1, ключ чата, ключ шифрования чата, 65 байт    -> 104 знака
+//   приглашение в Kot  метка 6, адрес хозяина, секрет, 65 байт         -> 104 знака
 //   запрос       метка 2, ключ нового устройства, 33 байта             -> 53 знака
 //   ответ        метка 3 или 5, конверт с ключами личной базы, справка -> около 560 знаков
 //
 // Приглашение — секрет чата: кто его видел, тот может читать переписку.
 // Писать в чат он не сможет: для этого нужна личность из списка участников.
+//
+// Приглашение в Kot — одно на всех (core/guests.js). Ключей переписки в нём нет: кто его видел, может только попросить
+// о чате. Его рассылают сообщением со словами вокруг, поэтому приглашение находим и внутри текста.
 //
 // Запрос и ответ — это сопряжение второго устройства (core/identity.js). Запрос не секрет.
 // Ключи в ответе запечатаны ключом нового устройства: посторонний, увидев ответ, их не прочтёт.
@@ -23,6 +27,11 @@ const PAIR_RESPONSE_RENEWED = 5
 const PAIR_RESPONSES = [PAIR_RESPONSE, 4, PAIR_RESPONSE_RENEWED]
 // Конверт: два ключа по 32 байта и 48 байт запечатывания (crypto_box_seal)
 const SEALED_BYTES = 64 + 48
+// Метки 1–5 заняты. Сборки до 0.25.0 отвечают на эту, что приглашение создано другой версией приложения
+const OPEN_INVITE = 6
+const INVITE_BYTES = 65
+// Приглашение среди прочих слов: ровно столько знаков азбуки z32 подряд
+const INVITE_IN_TEXT = /(?<![a-z0-9])[ybndrfg8ejkmcpqxot1uwisza345h769]{104}(?![a-z0-9])/
 
 function clean(text) {
   return String(text || '').replace(/\s+/g, '').toLowerCase()
@@ -42,6 +51,9 @@ function encodeAddress(identityPublicKey) {
 
 function decodeAddress(text) {
   const key = decode(text)
+  if (key !== null && key.byteLength === INVITE_BYTES) {
+    throw new Error('Это приглашение, а не адрес. Его вставляют в «Войти по приглашению»')
+  }
   if (key === null || key.byteLength !== 32) {
     throw new Error('Это не адрес. Адрес — строка из 52 знаков, её показывает собеседник у себя')
   }
@@ -52,13 +64,24 @@ function encodeInvite({ key, encryptionKey }) {
   return z32.encode(b4a.concat([b4a.from([INVITE_VERSION]), key, encryptionKey]))
 }
 
+function encodeOpenInvite({ identity, secret }) {
+  return z32.encode(b4a.concat([b4a.from([OPEN_INVITE]), identity, secret]))
+}
+
+// Приглашение в чат: { open: false, key, encryptionKey } — или в Kot: { open: true, identity, secret }
 function decodeInvite(text) {
-  const raw = decode(text)
-  if (raw === null || raw.byteLength !== 65) {
-    throw new Error('Это не приглашение. Приглашение — строка из 104 знаков, её выдаёт создатель чата')
+  let raw = decode(text)
+  if (raw === null || raw.byteLength !== INVITE_BYTES) {
+    const inside = INVITE_IN_TEXT.exec(String(text || '').toLowerCase())
+    raw = inside === null ? null : decode(inside[0])
   }
+  if (raw === null) {
+    throw new Error('Это не приглашение. Приглашение — строка из 104 знаков, её выдаёт тот, кто вас зовёт')
+  }
+  const [first, second] = [raw.subarray(1, 33), raw.subarray(33, INVITE_BYTES)]
+  if (raw[0] === OPEN_INVITE) return { open: true, identity: first, secret: second }
   if (raw[0] !== INVITE_VERSION) throw new Error('Приглашение создано другой версией приложения')
-  return { key: raw.subarray(1, 33), encryptionKey: raw.subarray(33, 65) }
+  return { open: false, key: first, encryptionKey: second }
 }
 
 // Запрос на подключение: его показывает новое устройство
@@ -92,6 +115,7 @@ module.exports = {
   encodeAddress,
   decodeAddress,
   encodeInvite,
+  encodeOpenInvite,
   decodeInvite,
   encodePairRequest,
   decodePairRequest,

@@ -1,0 +1,18 @@
+/* В низком окне просьбы ужимаются и листаются сами, а список чатов под ними остаётся виден */
+.root {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--space-m);
+  min-height: 84px;
+  max-height: 45%;
+  padding-inline: 14px;
+  overflow-y: auto;
+}
+
+.one {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-xs);
+}

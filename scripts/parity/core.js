@@ -16,6 +16,7 @@ const zlib = require('zlib')
  * @import { LockSettings, SetupState } from '../../renderer/src/entities/identity/model/types'
  * @import { DueReminder, FeedEntry, FeedPage, FoundPage, MessageReader } from '../../renderer/src/entities/message/model/types'
  * @import { SecretState } from '../../renderer/src/entities/message/api/savedApi'
+ * @import { GuestsState } from '../../renderer/src/entities/guest/model/types'
  * @import { Profile } from '../../renderer/src/entities/viewer/model/types'
  * @import { UpdateInfo } from '../../renderer/src/features/apply-update/model/types'
  */
@@ -38,6 +39,8 @@ const zlib = require('zlib')
  * @property {FoundPage} found  что нашёл поиск по переписке
  * @property {string} invite
  * @property {boolean} existing  чат с этим человеком уже был
+ * @property {GuestsState} guests  приглашение в Kot и просьбы о чате
+ * @property {boolean} asked  вставили приглашение в Kot: о чате пока только попросили
  * @property {string} pairRequest
  * @property {string} attestResponse
  * @property {DeviceList} devices
@@ -136,9 +139,16 @@ const RPC = {
   'chats.list': (state) => state.chats,
   'chats.pin': () => null,
   'chats.create': (state) => ({ id: 'c2', invite: state.invite, existing: state.existing }),
-  'chats.join': () => ({ id: 'c1', existing: false }),
+  'chats.join': (state) => ({ id: state.asked ? null : 'c1', existing: false }),
   'chats.invite': (state) => state.invite,
   'chats.rekey': () => null,
+
+  guests: (state) => state.guests,
+  'guests.invite': (state) => state.invite,
+  'guests.stop': () => null,
+  'guests.accept': () => ({ id: 'c1' }),
+  'guests.decline': () => null,
+  'guests.cancel': () => null,
 
   'tabs.list': (state) => state.tabs,
   'tabs.save': (state, { tab }) => String(tab.id === null ? 't0123456789abcdef' : tab.id),

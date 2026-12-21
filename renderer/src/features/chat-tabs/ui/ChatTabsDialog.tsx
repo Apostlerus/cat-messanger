@@ -1,4 +1,4 @@
-import { chatTitle, isGroup, MAX_TABS, saveTab, type ChatInfo, type TabLayout } from '@/entities/chat'
+import { chatTitle, inTabByFlag, inTabByHand, MAX_TABS, saveTab, type ChatInfo, type TabLayout } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
 import { Button, CheckItem, Dialog, DialogActions, ErrorText, Text } from '@/shared/ui'
 import s from './TabsDialog.module.css'
@@ -27,8 +27,8 @@ export function ChatTabsDialog({ chat, layout, onClose, onNew }: Props) {
       <div className={s.flags} data-testid="chat-tabs" data-chat-id={chat.id}>
         {key !== null &&
           tabs.map((tab) => {
-            const byFlag = (tab.personal && chat.group === null) || (tab.groups && isGroup(chat))
-            const checked = byFlag || tab.chats.includes(key)
+            const byFlag = inTabByFlag(chat, tab)
+            const checked = byFlag || inTabByHand(chat, tab)
             return (
               <CheckItem
                 key={tab.id}
@@ -43,6 +43,11 @@ export function ChatTabsDialog({ chat, layout, onClose, onNew }: Props) {
             )
           })}
       </div>
+      {tabs.length > 0 && !tabs.some((tab) => inTabByFlag(chat, tab) || inTabByHand(chat, tab)) && (
+        <Text tone="muted" data-testid="chat-tabs-nowhere">
+          Чата нет ни в одной из ваших вкладок. Он есть во вкладке «Все».
+        </Text>
+      )}
       {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
       <DialogActions>
         <Button variant="soft" disabled={tabs.length >= MAX_TABS} data-testid="chat-tabs-new" onClick={onNew}>

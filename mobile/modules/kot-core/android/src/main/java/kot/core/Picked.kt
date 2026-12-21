@@ -114,11 +114,11 @@ internal object Picked {
 
   /** Что осталось от прошлого запуска. */
   fun clean(context: Context) {
-    for (name in arrayOf("picked", "camera")) File(context.cacheDir, name).deleteRecursively()
+    for (name in arrayOf("picked", "camera", "sent")) File(context.cacheDir, name).deleteRecursively()
   }
 }
 
-/** Что выбрать: gallery — фото и видео, camera — снять (shot — куда положить снимок), file — любой файл. */
+/** Что выбрать: gallery — фото и видео, picture — только картинка, camera — снять (shot — куда положить снимок), file — любой файл. */
 internal class Choice(val kind: String, val shot: String?) : Serializable
 
 /** Окно выбора. У каждого вида своё: галерея системы, программа камеры или обзор файлов. */
@@ -134,6 +134,8 @@ internal class PickContract : AppContextActivityResultContract<Choice, Uri?> {
       }
       "gallery" if Build.VERSION.SDK_INT >= 33 -> Intent(MediaStore.ACTION_PICK_IMAGES)
       "gallery" -> browse().putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+      "picture" if Build.VERSION.SDK_INT >= 33 -> Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+      "picture" -> browse().setType("image/*")
       else -> browse()
     }
 

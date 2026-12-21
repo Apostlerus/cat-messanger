@@ -30,7 +30,7 @@ internal object Notices {
 
   private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
-  /** Открыть Kot; chat — сразу на этом чате, msg — на этом сообщении. */
+  /** Открыть Kot; chat — сразу на этом чате (guests — на списке, где просьбы о чате), msg — на этом сообщении. */
   fun open(context: Context, chat: String?, msg: String? = null): PendingIntent {
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
     if (chat != null) intent.putExtra(CHAT, chat).putExtra(MSG, msg)

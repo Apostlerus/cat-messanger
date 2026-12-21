@@ -3,6 +3,7 @@ import { cancelPairing, createIdentity, finishPairing, startPairing, type SetupS
 import { useAction, type RunAction } from '@/shared/lib'
 import { CopyButton } from '~/shared/clipboard'
 import { pasteText } from '~/shared/native'
+import { ScanQrButton, ShowQrButton } from '~/shared/qr'
 import { Button, CardPage, Choice, Code, ErrorText, Input, Row, Text, Title } from '~/shared/ui'
 
 interface Props {
@@ -44,6 +45,7 @@ function Pairing({ request, busy, run, onState }: { request: string; busy: boole
       </Text>
       <Code testID="pair-request">{request}</Code>
       <Row>
+        <ShowQrButton text={request} title="Запрос на подключение" hint="На устройстве, где Kot уже работает: «Настройки» → «Мои устройства» → «Подключить ещё одно устройство» → «Сканировать QR»." testID="pair-request-qr" />
         <CopyButton text={request} label="Скопировать запрос" />
       </Row>
       <Text size="s" tone="muted">
@@ -54,6 +56,7 @@ function Pairing({ request, busy, run, onState }: { request: string; busy: boole
       </Text>
       <Input code multiline testID="pair-response" value={response} onChangeText={setResponse} placeholder="Длинная строка, около 560 знаков" style={{ maxHeight: 160 }} />
       <Row>
+        <ScanQrButton testID="pair-scan" onRead={setResponse} />
         <Button variant="soft" testID="pair-paste" onPress={() => void pasteText().then(setResponse)}>
           Вставить
         </Button>

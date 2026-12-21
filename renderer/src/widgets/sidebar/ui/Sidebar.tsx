@@ -1,9 +1,10 @@
 import { useCallback, useState, type DragEvent } from 'react'
 import { UpdateNotice, type Update } from '@/features/apply-update'
 import { ChatMenu, type ChatAction } from '@/features/chat-actions'
-import { ChatTabsDialog, TabMenu, TabsDialog, type TabsStart } from '@/features/chat-tabs'
+import { ChatTabsDialog, RemoveFromTabDialog, RemoveTabDialog, TabMenu, TabsDialog, type TabsStart } from '@/features/chat-tabs'
 import { ChatSearchField, filterChats } from '@/features/search-chats'
 import { FoundMessageRow, useMessageSearch } from '@/features/search-messages'
+import { GuestsNotice } from '@/features/welcome-guests'
 import {
   arrangeTabs,
   canCallIn,
@@ -12,6 +13,7 @@ import {
   chatsInTab,
   emptyTabText,
   isSaved,
+  leaveTab,
   MAX_TABS,
   moveTab,
   SavedRow,
@@ -20,7 +22,9 @@ import {
   tabUnread,
   twinFinder,
   type ChatInfo,
-  type TabLayout
+  type CustomTab,
+  type TabLayout,
+  type TabParting
 } from '@/entities/chat'
 import { SilentDevicesNotice, type DeviceInfo } from '@/entities/device'
 import { WaitingAccountNotice, type Profile } from '@/entities/viewer'
@@ -44,6 +48,8 @@ interface Props {
   onSelect: (id: string) => void
   // Открыть «Сохранённые», когда такого чата ещё нет: ядро его заведёт
   onSaved: () => void
+  // Приняли гостя по приглашению в Kot: открыть его чат
+  onGuest: (id: string) => void
   // Пункт меню чата, который делает сам чат: открыть его и позвонить, показать сведения, спросить о выходе
   onChatAction: (id: string, action: ChatAction) => void
   // Открыть найденное сообщение: чат и место в его ленте
@@ -59,7 +65,7 @@ interface Props {
 // переставить мышью, а у вкладки по правой кнопке — меню. Поиск находит и чаты по названию, и сообщения в
 // переписке, во всех чатах, какая бы вкладка ни была открыта: на время поиска вкладок нет, а список делится на
 // «Чаты» и «Сообщения». Правая кнопка мыши на чате открывает его меню
-export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoked, calling, onSelect, onSaved, onChatAction, onOpenMessage, onMenu, onDevices, onLock }: Props) {
+export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoked, calling, onSelect, onSaved, onGuest, onChatAction, onOpenMessage, onMenu, onDevices, onLock }: Props) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useChatTab()
   const row = tabRow(tabs)
@@ -71,6 +77,16 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
   const [tabsDialog, setTabsDialog] = useState<TabsStart | null>(null)
   const [chatTabs, setChatTabs] = useState<string | null>(null)
   const chatTabsChat = chatTabs === null ? null : (chats.find((chat) => chat.id === chatTabs) ?? null)
+  // О чём спрашиваем: удалить ли вкладку, убрать ли чат из вкладки
+  const [removing, setRemoving] = useState<CustomTab | null>(null)
+  const [parting, setParting] = useState<{ chat: ChatInfo; parting: TabParting } | null>(null)
+  const menuAction = (chat: ChatInfo, action: ChatAction) => {
+    if (action === 'tabs') setChatTabs(chat.id)
+    else if (action === 'untab') {
+      const plan = current.custom === null ? '' : leaveTab(chat, current.custom, tabs)
+      if (typeof plan !== 'string') setParting({ chat, parting: plan })
+    } else onChatAction(chat.id, action)
+  }
   // Чат, открытый из этой вкладки: во вкладке «только непрочитанные» он не пропадает, пока его читают.
   // Чат, открытый в другой вкладке, сюда не попадает
   const [kept, setKept] = useState<{ tab: string; id: string } | null>(null)
@@ -137,6 +153,7 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
       <UpdateNotice update={update} />
       <SilentDevicesNotice silent={silent} onOpen={onDevices} />
       {waiting && <WaitingAccountNotice />}
+      {!revoked && <GuestsNotice onAccepted={onGuest} />}
 
       {chats.length > 0 && !searching && (
         <div className={s.tabsRow}>
@@ -256,11 +273,13 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
         <ChatMenu
           key={menu.id + ':' + menu.x + ':' + menu.y}
           chat={menuChat}
+          tab={searching ? null : current.custom}
+          layout={tabs}
           x={menu.x}
           y={menu.y}
           canCall={canCallIn(menuChat, revoked, calling)}
           canWrite={canWriteIn(menuChat, revoked)}
-          onAction={(action) => (action === 'tabs' ? setChatTabs(menuChat.id) : onChatAction(menuChat.id, action))}
+          onAction={(action) => menuAction(menuChat, action)}
           onClose={closeMenu}
         />
       )}
@@ -274,6 +293,7 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
           y={tabMenu.y}
           onEdit={(id) => setTabsDialog({ view: 'edit', id })}
           onList={() => setTabsDialog({ view: 'list' })}
+          onRemove={() => setRemoving(tabMenuEntry.custom)}
           onClose={() => setTabMenu(null)}
         />
       )}
@@ -281,6 +301,9 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
       {tabsDialog !== null && (
         <TabsDialog chats={chats} layout={tabs} start={tabsDialog} onClose={() => setTabsDialog(null)} onCreated={setTab} />
       )}
+
+      {removing !== null && <RemoveTabDialog tab={removing} onClose={() => setRemoving(null)} onRemoved={() => setRemoving(null)} />}
+      {parting !== null && <RemoveFromTabDialog chat={parting.chat} parting={parting.parting} onClose={() => setParting(null)} />}
 
       {chatTabs !== null && chatTabsChat !== null && (
         <ChatTabsDialog

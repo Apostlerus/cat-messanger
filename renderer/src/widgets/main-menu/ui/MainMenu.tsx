@@ -4,7 +4,7 @@ import { ThemeMenuItem } from '@/features/switch-theme'
 import { ViewerCard, type Profile } from '@/entities/viewer'
 import { CopyButton } from '@/shared/clipboard'
 import { ShowQrButton } from '@/shared/qr'
-import { Code, Drawer, GroupIcon, InviteIcon, Label, MenuItem, MenuMark, NewChatIcon, PhoneIcon, Row, SettingsIcon, Text, type ThemeChoice } from '@/shared/ui'
+import { AddPersonIcon, Code, Drawer, GroupIcon, InviteIcon, Label, MenuItem, MenuMark, NewChatIcon, PhoneIcon, Row, SettingsIcon, Text, type ThemeChoice } from '@/shared/ui'
 import s from './MainMenu.module.css'
 
 interface Props {
@@ -27,6 +27,8 @@ interface Props {
   onNew: () => void
   onNewGroup: () => void
   onJoin: () => void
+  // «Пригласить в Kot»: одно приглашение на всех
+  onInvite: () => void
   // Собрать групповой звонок; null — сейчас нельзя
   onGather: (() => void) | null
   onSettings: () => void
@@ -50,6 +52,7 @@ export function MainMenu({
   onNew,
   onNewGroup,
   onJoin,
+  onInvite,
   onGather,
   onSettings,
   onAvatar
@@ -69,7 +72,7 @@ export function MainMenu({
             <ShowQrButton
               text={profile.address}
               title="Мой адрес"
-              hint="На другом компьютере: «Новый чат» → «Сканировать QR». Адрес не секрет: по нему вам только напишут."
+              hint="На другом устройстве: «Новый чат» → «Сканировать QR». Адрес не секрет: по нему вам только напишут."
               testId="my-address-qr"
             />
           </Row>
@@ -83,6 +86,7 @@ export function MainMenu({
         <MenuItem icon={<NewChatIcon />} label="Новый чат" data-testid="new-chat-button" disabled={revoked} onClick={onNew} />
         <MenuItem icon={<GroupIcon />} label="Новая группа" data-testid="new-group-button" disabled={revoked} onClick={onNewGroup} />
         <MenuItem icon={<InviteIcon />} label="Войти по приглашению" data-testid="join-button" disabled={revoked} onClick={onJoin} />
+        <MenuItem icon={<AddPersonIcon />} label="Пригласить в Kot" data-testid="invite-button" disabled={revoked} onClick={onInvite} />
         <MenuItem icon={<PhoneIcon />} label="Групповой звонок" data-testid="gather-button" disabled={onGather === null} onClick={onGather ?? undefined} />
         <MenuItem
           icon={<SettingsIcon />}

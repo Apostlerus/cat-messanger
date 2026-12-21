@@ -31,9 +31,10 @@ class Secrets {
     this.wiping = null
   }
 
-  // enabled — задан ли код-пароль; until — до какого времени пароли открыты, null — закрыты
+  // enabled — задан ли код-пароль; until — до какого времени пароли открыты, null — закрыты; length — сколько в коде
+  // знаков, null — неизвестно
   state() {
-    return { enabled: this.lock.enabled, until: this._opened() ? this.until : null }
+    return { enabled: this.lock.enabled, until: this._opened() ? this.until : null, length: this.lock.length }
   }
 
   _opened() {
