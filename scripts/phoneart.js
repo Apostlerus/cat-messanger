@@ -1,6 +1,5 @@
-// Рисунки для телефона: стикеры, реакции, значок приложения и значок уведомления. Источники — те же SVG, что у
-// компьютера (их рисует scripts/stickers.js). React Native не умеет фильтры, которыми сделана белая обводка
-// стикеров, поэтому телефону нужны готовые точки.
+// Рисунки для телефона: стикеры, реакции, значок приложения и значок уведомления.
+// SVG манула растрируем из-за фильтров обводки. Готовые WebP Буси копируем без перекодирования.
 //
 //   npx electron scripts/phoneart.js      после правки рисунков; готовое лежит в git
 const { app, BrowserWindow } = require('electron')
@@ -63,9 +62,10 @@ app.whenReady().then(async () => {
     fs.rmSync(out, { recursive: true, force: true })
     fs.mkdirSync(out, { recursive: true })
     rows[kind] = []
-    for (const name of fs.readdirSync(path.join(CONFIG, kind)).filter((name) => name.endsWith('.svg')).sort()) {
-      const data = await draw(win, path.join(CONFIG, kind, name), size)
-      const id = name.replace('.svg', '')
+    for (const name of fs.readdirSync(path.join(CONFIG, kind)).filter((name) => /\.(svg|webp)$/.test(name)).sort()) {
+      const file = path.join(CONFIG, kind, name)
+      const data = name.endsWith('.webp') ? fs.readFileSync(file) : await draw(win, file, size)
+      const id = path.parse(name).name
       fs.writeFileSync(path.join(out, id + '.webp'), data)
       total += data.length
       rows[kind].push(`  './${kind}/${name}': require('../../../assets/${kind}/${id}.webp')`)
