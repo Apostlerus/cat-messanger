@@ -4,12 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useToggleReaction } from '@/features/message-actions'
 import { useCardEditor } from '@/features/saved-notes'
 import { useSendMessage } from '@/features/send-message'
-import { answerInvite, canWriteIn, chatKnown, chatStatus, chatTitle, eventText, isSaved, personName, personOf, type ChatInfo, type Person } from '@/entities/chat'
+import { answerInvite, canEraseIn, canWriteIn, chatKnown, chatStatus, chatTitle, eventText, isSaved, personName, personOf, type ChatInfo, type Person } from '@/entities/chat'
 import { layoutFeed, locateMessage, markFeedSeen, removeMessage, type FeedEntry, type FeedRow } from '@/entities/message'
 import { shortAddress, useAction } from '@/shared/lib'
 import { useFeed } from '@/widgets/chat'
 import { useAttachDraft } from '~/features/attach-file'
 import { useVoiceRecorder } from '~/features/record-voice'
+import { EraseSheet } from '~/features/manage-group'
 import { CardScreen, ReminderNotice, SecretGateScreen } from '~/features/saved-notes'
 import { ChatAvatar } from '~/entities/chat'
 import { stopVoice } from '~/entities/message'
@@ -58,6 +59,8 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<FeedEntry | null>(null)
   const [picture, setPicture] = useState<{ entry: FeedEntry; url: string } | null>(null)
+  // Вопрос «Удалить группу?»: нас в ней больше нет
+  const [erasing, setErasing] = useState(false)
   const list = useRef<FlatList<FeedRow>>(null)
   const input = useRef<TextInputInstance>(null)
   const bottom = useRef(true)
@@ -259,9 +262,16 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
             {canWrite ? (
               <Composer message={message} attach={attach} voice={voice} input={input} nameOf={nameOf} placeholder={saved ? 'Заметка себе…' : 'Сообщение'} onCard={saved ? cards.create : undefined} />
             ) : (
-              <Text tone="muted" style={s.closed}>
-                {closed}
-              </Text>
+              <View style={s.closed}>
+                <Text tone="muted" style={s.middle}>
+                  {closed}
+                </Text>
+                {canEraseIn(chat) && (
+                  <Button variant="soft" testID="left-erase" onPress={() => setErasing(true)}>
+                    Удалить группу…
+                  </Button>
+                )}
+              </View>
             )}
           </View>
         </KeyboardAvoidingView>
@@ -289,6 +299,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
           onClose={() => setMenu(null)}
         />
       )}
+      {erasing && <EraseSheet chat={chat} onErased={onBack} onClose={() => setErasing(false)} />}
       {picture !== null && <PictureView chatId={chat.id} entry={picture.entry} url={picture.url} onClose={() => setPicture(null)} />}
       {cards.card !== null && (
         <CardScreen
@@ -337,5 +348,6 @@ const s = StyleSheet.create({
   empty: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
   down: { position: 'absolute', right: 12, bottom: 12, borderRadius: 24, elevation: 4 },
   error: { paddingHorizontal: 14, paddingTop: 8 },
-  closed: { textAlign: 'center', padding: 16 }
+  closed: { alignItems: 'center', gap: 10, padding: 16 },
+  middle: { textAlign: 'center' }
 })

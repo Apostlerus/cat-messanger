@@ -8,10 +8,10 @@ import { locateMessage } from '@/entities/message'
 import { onCoreEvent } from '@/shared/api'
 import { MessengerProvider } from '~/entities/messenger'
 import { ChatPage } from '~/pages/chat'
-import { ChatInfoPage } from '~/pages/chat-info'
+import { ChatInfoPage, GroupInvitePage } from '~/pages/chat-info'
 import { ChatsPage } from '~/pages/chats'
 import { LockPage } from '~/pages/lock'
-import { JoinChatPage, NewChatPage } from '~/pages/new-chat'
+import { JoinChatPage, NewChatPage, NewGroupPage } from '~/pages/new-chat'
 import { BackgroundPage, DevicesPage, LookPage, PasscodePage, ProfilePage, SettingsPage } from '~/pages/settings'
 import { SetupPage } from '~/pages/setup'
 import { askedToOpen, askNotices, hideRecents, isOnline, setOnline } from '~/shared/native'
@@ -95,7 +95,9 @@ function Messenger() {
             <Stack.Screen name="Chats" component={ChatsPage} />
             <Stack.Screen name="Chat" component={ChatPage} getId={({ params }) => params.id} />
             <Stack.Screen name="ChatInfo" component={ChatInfoPage} />
+            <Stack.Screen name="GroupInvite" component={GroupInvitePage} />
             <Stack.Screen name="NewChat" component={NewChatPage} />
+            <Stack.Screen name="NewGroup" component={NewGroupPage} />
             <Stack.Screen name="JoinChat" component={JoinChatPage} />
             <Stack.Screen name="Settings" component={SettingsPage} />
             <Stack.Screen name="Profile" component={ProfilePage} />

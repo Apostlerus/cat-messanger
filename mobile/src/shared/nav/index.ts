@@ -10,7 +10,10 @@ export type Screens = {
   // просили: чат может быть уже открыт, и к тому же сообщению просят перейти ещё раз
   Chat: { id: string; pos?: number; asked?: number }
   ChatInfo: { id: string }
+  // Позвать людей в группу
+  GroupInvite: { id: string }
   NewChat: undefined
+  NewGroup: undefined
   JoinChat: undefined
   Settings: undefined
   Profile: undefined

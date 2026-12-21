@@ -81,6 +81,43 @@ export function CheckLine({ checked, disabled = false, onChange, onLongPress, ch
   )
 }
 
+interface CheckRowProps {
+  // Слева: кружок человека
+  leading: ReactNode
+  label: string
+  hint: string
+  checked: boolean
+  disabled?: boolean
+  onChange: (on: boolean) => void
+  testID?: string
+}
+
+// Выбор из списка людей: кружок, имя, пояснение и отметка справа. Нажимается вся строка
+export function CheckRow({ leading, label, hint, checked, disabled = false, onChange, testID }: CheckRowProps) {
+  const c = useColors()
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked, disabled }}
+      accessibilityLabel={label}
+      disabled={disabled}
+      android_ripple={{ color: c.shadow }}
+      onPress={() => onChange(!checked)}
+      style={[s.row, { opacity: disabled ? 0.45 : 1 }]}
+    >
+      {leading}
+      <View style={s.grow}>
+        <Text numberOfLines={1}>{label}</Text>
+        <Text size="s" tone="muted">
+          {hint}
+        </Text>
+      </View>
+      <View style={[s.box, { borderColor: checked ? c.accentFill : c.textMuted }, checked && { backgroundColor: c.accentFill }]}>{checked && <Icon name="Check" color={c.onAccent} size={18} />}</View>
+    </Pressable>
+  )
+}
+
 // Сколько ждёт: число в кружке
 export function Counter({ children, quiet = false, testID }: { children: string; quiet?: boolean; testID?: string }) {
   const c = useColors()

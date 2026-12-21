@@ -1,20 +1,15 @@
 import { cancelInvite, inviteToGroup, type GroupInvite } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Row } from '@/shared/ui'
+import { INVITE_REFUSED, INVITE_WAITING } from '../config/texts'
 import { PersonLine } from './PersonLine'
-
-const WAITING: Record<GroupInvite['reach'], string> = {
-  online: 'ждём ответа',
-  offline: 'ждём ответа, сейчас не в сети',
-  outdated: 'нужно обновить Kot: старая версия групп не знает'
-}
 
 // Кого позвали: ждём ответа или получили отказ. Приглашение можно отозвать, а отказавшегося — позвать снова
 export function InvitedRow({ id, invite }: { id: string; invite: GroupInvite }) {
   const { busy, error, run } = useAction()
   const refused = invite.state === 'no'
   return (
-    <PersonLine data-testid="group-invited" data-state={refused ? 'no' : invite.reach} person={invite} hint={refused ? 'приглашение отклонено' : WAITING[invite.reach]}>
+    <PersonLine data-testid="group-invited" data-state={refused ? 'no' : invite.reach} person={invite} hint={refused ? INVITE_REFUSED : INVITE_WAITING[invite.reach]}>
       <Row>
         {refused && (
           <Button variant="soft" size="s" data-testid="invited-again" disabled={busy} onClick={() => run(() => inviteToGroup(id, [invite.address]))}>

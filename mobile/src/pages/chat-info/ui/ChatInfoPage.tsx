@@ -1,19 +1,28 @@
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { changeChatKey, chatKeyState, chatStatus, chatTitle, membersOf, personName, personPresence, renameContact, type ChatInfo } from '@/entities/chat'
+import { canEraseIn, canWriteIn, changeChatKey, chatKeyState, chatStatus, chatTitle, membersOf, personName, personOf, renameContact, type ChatInfo, type GroupInfo } from '@/entities/chat'
+import { groupRights, heirText } from '@/features/manage-group'
 import { useAction } from '@/shared/lib'
-import { ChatAvatar, PersonAvatar } from '~/entities/chat'
-import { useChat } from '~/entities/messenger'
+import { ChatAvatar } from '~/entities/chat'
+import { useChat, useKot } from '~/entities/messenger'
+import { EraseGroup, InvitedRow, LeaveGroup, MemberRow, RenameGroup, TakeOver } from '~/features/manage-group'
 import { CopyButton } from '~/shared/clipboard'
 import { type ScreenProps } from '~/shared/nav'
-import { Button, Code, ErrorText, Field, Heading, Input, Page, Row, Text } from '~/shared/ui'
+import { Button, Code, ErrorText, Field, Heading, Input, MenuRow, Page, Row, Text } from '~/shared/ui'
 
-// Сведения о собеседнике или о группе. Вести группу с телефона пока нельзя: это делают на компьютере
+// Сведения о собеседнике или о группе. Тому, кто группу ведёт, и его помощникам — ещё и управление ею
 export function ChatInfoPage({ navigation, route }: ScreenProps<'ChatInfo'>) {
   const chat = useChat(route.params.id)
   return (
     <Page title={chat !== null && chat.group !== null ? 'Группа' : 'Собеседник'} onBack={navigation.goBack} testID="chat-info">
-      {chat === null ? <Text tone="muted">Этого чата здесь нет</Text> : chat.group === null ? <Peer chat={chat} /> : <Group chat={chat} />}
+      {chat === null ? (
+        <Text tone="muted">Этого чата здесь нет</Text>
+      ) : chat.group === null ? (
+        <Peer chat={chat} />
+      ) : (
+        // Вышли — назад, к чату или к списку. Удалили — к списку: чата больше нет
+        <Group chat={chat} group={chat.group} onInvite={() => navigation.navigate('GroupInvite', { id: chat.id })} onLeft={navigation.goBack} onErased={navigation.popToTop} />
+      )}
     </Page>
   )
 }
@@ -63,25 +72,52 @@ function Peer({ chat }: { chat: ChatInfo }) {
   )
 }
 
-function Group({ chat }: { chat: ChatInfo }) {
+interface GroupProps {
+  chat: ChatInfo
+  group: GroupInfo
+  onInvite: () => void
+  onLeft: () => void
+  onErased: () => void
+}
+
+function Group({ chat, group, onInvite, onLeft, onErased }: GroupProps) {
+  const { profile } = useKot()
+  // Можно ли писать в группу с этого устройства: кто не может писать, тот её и не ведёт
+  const canWrite = canWriteIn(chat, profile !== null && profile.revoked !== null)
+  const { managing, canLead, canRemove } = groupRights(group, canWrite)
+  const members = membersOf(chat)
+  const outdated = members.filter((one) => !one.ready)
+  const heir = personOf(group.people, group.heir)
   return (
     <>
       <Head chat={chat} />
+      {managing && <RenameGroup id={chat.id} title={group.title} />}
+      {heir !== null && (
+        <Text tone="warning" testID="group-heir" style={s.note}>
+          {heirText(personName(heir))}
+        </Text>
+      )}
+      {group.vacant && canWrite && <TakeOver id={chat.id} />}
+
       <Heading>Участники</Heading>
-      {membersOf(chat).map((person) => (
-        <View key={person.address} testID="member" style={s.member}>
-          <PersonAvatar person={person} size={44} />
-          <View style={s.fill}>
-            <Text weight="medium" numberOfLines={1}>
-              {person.me ? 'Вы' : personName(person)}
-            </Text>
-            <Text size="s" tone="muted" numberOfLines={1}>
-              {person.admin ? 'ведёт группу' : person.helper ? 'помогает вести' : (personPresence(person) ?? 'в группе')}
-            </Text>
-          </View>
-        </View>
+      {managing && <MenuRow icon="AddPerson" label="Позвать людей" testID="group-invite-open" onPress={onInvite} />}
+      {members.map((person) => (
+        <MemberRow key={person.address} id={chat.id} person={person} canLead={canLead(person)} canRemove={canRemove(person)} outdated={outdated} />
       ))}
+
+      {managing && group.invites.length > 0 && (
+        <>
+          <Heading>Приглашения</Heading>
+          {group.invites.map((invite) => (
+            <InvitedRow key={invite.address} id={chat.id} invite={invite} />
+          ))}
+        </>
+      )}
+
       <Key chat={chat} />
+      {(canWrite || canEraseIn(chat)) && <View style={s.gap} />}
+      {canWrite && <LeaveGroup chat={chat} onLeft={onLeft} />}
+      {canEraseIn(chat) && <EraseGroup chat={chat} onErased={onErased} />}
     </>
   )
 }
@@ -91,7 +127,7 @@ function Key({ chat }: { chat: ChatInfo }) {
   const { busy, error, run } = useAction()
   return (
     <>
-      <Heading>Ключ чата</Heading>
+      <Heading>{chat.group === null ? 'Ключ чата' : 'Ключ группы'}</Heading>
       <Text size="s" tone="muted">
         {chatKeyState(chat)}
       </Text>
@@ -108,8 +144,8 @@ function Key({ chat }: { chat: ChatInfo }) {
 }
 
 const s = StyleSheet.create({
-  fill: { flex: 1 },
   head: { alignItems: 'center', gap: 6, paddingVertical: 16 },
   middle: { textAlign: 'center' },
-  member: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }
+  note: { marginVertical: 8 },
+  gap: { height: 16 }
 })

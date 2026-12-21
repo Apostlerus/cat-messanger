@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { addressesOf, createGroup, GROUP_LIMIT, GroupCandidates, type ChatInfo } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
 import { Button, Dialog, DialogActions, ErrorText, Field, Input, Text } from '@/shared/ui'
+import { CREATE_HINT, TITLE_EXAMPLE } from '../config/texts'
 
 interface Props {
   chats: ChatInfo[]
@@ -35,17 +36,14 @@ export function CreateGroupDialog({ chats, onClose, onCreated }: Props) {
             data-testid="new-group-title"
             value={title}
             maxLength={64}
-            placeholder="Например, Дача"
+            placeholder={TITLE_EXAMPLE}
             onChange={(evt) => setTitle(evt.target.value)}
           />
         </Field>
         <Field label="Кого позвать">
           <GroupCandidates chats={chats} present={[]} room={GROUP_LIMIT - 1} picked={picked} onChange={setPicked} />
         </Field>
-        <Text tone="muted">
-          До {GROUP_LIMIT} человек вместе с вами. Каждый получит приглашение и решит сам. Участники видят адреса друг друга,
-          а звать, исключать и переименовывать группу можете только вы. Позвать людей можно и потом.
-        </Text>
+        <Text tone="muted">{CREATE_HINT}</Text>
         {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
         <DialogActions>
           <Button type="submit" data-testid="new-group-submit" disabled={busy || title.trim() === ''}>

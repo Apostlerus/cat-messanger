@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { canEraseIn, ChatAvatar, chatKeyState, chatStatus, chatTitle, membersOf, personName, personOf, type ChatInfo, type GroupInfo } from '@/entities/chat'
 import { Button, Dialog, Label, Text } from '@/shared/ui'
+import { heirText } from '../config/texts'
+import { groupRights } from '../lib/rights'
 import { EraseDialog } from './EraseDialog'
 import { InvitedRow } from './InvitedRow'
 import { InviteDialog } from './InviteDialog'
@@ -23,13 +25,12 @@ interface Props {
 }
 
 // Сведения о группе: кто в ней, кого зовут, когда менялся ключ. Тому, кто её ведёт, и его помощникам — ещё
-// и управление составом; что из этого можно помощнику, решает ядро (core/groupbase.js), здесь — только кнопки
+// и управление составом (groupRights)
 export function GroupDialog({ chat, group, chats, canWrite, ask = null, onClose }: Props) {
   const [inviting, setInviting] = useState(false)
   const [erasing, setErasing] = useState(ask === 'erase')
   const members = membersOf(chat)
-  const leading = group.leading && canWrite
-  const managing = leading || (group.helping && canWrite)
+  const { managing, canLead, canRemove } = groupRights(group, canWrite)
   const heir = personOf(group.people, group.heir)
 
   if (inviting && managing) return <InviteDialog chat={chat} group={group} chats={chats} onBack={() => setInviting(false)} onClose={onClose} />
@@ -52,8 +53,7 @@ export function GroupDialog({ chat, group, chats, canWrite, ask = null, onClose 
 
       {heir !== null && (
         <Text tone="warning" data-testid="group-heir">
-          Группа передаётся: {personName(heir)}. Вести её этот человек начнёт, когда окажется в сети, а до этого состав не
-          изменить.
+          {heirText(personName(heir))}
         </Text>
       )}
 
@@ -67,8 +67,8 @@ export function GroupDialog({ chat, group, chats, canWrite, ask = null, onClose 
               key={person.address}
               id={chat.id}
               person={person}
-              canLead={leading && !person.me}
-              canRemove={managing && !person.me && !person.admin && (leading || !person.helper)}
+              canLead={canLead(person)}
+              canRemove={canRemove(person)}
               outdated={members.filter((one) => !one.ready)}
             />
           ))}

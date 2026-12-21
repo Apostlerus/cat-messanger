@@ -4,7 +4,7 @@
 //   node scripts/node22.js scripts/androidtest.js      установить её и пройти по экранам
 //     --installed       не устанавливать: взять то, что уже стоит
 //     --on emulator-N   какой эмулятор, если запущено несколько
-//     --only 4,7        только эти части (первые две идут всегда); 12 — большой файл и настоящая запись — идёт только так,
+//     --only 4,7        только эти части (первые две идут всегда); 13 — большой файл и настоящая запись — идёт только так,
 //                       и эмулятор для неё нужен с -no-audio
 //
 // Нужен запущенный эмулятор (scripts/android.js run emulator -avd …). Настоящих телефонов проверка не трогает: в начале она стирает данные Kot.
@@ -34,7 +34,14 @@ const failed = []
 let passed = 0
 
 function adb(args, { input, binary = false, quiet = false } = {}) {
-  const result = spawnSync(ADB, [...(serial === null ? [] : ['-s', serial]), ...args], { input, maxBuffer: 64 * 1024 * 1024 })
+  const run = () => spawnSync(ADB, [...(serial === null ? [] : ['-s', serial]), ...args], { input, maxBuffer: 64 * 1024 * 1024 })
+  let result = run()
+  // Сервер adb один на все эмуляторы, и когда проверок сразу несколько, вызов изредка до него не достучится.
+  // Телефон такой команды не получил: её можно повторить
+  for (let i = 0; i < 3 && result.status !== 0 && String(result.stderr).includes('cannot connect to daemon'); i++) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)
+    result = run()
+  }
   if (result.error) throw result.error
   if (result.status !== 0 && !quiet) throw new Error('adb ' + args.slice(0, 4).join(' ') + ': ' + String(result.stderr || result.stdout).trim())
   return binary ? result.stdout : String(result.stdout)
@@ -151,7 +158,7 @@ async function reach(what, swipes = 12) {
 }
 // Нажимает строку настроек. На маленьком экране она бывает ниже края или под кнопками системы: сначала листает к ней
 async function pick(id) {
-  const [width, height] = /(\d+)x(\d+)\s*$/.exec(shell('wm size').trim()).slice(1).map(Number)
+  const [width, height] = size()
   for (let i = 0; i < 5; i++) {
     const node = await see(id, i === 0 ? 3000 : 500)
     if (node !== null && middle(node)[1] < height * 0.88) break
@@ -180,6 +187,25 @@ const key = (name) => shell('input keyevent KEYCODE_' + name)
 async function back() {
   key('BACK')
   await h.sleep(500)
+}
+const size = () => /(\d+)x(\d+)\s*$/.exec(shell('wm size').trim()).slice(1).map(Number)
+// Листает экран к концу (или к началу: up). Если всё помещается, ничего не сдвинется
+async function scroll(up = false) {
+  const [width, height] = size()
+  const [from, to] = up ? [0.35, 0.8] : [0.75, 0.3]
+  for (let i = 0; i < 2; i++) shell(`input swipe ${width / 2} ${Math.round(height * from)} ${width / 2} ${Math.round(height * to)} 300`)
+  await h.sleep(500)
+}
+// Нажимает строку экрана, где бы она на нём ни стояла: на маленьком телефоне сначала листает к ней
+async function reveal(what) {
+  const node = await see(what, 1500)
+  if (node !== null && middle(node)[1] < size()[1] * 0.88) return tap(what)
+  await scroll(true)
+  await pick(what)
+}
+// Убирает клавиатуру, если она открыта: на маленьком экране она закрывает кнопки под полем
+async function lower() {
+  if (shell('dumpsys input_method').includes('mInputShown=true')) await back()
 }
 const open = () => shell(`am start -W -n ${APP}/.MainActivity`)
 
@@ -394,7 +420,8 @@ async function main() {
   const android = pickDevice()
   console.log('Android ' + android + ', ' + serial)
   shots = path.join(shots, android)
-  fs.rmSync(shots, { recursive: true, force: true })
+  // Отдельные части могут идти сразу на нескольких эмуляторах с одним Android: чужие снимки не стираются
+  if (only === null) fs.rmSync(shots, { recursive: true, force: true })
   if (!process.argv.includes('--installed')) adb(['install', '-r', '-d', APK])
   // Окно о чужой упавшей программе, оставшееся с прошлого раза, закрыло бы собой Kot
   shell('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS', { quiet: true })
@@ -740,7 +767,194 @@ async function main() {
       shot('11-список')
     })
 
-    await part(6, 'Поиск и настройки', async () => {
+    await part(6, 'Управление группой', async () => {
+      // Третий человек, Мурка: ещё одно ядро рядом. Чат с ним телефон заводит сам, по адресу
+      const murka = fakePhone(h.tmpRoot('android-murka'), { bootstrap, deviceName: 'Мурка' })
+      const mk = async (method, params) => ok(await murka.ask('request', method, params))
+      try {
+        await murka.host.start()
+        ok(await murka.ask('setup', 'create'))
+        await mk('profile.rename', { name: 'Мурка' })
+        const murkaAddress = (await mk('profile')).address
+        // Группа по названию — у компьютера или у Мурки
+        const groupOf = async (ask, title) => (await ask('chats.list')).find((one) => one.group !== null && one.group.title === title) || null
+        const inside = (a, b) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3]
+        // Пояснение под именем участника в сведениях о группе
+        const hintOf = (name) => {
+          const nodes = screen()
+          const row = nodes.find((one) => one.id === 'member' && one.desc === name)
+          const hint = row === undefined ? undefined : nodes.find((one) => one.id === 'person-hint' && inside(one.box, row.box))
+          return hint === undefined ? null : hint.text
+        }
+        const members = () => screen().filter((one) => one.id === 'member').length
+
+        for (let i = 0; i < 3 && !screen().some((one) => one.id === 'settings-button'); i++) await back()
+        await tap('add-button')
+        await tap('new-chat-button')
+        await type('new-chat-address', murkaAddress)
+        await lower()
+        await tap('new-chat-submit')
+        const invite = (await need('invite-text', 30000)).text
+        await mk('chats.join', { invite })
+        await tap('new-chat-open')
+        await need('chat', 30000)
+        const entered = await h.until(async () => (await mk('chats.list')).some((one) => one.peer === address && one.state === 'ready'), 60000)
+        check('чат по адресу: собеседник вошёл по приглашению с экрана', entered && (await gone('invite-notice', 60000)))
+        await back()
+
+        // Новая группа
+        await tap('add-button')
+        await tap('new-group-button')
+        await type('new-group-title', 'Dacha')
+        await lower()
+        check('позвать можно обоих собеседников', await h.until(() => screen().filter((one) => one.id === 'group-candidate').length === 2, 30000))
+        await tap({ id: 'group-candidate', text: 'Барсик' })
+        await tap({ id: 'group-candidate', text: 'Мурка' })
+        shot('6-новая-группа')
+        await tap('new-group-submit')
+        check('группа создана и открыта', (await see({ id: 'chat-header', text: '' }, 30000)) !== null && (await see({ text: 'Dacha' })) !== null && (await see('message-input')) !== null)
+        await tap('chat-header')
+        await need('chat-info')
+        await scroll()
+        check('в сведениях видно, кого позвали', await h.until(() => screen().filter((one) => one.id === 'invited').length === 2, 30000))
+        shot('6а-позвали')
+        const asked = async (ask) => h.until(async () => { const group = await groupOf(ask, 'Dacha'); return group !== null && group.state === 'invited' }, 60000)
+        check('приглашение дошло до обоих', (await asked(pc)) && (await asked(mk)))
+        await pc('groups.answer', { id: (await groupOf(pc, 'Dacha')).id, yes: true })
+        await mk('groups.answer', { id: (await groupOf(mk, 'Dacha')).id, yes: true })
+        await scroll()
+        check('оба вступили: три участника', await h.until(() => members() === 3, 60000))
+
+        // Название
+        await reveal('group-rename')
+        await tap('group-rename-input')
+        key('MOVE_END')
+        shell("input text '%s2'")
+        await h.sleep(300)
+        await lower()
+        await tap('group-rename-submit')
+        check('новое название видно у участников', await h.until(async () => (await groupOf(pc, 'Dacha 2')) !== null, 30000))
+
+        // Помощник
+        await reveal({ id: 'member', text: 'Барсик' })
+        shot('6б-участник')
+        await tap('person-help')
+        check('перед назначением — вопрос', (await see('person-question')) !== null)
+        await tap('person-confirm')
+        await scroll()
+        check('Барсик теперь помощник: у него и на экране', await h.until(async () => (await groupOf(pc, 'Dacha 2')).group.helping && hintOf('Барсик') === 'помощник', 30000))
+
+        // Исключить
+        await reveal({ id: 'member', text: 'Мурка' })
+        await tap('person-remove')
+        await tap('person-confirm')
+        check('Мурку исключили: у неё группа закрылась', await h.until(async () => (await groupOf(mk, 'Dacha 2')).state === 'removed', 60000))
+        await scroll()
+        check('участников два', await h.until(() => members() === 2, 30000))
+
+        // Позвать снова: отказ, ещё раз, отозвать
+        await reveal('group-invite-open')
+        check('звать — с предупреждением о прежней переписке', (await see('group-history-warning')) !== null)
+        check('позвать можно только Мурку', await h.until(() => screen().filter((one) => one.id === 'group-candidate').length === 1, 30000))
+        await tap({ id: 'group-candidate', text: 'Мурка' })
+        shot('6в-позвать')
+        await tap('group-invite-submit')
+        await need('chat-info')
+        await scroll()
+        check('приглашение в списке, ждём ответа', (await see({ id: 'person-hint', text: 'ждём ответа' }, 30000)) !== null)
+        check('Мурку позвали снова', await h.until(async () => (await groupOf(mk, 'Dacha 2')).state === 'invited', 60000))
+        await mk('groups.answer', { id: (await groupOf(mk, 'Dacha 2')).id, yes: false })
+        check('отказ виден', (await see({ id: 'person-hint', text: 'приглашение отклонено' }, 60000)) !== null)
+        await reveal('invited')
+        await tap('invited-again')
+        check('«Позвать снова» — опять ждём ответа', (await see({ id: 'person-hint', text: 'ждём ответа' }, 30000)) !== null)
+        await reveal('invited')
+        await tap('invited-cancel')
+        check('приглашение отозвано', await gone('invited', 30000))
+
+        // Передать группу
+        await reveal({ id: 'member', text: 'Барсик' })
+        await tap('person-hand')
+        await tap('person-confirm')
+        check('группу ведёт Барсик', await h.until(async () => (await groupOf(pc, 'Dacha 2')).group.leading, 60000))
+        await scroll()
+        const handed = await h.until(() => hintOf('Барсик') === 'ведёт группу' && !screen().some((one) => one.id === 'group-invite-open'), 30000)
+        await scroll(true)
+        check('у телефона управления больше нет', handed && (await see('chat-info')) !== null && !screen().some((one) => one.id === 'group-rename'))
+        shot('6г-передали')
+
+        // Выйти из меню чата в списке, удалить из самого чата
+        await back()
+        await back()
+        await hold({ text: 'Dacha 2' })
+        await tap('chat-menu-leave')
+        check('вопрос о выходе — в той же панели', (await see('group-leave-question')) !== null)
+        shot('6д-выйти')
+        await tap('group-leave-confirm')
+        check('телефон вышел из группы', await h.until(async () => !(await groupOf(pc, 'Dacha 2')).group.people.some((one) => one.address === address && one.member), 60000))
+        await tap({ text: 'Dacha 2' })
+        await tap('left-erase', 30000)
+        check('вопрос об удалении', (await see('group-erase-question')) !== null)
+        await tap('group-erase-confirm')
+        check('группа удалена, снова список', (await see('settings-button', 30000)) !== null && (await gone({ text: 'Dacha 2' }, 30000)))
+        check('у Барсика группа осталась', (await groupOf(pc, 'Dacha 2')) !== null)
+
+        // Помощник ведёт группу, если ведущего долго нет. Ждать месяц проверке незачем: ведущего ждут 30 секунд
+        const restart = async (more) => {
+          shell(`run-as ${APP} sh -c 'cat > files/test.json'`, { input: JSON.stringify({ bootstrap, tone: 440, ...more }) })
+          shell('am force-stop ' + APP)
+          open()
+          await need('chats', 60000)
+        }
+        await restart({ leadAfter: 30000 })
+        const { id: murkaGroup } = await mk('groups.create', { title: 'Murka', people: [address] })
+        await tap({ text: 'Murka' }, 60000)
+        await tap('group-invite-yes', 30000)
+        await need('message-input', 60000)
+        check('Мурка назначила телефон помощником', await h.until(async () => (await murka.ask('request', 'groups.help', { id: murkaGroup, address, on: true })).ok, 60000))
+        await tap('chat-header')
+        await need('chat-info')
+        await scroll()
+        check('помощник зовёт людей, а исключить ведущего не может', await h.until(() => hintOf('Вы') === 'помощник' && screen().some((one) => one.id === 'group-invite-open'), 30000))
+        await reveal({ id: 'member', text: 'Мурка' })
+        await need('person-address')
+        check('у ведущего в панели только адрес', screen().every((one) => !['person-remove', 'person-help', 'person-hand'].includes(one.id)))
+        await back()
+        await scroll(true)
+        await murka.host.close()
+        check('ведущего давно нет: телефону предлагают вести группу', (await see('group-vacant', 180000)) !== null)
+        shot('6е-ведущего-нет')
+        await tap('group-takeover')
+        await tap('group-takeover-confirm')
+        await h.sleep(1000)
+        await scroll()
+        check('группу ведёт телефон', await h.until(() => hintOf('Вы') === 'ведёт группу' && hintOf('Мурка') === 'помощник', 60000))
+
+        // Выйти, когда передать группу некому: выход ждёт, и передумать можно из того же меню чата
+        for (let i = 0; i < 3 && !screen().some((one) => one.id === 'settings-button'); i++) await back()
+        const menuLeave = async () => {
+          await hold({ text: 'Murka' })
+          await tap('chat-menu-leave')
+        }
+        await menuLeave()
+        const words = (await need('group-leave-question')).text
+        check('передать некому: группу примет тот, кто появится первым', words.includes('появится первым'), words)
+        await tap('group-leave-confirm')
+        await gone('chat-menu')
+        await menuLeave()
+        check('выход ждёт', (await see('group-leaving', 15000)) !== null)
+        shot('6ж-выход-ждёт')
+        await tap('group-stay')
+        check('передумали: выход отменён', (await see('group-leave-question', 15000)) !== null)
+        await back()
+        await restart({})
+        check('Kot запустился снова, группа на месте', (await see({ text: 'Murka' }, 30000)) !== null)
+      } finally {
+        await murka.host.close().catch(() => {})
+      }
+    })
+
+    await part(7, 'Поиск и настройки', async () => {
       // Найденное лежит далеко: между ним и концом ленты сообщения самой разной высоты
       for (let i = 0; i < 24; i++) await pc('msg.send', { id: chat.id, text: i % 3 === 0 ? LONG : 'Мяу ' + i })
       for (let i = 0; i < 3 && (await either(['search-button', 'chat'], 10000)).id === 'chat'; i++) await back()
@@ -755,7 +969,7 @@ async function main() {
       check('найденное открывается в переписке', there !== null)
       await back()
       check('«Назад» вернуло к найденному', (await see('found-message')) !== null)
-      if (shell('dumpsys input_method').includes('mInputShown=true')) await back()
+      await lower()
       await back()
       check('ещё «Назад» закрывает поиск, а не Kot', (await see('settings-button', 5000)) !== null)
       await tap('settings-button')
@@ -805,7 +1019,7 @@ async function main() {
       await back()
     })
 
-    await part(7, 'Работа в фоне', async () => {
+    await part(8, 'Работа в фоне', async () => {
       check('служба «Kot на связи» работает', service())
       key('HOME')
       await h.sleep(1500)
@@ -856,7 +1070,7 @@ async function main() {
       check('окно открылось снова, переписка на месте', (await see({ text: 'Ночью' }, 30000)) !== null)
     })
 
-    await part(8, 'Телефон перезагрузили', async () => {
+    await part(9, 'Телефон перезагрузили', async () => {
       adb(['reboot'])
       await h.sleep(5000)
       adb(['wait-for-device'])
@@ -871,8 +1085,8 @@ async function main() {
       check('переписка открывается', (await see({ text: 'С добрым утром' }, 60000)) !== null)
     })
 
-    await part(9, 'Код-пароль', async () => {
-      // После части 2 (--only 9) открыт чат, а то и клавиатура над ним: назад до списка чатов
+    await part(10, 'Код-пароль', async () => {
+      // После части 2 (--only 10) открыт чат, а то и клавиатура над ним: назад до списка чатов
       for (let i = 0; i < 3 && !screen().some((one) => one.id === 'settings-button'); i++) await back()
       await tap('settings-button')
       await pick('open-passcode')
@@ -918,7 +1132,7 @@ async function main() {
       check('телефон вошёл под той же личностью', (await see('chats', 60000)) !== null)
     }
 
-    await part(10, 'Телефон — второе устройство', async () => {
+    await part(11, 'Телефон — второе устройство', async () => {
       await pair()
       const count = (await pc('chats.list')).length
       check('чаты компьютера пришли', await h.until(() => screen().filter((one) => one.id === 'chat-item').length === count, 120000))
@@ -927,7 +1141,7 @@ async function main() {
       shot('16-второе')
     })
 
-    await part(11, '«Сохранённые»', async () => {
+    await part(12, '«Сохранённые»', async () => {
       const { id: saved } = await pc('saved.open')
       if (!paired) await pair()
       const card = async (words) => (await feed(saved)).find((one) => one.card !== null && one.text.includes(words))
@@ -1204,14 +1418,14 @@ async function main() {
       key('ENTER')
       check('неверный код не подходит', (await see('dialog-error', 30000)) !== null)
       // Первое «Назад» убирает клавиатуру, но после Enter она могла уйти и сама
-      if (shell('dumpsys input_method').includes('mInputShown=true')) await back()
+      await lower()
       check('вопрос о коде ещё на экране', (await see('secret-gate')) !== null)
       await back()
       check('«Назад» закрывает вопрос, а не чат', (await gone('secret-gate', 5000)) && (await see('chat')) !== null)
     })
 
     // Долгое: идёт, только если его назвать
-    if (only !== null && only.includes(12)) await part(12, 'Большой файл и настоящая запись', async () => {
+    if (only !== null && only.includes(13)) await part(13, 'Большой файл и настоящая запись', async () => {
       const last = async () => (await feed(chat.id)).at(-1)
       const memory = () => Math.round(Number((/TOTAL(?: PSS)?:?\s+(\d+)/.exec(shell('dumpsys meminfo ' + APP)) || [0, 0])[1]) / 1024)
       shell(`rm -rf ${STORE}Download/*; dd if=/dev/urandom of=${STORE}Download/Big.bin bs=1048576 count=300`)

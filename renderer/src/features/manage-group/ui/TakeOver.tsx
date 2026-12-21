@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { takeOverGroup } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Row, Text } from '@/shared/ui'
+import { TAKEOVER_QUESTION, VACANT_TEXT } from '../config/texts'
 import s from './TakeOver.module.css'
 
 // Того, кто ведёт группу, давно не видно: помощнику предлагают вести её самому
@@ -10,8 +11,8 @@ export function TakeOver({ id }: { id: string }) {
   const { busy, error, run } = useAction()
   return (
     <section className={s.root} data-testid="group-vacant">
-      <Text tone="warning">Того, кто ведёт группу, Kot не видел в сети больше 30 дней. Вы помощник и можете вести группу сами.</Text>
-      {ask && <p>Вести группу? Прежний ведущий станет вашим помощником. Вернуть ему группу сможете только вы.</p>}
+      <Text tone="warning">{VACANT_TEXT}</Text>
+      {ask && <p>{TAKEOVER_QUESTION}</p>}
       <Row>
         {ask ? (
           <>

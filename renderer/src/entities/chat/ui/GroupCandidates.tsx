@@ -1,14 +1,9 @@
 import { Text } from '@/shared/ui'
 import { fetchCandidates } from '../api/groupApi'
+import { candidatesOf, NOBODY_TO_INVITE, REACH_TEXTS } from '../lib/reach'
 import { useReach } from '../model/useReach'
-import { type ChatInfo, type ReachState } from '../model/types'
+import { type ChatInfo } from '../model/types'
 import { PeoplePicker } from './PeoplePicker'
-
-const STATES: Record<ReachState, string> = {
-  online: 'на связи',
-  offline: 'не в сети: приглашение дойдёт, когда вы оба окажетесь в сети',
-  outdated: 'нужна новая версия Kot: приглашение дойдёт после обновления'
-}
 
 interface Props {
   chats: ChatInfo[]
@@ -25,11 +20,11 @@ interface Props {
 export function GroupCandidates({ chats, present, room, picked, onChange }: Props) {
   const reach = useReach(fetchCandidates)
   if (reach === null) return null
-  const people = chats.filter(({ id, peer }) => reach.has(id) && peer !== null && !present.includes(peer))
+  const people = candidatesOf(chats, reach, present)
   if (people.length === 0) {
     return (
       <Text tone="muted" data-testid="group-nobody">
-        Звать пока некого. Позвать можно тех, с кем у вас есть чат и кто в него уже вошёл.
+        {NOBODY_TO_INVITE}
       </Text>
     )
   }
@@ -39,7 +34,7 @@ export function GroupCandidates({ chats, present, room, picked, onChange }: Prop
       chats={chats}
       people={people}
       reach={reach}
-      states={STATES}
+      states={REACH_TEXTS}
       allowOutdated
       picked={picked}
       full={picked.length >= room}
@@ -47,6 +42,3 @@ export function GroupCandidates({ chats, present, room, picked, onChange }: Prop
     />
   )
 }
-
-// Адреса собеседников в этих чатах
-export const addressesOf = (chats: ChatInfo[], ids: string[]) => chats.flatMap(({ id, peer }) => (peer !== null && ids.includes(id) ? [peer] : []))

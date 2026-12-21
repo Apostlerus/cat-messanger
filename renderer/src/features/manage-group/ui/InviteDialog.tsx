@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { addressesOf, GROUP_LIMIT, GroupCandidates, inviteToGroup, type ChatInfo, type GroupInfo } from '@/entities/chat'
+import { addressesOf, GROUP_LIMIT, GroupCandidates, inviteToGroup, presentIn, type ChatInfo, type GroupInfo } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
 import { Button, Dialog, DialogActions, ErrorText, Text } from '@/shared/ui'
+import { HISTORY_WARNING } from '../config/texts'
 
 interface Props {
   chat: ChatInfo
@@ -15,13 +16,13 @@ interface Props {
 export function InviteDialog({ chat, group, chats, onBack, onClose }: Props) {
   const [picked, setPicked] = useState<string[]>([])
   const { busy, error, run } = useAction()
-  const present = [...group.people.filter(({ member }) => member), ...group.invites.filter(({ state }) => state === 'asked')].map(({ address }) => address)
+  const present = presentIn(group)
   const room = GROUP_LIMIT - present.length
 
   return (
     <Dialog title="Позвать в группу" onClose={onClose}>
       <Text tone="warning" data-testid="group-history-warning">
-        Новые участники увидят всю прежнюю переписку группы, с первого сообщения.
+        {HISTORY_WARNING}
       </Text>
       <GroupCandidates chats={chats} present={present} room={room} picked={picked} onChange={setPicked} />
       {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}

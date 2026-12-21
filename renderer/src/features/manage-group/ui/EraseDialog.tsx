@@ -1,6 +1,7 @@
 import { chatTitle, eraseGroup, membersOf, type ChatInfo } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
 import { Button, Dialog, DialogActions, ErrorText } from '@/shared/ui'
+import { eraseQuestion } from '../config/texts'
 
 interface Props {
   chat: ChatInfo
@@ -16,10 +17,7 @@ export function EraseDialog({ chat, onBack, onClose }: Props) {
 
   return (
     <Dialog title="Удалить группу?" onClose={onClose}>
-      <p data-testid="group-erase-question">
-        Группа «{chatTitle(chat)}» исчезнет со всех ваших устройств вместе с перепиской, картинками и файлами. Отменить это будет
-        нельзя.{others && ' У остальных участников всё останется.'}
-      </p>
+      <p data-testid="group-erase-question">{eraseQuestion(chatTitle(chat), others)}</p>
       {error !== null && <ErrorText data-testid="group-erase-error">{error}</ErrorText>}
       <DialogActions>
         <Button variant="soft" data-testid="group-erase-cancel" onClick={onBack}>

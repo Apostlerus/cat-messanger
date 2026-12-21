@@ -3,7 +3,7 @@ import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { filterChats } from '@/features/search-chats'
 import { useMessageSearch } from '@/features/search-messages'
-import { chatsInTab, chatTitle, isSaved, SAVED_HINT, SAVED_TITLE, tabRow, tabUnread, twinFinder, type ChatInfo } from '@/entities/chat'
+import { canWriteIn, chatsInTab, chatTitle, isSaved, SAVED_HINT, SAVED_TITLE, tabRow, tabUnread, twinFinder, type ChatInfo } from '@/entities/chat'
 import { fetchLock, lockNow } from '@/entities/identity'
 import { openSaved, type FoundMessage } from '@/entities/message'
 import { formatWhen } from '@/shared/lib'
@@ -55,7 +55,7 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
   }
   useBack(searching, stopSearch)
   const saved = () => void openSaved().then(({ id }) => navigation.navigate('Chat', { id }), (err: Error) => setError(err.message))
-  const go = (screen: 'NewChat' | 'JoinChat') => () => {
+  const go = (screen: 'NewChat' | 'NewGroup' | 'JoinChat') => () => {
     setAdding(false)
     navigation.navigate(screen)
   }
@@ -179,10 +179,11 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
       {adding && (
         <Sheet onClose={() => setAdding(false)} testID="add-menu">
           <MenuRow icon="NewChat" label="Новый чат" note="По адресу собеседника" testID="new-chat-button" onPress={go('NewChat')} />
+          <MenuRow icon="Group" label="Новая группа" note="Название и кого позвать из своих чатов" testID="new-group-button" onPress={go('NewGroup')} />
           <MenuRow icon="Invite" label="Войти по приглашению" note="Собеседник уже создал чат и прислал строку" testID="join-button" onPress={go('JoinChat')} />
         </Sheet>
       )}
-      {menuChat !== null && <ChatMenu chat={menuChat} onInfo={() => navigation.navigate('ChatInfo', { id: menuChat.id })} onClose={() => setMenu(null)} />}
+      {menuChat !== null && <ChatMenu chat={menuChat} canWrite={canWriteIn(menuChat, revoked)} onInfo={() => navigation.navigate('ChatInfo', { id: menuChat.id })} onClose={() => setMenu(null)} />}
     </View>
   )
 }
