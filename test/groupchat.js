@@ -103,7 +103,8 @@ function judge(report) {
     gone: fields.gone || [],
     helpers: [],
     fired: [],
-    devices: []
+    devices: [by, ...(fields.joined || [])].map(([key, identity]) => ({ key, identity, device: key, revoked: false })),
+    adders: new Map(fields.adders || [])
   })
   const lost = (list, me = 'А', own = new Map()) => rules.lostIn(list, me, own)
   const now = (list, me, own) => rules.current(list, lost(list, me, own)).key
@@ -140,13 +141,13 @@ function judge(report) {
   const dropped = base('g', ['a1', 'А'], [], { gone: [{ identity: 'Б', device: 'b2', keep: [] }] })
   report.check('участник отозвал устройство — тоже смена', duty([dropped], 'А') === 'ключ')
   report.check('админ отозвал своё — тоже', duty([g], 'А', new Map([['a2', []]])) === 'ключ')
-  const added = base('g', ['a1', 'А'], [], { people: ['А', 'Б', 'В', 'Г'] })
+  const added = base('g', ['a1', 'А'], [], { people: ['А', 'Б', 'В', 'Г'], adders: [['Г', 'А']] })
   report.check('добавили в прежнюю базу, пока заводили новую: человека добавят и в неё', duty([added, n1], 'А') === '+Г')
   const bob = { id: 'a:5', identity: 'Б', logs: {} }
   const noV = base('n1', ['a1', 'А'], ['g'], { people: ['А', 'Б'], counted })
   const noB = base('n2', ['a2', 'А'], ['g'], { people: ['А', 'В'], counted: [bob] })
   report.check('исключили врозь двоих, а сами записи ещё не дошли: никого не вернут, уберут обоих', duty([g, noV, noB], 'А') === 'ключ' && rules.dutyOf(noV, [g, noV, noB], lost([g]), 'А').add.length === 0)
-  const back = base('n2', ['a2', 'А'], ['g'], { people: ['А', 'Б', 'В'], counted })
+  const back = base('n2', ['a2', 'А'], ['g'], { people: ['А', 'Б', 'В'], counted, adders: [['В', 'А']] })
   report.check('а кого после ухода позвали снова, того добавят', duty([g, noV, back], 'А') === '+В')
   report.check('группу передали — базу заводит наследник, а прежний админ уже нет', duty([passed], 'Б') === 'ключ' && duty([passed], 'А') === null)
   report.check('передали с одного устройства, а ключ в это время сменило другое: наследник тот же', duty([passed, n1], 'Б') === 'ключ')
@@ -157,6 +158,41 @@ function judge(report) {
   })
   const cut = rules.cutsOf([g, heavy], lost([g, heavy]))
   report.check('записи ушедшего и отозванного считаются до смены ключа', cut.get('log') === 7 && cut.get('log2') === 4)
+
+  // Прежний ведущий (с 0.24.2): в базу, которую вёл, он вправе писать и дальше, и переделанная сборка так и сделает.
+  // А вёл группу, Б её получил, В — участник, Х — человек, которого А заводит сам
+  const all = ['g', 'p', 'z', 'q']
+  const everyOrder = (list) => (list.length < 2 ? [list] : list.flatMap((one, i) => everyOrder([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [one, ...rest])))
+  const agreed = (list, me) => [...new Set(everyOrder(list).map((it) => rules.current(it, lost(it, me), me).key))].join()
+  const z = base('z', ['b1', 'Б'], ['g'], { joined: [['v1', 'В']] })
+  const again = base('a', ['a1', 'А'], ['g'], { after: all })
+  report.check('передал группу — новую базу из прежней уже не заведёт, даже сославшись на все', rules.authorized(again, [passed], gid) && agreed([passed, z, again], 'В') === 'z')
+  const p = base('p', ['a1', 'А'], ['g'], { heir: 'Б' })
+  const z2 = base('z', ['b1', 'Б'], ['p'], { after: ['g', 'p'], joined: [['v1', 'В']] })
+  report.check('и из ещё более ранней — тоже', agreed([g, p, z2, again], 'В') === 'z')
+  const puppet = { people: ['А', 'В', 'Х'], joined: [['a1', 'А'], ['x2', 'Х']] }
+  const twice = base('g', ['a1', 'А'], [], { heir: 'Х' })
+  report.check('и второй раз не передаст: из прежней базы', agreed([twice, p, z2, base('a', ['x1', 'Х'], ['g'], { after: all, ...puppet })], 'В') === 'z')
+  const q = base('q', ['a1', 'А'], ['g'], { heir: 'Х' })
+  report.check('и через базу, которую завёл потом', agreed([passed, z, q, base('a', ['x1', 'Х'], ['q'], { after: all, ...puppet })], 'В') === 'z')
+  report.check('а если передали врозь два его устройства, верна та передача, за которой пошли люди', ['Б', 'В', 'Х'].every((me) => agreed([twice, p, base('z', ['b1', 'Б'], ['p'], { after: ['g', 'p'], people: ['А', 'Б', 'В', 'Х'], joined: [['v1', 'В']] }), base('a', ['x1', 'Х'], ['g'], { people: ['А', 'Б', 'В', 'Х'] })], me) === 'z'))
+  const four = ['А', 'Б', 'В', 'Х']
+  const split = [twice, p, base('z', ['b1', 'Б'], ['p'], { after: ['g', 'p'], people: ['А', 'Б', 'В', 'Х'] }), base('a', ['x1', 'Х'], ['g'], { people: ['А', 'Б', 'В', 'Х'] })]
+  const picks = ['Б', 'В', 'Х'].map((me) => agreed(split, me))
+  report.check('передали врозь, и в каждую базу вошёл только наследник: все, и оба наследника, выбирают одну', new Set(picks).size === 1 && !picks[0].includes(','), picks.join(' / '))
+  report.check('передали с одного устройства, ключ сменило другое: в новой базе названа и та, где записана передача', rules.sources(n1, [passed, n1], 'Б', 'Б').map((one) => one.key).join() === 'n1,g')
+
+  const passedWith = (fields) => base('g', ['a1', 'А'], [], { heir: 'Б', ...fields })
+  report.check('добавить человека через прежнюю базу он не может', duty([passedWith({ people: four, adders: [['Х', 'А']] }), z], 'Б') === null)
+  report.check('и записать это молча — тоже', duty([passedWith({ people: four, adders: [['Х', null]] }), z], 'Б') === null)
+  const late = { identity: 'В', id: 'a1:9' }
+  report.check('и исключить — тоже, а уйти самому можно откуда угодно', duty([passedWith({ outs: [{ ...late, reason: 'removed' }] }), z], 'Б') === null && duty([passedWith({ outs: [{ ...late, reason: 'left' }] }), z], 'Б') === 'ключ')
+  const slander = base('a', ['a1', 'А'], ['g'], { after: all, known: [{ identity: 'Б', device: 'b1', keep: [] }], gone: [{ identity: 'Б', device: 'b1', keep: [] }] })
+  report.check('и объявить чужое устройство отозванным', !rules.distrusted(lost([passed, z, slander], 'В'), 'Б', ['b1']))
+  const gone = base('n1', ['a1', 'А'], ['g'], { people: ['А', 'Б'], counted: [{ id: 'v1:3', identity: 'В', logs: { v1: 2 } }] })
+  const old = base('g', ['a1', 'А'], [], { joined: [['v1', 'В'], ['v2', 'В'], ['b1', 'Б']] })
+  const fresh = rules.cutsOf([old, gone], lost([old, gone]), 'А')
+  report.check('ушедший вошёл в прежнюю базу с нового устройства: написанное оттуда не в счёт', fresh.get('v1') === 2 && fresh.get('v2') === 0 && !fresh.has('b1'))
 
   const choice = (state, at, stamp = 's') => ({ state, at, stamp })
   report.check('о приглашении верно то, что решено, даже если вопрос другое устройство увидело позже', newer(choice('yes', 1), choice('asked', 5)) && !newer(choice('asked', 5), choice('yes', 1)))

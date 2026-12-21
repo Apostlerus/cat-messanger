@@ -14,7 +14,7 @@
 const crypto = require('hypercore-crypto')
 
 const { ops, hex, unhex } = require('./chat')
-const { readChains, readNode, fetchNode, logsOf } = require('./base')
+const { readChains, readNode, fetchNode, fetchLogs, logsOf } = require('./base')
 const { Feed } = require('./feed')
 const { Pictures } = require('./pictures')
 const { sniffAudio } = require('./attach')
@@ -37,10 +37,12 @@ class Part {
     this.pictures = null // журналы картинок (core/pictures.js)
     this.devices = []
     this.people = []
+    this.by = null // кто базу создал, по её виду: первой записи на диске может не быть
     this.dirty = true // в базе есть то, чего ещё не перечитывали
     this.fed = false // идут ли её сообщения в ленту
     this.seeking = false // ждём ли из сети первую запись
     this.broken = false // первая запись не читается
+    this.logs = null // докачка журналов (fetchLogs в core/base.js)
     this.joinAt = 0
     this.published = '' // какое своё имя это устройство уже дописало в базу
   }
@@ -51,6 +53,7 @@ class Part {
   }
 
   async close() {
+    if (this.logs !== null) await this.logs.stop()
     if (this.pictures !== null) await this.pictures.close().catch(() => {})
     if (this.base !== null) await this.base.close().catch(() => {})
   }
@@ -177,6 +180,12 @@ class Thread {
 
     this.opened = true
     await this.refresh()
+    for (const part of this.parts.values()) {
+      if (this.closed || part.logs !== null) continue
+      part.logs = fetchLogs(part.base)
+      // В докачанных журналах есть первые записи: по ним видно, через кого подключены устройства
+      part.logs.done.then((whole) => (whole && !this.closed ? this.refresh() : null)).catch(() => {})
+    }
   }
 
   // Лента изменилась. Чату на двоих добавить нечего, группа отвечает авторам (core/groupchat.js)

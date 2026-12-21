@@ -11,8 +11,8 @@ const { clean, merge, sniff, avatarRef, bucket } = require('../core/profiles')
 const WAIT = 40000
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
-const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
-const GIF = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61]
+const PNG = h.pictureHead('image/png')
+const GIF = h.pictureHead('image/gif')
 const PROFILE_TALK = ['profile', 'me', 'avatar-get', 'avatar']
 
 // Картинка для ядра: оно её не разбирает, а узнаёт по первым байтам и сверяет отпечаток
@@ -36,7 +36,7 @@ module.exports = async function profileCheck(report) {
   const webp = b4a.concat([b4a.from('RIFF'), b4a.alloc(4), b4a.from('WEBPVP8 ')])
   report.check(
     'по первым байтам узнаются JPEG, PNG, GIF и WebP',
-    sniff(b4a.from([0xff, 0xd8, 0xff, 0xe0])) === 'image/jpeg' && sniff(picture(PNG, 20)) === 'image/png' && sniff(picture(GIF, 20)) === 'image/gif' && sniff(webp) === 'image/webp' && sniff(b4a.from('hello world')) === null
+    sniff(b4a.from([0xff, 0xd8, 0xff, 0xe0])) === 'image/jpeg' && sniff(picture(PNG, 40)) === 'image/png' && sniff(picture(GIF, 40)) === 'image/gif' && sniff(webp) === 'image/webp' && sniff(b4a.from('hello world')) === null
   )
   const ref = (crop) => avatarRef({ hash: 'ab'.repeat(32), mime: 'image/gif', size: 10, width: 100, height: 80, crop })
   report.check('обрезка — только квадрат внутри картинки', ref({ x: 20, y: 0, side: 80 }) !== undefined && ref({ x: 30, y: 0, side: 80 }) === undefined && ref({ x: 0, y: 0, side: 90 }) === undefined && ref(null).crop === null)

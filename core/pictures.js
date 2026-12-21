@@ -20,6 +20,7 @@ const Hyperblobs = require('hyperblobs')
 const crypto = require('hypercore-crypto')
 const b4a = require('b4a')
 const { hex, unhex, IMAGE_BLOCK } = require('./chat')
+const { bearable } = require('./imagesize')
 
 const SIGNATURES = [
   ['image/jpeg', [0xff, 0xd8, 0xff]],
@@ -191,8 +192,8 @@ class Pictures {
   //   { state: 'missing' }       здесь ещё не вся
   //   { state: 'bad' }           блоки здесь, но в них не то, что заявлено в ссылке
   //   { state: 'ready', bytes }
-  // check(bytes) — то ли в байтах; по умолчанию — картинка того вида, что в ссылке
-  async load(ref, check = (bytes) => sniff(bytes) === ref.mime) {
+  // check(bytes) — то ли в байтах; по умолчанию — картинка того вида, что в ссылке, и не слишком большая (core/imagesize.js)
+  async load(ref, check = (bytes) => sniff(bytes) === ref.mime && bearable(bytes, ref.mime)) {
     const core = await this._core(ref.core)
     const blocks = []
     let size = 0

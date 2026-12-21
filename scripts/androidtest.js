@@ -161,10 +161,20 @@ async function pick(id) {
   await tap(id)
 }
 // Набирает латиницу и знаки: другого input не умеет
+// Длинную строку (приглашение, ответ на связку) сверяет с полем: на только что запущенном эмуляторе adb иногда теряет
+// знаки. Тогда стирает набранное и набирает снова
 async function type(what, text) {
-  await tap(what)
-  for (let at = 0; at < text.length; at += 100) shell("input text '" + text.slice(at, at + 100).replace(/ /g, '%s').replace(/'/g, "'\\''") + "'")
-  await h.sleep(300)
+  for (let attempt = 1; ; attempt++) {
+    await tap(what)
+    for (let at = 0; at < text.length; at += 100) shell("input text '" + text.slice(at, at + 100).replace(/ /g, '%s').replace(/'/g, "'\\''") + "'")
+    await h.sleep(300)
+    if (text.length < 40 || attempt === 3) return
+    const now = (await need(what)).text
+    if (now === text) return
+    shell('input keyevent KEYCODE_MOVE_END')
+    shell('input keyevent ' + new Array(now.length + 4).fill('KEYCODE_DEL').join(' '))
+    await h.sleep(300)
+  }
 }
 const key = (name) => shell('input keyevent KEYCODE_' + name)
 async function back() {
@@ -862,7 +872,8 @@ async function main() {
     })
 
     await part(9, 'Код-пароль', async () => {
-      if (screen().some((one) => one.id === 'chat')) await back()
+      // После части 2 (--only 9) открыт чат, а то и клавиатура над ним: назад до списка чатов
+      for (let i = 0; i < 3 && !screen().some((one) => one.id === 'settings-button'); i++) await back()
       await tap('settings-button')
       await pick('open-passcode')
       await type('passcode-new', '2580')

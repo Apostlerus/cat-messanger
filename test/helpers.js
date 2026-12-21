@@ -226,6 +226,16 @@ async function world(name, opts = {}) {
   return w
 }
 
+// Начало картинки вида mime с размерами width × height: ровно то, что из неё читает core/imagesize.js. Дальше
+// в проверках идут случайные байты: ядро картинок не рисует, но без годного заголовка их не принимает
+function pictureHead(mime, width = 1, height = 1) {
+  const be = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]
+  if (mime === 'image/png') return b4a.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, ...be(width), ...be(height), 8, 6, 0, 0, 0])
+  if (mime === 'image/jpeg') return b4a.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3])
+  if (mime === 'image/gif') return b4a.concat([b4a.from('GIF89a'), b4a.from([width & 255, width >> 8, height & 255, height >> 8, 0, 0, 0, 0x3b])])
+  throw new Error('нет заголовка для ' + mime)
+}
+
 // Учёт проверок: печатает строку и запоминает результат
 function createReport(title) {
   let failed = 0
@@ -252,6 +262,7 @@ function createReport(title) {
 }
 
 module.exports = {
+  pictureHead,
   isBare,
   exit,
   tmpRoot,

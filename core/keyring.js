@@ -74,7 +74,9 @@ class Keyring {
       keys: () => this._keys(),
       onmeet: () => this.review(),
       onmessage: (link, message) => this._receive(link, message),
-      onleave: () => messenger.profiles.soon()
+      onleave: () => messenger.profiles.soon(),
+      onproof: (connection) => messenger.meet(connection),
+      onfault: (err) => messenger.emit('warning', 'канал к своему устройству: ' + err.message)
     })
   }
 
@@ -429,25 +431,26 @@ class Keyring {
     if (message.type === 'me' || message.type === 'avatar-get' || message.type === 'avatar') {
       if (this.trustsLink(link)) this.messenger.profiles.heard(link, message, true)
       // Как и у собеседников: профиль, пришедший до того, как устройство признано, разберём позже
-      else if (message.type === 'me') link.profileLater = message
+      else if (message.type === 'me' && link.keeps) link.profileLater = message
       return
     }
     // Закреплённые чаты (core/pins.js): тоже только от устройства, которому верим; раньше — разберём потом
     if (message.type === 'pins') {
       if (this.trustsLink(link)) this.messenger.pins.heard(message)
-      else link.pinsLater = message
+      else if (link.keeps) link.pinsLater = message
       return
     }
     // Свои вкладки (core/tabs.js) — так же
     if (message.type === 'tabs') {
       if (this.trustsLink(link)) this.messenger.tabs.heard(message)
-      else link.tabsLater = message
+      else if (link.keeps) link.tabsLater = message
       return
     }
     if (message.type === 'gone') {
       link.gone = true
     } else if (message.type === 'group') {
-      link.inbox.set('group' + message.group, message)
+      if (!isKey(message.group)) return
+      link.keep('group' + message.group, message)
     } else {
       if (message.type !== 'keys' || !isKey(message.key) || !isKey(message.encryptionKey) || !Array.isArray(message.gone)) return
       const gone = message.gone

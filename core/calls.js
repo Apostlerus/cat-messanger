@@ -346,7 +346,15 @@ class Calls {
       return
     }
     if (m === null || typeof m !== 'object') return
+    // Ошибка в разборе чужого сообщения уронила бы всю программу: канал зовёт нас прямо из чтения сети
+    try {
+      this._heard(link, m)
+    } catch (err) {
+      this.messenger.emit('warning', 'звонок: ' + err.message)
+    }
+  }
 
+  _heard(link, m) {
     if (link.device === null) {
       if (m.type === 'hello') this._hello(link, m.proof, m.group === true)
       return

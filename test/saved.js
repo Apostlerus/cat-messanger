@@ -291,7 +291,7 @@ async function network(report) {
     // ---------------------------------------------------------------
     report.step('7. «В сохранённые»')
     await a.renameContact(address(b), 'Борис')
-    const png = b4a.concat([b4a.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(30 * KB)])
+    const png = b4a.concat([h.pictureHead('image/png', 20, 10), crypto.randomBytes(30 * KB)])
     const webm = b4a.concat([b4a.from([0x1a, 0x45, 0xdf, 0xa3]), crypto.randomBytes(5 * KB)])
     const data = crypto.randomBytes(200 * KB)
     await b.send(bob, 'Код от домофона 45к')

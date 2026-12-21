@@ -32,6 +32,7 @@
 //   c/<место>      вид карточки сообщения (core/cards.js): todo, remind или secret. По этим отметкам
 //                  напоминания находятся, не читая всю ленту
 //   cuts           [[журнал, число]]: сколько записей отозванных устройств считается (cut)
+//   withheld       [журнал, …]: журналы чужаков, записи которых лежат в ленте, но не показываются (withhold)
 //   read           первое место ленты, которое человек на этом устройстве ещё не видел
 // Ответы, правка, удаление и реакции (core/notes.js):
 //   a/<место>      заметка о другом сообщении: { of, base? }. Своего места в показе у неё нет, но место
@@ -172,6 +173,7 @@ class Feed {
     this.state = null
     this.sources = []
     this.cuts = new Map() // журнал отозванного устройства -> сколько его записей считается
+    this.withheld = new Set() // журналы чужаков: их записи не показываются (withhold)
     this.running = null
     this.again = false
     this.closed = false
@@ -188,6 +190,7 @@ class Feed {
       maxTs: 0 // самое позднее время написания среди записей ленты
     }
     this.cuts = new Map((await this.db.get(this.prefix + 'cuts')) || [])
+    this.withheld = new Set((await this.db.get(this.prefix + 'withheld')) || [])
     for (const { key } of await this.db.range({ gte: this.prefix + 'x/', lt: this.prefix + 'x0' })) {
       this.noted.add(key.slice(this.prefix.length + 2, key.lastIndexOf('/')))
     }
@@ -269,6 +272,27 @@ class Feed {
     const batch = this.db.batch()
     batch.put(this.prefix + 'cuts', list)
     await batch.flush()
+  }
+
+  // Журналы, записи которых не показываются: Set ключей журналов. Это для чата на двоих: лента читает базу сама
+  // и запись чужака (sift в core/lineage.js) вносит раньше, чем чат его распознает. Решение о чужаке может перемениться,
+  // когда придут другие базы чата, поэтому записи не стираются, а прячутся, пока журнал здесь числится. Хранится на
+  // диске, как и cuts
+  async withhold(writers) {
+    const list = [...writers].sort()
+    if (JSON.stringify(list) === JSON.stringify([...this.withheld].sort())) return
+    const batch = this.db.batch()
+    batch.put(this.prefix + 'withheld', list)
+    await batch.flush()
+    this.withheld = new Set(list)
+    if (this.onchange !== null) this.onchange({ added: 0, removed: 0, fixed: 0, noted: 1 })
+  }
+
+  // Спрятана ли запись или заметка с этим именем (withhold)
+  _withheld(id) {
+    if (this.withheld.size === 0 || typeof id !== 'string') return false
+    const at = id.lastIndexOf(':')
+    return at > 0 && this.withheld.has(id.slice(0, at))
   }
 
   // Добавляет базу чата и вносит в ленту всё, что в ней есть. Параметры — у Source
@@ -675,12 +699,13 @@ class Feed {
   // Запись ленты такой, какой её видит человек me (core/notes.js, apply); null — ему её не показывают:
   // она убрана, или это заметка, которую ещё ждут из сети
   async dress(entry, me) {
+    if (this._withheld(entry.id)) return null
     if (entry.event !== undefined) return entry
     if (this.hidden.has(entry.id)) return null
     if (entry.pending === 'note') return null
     if (!this.noted.has(entry.id)) return entry
     const rows = await this.db.range({ gte: this.prefix + 'x/' + entry.id + '/', lt: this.prefix + 'x/' + entry.id + '0' })
-    const list = rows.map(({ key, value }) => ({ pos: Number(key.slice(key.lastIndexOf('/') + 1)), ...value }))
+    const list = rows.map(({ key, value }) => ({ pos: Number(key.slice(key.lastIndexOf('/') + 1)), ...value })).filter((note) => !this._withheld(note.id))
     return notes.apply(entry, list, me)
   }
 
@@ -701,7 +726,7 @@ class Feed {
       const rows = await this.db.range({ gte: this.prefix + 'e/', lt, reverse: true, limit: 200 })
       for (const { value } of rows) {
         if (value.at < since) return false
-        if (value.identity === identity && value.ts >= since) return true
+        if (value.identity === identity && value.ts >= since && !this._withheld(value.id)) return true
       }
       if (rows.length < 200) return false
       lt = rows[rows.length - 1].key
@@ -862,7 +887,7 @@ class Feed {
     for (const { key, value } of await this.db.range({ gte: this.prefix + 'p/', lt: this.prefix + 'p0' })) {
       if (value !== 'wanted') continue
       const entry = await this.entry(Number(key.slice(this.prefix.length + 2)))
-      if (entry !== null && entry.image !== undefined) out.push({ pos: entry.pos, image: entry.image, base: entry.base || null })
+      if (entry !== null && entry.image !== undefined && !this._withheld(entry.id)) out.push({ pos: entry.pos, image: entry.image, base: entry.base || null })
     }
     return out
   }
@@ -873,7 +898,7 @@ class Feed {
     const out = []
     for (const { key, value } of await this.db.range({ gte: this.prefix + 'f/', lt: this.prefix + 'f0' })) {
       const entry = await this.entry(Number(key.slice(this.prefix.length + 2)))
-      if (entry === null || (entry.file === undefined && entry.voice === undefined)) continue
+      if (entry === null || (entry.file === undefined && entry.voice === undefined) || this._withheld(entry.id)) continue
       out.push({ pos: entry.pos, file: entry.file, voice: entry.voice, state: value, base: entry.base || null })
     }
     return out

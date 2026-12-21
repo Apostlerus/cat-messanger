@@ -15,7 +15,7 @@ const h = require('./helpers')
 const TEXT = 'Секретная встреча в полночь'
 const NAME = 'Подпись-Незнакомца'
 // Настоящая картинка не нужна: ядро смотрит на первые байты
-const PICTURE = b4a.concat([b4a.from('89504e470d0a1a0a', 'hex'), b4a.alloc(20000, 'ТОЧКИ-КАРТИНКИ')])
+const PICTURE = b4a.concat([h.pictureHead('image/png', 10, 10), b4a.alloc(20000, 'ТОЧКИ-КАРТИНКИ')])
 
 const filesOf = (dir) =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

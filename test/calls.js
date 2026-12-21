@@ -314,7 +314,9 @@ module.exports = async function callsCheck(report) {
   forget(a1, a2, b)
   const stolen = heard.find((item) => item.message.type === 'hello' && item.link.device === b.deviceKey).message.proof
   const replay = await raw(v, a1, spy, () => stolen)
-  report.check('чужое представление на другом соединении не годится: канал закрыт, не звонит', replay.closed && a1.seen.length === 0)
+  // Под нагрузкой (весь набор проверок разом) канал закрывается не сразу
+  await h.until(() => replay.closed, 5000)
+  report.check('чужое представление на другом соединении не годится: канал закрыт, не звонит', replay.closed && a1.seen.length === 0, (replay.closed ? 'закрыт' : 'открыт') + ', звонков ' + a1.seen.length)
 
   forget(a1, a2, b)
   const honest = await raw(b, a1, idB, signAs(b, chatKey))

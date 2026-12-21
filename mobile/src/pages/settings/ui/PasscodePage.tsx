@@ -3,6 +3,7 @@ import { formatAutoLock } from '@/features/manage-passcode'
 import { changePasscode, fetchLock, removePasscode, setAutoLock, setPasscode, type LockSettings } from '@/entities/identity'
 import { useAction } from '@/shared/lib'
 import { PasscodeForm } from '~/entities/identity'
+import { hideRecents } from '~/shared/native'
 import { type ScreenProps } from '~/shared/nav'
 import { Button, ErrorText, Heading, OptionRow, Page, Row, Text } from '~/shared/ui'
 
@@ -14,6 +15,7 @@ export function PasscodePage({ navigation }: ScreenProps<'Passcode'>) {
   const done = (next: LockSettings) => {
     setForm(null)
     setSettings(next)
+    void hideRecents(next.enabled).catch(() => {})
   }
 
   return (

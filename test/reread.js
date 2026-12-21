@@ -27,7 +27,7 @@ async function scenario(root, closables) {
   const encryptionKey = crypto.randomBytes(32)
   const open = async (name, key) => {
     const store = await h.makeStore(root, name)
-    const chat = await openChat(store, { key, encryptionKey, ackInterval: 100 })
+    const chat = await openChat(store, { key, encryptionKey, ackInterval: 100, fastForward: true })
     closables.push(chat, store)
     return chat
   }

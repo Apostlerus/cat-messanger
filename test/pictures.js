@@ -14,23 +14,18 @@ const b4a = require('b4a')
 const Messenger = require('../core/messenger')
 const chat = require('../core/chat')
 const { createSecret } = require('../core/identity')
+const { sizeOf, bearable, MAX_PIXELS } = require('../core/imagesize')
 const h = require('./helpers')
 
 const KB = 1024
 const MB = 1024 * KB
 const MARKER = 'OPEN-TEXT-MARKER'
 
-const HEADS = {
-  'image/png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
-  'image/jpeg': [0xff, 0xd8, 0xff, 0xe0],
-  'image/gif': [0x47, 0x49, 0x46, 0x38, 0x39, 0x61]
-}
-
-// «Картинка» для проверок: настоящий заголовок, дальше случайные байты и метка открытым текстом.
-// Ядро картинок не разбирает, ему важны только первые байты и размер
+// «Картинка» для проверок: настоящий заголовок 1 × 1, дальше случайные байты и метка открытым текстом.
+// Ядро картинок не рисует, ему важны только заголовок и размер
 function picture(mime, size) {
   const bytes = crypto.randomBytes(size)
-  bytes.set(HEADS[mime])
+  bytes.set(h.pictureHead(mime))
   if (size > 200) bytes.set(b4a.from(MARKER), 100)
   return bytes
 }
@@ -188,6 +183,10 @@ module.exports = async function picturesCheck(report) {
   report.check('размеры в точках: ноль, слишком много, дробь, строка', sides.every((s) => s !== null), sides[0] || '')
   const caption = await refusal(() => a1.sendPicture(idA, { ...good, text: 'я'.repeat(chat.MAX_TEXT + 1) }))
   report.check('подпись длиннее предела', caption !== null, caption || '')
+  const huge = await refusal(() => a1.sendPicture(idA, { ...good, bytes: b4a.concat([h.pictureHead('image/png', 30000, 30000), crypto.randomBytes(KB)]) }))
+  report.check('маленький файл, который называет себя картинкой 30 000 × 30 000', /слишком много точек/.test(huge || ''), huge || '')
+  const headless = await refusal(() => a1.sendPicture(idA, { ...good, bytes: b4a.concat([b4a.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(KB)]) }))
+  report.check('картинка, размеры которой не прочесть', /размеры картинки/.test(headless || ''), headless || '')
   report.check('после отказов в ленте ничего не прибавилось', (await entries(a1, idA)).length === before)
 
   const max = picture('image/gif', 8 * MB)
@@ -225,6 +224,9 @@ module.exports = async function picturesCheck(report) {
   await ownCore.append([crypto.randomBytes(MB), crypto.randomBytes(MB)])
   const fat = { core: valid.core, blockOffset: fatStart, blockLength: 2, byteOffset: fatOffset, byteLength: 100 * KB, mime: 'image/png', width: 10, height: 10 }
   await chatA.base.append(chat.ops.msg('толстые блоки', stamp, fat))
+  // Картинка-бомба: несколько килобайт, а развернётся в гигабайты
+  const bomb = await chatA.pictures.put(b4a.concat([h.pictureHead('image/png', 30000, 30000), crypto.randomBytes(2 * KB)]))
+  await chatA.base.append(chat.ops.msg('бомба', stamp, { ...bomb, mime: 'image/png', width: 10, height: 10 }))
   await a1.send(idA, 'после плохих')
 
   await h.until(async () => (await byText(b, idB, 'после плохих')) !== null)
@@ -244,6 +246,8 @@ module.exports = async function picturesCheck(report) {
   const badThere = await h.until(async () => (await stateOf(b, idB, 'не картинка')) === 'bad' && (await stateOf(b, idB, 'не тот размер')) === 'bad')
   report.check('Боб их скачал, сверил с заявленным и пометил негодными', badThere)
   report.check('негодная картинка окну не выдаётся', (await bytesOf(b, idB, 'не картинка')) === null && (await bytesOf(b, idB, 'не тот размер')) === null)
+  const bombBad = await h.until(async () => (await stateOf(b, idB, 'бомба')) === 'bad')
+  report.check('картинку в 30 000 × 30 000 точек Боб пометил негодной и окну не отдаёт', bombBad && (await bytesOf(b, idB, 'бомба')) === null)
   const fatBad = await h.until(async () => (await stateOf(b, idB, 'толстые блоки')) === 'bad')
   const coreAtBob = await b.chats.get(idB).pictures._core(valid.core)
   const fatKept = await coreAtBob.has(fatStart, fatStart + 2)
@@ -269,7 +273,7 @@ module.exports = async function picturesCheck(report) {
   const maxSecond = await bytesOf(a2, idA2, 'восемь')
   report.check('байты те же, что отправило первое', onSecond !== null && b4a.equals(onSecond, first) && maxSecond !== null && b4a.equals(maxSecond, max))
   report.check('картинка показана как своя', (await byText(a2, idA2, 'первая')).mine === true)
-  report.check('негодные и здесь помечены негодными', states.filter((s) => s === 'bad').length === 3)
+  report.check('негодные и здесь помечены негодными', states.filter((s) => s === 'bad').length === 4, states.join(', '))
 
   // ---------------------------------------------------------------
   report.step('7. Картинки нет ни у кого; отправка без собеседника; перезапуск')
@@ -310,4 +314,33 @@ module.exports = async function picturesCheck(report) {
   await b.close()
   await testnet.destroy()
   await h.cleanup(root, [])
+
+  sizes(report)
+}
+
+// Размеры по заголовку (core/imagesize.js). Сверено с тем, как картинки читает Chromium: 447 картинок проекта и
+// снимки холста от 1 до 4096 точек по стороне, все совпали
+function sizes(report) {
+  report.step('8. Сколько точек в картинке, по её байтам')
+  const size = (bytes, mime) => {
+    const got = sizeOf(b4a.from(bytes), mime)
+    return got === null ? null : got.width + 'x' + got.height
+  }
+  const le16 = (n) => [n & 255, n >> 8]
+  report.check('PNG, JPEG и GIF читаются по заголовку', size(h.pictureHead('image/png', 640, 480), 'image/png') === '640x480' && size(h.pictureHead('image/jpeg', 640, 480), 'image/jpeg') === '640x480' && size(h.pictureHead('image/gif', 640, 480), 'image/gif') === '640x480')
+  const app0 = [0xff, 0xd8, 0xff, 0xe0, 0, 16, ...b4a.from('JFIF\0'), 1, 1, 0, 0, 1, 0, 1, 0, 0]
+  report.check('у JPEG мусор между метками пропускается, как в libjpeg', size([...app0, 0x00, 0x13, 0xff, 0xff, 0xc2, 0, 17, 8, 0, 50, 0, 100, 3], 'image/jpeg') === '100x50')
+  report.check('JPEG без размеров до начала данных — не картинка', size([...app0, 0xff, 0xda, 0, 8, 1, 2, 3], 'image/jpeg') === null)
+  const screen = [...b4a.from('GIF89a'), ...le16(10), ...le16(10), 0, 0, 0]
+  const frame = [0x2c, ...le16(5000), ...le16(5000), ...le16(10), ...le16(10), 0, 2, 1, 0, 0]
+  report.check('GIF растягивается под кадр больше экрана: считается и он', size([...screen, ...frame, 0x3b], 'image/gif') === '5010x5010' && !bearable(b4a.from([...screen, ...frame, 0x3b]), 'image/gif'))
+  const riff = (chunk, body) => [...b4a.from('RIFF'), 0, 0, 0, 0, ...b4a.from('WEBP'), ...b4a.from(chunk), 0, 0, 0, 0, ...body]
+  report.check(
+    'WebP всех трёх видов',
+    size(riff('VP8X', [0, 0, 0, 0, 0x7f, 2, 0, 0xdf, 1, 0]), 'image/webp') === '640x480' &&
+      size(riff('VP8L', [0x2f, 0x7f, 0xc2, 0x77, 0, 0, 0, 0, 0, 0]), 'image/webp') === '640x480' &&
+      size(riff('VP8 ', [0, 0, 0, 0x9d, 0x01, 0x2a, 0x80, 2, 0xe0, 1]), 'image/webp') === '640x480'
+  )
+  report.check('мусор, обрывок и неизвестный вид — не картинка', size([1, 2, 3], 'image/png') === null && size(h.pictureHead('image/png').subarray(0, 20), 'image/png') === null && size(h.pictureHead('image/png'), 'image/svg+xml') === null)
+  report.check('ровно 4096 × 4096 — можно, на точку больше — нет', bearable(h.pictureHead('image/png', 4096, 4096), 'image/png') && !bearable(h.pictureHead('image/png', 4097, 4096), 'image/png') && MAX_PIXELS === 4096 * 4096)
 }

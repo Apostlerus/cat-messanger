@@ -5,15 +5,18 @@
 // команда ядру file.send идёт с ярлыком. Так страница может отправить только тот файл, который человек сам выбрал.
 //
 // Получение. Ядро держит файл в своём журнале (core/pictures.js). «Сохранить как…» спрашивает место и пишет туда;
-// «Открыть» пишет в папку Kot в «Загрузках» и открывает той программой, какой открыла бы система. Исполняемые файлы Kot сам не открывает
-// никогда: только показывает в папке. Их мог прислать кто угодно, а двойной щелчок по ним — это запуск.
+// «Открыть» пишет в папку Kot в «Загрузках» и открывает той программой, какой открыла бы система. Сам Kot открывает
+// только известные виды файлов (openable в electron/filenames.js), остальные показывает в папке: прислать их мог
+// кто угодно, а двойной щелчок по программе — это запуск.
+// В Windows файл получает отметку «из интернета», как скачанный браузером: перед запуском программы система спросит,
+// а документ Word откроется без макросов.
 //
 // Картинки сообщений (с 0.22.0). «Сохранить как…» пишет на диск те же байты, что пришли. «Копировать» кладёт картинку
 // в буфер обмена: окно рисует её и отдаёт уже в PNG, так же копируется и первый кадр анимации.
 const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
-const { PICTURE_EXT, diskName, runnable } = require('./filenames')
+const { PICTURE_EXT, diskName, openable } = require('./filenames')
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
 // Ярлык живёт, пока окно собирает сообщение: человек может долго писать подпись
@@ -29,6 +32,12 @@ function freePath(dir, name) {
     const candidate = path.join(dir, n === 1 ? name : stem + ' (' + n + ')' + ext)
     if (!fs.existsSync(candidate) && !fs.existsSync(candidate + '.kot-part')) return candidate
   }
+}
+
+// Отметка «файл из интернета» — дополнительный поток файла в NTFS. На дисках без таких потоков (флешка) её не бывает
+async function markForeign(file) {
+  if (process.platform !== 'win32') return
+  await fs.promises.writeFile(file + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\n').catch(() => {})
 }
 
 class Files {
@@ -80,7 +89,9 @@ class Files {
 
   async _write(id, pos, to) {
     await fs.promises.mkdir(path.dirname(to), { recursive: true })
-    return this.call('file.export', { id, pos, to })
+    const result = await this.call('file.export', { id, pos, to })
+    await markForeign(result.path)
+    return result
   }
 
   // Записать в «Загрузки\Kot» (или найти записанное раньше в этот запуск)
@@ -105,7 +116,7 @@ class Files {
     if (action === 'open') {
       const name = diskName(payload.name)
       const written = await this._local(String(payload.id), Number(payload.pos), name)
-      if (runnable(name)) {
+      if (!openable(name)) {
         this.show(written)
         return { opened: false, shown: true }
       }
@@ -145,4 +156,4 @@ class Files {
   }
 }
 
-module.exports = { Files, runnable, diskName, MAX_FILE_BYTES }
+module.exports = { Files, MAX_FILE_BYTES }

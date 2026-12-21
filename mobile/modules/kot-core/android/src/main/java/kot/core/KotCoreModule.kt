@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -99,6 +100,12 @@ class KotCoreModule : Module() {
     // На экране пароль: ни снимка экрана, ни картинки в списке недавних программ
     AsyncFunction("secure") { on: Boolean ->
       appContext.currentActivity?.window?.run { if (on) addFlags(WindowManager.LayoutParams.FLAG_SECURE) else clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }.runOnQueue(Queues.MAIN)
+
+    // Включён код-пароль: в списке недавних программ на месте Kot пусто, а не последний открытый чат. Так умеет
+    // Android 13 и новее; на прежних снимок остаётся, а запрещать ради него снимки экрана было бы слишком
+    AsyncFunction("hideRecents") { on: Boolean ->
+      if (Build.VERSION.SDK_INT >= 33) appContext.currentActivity?.setRecentsScreenshotEnabled(!on)
     }.runOnQueue(Queues.MAIN)
 
     // Служба в фоне: держать ли Kot на связи с закрытым окном

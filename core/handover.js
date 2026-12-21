@@ -46,6 +46,11 @@ const { VERSION } = require('./groupbase')
 const MAX_HELLO = 256 * 1024
 // От представившегося — до 4 МБ: столько занимает аватарка в 2 МБ, записанная base64 (core/profiles.js)
 const MAX_MESSAGE = 4 * 1024 * 1024
+// Не разобранное держим до случая: устройство ещё не признано или чат не открылся. Столько тем с одного канала
+// и не больше такого размера каждая: иначе чужое устройство заняло бы этим всю память
+const MAX_TOPICS = 1000
+const MAX_KEPT = 256 * 1024
+const MAX_INBOX = 4 * 1024 * 1024
 
 // Что подписывает сторона, представляясь. initiator — она ли открывала соединение
 const helloData = (ns, link, initiator) =>
@@ -66,6 +71,8 @@ class Link {
     this.rooms = false // умеет ли она звонок из группы
     this.bases = 1 // базы групп какого вида она читает (VERSION в core/groupbase.js)
     this.inbox = new Map() // что сказали о группах и что ещё не разобрано: предмет -> сообщение
+    this.size = 0 // сколько знаков в сообщении, которое разбирается сейчас
+    this.load = new Map() // сколько знаков в том, что лежит в inbox: предмет -> число
     this.profileLater = null // профиль, сказанный до того, как устройство признали (core/profiles.js)
     this.got = null // до каких записей наших журналов там дошли
     this.read = null // что из написанного нами там прочитали
@@ -82,6 +89,22 @@ class Link {
     this.said.set(topic, text)
     this.channel.messages[0].send(text)
   }
+
+  // Отложить сказанное о группе. Новое о том же предмете заменяет прежнее; лишнее не берём
+  keep(topic, message) {
+    for (const old of this.load.keys()) if (!this.inbox.has(old)) this.load.delete(old)
+    if (!this.inbox.has(topic) && this.inbox.size >= MAX_TOPICS) return
+    let total = this.size
+    for (const [old, size] of this.load) if (old !== topic) total += size
+    if (total > MAX_INBOX) return
+    this.load.set(topic, this.size)
+    this.inbox.set(topic, message)
+  }
+
+  // Можно ли отложить до признания устройства то, что разбирается сейчас
+  get keeps() {
+    return this.size <= MAX_KEPT
+  }
 }
 
 class Handover {
@@ -92,7 +115,10 @@ class Handover {
   // onmeet     (link) => устройство представилось
   // onmessage  (link, message) => оно что-то сказало
   // onleave    (link) => канал к представившемуся устройству закрылся
-  constructor({ protocol, device, accept, keys, onmeet, onmessage, onleave = () => {} }) {
+  // onproof    (connection) => на том конце знают ключ одной из наших баз: прислали приветствие, подписанное по нему.
+  //            Примут ли самого собеседника (accept), не важно
+  // onfault    (err) => сказанное там разобрать не удалось
+  constructor({ protocol, device, accept, keys, onmeet, onmessage, onleave = () => {}, onproof = () => {}, onfault = () => {} }) {
     this.protocol = protocol
     const [channel, hello] = crypto.namespace(protocol, 2)
     this.ns = { channel, hello }
@@ -102,6 +128,8 @@ class Handover {
     this.onmeet = onmeet
     this.onmessage = onmessage
     this.onleave = onleave
+    this.onproof = onproof
+    this.onfault = onfault
     this.connections = new Map() // соединение -> ключи баз, по которым канал на нём уже ждёт
     this.links = new Set()
     this.closed = false
@@ -154,6 +182,8 @@ class Handover {
       id,
       messages: [{ encoding: c.string, onmessage: (text) => this._receive(link, text) }],
       onopen: () => {
+        // Что канал открылся, ещё ничего не доказывает: его имя мы назвали первыми, и повторить его может кто угодно.
+        // Ключ базы тот конец знает, только если подписал по нему приветствие (_hello)
         const { keyPair, proof } = this.device
         const signed = IdentityKey.attestData(helloData(this.ns.hello, link, connection.isInitiator), keyPair, proof)
         link.say({ type: 'hello', proof: hex(signed), groups: true, rooms: true, bases: VERSION })
@@ -176,12 +206,26 @@ class Handover {
     } catch {
       return
     }
-    if (m === null || typeof m !== 'object') return
-    if (link.device !== null) return this.onmessage(link, m)
-    if (m.type !== 'hello') return
+    if (m === null || typeof m !== 'object' || typeof m.type !== 'string') return
+    link.size = text.length
+    // Ошибка в разборе чужого сообщения уронила бы всю программу: канал зовёт нас прямо из чтения сети
+    try {
+      if (link.device !== null) this.onmessage(link, m)
+      else if (m.type === 'hello') this._hello(link, m)
+    } catch (err) {
+      this.onfault(err)
+    }
+  }
 
+  _hello(link, m) {
     const who = verifyProof(m.proof, helloData(this.ns.hello, link, !link.connection.isInitiator))
-    if (who === null || !this.accept(who.identity) || who.device === hex(this.device.keyPair.publicKey)) {
+    if (who === null || who.device === hex(this.device.keyPair.publicKey)) {
+      link.channel.close()
+      return
+    }
+    // Подпись по ключу базы и по этому соединению: ни подделать, ни повторить её без ключа нельзя
+    this.onproof(link.connection)
+    if (!this.accept(who.identity)) {
       link.channel.close()
       return
     }

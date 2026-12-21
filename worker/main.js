@@ -60,9 +60,17 @@ port.on('message', async ({ data }) => {
 // RocksDB, а не только в память процесса (проверено опытом, см. docs/decisions.md). При обычном выходе главный процесс сначала присылает
 // shutdown (electron/main.js, stopWorker)
 
-process.on('unhandledRejection', (err) => {
+// Ошибка, которую никто не ждал, завершила бы процесс, а с ним и весь Kot. На телефоне так же (phone/main.js)
+let told = { text: '', at: 0 }
+const warn = (err) => {
+  const text = String((err && err.message) || err)
+  // Одно и то же подряд не повторяем: ошибка может сыпаться без остановки
+  if (text === told.text && Date.now() - told.at < 1000) return
+  told = { text, at: Date.now() }
   console.error('[worker] необработанная ошибка:', err)
-  emit('warning', { text: String((err && err.message) || err) })
-})
+  emit('warning', { text })
+}
+process.on('unhandledRejection', warn)
+process.on('uncaughtException', warn)
 
 emit('started', { node: process.versions.node, electron: process.versions.electron })

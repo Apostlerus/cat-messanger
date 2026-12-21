@@ -77,6 +77,8 @@ class Updates {
     this.reserve = null // журнал запасного ключа
     this.files = null // журнал файлов выпуска, который скачиваем
     this.topics = [] // по каким адресам ищем раздающего
+    this.hosts = new Set() // соединения с ними
+    this.shared = new Set() // что на них видно: журналы выпусков, открытые сейчас или открываемые
     this.discovery = null
     this.ranges = new Set()
     this.looking = new Set() // кто ждёт ответа, есть ли новая версия
@@ -101,6 +103,21 @@ class Updates {
     return topics.length > 0 && topics.every((topic) => this.topics.some((own) => b4a.equals(topic, own)))
   }
 
+  // На таком соединении только журналы выпусков: остальные раздающему называть незачем, а объявить себя раздающим
+  // может кто угодно
+  serve(connection) {
+    this.hosts.add(connection)
+    connection.on('close', () => this.hosts.delete(connection))
+    for (const core of this.shared) core.replicate(connection)
+  }
+
+  _share(core) {
+    this.shared.add(core)
+    core.on('close', () => this.shared.delete(core))
+    for (const connection of this.hosts) core.replicate(connection)
+    return core
+  }
+
   state() {
     return this.current
   }
@@ -108,7 +125,7 @@ class Updates {
   async open() {
     let key = this.key
     if (this.reserveKey !== null) {
-      this.reserve = this.store.get({ key: b4a.from(this.reserveKey, 'hex') })
+      this.reserve = this._share(this.store.get({ key: b4a.from(this.reserveKey, 'hex') }))
       await this.reserve.ready()
       // Ключ могли сменить ещё при прошлом запуске
       key = (await this._appointed()) || key
@@ -126,7 +143,7 @@ class Updates {
   }
 
   async _openLog(key) {
-    const log = this.store.get({ key: b4a.from(key, 'hex') })
+    const log = this._share(this.store.get({ key: b4a.from(key, 'hex') }))
     await log.ready()
     log.on('append', () => this.check())
     this.log = log
@@ -295,7 +312,7 @@ class Updates {
       this.files = null
     }
     if (this.files === null) {
-      const files = this.store.get({ key })
+      const files = this._share(this.store.get({ key }))
       await files.ready()
       this.files = files
     }

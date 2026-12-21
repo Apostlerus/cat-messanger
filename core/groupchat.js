@@ -18,7 +18,7 @@
 // они передают друг другу ключи баз и говорят, какие сообщения дошли: этим в группе и отличается ✓✓.
 const crypto = require('hypercore-crypto')
 
-const { openGroup, readStart, readGroup, blankGroup, countMessages, join, ops, VERSION, PLAIN, MAX_PEOPLE } = require('./groupbase')
+const { openGroup, readStart, readGroup, blankGroup, adderOf, namerOf, countMessages, join, ops, VERSION, PLAIN, MAX_PEOPLE } = require('./groupbase')
 const { logLength, deviceState, nameNewer, hex, unhex } = require('./base')
 const { encodeAddress } = require('./codec')
 const { Thread, Part } = require('./thread')
@@ -109,7 +109,11 @@ class GroupChat extends Thread {
       if (part.dirty) {
         part.dirty = false
         try {
+          const was = part.people
           Object.assign(part, await readGroup(part.base))
+          // Кто кого добавил, ищется по всей истории базы (adderOf): спрашиваем снова, только если состав изменился.
+          // Иначе каждое сообщение в прежней базе стоило бы такого поиска на каждого, о ком спрашивали
+          if (part.adders === undefined || JSON.stringify(was) !== JSON.stringify(part.people)) part.adders = new Map()
         } catch (err) {
           part.dirty = true
           throw err
@@ -124,20 +128,20 @@ class GroupChat extends Thread {
     const parts = this.attached
     const own = await this._ownLost(parts)
     this.lost = rules.lostIn(parts, me, own)
-    this.now = rules.current(parts, this.lost)
+    this.now = rules.current(parts, this.lost, me)
     const now = this.now
 
     // Сначала решаем, чьи сообщения не считать: база, только что попавшая в ленту, читается сразу
-    await this.feed.cut(rules.cutsOf(parts, this.lost))
+    await this.feed.cut(rules.cutsOf(parts, this.lost, me))
     for (const part of parts) if (part.origin !== null || part.broken || part.key === this.gid) await this._feed(part)
 
     const before = this.member
     this.member = now.people.some((person) => person.key === me)
     this.heir = rules.heirOf(now, parts)
-    this.helpers = new Map(rules.helpersOf(now, parts).map(({ identity, id }) => [identity, id]))
+    this.helpers = new Map(rules.helpersOf(now, parts, me).map(({ identity, id }) => [identity, id]))
     this.revoked = null
     const mine = this._mine(now)
-    if (this.lost.get(me).has(m.deviceKey) || parts.some((part) => part.gone.some((d) => d.identity === me && d.device === m.deviceKey))) this.revoked = 'done'
+    if (this.lost.get(me).has(m.deviceKey)) this.revoked = 'done'
     const active = this.revoked === null && m.revoked === null
     const inside = active && this.member && (this.choice === 'in' || this.choice === 'yes')
 
@@ -151,10 +155,13 @@ class GroupChat extends Thread {
       changed = true
     }
 
-    this._names(parts)
+    await this._names(parts)
     if (inside && mine !== null && now.base.writable) {
       await this._sayName()
       await this._sayGone(parts, own)
+    }
+    for (const { base: part, identity } of active ? rules.strays(now, parts, me) : []) {
+      if (!part.adders.has(identity)) part.adders.set(identity, await adderOf(part.base, identity))
     }
     this.duty = active ? rules.dutyOf(now, parts, this.lost, me) : null
     this._schedule()
@@ -224,15 +231,25 @@ class GroupChat extends Thread {
     return out
   }
 
-  _names(parts) {
-    this.names = new Map()
-    let title = null
+  // Имя человек задаёт себе сам, поэтому верно самое позднее, в какой бы базе оно ни лежало. Название группы — то, что
+  // в нынешней базе, или более позднее из другой, если дал его тот, чьи решения в силе
+  async _names(parts) {
+    const me = this.messenger.identity
+    const names = new Map()
     for (const part of parts) {
       for (const { key, name, ts } of part.profiles) {
-        const old = this.names.get(key)
-        if (old === undefined || nameNewer({ name, ts }, old)) this.names.set(key, { name, ts })
+        const old = names.get(key)
+        if (old === undefined || nameNewer({ name, ts }, old)) names.set(key, { name, ts })
       }
-      if (part.title !== null && (title === null || nameNewer(part.title, title))) title = part.title
+    }
+    this.names = names
+    let { title } = this.now
+    const bosses = rules.bossesOf(this.now, parts, me)
+    for (const part of rules.valid(parts, me)) {
+      if (part === this.now || part.title === null || (title !== null && !nameNewer(part.title, title))) continue
+      const { name, ts } = part.title
+      if (part.named === undefined || part.named.name !== name || part.named.ts !== ts) part.named = { name, ts, by: await namerOf(part.base, name) }
+      if (title === null || rules.decides(part, part.named.by, bosses)) title = part.title
     }
     this.titled = title
     this.title = title === null ? '' : title.name
@@ -284,10 +301,12 @@ class GroupChat extends Thread {
   // Ключ сменился, а новая база ещё не получена: имел ли её создатель право её завести, уже видно. О базе,
   // про которую этого не видно, помним недолго: её мог выдумать любой участник, и ждать её вечно нельзя
   get moving() {
+    const me = this.messenger.identity
     const past = (part) => this.attached.some((other) => other.origin !== null && other.origin.after.includes(part.key))
     return [...this.parts.values()].some((part) => {
       if (!part.waiting || past(part)) return false
-      if (part.origin !== null && rules.authorized(part, this.attached, this.gid)) return true
+      // Базу, которую завели по праву, уже перешедшему к другому, ждать незачем: нынешней ей не стать
+      if (part.origin !== null && rules.authorized(part, this.attached, this.gid)) return rules.valid([...this.attached, part], me).includes(part)
       return part.origin === null && Date.now() - part.heardAt < WRITE_WAIT
     })
   }
@@ -552,9 +571,9 @@ class GroupChat extends Thread {
     const away = new Set(outs.filter((out) => out.here || now.people.some((person) => person.key === out.identity)).map((out) => out.identity))
     const people = [...now.people.map((person) => person.key), ...add].filter((key) => key !== me && !away.has(key))
     const from = []
-    for (const part of rules.latest(parts)) from.push({ key: part.key, count: await countMessages(part.base) })
+    for (const part of rules.sources(now, parts, lead, me)) from.push({ key: part.key, count: await countMessages(part.base) })
     const former = take ? { identity: now.admin, id: hex(crypto.randomBytes(16)) } : null
-    const helped = rules.helpedStart(now, parts, lead, { inside: new Set([me, ...people]), former, upgrade })
+    const helped = rules.helpedStart(now, parts, lead, { inside: new Set([me, ...people]), former, upgrade, me })
     if (helped !== null) helped.notice = this._notice() || (await this._makeNotice())
     if (take) Object.assign(helped, { took: true, former: now.admin })
 

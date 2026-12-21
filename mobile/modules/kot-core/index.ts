@@ -46,6 +46,8 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
   pickMoment(kind: string, at: number, dark: boolean): Promise<number | null>
   // Запретить снимки экрана
   secure(on: boolean): Promise<void>
+  // Не показывать последний экран в списке недавних программ (Android 13 и новее)
+  hideRecents(on: boolean): Promise<void>
   // Служба в фоне. null — человек ещё не решал, нужна ли она
   online(): boolean | null
   setOnline(on: boolean): void

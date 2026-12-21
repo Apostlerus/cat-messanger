@@ -66,6 +66,9 @@ export const pickMoment = (kind: 'date' | 'time', at: number, dark: boolean) => 
 // На экране пароль: снимок экрана сделать нельзя
 export const secureScreen = (on: boolean) => KotCore.secure(on)
 
+// Включён код-пароль: последний экран в списке недавних программ не виден
+export const hideRecents = (on: boolean) => KotCore.hideRecents(on)
+
 // Держать ли Kot на связи с закрытым окном. null — человек ещё не решал
 export const isOnline = () => KotCore.online()
 export const setOnline = (on: boolean) => KotCore.setOnline(on)

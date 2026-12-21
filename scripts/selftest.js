@@ -1751,9 +1751,10 @@ async function main() {
       )
     }
 
-    // Файл, который начинается как PNG, а дальше мусор: ядро его принимает (картинок оно не разбирает),
+    // Файл, который начинается как PNG 200 × 100, а дальше мусор: ядро его принимает (оно читает только заголовок),
     // а окно показать не может. Отправляем мимо окна, как это сделало бы изменённое приложение
-    const junk = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(900)]).toString('base64')
+    const head = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 200, 0, 0, 0, 100, 8, 6, 0, 0, 0]
+    const junk = Buffer.concat([Buffer.from(head), crypto.randomBytes(900)]).toString('base64')
     await a.eval(`window.bridge.request('picture.send', { id: ${q('chat')}.dataset.chatId, data: '${junk}', mime: 'image/png', width: 200, height: 100, text: 'битая' })`)
     const unreadable = (p) => p.state === 'bad' && /не удалось прочитать/.test(p.note || '')
     const junkAtA = await waitPicture(a, 'битая', unreadable, 20000)
@@ -1848,35 +1849,35 @@ async function main() {
     await waitFile(b, 'запуск.bat', (f) => f.state === 'ready')
     const seenBefore = await seenFiles(b)
     await fileAction(b, 'запуск.bat', 'file-open')
-    const batNote = await waitFile(b, 'запуск.bat', (f) => /не запускает/.test(f.meta), 10000)
+    const batNote = await waitFile(b, 'запуск.bat', (f) => /не открывает/.test(f.meta), 10000)
     const seenAfter = await seenFiles(b)
     report.check(
       'исполняемый файл не открывается, а показывается в папке, и окно говорит почему',
-      batNote !== null && /не запускает/.test(batNote.meta) && seenAfter.opened.length === seenBefore.opened.length && seenAfter.shown.length === seenBefore.shown.length + 1,
+      batNote !== null && /не открывает/.test(batNote.meta) && seenAfter.opened.length === seenBefore.opened.length && seenAfter.shown.length === seenBefore.shown.length + 1,
       batNote && batNote.meta
     )
 
-    // Большой файл с диска: выбран скрепкой с настоящим путём, сам у Б не скачивается
-    const bigPath = path.join(DATA, 'selftest-big.bin')
+    // Большой файл с диска: выбран скрепкой с настоящим путём, сам у Б не скачивается. Архив: такие Kot открывает
+    const bigPath = path.join(DATA, 'selftest-big.zip')
     const bigBytes = crypto.randomBytes(21 * 1024 * 1024)
     fs.writeFileSync(bigPath, bigBytes)
     await a.command({ cmd: 'pick', selector: '[data-testid="picture-input"]', files: [bigPath] })
     const bigDraft = await a.waitFor(`(() => { const el = ${q('file-draft')}; return !!el && el.dataset.pasted === 'false' && el.dataset.name })()`, 'большой файл над полем', 10000).catch(() => '')
     await a.click('composer-send')
-    const bigOwn = await waitFile(a, 'selftest-big.bin', (f) => f.state === 'ready', 60000)
-    const bigIdle = await waitFile(b, 'selftest-big.bin', (f) => f.state === 'idle', 30000)
+    const bigOwn = await waitFile(a, 'selftest-big.zip', (f) => f.state === 'ready', 60000)
+    const bigIdle = await waitFile(b, 'selftest-big.zip', (f) => f.state === 'idle', 30000)
     report.check(
       'файл с диска ушёл по ярлыку, без байтов через окно; у Б больше 20 МБ ждёт «Скачать»',
-      bigDraft === 'selftest-big.bin' && bigOwn !== null && bigIdle !== null && bigIdle.state === 'idle' && /сам не скачивается/.test(bigIdle.meta),
+      bigDraft === 'selftest-big.zip' && bigOwn !== null && bigIdle !== null && bigIdle.state === 'idle' && /сам не скачивается/.test(bigIdle.meta),
       JSON.stringify(bigIdle)
     )
-    await fileAction(b, 'selftest-big.bin', 'file-fetch')
-    const bigReady = await waitFile(b, 'selftest-big.bin', (f) => f.state === 'ready', 60000)
-    await fileAction(b, 'selftest-big.bin', 'file-open')
+    await fileAction(b, 'selftest-big.zip', 'file-fetch')
+    const bigReady = await waitFile(b, 'selftest-big.zip', (f) => f.state === 'ready', 60000)
+    await fileAction(b, 'selftest-big.zip', 'file-open')
     let bigOpened = ''
     for (let i = 0; i < 100 && bigOpened === ''; i++) {
       const seen = await seenFiles(b)
-      bigOpened = seen.opened.find((one) => path.basename(one) === 'selftest-big.bin') || ''
+      bigOpened = seen.opened.find((one) => path.basename(one) === 'selftest-big.zip') || ''
       if (bigOpened === '') await sleep(150)
     }
     report.check(

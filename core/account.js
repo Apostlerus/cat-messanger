@@ -174,8 +174,9 @@ const apply = base.createApply(
   rules
 )
 
-// Открывает личную базу. key = null создаёт новую. Параметры — как у openBase (core/base.js)
-const openAccount = (store, opts = {}) => base.openBase(store, { ...opts, apply })
+// Открывает личную базу. key = null создаёт новую. Параметры — как у openBase (core/base.js). Готовому виду здесь
+// верим: голосуют только свои устройства, а отозванное в новую базу не попадает
+const openAccount = (store, opts = {}) => base.openBase(store, { fastForward: true, ...opts, apply })
 
 const ops = {
   ...base.ops,

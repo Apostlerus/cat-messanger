@@ -20,6 +20,7 @@ const crypto = require('hypercore-crypto')
 const { ProofEncoding } = require('keet-identity-key/lib/encoding')
 const c = require('compact-encoding')
 const b4a = require('b4a')
+const { VALUE } = require('./strict')
 
 const hex = (buf) => b4a.toString(buf, 'hex')
 const unhex = (str) => b4a.from(str, 'hex')
@@ -135,6 +136,9 @@ function createApply(handlers = {}, rules = null) {
       if (op.type === 'join') {
         const who = verifyProof(op.proof, node.from.key)
         if (who === null) continue
+        // Вход в другую базу. Журнал с ним переписал сюда тот, кто знает ключ обеих: слова человека встали бы
+        // в переписку, которую он не видел. Сборки до 0.24.2 базу в этой записи не называли
+        if (op.base !== undefined && op.base !== hex(host.key)) continue
         const member = await view.get('member/' + who.identity)
         if (member === null) continue
         if ((await view.get('device/' + writer)) !== null) continue
@@ -193,17 +197,22 @@ function createApply(handlers = {}, rules = null) {
 //   store    хранилище этой базы. Если баз в одном хранилище несколько, каждой нужно своё
 //            пространство имён (store.namespace): без него вторая база не открывается
 //   ackInterval  промежуток между голосами, мс. 0 — сами голоса не идут: так устроены модели в проверках
+//   fastForward  брать готовый вид базы у тех, кто его подписал, а не считать самому по журналам. Быстрее, но
+//            подписывают его голосующие, и в группе это одно устройство: его хозяин мог бы приписать другому слова,
+//            которых тот не писал, или назвать ведущим не того. Поэтому готовому виду верим только в личной базе,
+//            где все голосующие — свои (проверка: test/strict.js)
 //   wakeup   общий на все базы протокол «пробуждения» (protomux-wakeup): по нему другие устройства
 //            узнают, что в базе появился новый журнал, например журнал входящего устройства
-async function openBase(store, { key = null, encryptionKey, ackInterval = 1000, wakeup, apply } = {}) {
+async function openBase(store, { key = null, encryptionKey, ackInterval = 1000, fastForward = false, wakeup, apply } = {}) {
   if (!encryptionKey) throw new Error('Базу без ключа шифрования открыть нельзя')
   const base = new Autobase(store, key, {
     open: openView,
     apply,
     optimistic: true,
-    valueEncoding: 'json',
+    valueEncoding: VALUE,
     encryptionKey,
     ackInterval,
+    fastForward,
     wakeup
   })
   await base.ready()
@@ -352,7 +361,8 @@ function baseProof(base, device) {
 // device: { keyPair, proof } — ключи устройства и справка личности о нём
 const ops = {
   init: (base, device) => ({ type: 'init', proof: baseProof(base, device) }),
-  join: (base, device) => ({ type: 'join', proof: baseProof(base, device) }),
+  // base — в какую базу входят: журнал с этой записью не годится ни для какой другой (с 0.24.2)
+  join: (base, device) => ({ type: 'join', proof: baseProof(base, device), base: hex(base.key) }),
   // writerKey: ключ журнала устройства в этой базе (base.local.key на том устройстве)
   revoke: (writerKey) => ({ type: 'revoke', writer: hex(writerKey) }),
   setIndexer: (writerKey, indexer) => ({ type: 'set-indexer', writer: hex(writerKey), indexer })
@@ -424,10 +434,16 @@ async function readLog(base, writer, fn) {
 }
 
 // Запись журнала с номером number, считая с единицы, как в имени сообщения (журнал:номер, см. putEntry
-// в core/chat.js). Подписей не сверяет. null — на этом диске её ещё нет. wait — ждать её из сети
+// в core/chat.js). Подписей не сверяет. null — на этом диске её ещё нет, {} — есть, но составлена неверно.
+// wait — ждать её из сети
 async function nodeAt(core, number, { wait = false } = {}) {
   const block = await core.get(number - 1, { wait })
-  return block === null ? null : JSON.parse(b4a.toString(await Autobase.decodeValue(block)))
+  if (block === null) return null
+  try {
+    return JSON.parse(b4a.toString(await Autobase.decodeValue(block))) || {}
+  } catch {
+    return {}
+  }
 }
 
 // Первая запись журнала: с ней устройство вошло в базу или создало её. Подписей не сверяет.
@@ -461,6 +477,45 @@ function fetchNode(base, writer, number) {
     stop() {
       stopped = true
       if (range !== null) range.destroy()
+    }
+  }
+}
+
+// Докачивает журналы базы до той записи, до которой дошёл её вид. Обычно на диске уже всё, и делать нечего. Пробелы
+// остались у устройств, которые до 0.24.2 догоняли историю готовым видом: в нём журналов нет. А теперь каждый считает
+// вид сам, и новому устройству нужны журналы целиком: если на связи только мы, взять их больше не у кого.
+// Возвращает { done, stop }: done — обещание, что скачано всё
+function fetchLogs(base) {
+  const ranges = new Set()
+  const cores = new Set()
+  let stopped = false
+  const whole = async ({ key, value: { length } }) => {
+    const core = openLog(base, hex(key))
+    cores.add(core)
+    try {
+      await core.ready()
+      if (stopped || length === 0 || (await core.has(0, length))) return
+      const range = core.download({ start: 0, end: length })
+      ranges.add(range)
+      await range.done()
+    } finally {
+      cores.delete(core)
+      await core.close().catch(() => {})
+    }
+  }
+  const done = (async () => {
+    const list = []
+    for await (const entry of base.system.list()) list.push(entry)
+    await Promise.all(list.map((entry) => whole(entry)))
+    return !stopped
+  })().catch(() => false)
+  return {
+    done,
+    async stop() {
+      stopped = true
+      for (const range of ranges) range.destroy()
+      for (const core of cores) await core.close().catch(() => {})
+      await done
     }
   }
 }
@@ -539,10 +594,12 @@ module.exports = {
   readAll,
   devices,
   members,
+  readView,
   deviceState,
   readFirst,
   readNode,
   fetchNode,
+  fetchLogs,
   openLog,
   nodeAt,
   logLength,

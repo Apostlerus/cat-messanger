@@ -20,7 +20,7 @@
 const crypto = require('hypercore-crypto')
 
 const { openChat, join, ops, members, devices, deviceState, readOrigin, countMessages, hex, unhex } = require('./chat')
-const { readOne, logLength, nameNewer } = require('./base')
+const { readOne, logLength, nameNewer, readChains } = require('./base')
 const { encodeAddress, encodeInvite } = require('./codec')
 const { Thread, Part } = require('./thread')
 const lineage = require('./lineage')
@@ -44,7 +44,8 @@ class Chat extends Thread {
     this.peerName = '' // как собеседник называет себя; пусто — никак
     this.gone = new Set() // свои устройства, которым верить нельзя
     this.lost = new Set() // все отозванные устройства чата, свои и собеседника
-    this.leaked = new Set() // кто из своих отозванных знает нынешний ключ
+    this.intruders = new Set() // устройства собеседника, которые подключило уже отозванное (sift в core/lineage.js)
+    this.leaked = new Set() // кто из своих отозванных и из чужаков знает нынешний ключ
     this.exposed = new Set() // кто из них ещё может читать собеседника: он пишет в прежнюю базу
     this.tried = new Map() // какие отзывы база уже не приняла
     this.ticks = false
@@ -80,6 +81,10 @@ class Chat extends Thread {
     for (const part of this.parts.values()) {
       part.devices = await devices(part.base)
       part.people = await members(part.base)
+      if (part.by === null) {
+        const init = await readOne(part.base, 'meta/init')
+        if (init !== null) part.by = init.value.by
+      }
       if (part.origin !== null || part.broken) continue
       part.origin = await this._origin(part)
       if (part.origin !== null) known = changed = true
@@ -92,21 +97,21 @@ class Chat extends Thread {
     this.peer = null
     this.peerJoined = false
     for (const part of parts) {
-      for (const person of part.people) {
-        if (person.key === me) continue
-        this.peer = person.key
-        if (person.devices > 0) this.peerJoined = true
-      }
+      if (this.peer === null) this.peer = this._other(part)
+      if (this.peer !== null && part.people.some((person) => person.key === this.peer && person.devices > 0)) this.peerJoined = true
     }
 
     // Кто отозван и какая база нынешняя
     this.gone = await this._strangers(parts)
-    this.lost = lineage.revokedIn(parts, this.gone)
-    this.now = lineage.current(parts, this.lost)
+    await this._peerChains(parts)
+    this.intruders = lineage.sift(parts, (d) => (this.chains.has(d.key) ? this.chains.get(d.key) : null), me)
+    this.lost = lineage.revokedIn(parts, this.gone, this.intruders)
+    this.now = lineage.current(parts, this.lost, this.intruders)
     const now = this.now
 
     // Сообщения — в ленту. Сначала решаем, чьи не считать: база, только что попавшая в ленту, читается сразу
     await this.feed.cut(lineage.cutsOf(parts, this.lost))
+    await this.feed.withhold(lineage.logsOf(parts, this.intruders))
     for (const part of parts) {
       const left = this.openedAt + ORIGIN_WAIT - Date.now()
       if (part.origin !== null || part.broken || left <= 0) await this._feed(part)
@@ -142,6 +147,9 @@ class Chat extends Thread {
     // Знает ли нынешний ключ кто-то из отозванных. Пока собеседник пишет в прежнюю базу, то же и о ней
     const rules = { me, gone: this.gone, known: (key) => m.leakedKey(key) }
     this.leaked = lineage.leakedTo(now, parts, rules)
+    // Чужак знает ключ базы, в которую вошёл. Хозяин сменит его, когда встретится с нами, но до тех пор вор читал бы
+    // всё, что мы пишем. Поэтому ключ меняем сами: новую базу получат только устройства собеседника, принятые вовремя
+    for (const device of this.intruders) if (lineage.listed(now, device) !== null) this.leaked.add(device)
     const met = (part) => part.devices.some((d) => d.identity === this.peer && !this.lost.has(d.device))
     this.peerBehind = this.peerJoined && !met(now) && parts.some(met)
     this.exposed = new Set(this.leaked)
@@ -156,6 +164,17 @@ class Chat extends Thread {
     m.groups.review() // устройство собеседника могли только что принять в чат или отозвать
     m.calls.recheck(this)
     this._notify(parts)
+  }
+
+  // Кто собеседник в этой базе: её создатель, а если создали её мы — тот, кого мы в неё вписали. null — ещё неизвестно.
+  // Просто «второй в списке участников» не годится: создатель может вписать кого угодно, и чат с ним самим назывался
+  // бы у нас именем знакомого (до 0.24.2 так и было). А кто создал базу, подделать нельзя: это подпись в первой записи
+  _other(part) {
+    const me = this.messenger.identity
+    const by = part.origin === null ? part.by : part.origin.identity
+    if (by === null || by !== me) return by
+    const other = part.people.find((person) => person.key !== me)
+    return other === undefined ? null : other.key
   }
 
   // Разбирает базы, о которых сказали, но про которые ещё не ясно, продолжают ли они этот чат
@@ -179,11 +198,12 @@ class Chat extends Thread {
         changed = true
         continue
       }
-      // Участники приходят отдельными записями: ждём, пока их станет столько же, сколько в чате
-      const people = attached.map((other) => other.people).find((list) => list.length > 1) || null
-      if (part.people.length < (people === null ? 2 : people.length)) continue
-      const names = (list) => list.map((person) => person.key).sort().join()
-      if (people === null ? !part.people.some((person) => person.key === m.identity) : names(part.people) !== names(people)) {
+      // Участники приходят отдельными записями: ждём обоих
+      if (part.people.length < 2) continue
+      const ours = attached.map((other) => this._other(other)).find((peer) => peer !== null) || null
+      const theirs = this._other(part)
+      const strange = part.people.some((person) => person.key !== m.identity && person.key !== theirs)
+      if (strange || !part.people.some((person) => person.key === m.identity) || (ours !== null && theirs !== ours)) {
         await this._drop(part, 'в предложенной базе другие участники')
         changed = true
         continue
@@ -493,6 +513,21 @@ class Chat extends Thread {
     await this.refresh()
   }
 
+  // Через кого подключены устройства собеседника (sift в core/lineage.js). Нужно, только если у него есть отозванные.
+  // Чего прочесть не вышло, того не узнать и потом: вход устройства в базу — первая запись его журнала
+  async _peerChains(parts) {
+    const me = this.messenger.identity
+    if (!parts.some((part) => part.devices.some((d) => d.revoked && d.identity !== me))) return
+    for (const part of parts) {
+      // Первой записи журнала на диске может ещё не быть: до 0.24.2 устройства догоняли историю готовым видом, без
+      // журналов, и их докачивает fetchLogs (core/base.js). Тогда читаем снова на следующем проходе
+      const fresh = part.devices.filter((d) => d.identity !== me && !Array.isArray(this.chains.get(d.key)))
+      if (fresh.length === 0) continue
+      const read = await readChains(part.base, fresh)
+      for (const d of fresh) this.chains.set(d.key, read.has(d.key) ? read.get(d.key) : null)
+    }
+  }
+
   // Собеседник ли на том конце, и не отозвано ли его устройство
   _knows(link) {
     const part = this.parts.get(link.key)
@@ -502,7 +537,7 @@ class Chat extends Thread {
 
   // Можно ли говорить с этим устройством о группах: оно ещё и принято в этот чат
   trusts(link) {
-    return this._knows(link) && this.attached.some((part) => lineage.listed(part, link.device) !== null)
+    return this._knows(link) && this.attached.some((part) => lineage.accepted(part, link.device))
   }
 
   // Отдаёт ключи устройствам собеседника, которые сейчас на связи, и разбирает то, что предложили они.

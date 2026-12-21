@@ -30,6 +30,7 @@ export function ForgotPasscode({ onState }: { onState: (state: SetupState) => vo
       <Text size="s" tone="danger">
         Если устройство единственное, ваш адрес и вся переписка на нём пропадут навсегда.
       </Text>
+      <Text size="s">Файлы, которые вы открывали из чатов, лежат в «Загрузках», в папке Kot. Их Kot не стирает.</Text>
       <Row>
         {step === 'told' ? (
           <Button variant="dangerOutline" size="s" data-testid="erase" onClick={() => setStep('sure')}>

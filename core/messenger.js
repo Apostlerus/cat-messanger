@@ -31,7 +31,9 @@ const { Chat } = require('./conversation')
 const { Groups } = require('./groups')
 const { Erased } = require('./erased')
 const { Handover } = require('./handover')
+const { Strangers } = require('./strangers')
 const { sniff } = require('./pictures')
+const { checkOwn } = require('./imagesize')
 const notes = require('./notes')
 const attach = require('./attach')
 const { openVault } = require('./vault')
@@ -146,7 +148,9 @@ class Messenger extends EventEmitter {
       keys: () => [...[...this.chats.values()].flatMap((chat) => chat.meeting), ...this.erased.waiting],
       onmeet: (link) => this._met(link),
       onmessage: (link, message) => this._offered(link, message),
-      onleave: () => this.profiles.soon()
+      onleave: () => this.profiles.soon(),
+      onproof: (connection) => this.meet(connection),
+      onfault: (err) => this.emit('warning', 'канал к собеседнику: ' + err.message)
     })
     this.profiles = new Profiles(this) // профиль сверх имени: аватарка, о себе, состояние, «был в сети»
     this.pins = new Pins(this) // какие чаты закреплены сверху списка, одинаково на всех своих устройствах
@@ -160,6 +164,7 @@ class Messenger extends EventEmitter {
     this.updateOptions = update
     this.updates = null
     this.links = new Map() // открытые соединения и что о каждом знает сеть
+    this.strangers = new Strangers() // те из них, где нас ещё не знают
 
     this.revoked = null // отозвано ли это устройство: null, 'pending' или 'done'
     this.snapshot = null // последнее прочитанное содержимое личной базы
@@ -194,24 +199,7 @@ class Messenger extends EventEmitter {
 
     this.wakeup = new Wakeup()
     this.swarm = new Hyperswarm(this.bootstrap ? { bootstrap: this.bootstrap } : {})
-    this.swarm.on('connection', (connection, info) => {
-      connection.on('error', () => {})
-      this.links.set(connection, info)
-      // Одно соединение обслуживает личную базу и все общие с этим устройством чаты.
-      // Репликации хранилища мало: о новых журналах базы (например, журнале входящего
-      // устройства) другая сторона узнаёт по протоколу пробуждения. Без этой строки вход
-      // устройства до создателя чата не доходит — проверено опытом
-      const stream = this.store.replicate(connection)
-      this.wakeup.addStream(stream)
-      this.calls.addConnection(connection)
-      this.keyring.handover.addConnection(connection)
-      this.handover.addConnection(connection)
-      this.emit('peers', this.peers())
-      connection.on('close', () => {
-        this.links.delete(connection)
-        this.emit('peers', this.peers())
-      })
-    })
+    this.swarm.on('connection', (connection, info) => this._connected(connection, info))
 
     await this.keyring.open(this.paired)
 
@@ -220,7 +208,7 @@ class Messenger extends EventEmitter {
     // у кого первая, а чаты сводит unite
     for (const chat of saved) this.claim(chat.record.key, chat)
     for (const chat of saved) {
-      await chat.open()
+      if (!(await this.opens(chat))) continue
       this.chats.set(chat.id, chat)
       this.announce(chat)
     }
@@ -245,6 +233,55 @@ class Messenger extends EventEmitter {
         onchange: (state) => this.emit('update', state)
       })
       await this.updates.open()
+    }
+  }
+
+  // Новое соединение. Нашлось только ради обновлений — на нём одни журналы выпусков (core/updates.js): на том конце
+  // может быть кто угодно. Если то же устройство найдётся и по нашему чату, дальше всё как с остальными
+  _connected(connection, info) {
+    connection.on('error', () => {})
+    this.links.set(connection, info)
+    const service = () => this.updates !== null && this.updates.isService(info)
+    const welcome = () => {
+      if (service()) return
+      info.off('topic', welcome)
+      // Звонки и ключи чатов называют себя только тем, кто знает ключ базы. Остальное — после знакомства (meet)
+      this.strangers.add(connection)
+      this.calls.addConnection(connection)
+      this.keyring.handover.addConnection(connection)
+      this.handover.addConnection(connection)
+    }
+    connection.on('close', () => {
+      info.off('topic', welcome)
+      this.links.delete(connection)
+      this.emit('peers', this.peers())
+    })
+    info.on('topic', welcome)
+    if (service()) this.updates.serve(connection)
+    welcome()
+    this.emit('peers', this.peers())
+  }
+
+  // На том конце знают ключ одной из наших баз: теперь можно обмениваться журналами. Одно соединение обслуживает
+  // личную базу и все общие с этим устройством чаты. Репликации хранилища мало: о новых журналах базы (например,
+  // журнале входящего устройства) другая сторона узнаёт по протоколу пробуждения. Без него вход устройства до
+  // создателя чата не доходит — проверено опытом
+  meet(connection) {
+    if (this.closed || !this.strangers.meet(connection, this)) return
+    this.emit('peers', this.peers())
+  }
+
+  // Открывает чат или группу с диска. Если открыть не вышло, Kot запускается без них: один испорченный чат не должен
+  // отнимать остальные. Ключи остаются за ним, второй раз его базу никто не откроет, а следующий запуск попробует снова
+  async opens(chat) {
+    try {
+      await chat.open()
+      return true
+    } catch (err) {
+      if (this.closed) throw err
+      this.emit('warning', chat.word + ' ' + chat.id + ' не открывается: ' + err.message)
+      await chat.close().catch(() => {})
+      return false
     }
   }
 
@@ -568,7 +605,7 @@ class Messenger extends EventEmitter {
       if (this._trustedPeer(link)) this.profiles.heard(link, message, false)
       // Профиль пришёл раньше, чем мы признали устройство (в группе это бывает сразу после входа). Второй раз
       // то же самое не скажут: держим последний и разберём, когда признаем (core/profiles.js, review)
-      else if (message.type === 'profile') link.profileLater = message
+      else if (message.type === 'profile' && link.keeps) link.profileLater = message
       return
     }
     if (message.type === 'keys' && Array.isArray(message.bases)) {
@@ -582,7 +619,8 @@ class Messenger extends EventEmitter {
       link.read = message.marks
     } else if (GROUP_TALK.has(message.type)) {
       // Приглашение и его отзыв — об одном: последнее сказанное заменяет прежнее
-      link.inbox.set(GROUP_TALK.get(message.type) + message.group, message)
+      if (!isKey(message.group)) return
+      link.keep(GROUP_TALK.get(message.type) + message.group, message)
     } else {
       return
     }
@@ -657,7 +695,7 @@ class Messenger extends EventEmitter {
 
   peers() {
     const service = (info) => this.updates !== null && this.updates.isService(info)
-    return { count: [...this.links.values()].filter((info) => !service(info)).length }
+    return { count: [...this.links].filter(([connection, info]) => !service(info) && !this.strangers.has(connection)).length }
   }
 
   // Устройства этой личности для экрана «Мои устройства».
@@ -1029,11 +1067,14 @@ class Messenger extends EventEmitter {
   // а в чат — сообщение со ссылкой на них.
   //   bytes          содержимое файла: JPEG, PNG или GIF, не больше MAX_IMAGE_BYTES
   //   mime           вид картинки; сверяется с первыми байтами
-  //   width, height  размеры в точках. Ядро картинки не разбирает: размеры сообщает тот, кто её открывал
+  //   width, height  размеры в точках: их сообщает тот, кто её открывал. Ядро читает только заголовок картинки —
+  //                  годится ли она и не слишком ли велика (checkOwn в core/imagesize.js)
   //   text           подпись, может быть пустой
   //   reply          место в ленте сообщения, на которое это ответ; null — не ответ
   async sendPicture(id, { bytes, mime, width, height, text = '', reply = null } = {}) {
     const chat = this._chat(id)
+    // Сначала — можно ли отсюда писать вообще: отозванному устройству нечего разбирать картинку
+    this.refuse(chat)
     const clean = String(text || '').trim()
     if (clean.length > MAX_TEXT) throw new Error('Подпись длиннее ' + MAX_TEXT + ' знаков')
     if (!b4a.isBuffer(bytes) || bytes.byteLength === 0) throw new Error('Пустая картинка')
@@ -1042,10 +1083,11 @@ class Messenger extends EventEmitter {
     }
     if (!IMAGE_TYPES.includes(mime)) throw new Error('Такие картинки не принимаются. Подходят JPEG, PNG и GIF')
     if (sniff(bytes) !== mime) throw new Error('Содержимое файла не похоже на картинку этого вида')
+    // У собеседника такая и не откроется
+    checkOwn(bytes, mime)
     for (const side of [width, height]) {
       if (!Number.isSafeInteger(side) || side < 1 || side > MAX_IMAGE_SIDE) throw new Error('Неверные размеры картинки')
     }
-    this.refuse(chat)
     const note = reply === null ? null : notes.reply(await this._message(chat, reply), clean)
 
     await chat.send(

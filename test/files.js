@@ -12,6 +12,7 @@ const b4a = require('b4a')
 const notes = require('../core/notes')
 const attach = require('../core/attach')
 const { messages, hex } = require('../core/chat')
+const { openable, diskName, extension } = require('../electron/filenames')
 const h = require('./helpers')
 
 const WAIT = 60000
@@ -66,6 +67,15 @@ function rules(report) {
     'имя файла: без папок и запрещённых знаков, точки и пробелы в конце убраны',
     attach.cleanName('C:\\Users\\vera\\отчёт:итог?.pdf') === 'отчёт_итог_.pdf' && attach.cleanName('../../секрет. ') === 'секрет' && attach.cleanName('') === 'файл',
     attach.cleanName('C:\\Users\\vera\\отчёт:итог?.pdf')
+  )
+  report.check('имя со знаками направления письма («фото\u202Egpj.exe» выглядит как «фотоexe.jpg») в ссылку не попадает', attach.fileRef({ core: 'a'.repeat(64), blockOffset: 0, blockLength: 1, byteOffset: 0, byteLength: 10, name: 'фото\u202Egpj.exe', mime: '' }) === null && attach.cleanName('фото\u202Egpj.exe') === 'фото_gpj.exe')
+  const opens = ['Отчёт.PDF', 'фото.jpg', 'песня.mp3', 'архив.tar.gz', 'таблица.xlsx']
+  const shows = ['setup.exe', '.cmd', 'run.bat', 'x.ps1', 'x.js', 'x.vbs', 'x.hta', 'x.lnk', 'x.url', 'x.scr', 'x.msi', 'x.jar', 'x.html', 'x.svg', 'x.docm', 'x.xlsm', 'x.iso', 'x.reg', 'x.chm', 'x.appref-ms', 'README', 'x.pdf.exe']
+  report.check('открываются только документы, картинки, звук, видео и архивы; остальное Kot показывает в папке', opens.every(openable) && !shows.some(openable), shows.filter(openable).join())
+  report.check('расширение — после последней точки, и у имени из одного расширения тоже', extension('архив.tar.gz') === 'gz' && extension('.cmd') === 'cmd' && extension('README') === '')
+  report.check(
+    'на диск имя ложится без знаков, запрещённых в Windows, и не зарезервированным',
+    diskName('con.txt') === '_con.txt' && diskName('LPT1') === '_LPT1' && diskName('a:b|c') === 'a_b_c' && diskName('имя. ') === 'имя' && diskName('') === 'файл' && diskName('...') === 'файл'
   )
   const long = attach.cleanName('я'.repeat(300) + '.docx')
   report.check('длинное имя режется с середины, расширение остаётся', long.length <= attach.MAX_NAME && long.endsWith('….docx'), long)

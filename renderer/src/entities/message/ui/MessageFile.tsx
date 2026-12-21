@@ -32,7 +32,7 @@ export function MessageFile({ chatId, entry, file }: Props) {
   }
   const open = run(async () => {
     const result = await openFile(chatId, entry.pos, file.name)
-    if (!result.opened) setNote('Kot сам не запускает программы: файл показан в папке')
+    if (!result.opened) setNote('Такие файлы Kot сам не открывает: он показан в папке')
   })
   const show = run(() => showFile(chatId, entry.pos, file.name))
   const save = run(async () => {

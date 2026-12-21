@@ -330,6 +330,25 @@ async function readGroup(chat) {
   }
 }
 
+// Кто принял решение: автор последнего события базы, которое подходит (fits), или её создатель, если так было
+// с первой записи (start). null — неизвестно: так бывает, когда записали молча (quiet), а решение — в другой базе
+async function decidedBy(chat, fits, start) {
+  const author = await base.readView(chat, async (view) => {
+    for await (const { value } of view.createReadStream({ gte: 'msg/', lt: 'msg0' }, { reverse: true })) {
+      if (value.event !== undefined && fits(value.event)) return value.identity
+    }
+    return null
+  })
+  if (author !== null) return author
+  const op = await base.readFirst(chat, hex(chat.key))
+  const init = await base.readOne(chat, 'meta/init')
+  return op !== null && init !== null && start(op) ? init.value.by : null
+}
+// Кто добавил человека в эту базу
+const adderOf = (chat, identity) => decidedBy(chat, ({ kind, who }) => kind === 'added' && who === identity, (op) => keysOf(op.people).includes(identity))
+// Кто дал группе название, которое стоит в этой базе
+const namerOf = (chat, name) => decidedBy(chat, ({ kind, title }) => kind === 'renamed' && title === name, (op) => op.title === name)
+
 const ops = {
   ...base.ops,
   msg: chat.ops.msg,
@@ -364,4 +383,4 @@ const ops = {
   gone: (device, keep) => ({ type: 'gone', device, keep })
 }
 
-module.exports = { openGroup, readStart, readGroup, blankGroup, countMessages, join: base.join, ops, VERSION, PLAIN, MAX_PEOPLE }
+module.exports = { openGroup, readStart, readGroup, blankGroup, adderOf, namerOf, countMessages, join: base.join, ops, VERSION, PLAIN, MAX_PEOPLE }

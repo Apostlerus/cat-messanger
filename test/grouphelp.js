@@ -96,7 +96,8 @@ function judge(report) {
     gone: [],
     helpers: f.now || f.helpers || [],
     fired: (f.fired || []).map(([identity, id]) => ({ identity, id })),
-    devices: []
+    devices: [by, ...(f.joined || [])].map(([key, identity]) => ({ key, identity, device: key, revoked: false })),
+    adders: new Map(f.adders || [])
   })
   const bob = { identity: 'Б', id: 'б1' }
   const vera = { identity: 'В', id: 'в1' }
@@ -134,6 +135,25 @@ function judge(report) {
   const hV = base('v', ['v1', 'В'], ['p'], { lead: 'В', term: 2, helpers: [{ identity: 'А', id: 'а2' }], fired: [['Б', 'б1']] })
   report.check('двое помощников стали ведущими и сняли друг друга: у всех верен один и тот же', same(g, p, hB, hV) !== 'разное' && rules.valid([hV, p, hB, g]).length === 3)
 
+  // Прежний ведущий вернулся и вошёл в базу помощника: значит, о замене знает, и права его кончились (с 0.24.2)
+  const joined = [['a1', 'А'], ['v1', 'В']]
+  const known = base('z', ['b1', 'Б'], ['p'], { lead: 'Б', term: 2, after: ['g', 'p'], helpers: [vera, { identity: 'А', id: 'а1' }], joined })
+  const back = base('c', ['a1', 'А'], ['p'], { helpers: [vera], fired: [['Б', 'б1']] })
+  const aware = base('c', ['a1', 'А'], ['p'], { helpers: [vera], fired: [['Б', 'б1']], after: ['g', 'p', 'z'] })
+  report.check('ведущий о замене не знал и снял помощника: группа остаётся за ним', same(g, p, taken, back) === 'c')
+  report.check('а если уже вошёл в его базу — не вернётся', same(g, p, known, back) === 'z' && same(g, p, known, aware) === 'z')
+  report.check('и задним числом помощника не снимет', same(g, fired, known) === 'z' && rules.valid([g, fired, known]).length === 3)
+  // Срок растёт с каждой передачей: подставных ведущих можно сменить сколько угодно
+  const s1 = base('s1', ['x1', 'Х'], ['p'], { lead: 'Х', term: 2, after: ['g', 'p', 'z'], people: ['А', 'В', 'Х'], heir: 'А' })
+  const s2 = base('s2', ['a1', 'А'], ['s1'], { term: 3, after: ['g', 'p', 'z', 's1'], people: ['А', 'В', 'Х'] })
+  const pass = base('p', ['a1', 'А'], ['g'], { ...both, heir: 'Х', people: ['А', 'Б', 'В', 'Г', 'Х'] })
+  report.check('и не обгонит сроком через подставных', same(g, pass, known, s1, s2) === 'z')
+  const heir = base('p', ['a1', 'А'], ['g'], { ...both, heir: 'Б' })
+  const led = base('z', ['b1', 'Б'], ['p'], { lead: 'Б', term: 2, after: ['g', 'p'], helpers: [vera], joined })
+  report.check('помощник, завёвший базу за прежнего ведущего, группу ему не вернёт', same(g, heir, led, base('c', ['v1', 'В'], ['p'], { helpers: [vera], after: ['g', 'p', 'z'] })) === 'z')
+  const spite = base('p', ['a1', 'А'], ['g'], { helpers: [bob, vera], now: [{ identity: 'Г', id: 'г1' }], heir: 'Б', fired: [['В', 'в1']] })
+  report.check('и назначать и снимать через прежнюю базу не может', rules.helpersOf(led, [g, spite, led]).map((one) => one.identity).join() === 'В' && rules.dutyOf(led, [g, spite, led], lost([g, spite, led]), 'Б') === null)
+
   const duty = (one, list, me) => {
     const it = rules.dutyOf(one, list, lost(list), me)
     return it === null ? null : [it.rekey ? 'ключ' : '', ...it.add.map((x) => '+' + x), ...it.appoint.map((x) => '^' + x.identity), ...it.dismiss.map((x) => '-' + x)].filter(Boolean).join(' ')
@@ -150,6 +170,12 @@ function judge(report) {
   report.check('кого исключил снятый, тот в группе остался', duty(fired, [g, fired, late], 'А') === null)
   const gone = { ...late, outs: [{ identity: 'В', id: 'v:9', reason: 'left' }] }
   report.check('а кто в его базе вышел сам, тот вышел', duty(fired, [g, fired, gone], 'А') === 'ключ')
+  // Б исключил Г в базе p, а потом его в той же p сняли: тогда он был помощником, и исключение в силе.
+  // Снятый в другой базе мог дописать в p и позже: такое исключение не в счёт
+  const kick = (sacked) => base('p', ['a1', 'А'], ['g'], { ...both, now: [vera], fired: sacked, joined: [['b1', 'Б']], outs: [{ identity: 'Г', id: 'b1:5', reason: 'removed' }] })
+  const q = base('q', ['a1', 'А'], ['p'], { helpers: [vera], after: ['g', 'p'] })
+  report.check('исключение помощника, которого сняли в той же базе, в силе', duty(q, [g, kick([['Б', 'б1']]), q], 'А') === 'ключ')
+  report.check('а снятого в другой базе — нет', duty(q, [g, kick([]), q], 'А') === null)
   const passed = base('p', ['a1', 'А'], ['g'], { ...both, heir: 'Г' })
   const it = rules.dutyOf(passed, [g, passed], lost([g, passed]), 'Б')
   report.check('группу передали, а нового ведущего нет на связи: базу заведёт помощник, но ведущим в ней будет тот', it.rekey && it.lead === 'Г' && rules.dutyOf(passed, [g, passed], lost([g, passed]), 'А') === null)

@@ -3,7 +3,7 @@ import { DefaultTheme, NavigationContainer, createNavigationContainerRef } from 
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
-import { fetchSetupState, type SetupState } from '@/entities/identity'
+import { fetchLock, fetchSetupState, type SetupState } from '@/entities/identity'
 import { locateMessage } from '@/entities/message'
 import { onCoreEvent } from '@/shared/api'
 import { MessengerProvider } from '~/entities/messenger'
@@ -14,7 +14,7 @@ import { LockPage } from '~/pages/lock'
 import { JoinChatPage, NewChatPage } from '~/pages/new-chat'
 import { BackgroundPage, DevicesPage, LookPage, PasscodePage, ProfilePage, SettingsPage } from '~/pages/settings'
 import { SetupPage } from '~/pages/setup'
-import { askedToOpen, askNotices, isOnline, setOnline } from '~/shared/native'
+import { askedToOpen, askNotices, hideRecents, isOnline, setOnline } from '~/shared/native'
 import { type Screens } from '~/shared/nav'
 import { Pill, ThemeProvider, useColors, Wallpaper } from '~/shared/ui'
 
@@ -45,6 +45,11 @@ function Root() {
       else if (event === 'fatal') setFatal(data.text)
     })
   }, [])
+
+  // С кодом-паролем чат не должен быть виден и в списке недавних программ. Включают код в настройках (PasscodePage)
+  useEffect(() => {
+    if (setup !== null) void fetchLock().then((lock) => hideRecents(lock.enabled), () => {})
+  }, [setup])
 
   if (setup === null) {
     return (

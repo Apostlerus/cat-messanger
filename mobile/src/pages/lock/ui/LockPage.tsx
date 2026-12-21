@@ -75,6 +75,7 @@ function Forgot({ onState }: { onState: (state: SetupState) => void }) {
       <Text size="s" tone="danger">
         Если устройство единственное, ваш адрес и вся переписка на нём пропадут навсегда.
       </Text>
+      <Text size="s">Файлы, которые вы сохраняли из чатов, лежат в «Загрузках» и в «Картинках», в папке Kot. Их Kot не стирает.</Text>
       <Row>
         {step === 'told' ? (
           <Button variant="dangerOutline" testID="erase" onPress={() => setStep('sure')}>

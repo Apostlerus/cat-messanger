@@ -119,7 +119,7 @@ class Groups {
     for (const { key, value } of await m.db.range({ gte: 'group/', lt: 'group0' })) {
       const record = { ...value, gid: key.slice('group/'.length) }
       this.records.set(record.gid, record)
-      if (record.encryptionKey !== null) await this._openChat(record, false)
+      if (record.encryptionKey !== null) await this._openChat(record, false, (chat) => m.opens(chat))
     }
   }
 
@@ -147,10 +147,10 @@ class Groups {
     return this.days.filter((day) => day > from).length
   }
 
-  async _openChat(record, fresh) {
+  async _openChat(record, fresh, open = (chat) => chat.open().then(() => true)) {
     const m = this.messenger
     const chat = new GroupChat(m, { id: record.id, key: record.gid, encryptionKey: record.encryptionKey, createdAt: record.createdAt }, { fresh })
-    await chat.open()
+    if (!(await open(chat))) return null
     m.chats.set(chat.id, chat)
     m.handover.refresh()
     m.calls.addChat(chat)

@@ -120,6 +120,54 @@ function rules(report) {
   report.check('базу, созданную самим собеседником, другим его устройствам не отдают: это его дело', !give(y, [k1, y], { identity: him, device: 'b2', chain: ['b1', 'b2'] }) && !give(x, [k1, x], own))
   const cuts = lineage.cutsOf([k1, base('x', ['a1', me], ['k1'], { gone: [gone('a2', me, { log: 7 }), gone('b1', him, { his: 1 })], devices: [['a1', me]] })], new Set(['a2']))
   report.check('записи отозванного считаются до смены ключа, а чужое так не обрезать', cuts.get('log') === 7 && !cuts.has('his'))
+
+  // Вор: у Алисы (он) отозвали a2, а a2 успело подключить устройство t. Смотрим глазами Боба (я).
+  // Устройство в базе: [устройство, личность, место записи в виде, отозвано]
+  const at = (key, by, after, devices) => ({
+    key,
+    origin: by === null ? null : { device: by, identity: him, chain: [by], after, from: after.map((k) => ({ key: k, count: 0 })), gone: [] },
+    devices: devices.map(([device, identity, seq, revoked = false]) => ({ device, identity, seq, revoked, key: 'log-' + device }))
+  })
+  const chains = { a1: ['a1'], a2: ['a1', 'a2'], t: ['a1', 'a2', 't'], t2: ['a1', 'a2', 't', 't2'], b1: ['b1'], l: ['a1', 'a2', 'l'] }
+  const chainOf = (d) => (d.device in chains ? chains[d.device] : null)
+  const sift = (list) => [...lineage.sift(list, chainOf, me)].sort().join()
+  const before = at('k1', 'a1', [], [['a1', him, 1], ['b1', me, 2], ['t', him, 5], ['a2', him, 10, true]])
+  report.check('устройство, которое отозванное подключило до отзыва, в чате своё: окно до отзыва неизбежно', sift([before]) === '' && lineage.accepted(before, 't'))
+  const after = at('k1', 'a1', [], [['a1', him, 1], ['b1', me, 2], ['a2', him, 10, true], ['t', him, 12]])
+  report.check('а вошедшее после отзыва — чужак: его вход не в счёт', sift([after]) === 't' && !lineage.accepted(after, 't'))
+  const two = at('k1', 'a1', [], [['a1', him, 1], ['b1', me, 2], ['a2', him, 10, true], ['t', him, 12], ['t2', him, 13]])
+  report.check('и то, что подключил уже чужак', sift([two]) === 't,t2')
+  const theirs = at('x', 't', ['k1'], [['t', him, 1], ['t2', him, 2], ['b1', me, 3]])
+  report.check('база, которую завёл чужак, за него не ручается, и двое чужаков друг за друга тоже', sift([after, theirs]) === 't,t2' && !lineage.accepted(theirs, 't2'))
+  const intruders = lineage.sift([after, theirs], chainOf, me)
+  report.check('такая база нынешней не становится, хотя продолжает настоящую', lineage.current([after, theirs], lineage.revokedIn([after, theirs], new Set(), intruders), intruders).key === 'k1')
+  report.check('его записи не показываются вовсе', lineage.logsOf([after, theirs], intruders).has('log-t') && !lineage.cutsOf([after, theirs], new Set()).has('log-t'))
+  const framed = at('k1', 'a1', [], [['a1', him, 15, true], ['b1', me, 2], ['a2', him, 10, true], ['t', him, 12]])
+  lineage.sift([framed], chainOf, me)
+  const framedOut = lineage.revokedIn([framed], new Set(), lineage.sift([framed], chainOf, me))
+  report.check('отзыв, который мог записать чужак, не в силе, а тот, из-за которого он чужак, в силе', !framedOut.has('a1') && framedOut.has('a2') && framedOut.has('t'))
+  const unknown = at('k1', 'a1', [], [['a1', him, 1], ['b1', me, 2], ['a2', him, 10, true], ['u', him, 12], ['v', him, 8]])
+  report.check('через кого подключено, неизвестно: поздно всё, что вошло после любого отзыва того же человека', sift([unknown]) === 'u')
+  const mine = at('k1', 'a1', [], [['a1', him, 1], ['b1', me, 2], ['a2', him, 10, true], ['b9', me, 12]])
+  report.check('свои устройства так не судят: о них знает личная база', sift([mine]) === '')
+
+  // Порядок есть только внутри базы. Старая база k0, в которую a2 не входило, но ключ которой знало
+  const k0 = at('k0', 'a1', [], [['a1', him, 1], ['b1', me, 2], ['t', him, 20]])
+  const k1b = at('k1', 'a1', ['k0'], [['a1', him, 1], ['b1', me, 2], ['a2', him, 10, true]])
+  report.check('вход в старую базу, где отозванного не было, чужака не оправдывает', sift([k0, k1b]) === 't')
+  const k0i = lineage.sift([k0, k1b], chainOf, me)
+  const k0t = { ...at('kt', 't', ['k1'], [['t', him, 1], ['b1', me, 2]]) }
+  report.check('и его база нынешней не становится', lineage.current([k0, k1b, k0t], lineage.revokedIn([k0, k1b, k0t], new Set(), k0i), k0i).key === 'k1')
+  const k2g = at('k2', 'a1', ['k1'], [['a1', him, 1], ['b1', me, 2], ['l', him, 3]])
+  k2g.origin.gone = [{ device: 'a2', identity: him, logs: {} }]
+  report.check('а база, заведённая после отзыва и назвавшая его, за вход ручается: её ключ отозванному не давали', sift([k1b, k2g]) === '')
+  const k2x = at('k2', 'a1', ['k1'], [['a1', him, 1], ['b1', me, 2], ['l', him, 3]])
+  report.check('без отзыва в первой записи — нет', sift([k1b, k2x]) === 'l')
+  const byThief = at('kt', 'a2', ['k1'], [['a2', him, 1], ['t', him, 2]])
+  byThief.origin.chain = ['a1', 'a2']
+  report.check('базу завело само отозванное, а отзыва в ней нет: за вход она не ручается', sift([k1b, byThief]) === 't')
+  const k1before = at('k1', 'a1', ['k0'], [['a1', him, 1], ['b1', me, 2], ['a2', him, 5], ['t', him, 7], ['a2', him, 10, true]])
+  report.check('устройство, подключённое до отзыва, своё, даже если вошло и в старую базу', sift([k0, k1before]) === '')
 }
 
 // -------------------------------------------------------------------------

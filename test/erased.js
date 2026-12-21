@@ -30,7 +30,7 @@ const refused = async (fn) => {
     return err.message
   }
 }
-const png = (fill, size = 200 * 1024) => b4a.concat([b4a.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), b4a.alloc(size, fill)])
+const png = (fill, size = 200 * 1024) => b4a.concat([h.pictureHead('image/png'), b4a.alloc(size, fill)])
 const picture = (fill, text) => ({ bytes: png(fill), mime: 'image/png', width: 10, height: 10, text })
 // Пришла ли картинка с этой подписью
 const shown = async (app, id, text) => {
