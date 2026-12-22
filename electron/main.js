@@ -26,6 +26,8 @@ const { Previews } = require('./previews')
 const { Web } = require('./web')
 const { Secrets, privateClipboard } = require('./secrets')
 const { Toasts } = require('./toasts')
+const { Banners } = require('./notices')
+const { Notices } = require('../core/notices')
 const { linux, dataHome, hasTray } = require('./linux')
 const update = require('./update')
 const engine = require('./shell')
@@ -283,11 +285,13 @@ const gate = new Session({
   // Страница загружается заново: вместе с прежней пропадает всё, что она показывала и помнила
   onlock() {
     toasts.cover()
+    notices.clear()
     previews.clear()
     return loadPage()
   },
   onerase() {
     toasts.clear()
+    notices.reset()
     previews.clear()
     profile = null
     coreAlive = false
@@ -312,6 +316,35 @@ const toasts = new Toasts({
     if (reminder !== null) toWindow({ event: 'remind', data: reminder })
   },
   onerror: (err) => log('уведомление: ' + err.message)
+})
+
+// Уведомления о сообщениях: что и когда показать, решает core/notices.js, показывает electron/notices.js.
+// Самопроверка и их на экран не выводит
+const testBanners = []
+const banners = new Banners({
+  file: path.join(dataDir, 'notices.json'),
+  create: (options) => {
+    if (!testFiles) return new Notification({ icon: picture('icon'), ...options })
+    const banner = { options, open: false, on: (name, fn) => void (banner[name] = fn), show: () => void (banner.open = true), close: () => void (banner.open = false) }
+    testBanners.push(banner)
+    return banner
+  },
+  open: (chat) => {
+    showWindow()
+    if (chat !== '' && !lock.locked) toWindow({ event: 'open', data: { chat } })
+  }
+})
+const notices = new Notices({
+  list: () => call('chats.list'),
+  guests: async () => (await call('guests')).guests,
+  ask: (what, params) => banners.ask(what, params),
+  // Пока в окно Kot смотрят, новое видно и так
+  hidden: () => !win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || !win.isFocused(),
+  locked: () => lock.locked,
+  quiet: async () => !banners.on || (await call('profile')).state === 'dnd',
+  onerror: (err) => {
+    if (!quitting && !stopping) log('уведомления: ' + err.message)
+  }
 })
 
 const send = (message) => {
@@ -344,6 +377,7 @@ function startWorker() {
       if (message.event === 'warning') log('предупреждение ядра: ' + message.data.text)
       if (message.event === 'call') onCall(message.data)
       if (message.event === 'reminders') toasts.update(message.data.due)
+      if (message.event === 'chats' || message.event === 'guests') notices.soon()
       if (message.event === 'update') {
         // Пока качается Electron, событий много: в журнал идёт только смена состояния
         const same = news.state === message.data.state && news.version === message.data.version
@@ -458,6 +492,7 @@ ipcMain.handle('screen', (evt, action, payload) =>
 // ------------------------------------------------------------------ запуск ядра
 
 async function bootWith(secret) {
+  const since = Date.now()
   try {
     profile = await call('boot', { secret, deviceName, silentAfter: Number(args.silentMs) || 0, leadAfter: Number(args.leadMs) || 0, update: update.options() })
   } catch (err) {
@@ -469,6 +504,7 @@ async function bootWith(secret) {
   judgeUpdate()
   log('адрес ' + profile.address)
   selftestSend({ event: 'booted', profile })
+  notices.begin(since)
 }
 
 // Запускает фоновый процесс. Если секрет уже есть, сразу запускает и ядро;
@@ -596,6 +632,9 @@ async function linkAction(action, { url }) {
 }
 ipcMain.handle('links', (evt, action, payload) => gate.withCore(() => linkAction(String(action), payload || {})))
 
+// Уведомления о сообщениях: state — включены ли, set — включить или выключить. Ответ такой же
+ipcMain.handle('notices', (evt, action, payload) => gate.withCore(async () => banners.action(String(action), payload || {})))
+
 async function createWindow() {
   allowCallsOnly()
   win = new BrowserWindow({
@@ -621,6 +660,8 @@ async function createWindow() {
   })
   win.setMenuBarVisibility(false)
   if (badge !== null) badge.attach(win)
+  // Kot открыли: уведомление без слов, показанное под замком, своё дело сделало
+  win.on('focus', () => notices.seen())
   // Крестик прячет окно в трей, если он есть: Kot работает дальше. Закрывается окно, только когда
   // выходит само приложение: «Выйти» в трее, перезапуск ради новой версии, выключение Windows.
   // В Linux трей показывает не всякий рабочий стол. Спрятать окно там, где значка нет, — потерять его, поэтому Kot выходит
@@ -811,6 +852,11 @@ function listenSelftest() {
         if (message.action === 'click') shown[message.index].click()
         else if (message.action === 'button') shown[message.index].action({ actionIndex: message.button })
         reply({ ok: true, value: shown.map(({ options }) => ({ title: options.title, body: options.body, buttons: (options.actions || []).map(({ text }) => text) })) })
+      } else if (message.cmd === 'banners') {
+        // Уведомления о сообщениях: какие сейчас показаны. click — нажать на уведомление
+        const shown = testBanners.filter((banner) => banner.open)
+        if (message.action === 'click') shown[message.index].click()
+        reply({ ok: true, value: shown.map(({ options }) => ({ title: options.title, body: options.body, silent: options.silent })) })
       } else if (message.cmd === 'secrets') {
         // Пароли: что в буфере обмена; expire — прошло 5 минут; wipe — прошло 30 секунд после копирования
         if (message.action === 'expire') secrets.close()
@@ -885,6 +931,7 @@ if (installerRun) {
     quitting = true
     evt.preventDefault()
     toasts.clear()
+    banners.clear()
     // Скопированный пароль не переживает Kot
     secrets
       .wipe()

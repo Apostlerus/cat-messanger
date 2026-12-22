@@ -60,6 +60,7 @@ import {
   LockIcon,
   MenuIcon,
   MenuItem,
+  Mention,
   MenuMark,
   Meter,
   MicIcon,
@@ -110,6 +111,7 @@ import {
   RedoIcon,
   QrIcon,
   PinIcon,
+  BellOffIcon,
   MailIcon,
   PlusIcon,
   TabsIcon,
@@ -186,6 +188,7 @@ const ICONS: [string, ReactNode][] = [
   ['RedoIcon', <RedoIcon />],
   ['QrIcon', <QrIcon />],
   ['PinIcon', <PinIcon />],
+  ['BellOffIcon', <BellOffIcon />],
   ['MailIcon', <MailIcon />],
   ['PlusIcon', <PlusIcon />],
   ['TabsIcon', <TabsIcon />],
@@ -435,6 +438,7 @@ export function Samples() {
           <Badge tone="warning">warning</Badge>
           <Counter>3</Counter>
           <Counter>999+</Counter>
+          <Counter quiet>5</Counter>
           <Clickable onClick={() => setChecked(!checked)} aria-label="Переключить">
             <Switch checked={checked} />
           </Clickable>
@@ -629,7 +633,7 @@ export function Samples() {
           </Bubble>
           <Bubble side="in" tail>
             <BubbleText>
-              <Link onOpen={nothing}>kot.example</Link>
+              <Mention strong>@Mention</Mention> — зовут вас, <Mention>@Mention</Mention> — другого. <Link onOpen={nothing}>kot.example</Link>
             </BubbleText>
             <LinkCard href="https://kot.example" site="kot.example" title="Картинка поменьше" text="Она стоит справа" image={{ url: PICTURE, width: 120, height: 120 }} onOpen={nothing} />
             <BubbleMeta>14:08</BubbleMeta>
@@ -738,6 +742,7 @@ export function Samples() {
           <MenuItem icon={<DevicesIcon />} label="С отметкой" trailing={<MenuMark title="Требует внимания" />} />
           <MenuItem icon={<MoonIcon />} label="С переключателем" trailing={<Switch checked />} />
           <MenuItem icon={<InviteIcon />} label="Выключенный" disabled />
+          <MenuItem icon={<BellIcon />} label="С пояснением" hint="Мелкая строка под подписью" />
         </div>
       </Sample>
 

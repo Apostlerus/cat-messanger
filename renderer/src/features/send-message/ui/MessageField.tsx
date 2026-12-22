@@ -9,6 +9,8 @@ interface Props {
   onSubmit: () => void
   onKeyDown?: (evt: KeyboardEvent<HTMLDivElement>) => void
   onPaste?: (evt: ClipboardEvent<HTMLDivElement>) => void
+  // Курсор сдвинулся: значение и место в нём; null — курсора в поле нет
+  onCaret?: (value: string, caret: number | null) => void
   disabled?: boolean
   placeholder?: string
   ref?: Ref<EmojiFieldHandle>

@@ -1,11 +1,11 @@
-import { canEraseIn, chatKnown, isGroup, isSaved, leaveTab, markChatRead, pinChat, saveTab, type ChatInfo, type CustomTab, type TabLayout } from '@/entities/chat'
+import { canEraseIn, chatKnown, isGroup, isSaved, leaveTab, markChatRead, notifyTitle, pinChat, saveTab, type ChatInfo, type CustomTab, type TabLayout } from '@/entities/chat'
 import { useAction } from '@/shared/lib'
-import { CameraIcon, CloseIcon, ContextMenu, DoubleCheckIcon, ErrorText, InfoIcon, LeaveIcon, MenuItem, PhoneIcon, PinIcon, TabsIcon, TrashIcon, UnpinIcon } from '@/shared/ui'
+import { BellIcon, BellOffIcon, CameraIcon, CloseIcon, ContextMenu, DoubleCheckIcon, ErrorText, InfoIcon, LeaveIcon, MenuItem, PhoneIcon, PinIcon, TabsIcon, TrashIcon, UnpinIcon } from '@/shared/ui'
 import s from './ChatMenu.module.css'
 
 // Что из меню делает не само меню: позвонить, позвонить с видео, показать сведения, спросить «Выйти из группы?»
-// и «Удалить группу?» — это открытый чат; выбрать вкладки чата (tabs) и спросить «Убрать из вкладки?» (untab) — список чатов
-export type ChatAction = 'call' | 'video' | 'info' | 'leave' | 'erase' | 'tabs' | 'untab'
+// и «Удалить группу?» — это открытый чат; выбрать вкладки чата (tabs), спросить «Убрать из вкладки?» (untab) и выбрать, о чём уведомлять (notify), — список чатов
+export type ChatAction = 'call' | 'video' | 'info' | 'leave' | 'erase' | 'tabs' | 'untab' | 'notify'
 
 interface Props {
   chat: ChatInfo
@@ -62,6 +62,9 @@ export function ChatMenu({ chat, tab, layout, x, y, canCall, canWrite, onAction,
           data-testid="chat-menu-pin"
           onClick={() => run(() => pinChat(chat.id, chat.pinned === null), onClose)}
         />
+      )}
+      {chat.key !== null && !saved && (
+        <MenuItem icon={chat.notify === 'all' ? <BellIcon /> : <BellOffIcon />} label="Уведомления…" title={notifyTitle(chat)} data-testid="chat-menu-notify" onClick={act('notify')} />
       )}
       {chat.key !== null && <MenuItem icon={<TabsIcon />} label="Во вкладку…" title="Свои вкладки над списком чатов" data-testid="chat-menu-tabs" onClick={act('tabs')} />}
       {parting !== null && (

@@ -21,6 +21,7 @@ const crypto = require('hypercore-crypto')
 const { openGroup, readStart, readGroup, blankGroup, adderOf, namerOf, countMessages, join, ops, VERSION, PLAIN, MAX_PEOPLE } = require('./groupbase')
 const { logLength, deviceState, nameNewer, hex, unhex } = require('./base')
 const { encodeAddress } = require('./codec')
+const { tagsOf, find } = require('./mentions')
 const { Thread, Part } = require('./thread')
 const rules = require('./groupline')
 const { isGif } = require('./cards')
@@ -433,6 +434,22 @@ class GroupChat extends Thread {
     return entry.got === true || (entry.fixed && part !== undefined && part.admin !== null && (part.origin === null ? part.admin : part.origin.identity) !== this.messenger.identity)
   }
 
+  // Как упомянуть каждого, кто сейчас в группе (core/mentions.js): Map личность -> «@Имя». Имя — то, каким человек
+  // зовёт себя сам: своя подпись видна только своим устройствам
+  tags() {
+    const name = (identity) => (this.names.has(identity) ? this.names.get(identity).name : '')
+    return tagsOf(this.now.people.map(({ key }) => ({ identity: key, name: name(key), address: encodeAddress(unhex(key)) })))
+  }
+
+  // Кого зовёт набранный здесь текст: поле mentions для записи. В «Сохранённых» звать некого
+  mentionsIn(text) {
+    const record = this.messenger.groups.get(this.gid)
+    if (record !== null && this.messenger.saved.is(record)) return []
+    const tags = this.tags()
+    tags.delete(this.messenger.identity)
+    return find(text, tags)
+  }
+
   // Человек группы для окна
   person(identity) {
     const here = this.now.people.find((person) => person.key === identity)
@@ -470,29 +487,22 @@ class GroupChat extends Thread {
     const everyone = new Set(this.attached.flatMap((part) => [...part.people, ...part.profiles].map(({ key }) => key)))
     for (const part of this.attached) for (const out of part.outs) everyone.add(out.identity)
     const address = (identity) => (identity === null ? null : encodeAddress(unhex(identity)))
+    // Написанное до вступления непрочитанным не считается
+    const unread = await this.feed.unread(this.messenger.identity, { history: false })
+    const tags = this.tags()
     return {
       ...this.messenger.groups.blank(record),
       state: record !== null && record.state === 'asked' ? 'invited' : record !== null && record.state === 'yes' && !this.member ? 'waiting' : this.state,
       changedAt: this.now.key === this.gid || this.now.origin === null ? null : this.now.origin.at,
       moving: this.moving,
       size: this.feed.size,
-      // Написанное до вступления непрочитанным не считается
-      unread: await this.feed.unread(this.messenger.identity, { history: false }),
-      last: last
-        ? {
-            text: last.text,
-            image: last.image !== undefined,
-            // Файл (его имя) или голосовое (с 0.17.0); текст тогда — подпись, он может быть пустым
-            file: last.file === undefined ? null : last.file.name,
-            voice: last.voice !== undefined,
-            ts: last.ts,
-            at: last.at,
-            history: last.history === true,
-            mine: last.identity === this.messenger.identity,
-            author: address(last.identity),
-            event: this.event(last)
-          }
-        : null,
+      unread: unread.count,
+      // Какие из непрочитанных зовут этого человека (@Имя, @all, @here; core/mentions.js): сколько их, места
+      // в ленте, от раннего к позднему, и последнее из них
+      called: unread.calls.length,
+      calls: unread.calls,
+      lastCall: unread.call === null ? null : this._glance(unread.call),
+      last: last ? this._glance(last) : null,
       group: {
         ...this.messenger.groups.summary(record),
         title: record !== null && record.state === 'asked' ? record.title : this.title,
@@ -503,8 +513,26 @@ class GroupChat extends Thread {
         heir: address(this.heir),
         successor: this.leading ? address(this.successor) : null,
         // Все, кого группа знает, и те, кто уже ушёл: их сообщения в ленте остались
-        people: [...everyone].map((identity) => this.person(identity))
+        // tag — как его упомянуть; null — в группе его уже нет
+        people: [...everyone].map((identity) => ({ ...this.person(identity), tag: tags.get(identity) || null }))
       }
+    }
+  }
+
+  // Сообщение коротко, для списка чатов и уведомлений
+  _glance(entry) {
+    return {
+      text: entry.text,
+      image: entry.image !== undefined,
+      // Файл (его имя) или голосовое (с 0.17.0); текст тогда — подпись, он может быть пустым
+      file: entry.file === undefined ? null : entry.file.name,
+      voice: entry.voice !== undefined,
+      ts: entry.ts,
+      at: entry.at,
+      history: entry.history === true,
+      mine: entry.identity === this.messenger.identity,
+      author: encodeAddress(unhex(entry.identity)),
+      event: this.event(entry)
     }
   }
 

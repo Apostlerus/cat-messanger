@@ -42,6 +42,8 @@ const { Calls } = require('./calls')
 const { Search } = require('./search')
 const { Profiles } = require('./profiles')
 const { Pins } = require('./pins')
+const { Levels, waits, newsOf } = require('./levels')
+const { spans, callOf } = require('./mentions')
 const { Tabs } = require('./tabs')
 const { Guests } = require('./guests')
 const { Saved } = require('./saved')
@@ -169,6 +171,7 @@ class Messenger extends EventEmitter {
     })
     this.profiles = new Profiles(this) // профиль сверх имени: аватарка, о себе, состояние, «был в сети»
     this.pins = new Pins(this) // какие чаты закреплены сверху списка, одинаково на всех своих устройствах
+    this.levels = new Levels(this) // о чём уведомлять в каждом чате, на всех своих устройствах
     this.tabs = new Tabs(this) // свои вкладки над списком чатов, тоже на всех своих устройствах
     this.guests = new Guests(this, guests) // приглашение в Kot, одно на всех, и кто по нему просится
     this.groups = new Groups(this) // группы человека: приглашения и свои устройства
@@ -214,6 +217,7 @@ class Messenger extends EventEmitter {
     await this.db.ready()
     await this.profiles.open()
     await this.pins.open()
+    await this.levels.open()
     await this.tabs.open()
     await this.guests.open()
 
@@ -930,6 +934,8 @@ class Messenger extends EventEmitter {
   // Чаты и группы. Сверху закреплённые, последний закреплённый первым (core/pins.js), под ними — те, где что-то
   // происходило последним. У чата на двоих group — null. pinned — когда чат закрепили; null — не закреплён.
   // Выше всех — «Сохранённые» (core/saved.js); второй, пустой такой же чат в список не попадает.
+  // notify — о чём уведомлять: 'all', 'mentions' или 'none' (core/levels.js). При таком выборе waits — сколько
+  // непрочитанных зовут человека, news — последнее сообщение, о котором стоит сказать, или null.
   // key — ключ чата, один на всех своих устройствах (им чаты названы в своих вкладках); null — собеседник неизвестен
   async listChats() {
     const list = this.groups.waiting()
@@ -940,6 +946,9 @@ class Messenger extends EventEmitter {
     for (const info of list) {
       info.key = this._pinKey(info)
       info.pinned = this.pins.at(info.key)
+      info.notify = this.levels.of(info.key)
+      info.waits = waits(info)
+      info.news = newsOf(info)
     }
     const activity = (c) => Math.max(c.last ? moment(c.last) : c.createdAt, c.group === null ? 0 : c.group.askedAt || 0)
     const saved = (c) => (c.group !== null && c.group.saved ? 1 : 0)
@@ -956,9 +965,18 @@ class Messenger extends EventEmitter {
 
   // Закрепить чат сверху списка (on) или открепить. Отметка дойдёт до всех своих устройств
   async pinChat(id, on) {
+    await this.pins.set(await this._keyOf(id), on === true)
+  }
+
+  // О чём уведомлять в этом чате (core/levels.js): 'all', 'mentions' или 'none'. Выбор дойдёт до всех своих устройств
+  async notifyChat(id, level) {
+    await this.levels.set(await this._keyOf(id), level)
+  }
+
+  async _keyOf(id) {
     const info = (await this.listChats()).find((chat) => chat.id === id || (chat.formerly || []).includes(id))
     if (info === undefined) throw new Error('Такого чата нет')
-    await this.pins.set(this._pinKey(info), on === true)
+    return this._pinKey(info)
   }
 
   // Свои вкладки над списком чатов (core/tabs.js)
@@ -1058,17 +1076,31 @@ class Messenger extends EventEmitter {
 
   // reply — место в ленте сообщения, на которое это ответ; null — не ответ.
   // preview — превью ссылки из текста: { url, title, text, image } (core/preview.js); null — без него. Негодное превью
-  // отправке не мешает: сообщение уходит без него
-  async send(id, text, { reply = null, preview = null } = {}) {
+  // отправке не мешает: сообщение уходит без него.
+  // calls — зовёт ли текст людей. false — у бота (bot/), который пересказывает чужое: «@all» в нём — просто слово
+  async send(id, text, { reply = null, preview = null, calls = true } = {}) {
     const chat = this._chat(id)
     const clean = String(text || '').trim()
     if (clean.length === 0) throw new Error('Пустое сообщение')
     if (clean.length > MAX_TEXT) throw new Error('Сообщение длиннее ' + MAX_TEXT + ' знаков')
     this.refuse(chat)
     const seen = preview === null ? null : previewRef(preview, clean)
-    const note = reply !== null ? notes.reply(await this._message(chat, reply), clean) : seen !== null ? notes.linked(clean, seen) : null
+    const note = await this._note(chat, clean, reply, seen === null ? null : notes.linked(clean, seen), calls)
     if (note === null) await chat.send(clean, Date.now())
     else await chat.send(note.text, Date.now(), null, seen === null ? note.fields : { ...note.fields, preview: seen })
+  }
+
+  // Чем записать текст или подпись: ответом (reply — место сообщения), записью own своего вида или упоминанием.
+  // null — обычным сообщением. Кого текст зовёт, ядро находит само (core/mentions.js)
+  async _note(chat, text, reply, own = null, calls = true) {
+    const mentions = calls ? this._calls(chat, text) : []
+    const note = reply === null ? own : notes.reply(await this._message(chat, reply), text)
+    return note !== null ? notes.calling(note, mentions) : mentions.length > 0 ? notes.mentioned(text, mentions) : null
+  }
+
+  // Кого зовёт текст; упоминания бывают только в группе
+  _calls(chat, text) {
+    return chat.group ? chat.mentionsIn(text) : []
   }
 
   // Картинка превью ссылки у сообщения на месте pos: JPEG строкой base64; null — её нет
@@ -1099,7 +1131,7 @@ class Messenger extends EventEmitter {
     if (entry.card !== undefined) throw new Error('Списки, напоминания и пароли правят в их собственном окошке')
     if (clean.length === 0 && !notes.hasAttach(entry)) throw new Error('Пустое сообщение')
     if (clean === entry.text) return
-    const note = notes.edit(entry, clean)
+    const note = notes.calling(notes.edit(entry, clean), this._calls(chat, clean))
     await chat.send(note.text, Date.now(), null, note.fields)
   }
 
@@ -1167,7 +1199,7 @@ class Messenger extends EventEmitter {
     for (const side of [width, height]) {
       if (!Number.isSafeInteger(side) || side < 1 || side > MAX_IMAGE_SIDE) throw new Error('Неверные размеры картинки')
     }
-    const note = reply === null ? null : notes.reply(await this._message(chat, reply), clean)
+    const note = await this._note(chat, clean, reply)
 
     await chat.send(
       note === null ? clean : note.text,
@@ -1215,7 +1247,7 @@ class Messenger extends EventEmitter {
       if (place.byteLength !== size) throw new Error('Файл изменился, пока его читали: отправьте его снова')
       const file = attach.fileRef({ ...place, name: fileName, mime: fileMime })
       if (file === null) throw new Error('Файл не удалось записать')
-      return notes.attached({ file }, clean, to)
+      return notes.calling(notes.attached({ file }, clean, to), this._calls(chat, clean))
     })
     // К возврату файл в ленте и отмечен как лежащий на диске
     await chat.syncFiles()
@@ -1331,6 +1363,15 @@ class Messenger extends EventEmitter {
         // Превью ссылки из текста (с 0.26.0): { url, title, text, image: { width, height } или null }.
         // Саму картинку отдаёт readPreview
         preview: m.preview === undefined ? null : m.preview,
+        // Упоминания (с 0.26.0, core/mentions.js): где они в тексте — [start, end), кого зовут (адрес, 'all' или 'here')
+        // и этого ли человека. call — зовёт ли его само сообщение: 'me', 'all', 'here' или null
+        mentions: spans(m.text, m.mentions || []).map(({ start, end, mention: { who } }) => ({
+          start,
+          end,
+          who: who === 'all' || who === 'here' ? who : address(who),
+          me: who === this.identity
+        })),
+        call: callOf(m, this.identity),
         // Карточка чата «Сохранённые» (с 0.21.0): список дел, напоминание или пароль — без самого пароля.
         // from — откуда сохранено сообщение. В остальных чатах карточка — обычный текст
         card: saved ? this.saved.view(m) : null,
@@ -1410,6 +1451,7 @@ class Messenger extends EventEmitter {
     this.search.close()
     await this.profiles.close()
     await this.pins.close()
+    await this.levels.close()
     await this.tabs.close()
     await this.guests.close()
     this.reminders.close()

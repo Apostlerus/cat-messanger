@@ -360,15 +360,15 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
     const groupMenu = await menuAt(b, GROUP)
     await b.shot('6-b-chat-menu')
     report.check(
-      'меню группы: позвонить, сведения, закрепить, во вкладку, прочитано, выйти; видео нет',
-      groupMenu.join() === 'chat-menu-call,chat-menu-info,chat-menu-pin,chat-menu-tabs,chat-menu-read,chat-menu-leave',
+      'меню группы: позвонить, сведения, закрепить, уведомления, во вкладку, прочитано, выйти; видео нет',
+      groupMenu.join() === 'chat-menu-call,chat-menu-info,chat-menu-pin,chat-menu-notify,chat-menu-tabs,chat-menu-read,chat-menu-leave',
       groupMenu.join()
     )
     await b.click('chat-menu-read')
     const read = await waitList(b, (l) => l.counts.groups === 0)
     report.check('«Отметить прочитанным» — счётчик пропал, а открыт по-прежнему чат с Анной', read.counts.groups === 0 && read.rows.find((r) => r.group).unread === 0 && !(await b.has('chat-menu')))
     const annaMenu = await menuAt(b, toAnna)
-    report.check('меню чата на двоих: позвонить, видеозвонок, сведения, закрепить, во вкладку', annaMenu.join() === 'chat-menu-call,chat-menu-video,chat-menu-info,chat-menu-pin,chat-menu-tabs', annaMenu.join())
+    report.check('меню чата на двоих: позвонить, видеозвонок, сведения, закрепить, уведомления, во вкладку', annaMenu.join() === 'chat-menu-call,chat-menu-video,chat-menu-info,chat-menu-pin,chat-menu-notify,chat-menu-tabs', annaMenu.join())
     await b.click('chat-menu-pin')
     const pinned = await waitList(b, (l) => l.rows.length > 0 && l.rows[0].pinned)
     report.check('«Закрепить вверху»: чат с Анной встал первым, у него булавка', pinned.rows[0].peer === address.h1 && pinned.rows[0].mark, JSON.stringify(pinned.rows))
@@ -672,7 +672,148 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   }
 
   // ---------------------------------------------------------------
+  report.step('27в. Упоминания и выбор, о чём уведомлять')
+  {
+    const options = (app) => app.eval(`[...document.querySelectorAll('[data-testid="mention-option"]')].map((el) => el.dataset.tag + (el.getAttribute('aria-selected') === 'true' ? '*' : ''))`)
+    const waitOptions = async (app, test) => {
+      const started = Date.now()
+      let last = []
+      while (Date.now() - started < 10000) {
+        last = await options(app)
+        if (test(last)) return last
+        await sleep(100)
+      }
+      return last
+    }
+    const field = (app) => app.eval(`${q('composer-input')}.textContent`)
+    const press = (app, key) => app.eval(`${q('composer-input')}.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true, cancelable: true }))`)
+    const marks = (app, text) => app.eval(`(() => { const el = ${bubble(text)}; return el ? [...el.querySelectorAll('[data-testid="message-mention"]')].map((m) => m.textContent + (m.dataset.strong === 'true' ? '!' : '')).join() : null })()`)
+    const seen = async (app, text) => ((await app.waitFor(`!!(${bubble(text)})`, 'сообщение «' + text + '»', 40000).catch(() => false)) ? marks(app, text) : null)
+    // Строка группы в списке и показанные уведомления системы
+    const state = (app) =>
+      app.eval(`(() => {
+        const el = document.querySelector('${GROUP}')
+        return { notify: el.dataset.notify, called: Number(el.dataset.called), unread: Number(el.dataset.unread), at: !!el.querySelector('[data-testid="chat-called"]'), bell: !!el.querySelector('[data-testid="chat-quiet"]'), all: Number((document.querySelector('[data-testid="chat-tab"][data-tab="all"]') || { dataset: {} }).dataset.count) }
+      })()`)
+    const waitState = async (app, test) => {
+      const started = Date.now()
+      let last = null
+      while (Date.now() - started < 30000) {
+        last = await state(app)
+        if (test(last)) return last
+        await sleep(150)
+      }
+      return last
+    }
+    const banners = async (app, more = {}) => (await app.command({ cmd: 'banners', ...more })).filter((one) => /^Дача и сад/.test(one.title))
+    const waitBanner = async (app, test) => {
+      const started = Date.now()
+      let last = []
+      while (Date.now() - started < 15000) {
+        last = await banners(app)
+        if (test(last)) return last
+        await sleep(150)
+      }
+      return last
+    }
+    const choose = async (app, level) => {
+      await app.eval(`document.querySelector('${GROUP}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 160 }))`)
+      await app.click('chat-menu-notify')
+      const levels = await app.waitFor(`(() => { const all = [...document.querySelectorAll('[data-testid="notify-option"]')]; return all.length > 0 && all.map((el) => el.dataset.level + (el.getAttribute('aria-checked') === 'true' ? '*' : '')).join() })()`, 'выбор уведомлений')
+      await app.clickSel(`[data-testid="notify-option"][data-level="${level}"]`)
+      await app.waitFor(`!${q('dialog')}`, 'выбор сделан')
+      return levels
+    }
+
+    if (await a.has('dialog')) await closeDialog(a)
+    await a.clickSel(GROUP)
+    await c.clickSel(GROUP)
+    await b.clickSel(chatItem(address.h1))
+    await a.type('composer-input', 'Смотри, @')
+    const everyone = await waitOptions(a, (list) => list.length === 4)
+    report.check('набрали «@» — подсказка: участники без самой Анны, затем @all и @here', everyone.join() === '@Борис*,@Вера,@all,@here', everyone.join())
+    await a.shot('6-a-mention-list')
+    await press(a, 'ArrowDown')
+    const second = await options(a)
+    await press(a, 'Escape')
+    const refused = await waitOptions(a, (list) => list.length === 0)
+    report.check('стрелка выбирает следующего, Esc убирает подсказку, набранное на месте', second.join() === '@Борис,@Вера*,@all,@here' && refused.length === 0 && (await field(a)) === 'Смотри, @', second.join())
+    await a.type('composer-input', '@бо')
+    const byName = await waitOptions(a, (list) => list.length === 1)
+    await press(a, 'Enter')
+    const picked = await a.waitFor(`${q('composer-input')}.textContent.startsWith('@Борис') && ${q('composer-input')}.textContent`, 'имя в поле', 5000).catch(() => '')
+    report.check('набрали «@бо» — остался Борис; Enter ставит имя, а не отправляет', byName.join() === '@Борис*' && picked.trim() === '@Борис', byName.join() + ' / ' + picked)
+    await a.send('@Борис, где ключи от дачи?')
+    const calledB = await waitState(b, (one) => one.called === 1)
+    report.check('у Бориса в списке чатов рядом с числом «@»', calledB.at && calledB.called === 1 && calledB.unread >= 1, JSON.stringify(calledB))
+    const told = await waitBanner(b, (list) => list.length === 1 && /ключи/.test(list[0].body))
+    report.check('и уведомление Windows: чья группа, кто и что написал, без звука системы', told.length === 1 && told[0].body === 'Анна: @Борис, где ключи от дачи?' && told[0].silent === true, JSON.stringify(told))
+    report.check('у Веры имя Бориса выделено, но её не зовут', (await seen(c, '@Борис, где ключи от дачи?')) === '@Борис')
+    await b.command({ cmd: 'banners', action: 'click', index: (await b.command({ cmd: 'banners' })).findIndex((one) => /ключи/.test(one.body)) })
+    const opened = await b.waitFor(`(${q('chat-title')} || {}).textContent === 'Дача и сад'`, 'группа открылась', 10000).catch(() => false)
+    report.check('нажал на уведомление — открылась группа, имя Бориса выделено заливкой', opened === true && (await seen(b, '@Борис, где ключи от дачи?')) === '@Борис!')
+    await b.shot('6-b-mention')
+    const readB = await waitState(b, (one) => one.unread === 0)
+    report.check('прочитал — ни «@», ни уведомления', readB.called === 0 && !readB.at && (await waitBanner(b, (list) => list.length === 0)).length === 0, JSON.stringify(readB))
+
+    // «Только когда зовут»
+    await b.clickSel(chatItem(address.h1))
+    const levels = await choose(b, 'mentions')
+    const chosen = await waitState(b, (one) => one.notify === 'mentions')
+    report.check('у группы можно выбрать: обо всём, когда зовут, ни о чём; у выбранной — перечёркнутый колокольчик', levels === 'all*,mentions,none' && chosen.notify === 'mentions' && chosen.bell, levels + ' ' + JSON.stringify(chosen))
+    await a.send('Просто так')
+    const plain = await waitState(b, (one) => one.unread === 1)
+    report.check('никого не зовут — уведомления нет, и на вкладке числа нет', plain.unread === 1 && plain.all === 0 && (await banners(b)).length === 0, JSON.stringify(plain))
+    await a.send('@all выезжаем в девять')
+    const all = await waitBanner(b, (list) => list.length === 1)
+    const allState = await waitState(b, (one) => one.called === 1)
+    report.check('@all зовёт и его: уведомление, «@» и число на вкладке', all.length === 1 && all[0].body === 'Анна: @all выезжаем в девять' && allState.at && allState.all === 1, JSON.stringify([all, allState]))
+    report.check('@all выделено заливкой и у Веры', (await seen(c, '@all выезжаем в девять')) === '@all!')
+    await b.shot('6-b-notify-mentions')
+    await b.clickSel(GROUP)
+    await waitState(b, (one) => one.unread === 0)
+    await b.clickSel(chatItem(address.h1))
+    await choose(b, 'none')
+    await a.send('@here кто дома?')
+    const none = await waitState(b, (one) => one.called === 1)
+    report.check('«Ни о чём» — «@» в списке есть, уведомления нет', none.at && none.notify === 'none' && none.all === 0 && (await banners(b)).length === 0, JSON.stringify(none))
+    await choose(b, 'all')
+    const back = await waitState(b, (one) => one.notify === 'all')
+    report.check('вернули «Обо всех» — о прежнем непрочитанном не уведомляет', back.notify === 'all' && (await banners(b)).length === 0, JSON.stringify(back))
+
+    // Звали выше видимого: полоса ведёт к сообщению
+    for (let i = 1; i <= 24; i++) await a.send('Строка ' + i)
+    await waitState(b, (one) => one.unread >= 25)
+    await b.clickSel(GROUP)
+    const missed = await b.waitFor(`!!${q('missed-calls')} && ${q('missed-calls')}.textContent`, 'полоса «Вас здесь звали»', 10000).catch(() => '')
+    await b.shot('6-b-missed-calls')
+    await b.click('missed-calls-show')
+    const shown = await b
+      .waitFor(`(() => { const el = ${bubble('@here кто дома?')}; const feed = ${q('feed')}.getBoundingClientRect(); if (!el) return false; const box = el.getBoundingClientRect(); return box.top >= feed.top && box.bottom <= feed.bottom && !${q('missed-calls')} })()`, 'сообщение на экране', 10000)
+      .catch(() => false)
+    report.check('звали выше видимого — полоса говорит об этом и показывает сообщение', /^Вас здесь звали/.test(missed) && shown === true, missed)
+
+    // Выключатель в настройках
+    await b.clickSel(chatItem(address.h1))
+    await b.menu('settings-button')
+    await b.clickSel('[data-testid="settings-tab"][data-section="sounds"]')
+    await b.click('banners-switch')
+    await b.waitFor(`${q('banners-switch')}.getAttribute('aria-checked') === 'false'`, 'уведомления выключены')
+    await a.send('@Борис, это молча')
+    await waitState(b, (one) => one.called === 1)
+    await sleep(500)
+    const off = await banners(b)
+    await b.click('banners-switch')
+    const on = await b.waitFor(`${q('banners-switch')}.getAttribute('aria-checked') === 'true'`, 'уведомления включены').catch(() => false)
+    report.check('уведомления выключены в настройках — их нет ни о чём; включаются обратно', off.length === 0 && on === true, JSON.stringify(off))
+    await closeDialog(b)
+    await b.clickSel(GROUP)
+    await waitState(b, (one) => one.unread === 0)
+  }
+
+  // ---------------------------------------------------------------
   report.step('28. Позвать ещё одного, исключить, передать, выйти')
+  await a.click('chat-head')
   await a.click('group-invite-open')
   const warning = await a.text('group-history-warning')
   report.check('до приглашения окно говорит, что новичок увидит прежнюю переписку', /прежнюю переписку/.test(warning), warning)

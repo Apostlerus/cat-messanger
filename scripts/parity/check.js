@@ -55,7 +55,7 @@ for (const name of CHECKED) {
 // ------------------------------------------------------------------ 2. ответы
 
 // Функции окна, которыми оно спрашивает (renderer/src/shared/api/bridge.ts), и таблицы ответов в core.js
-const ASKS = { request: 'RPC', setupRequest: 'SETUP', lockRequest: 'LOCK', secretRequest: 'SECRET', updateRequest: 'UPDATE', screenRequest: 'SCREEN', filesRequest: 'FILES', linksRequest: 'LINKS' }
+const ASKS = { request: 'RPC', setupRequest: 'SETUP', lockRequest: 'LOCK', secretRequest: 'SECRET', updateRequest: 'UPDATE', screenRequest: 'SCREEN', filesRequest: 'FILES', linksRequest: 'LINKS', noticesRequest: 'NOTICES' }
 
 // Таблица ответов из core.js: имя -> тип функции-ответа
 function answersOf(name) {

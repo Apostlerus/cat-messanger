@@ -7,7 +7,7 @@ import { PasscodePanel } from '@/features/manage-passcode'
 import { RenameSelfForm } from '@/features/rename-self'
 import { LinkPreviewSwitch } from '@/features/send-message'
 import { ThemeChooser } from '@/features/switch-theme'
-import { SoundSettings } from '@/features/tune-sounds'
+import { BannerSwitch, SoundSettings } from '@/features/tune-sounds'
 import { type DeviceList } from '@/entities/device'
 import { type LockSettings } from '@/entities/identity'
 import { type Profile } from '@/entities/viewer'
@@ -55,7 +55,7 @@ const SECTIONS: { id: SettingsSection; title: string; icon: ReactNode }[] = [
   { id: 'passcode', title: 'Код-пароль', icon: <LockIcon size={20} /> },
   { id: 'look', title: 'Оформление', icon: <PaletteIcon size={20} /> },
   { id: 'calls', title: 'Камера и микрофон', icon: <CameraIcon size={20} /> },
-  { id: 'sounds', title: 'Звуки', icon: <SoundIcon size={20} /> },
+  { id: 'sounds', title: 'Звуки и уведомления', icon: <SoundIcon size={20} /> },
   { id: 'update', title: 'Обновление', icon: <DownloadIcon size={20} /> }
 ]
 
@@ -114,7 +114,14 @@ export function SettingsDialog({ section: first, profile, devices, attention, lo
             </>
           )}
           {section === 'calls' && <CallDevicesSettings />}
-          {section === 'sounds' && <SoundSettings />}
+          {section === 'sounds' && (
+            <>
+              <SectionHeading>Уведомления</SectionHeading>
+              <BannerSwitch />
+              <SectionHeading>Звуки</SectionHeading>
+              <SoundSettings />
+            </>
+          )}
           {section === 'update' && <UpdateSettings update={update} version={version} />}
         </div>
       </Sections>

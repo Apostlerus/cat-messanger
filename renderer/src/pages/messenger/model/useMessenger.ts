@@ -27,9 +27,10 @@ export function useMessenger() {
   }, [])
 
   // Сколько всего непрочитанного: это число главный процесс ставит в кружок на мануле в трее.
+  // Чат без уведомлений в счёт не идёт, а там, где уведомляют «только когда зовут», считаются только такие сообщения.
   // При «Не беспокоить» кружок серый
   const quiet = profile !== null && profile.state === 'dnd'
-  useEffect(() => reportUnread(chats.reduce((sum, chat) => sum + chat.unread, 0), quiet), [chats, quiet])
+  useEffect(() => reportUnread(chats.reduce((sum, chat) => sum + (chat.state === 'invited' ? 0 : chat.waits), 0), quiet), [chats, quiet])
 
   // Список устройств и профиль меняются вместе: своё имя, имя устройства, отзыв. Аватарку и состояние
   // ядро сообщает отдельно (profile), но перечитать их проще так же

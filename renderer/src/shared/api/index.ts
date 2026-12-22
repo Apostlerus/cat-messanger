@@ -4,6 +4,7 @@ export {
   filesRequest,
   linksRequest,
   lockRequest,
+  noticesRequest,
   offerFile,
   onCoreEvent,
   reportUnread,

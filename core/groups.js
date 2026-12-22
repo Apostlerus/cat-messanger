@@ -201,6 +201,9 @@ class Groups {
       createdAt: record.createdAt,
       size: 0,
       unread: 0,
+      called: 0,
+      calls: [],
+      lastCall: null,
       last: null
     }
   }
@@ -480,6 +483,7 @@ class Groups {
       return this._bury({ ...record, ...fields, invites: this._callOff(record.invites) })
     })
     if (this.messenger.pins.at('g' + gid) !== null) await this.messenger.pins.set('g' + gid, false)
+    if (this.messenger.levels.of('g' + gid) !== 'all') await this.messenger.levels.set('g' + gid, 'all')
   }
 
   // Группы на этом устройстве больше нет: от неё остаётся только запись, уже без ключа

@@ -1,7 +1,11 @@
 // Уведомления о новых сообщениях и о просьбах начать чат: показать, пока Kot не на экране, и убрать, когда прочитано.
 //
+// Ими занимаются телефон (phone/host.js) и главный процесс компьютера (electron/main.js), одинаково: само уведомление
+// показывает система, её просят через ask.
+//
 // Ядро говорит только «чаты изменились», поэтому здесь список чатов сверяется с тем, о чём уже сказано: выросло
-// число непрочитанных — новое уведомление, обнулилось (прочитали здесь или на другом своём устройстве) — убрать.
+// число непрочитанных, которые зовут человека (waits в core/levels.js: чат бывает и без звука, и «только упоминания»), —
+// новое уведомление, обнулилось (прочитали здесь или на другом своём устройстве) — убрать.
 // То, что не прочитано с прошлого запуска, не новость. А пришедшее, пока ядро поднималось, — новость: связь с
 // собеседником бывает раньше, чем список чатов прочитан впервые. Отличает их время прихода.
 // У каждого чата уведомление одно, с последним сообщением. Одно и на все просьбы о чате: приглашение в Kot расходится
@@ -20,9 +24,9 @@ function titleOf(chat) {
   return chat.contactName || chat.peerName || (chat.peer === null ? 'Новый чат' : short(chat.peer))
 }
 
-function textOf({ group, last }) {
-  const body = last.voice ? 'Голосовое сообщение' : last.file !== null ? 'Файл: ' + (last.text || last.file) : last.image ? last.text || 'Картинка' : last.text
-  const author = group === null ? undefined : group.people.find((person) => person.address === last.author)
+function textOf({ group, news }) {
+  const body = news.voice ? 'Голосовое сообщение' : news.file !== null ? 'Файл: ' + (news.text || news.file) : news.image ? news.text || 'Картинка' : news.text
+  const author = group === null ? undefined : group.people.find((person) => person.address === news.author)
   return ((author === undefined ? '' : nameOf(author) + ': ') + body).slice(0, LONG)
 }
 
@@ -36,7 +40,7 @@ class Notices {
   constructor({ list, guests, ask, hidden, locked, quiet, onerror }) {
     Object.assign(this, { list, guests, ask, hidden, locked, quiet, onerror })
     this.since = null // с какого времени ядро работает; null — ещё не поднялось, и список чатов неполон
-    this.known = null // чат -> сколько непрочитанных уже учтено; null — список ещё не читали
+    this.known = null // чат -> { waits, notify }: сколько уже учтено и при каком выборе; null — список ещё не читали
     this.asked = null // о чьих просьбах уже сказано: адреса; null — ещё не читали
     this.shown = new Set()
     this.running = null
@@ -77,17 +81,20 @@ class Notices {
     const guests = await this.guests()
     // Пока читали список, данные стёрли
     if (since !== this.since) return
-    const before = this.known || new Map(chats.map((chat) => [chat.id, arrived(chat) >= since ? 0 : waiting(chat)]))
-    this.known = new Map(chats.map((chat) => [chat.id, waiting(chat)]))
+    const before = this.known || new Map(chats.map((chat) => [chat.id, { waits: arrived(chat) >= since ? 0 : chat.waits, notify: chat.notify }]))
+    this.known = new Map(chats.map((chat) => [chat.id, { waits: chat.waits, notify: chat.notify }]))
+    const waiting = (id) => (this.known.has(id) ? this.known.get(id).waits : 0)
     const asked = this.asked || new Set(guests.filter((guest) => guest.at < since).map((guest) => guest.address))
     this.asked = new Set(guests.map((guest) => guest.address))
-    for (const id of [...this.shown]) if (id !== HIDDEN && id !== GUESTS && !this.known.get(id)) await this._hide(id)
+    for (const id of [...this.shown]) if (id !== HIDDEN && id !== GUESTS && waiting(id) === 0) await this._hide(id)
     if (this.shown.has(GUESTS) && guests.length === 0) await this._hide(GUESTS)
-    if (this.shown.has(HIDDEN) && guests.length === 0 && ![...this.known.values()].some((count) => count > 0)) await this._hide(HIDDEN)
+    if (this.shown.has(HIDDEN) && guests.length === 0 && !chats.some((chat) => chat.waits > 0)) await this._hide(HIDDEN)
 
     // При открытом окне новое видно и так
     if (!this.hidden()) return
-    const fresh = chats.filter((chat) => waiting(chat) > (before.get(chat.id) || 0))
+    // Чату вернули звук: прежнее непрочитанное — не новость
+    const known = (chat) => before.get(chat.id) || { waits: 0, notify: chat.notify }
+    const fresh = chats.filter((chat) => chat.notify === known(chat).notify && chat.waits > known(chat).waits)
     const came = guests.filter((guest) => !asked.has(guest.address))
     if ((fresh.length === 0 && came.length === 0) || (await this.quiet())) return
     if (this.locked()) {
@@ -98,12 +105,12 @@ class Notices {
     if (came.length > 0) await this._show(GUESTS, { chat: GUESTS, ...guestsText(guests), count: guests.length })
     for (const chat of fresh) {
       const invited = chat.state === 'invited'
-      if (!invited && (chat.last === null || chat.last.mine)) continue
+      if (!invited && (chat.news === null || chat.news.mine)) continue
       await this._show(chat.id, {
         chat: chat.id,
         title: titleOf(chat),
         text: invited ? (chat.group.by === null ? 'Вас зовут' : nameOf(chat.group.by) + ' зовёт вас') + ' в группу' : textOf(chat),
-        count: chat.unread
+        count: chat.waits
       })
     }
   }
@@ -145,13 +152,10 @@ function guestsText(guests) {
   return { title: 'Просьбы о чате: ' + names.length, text: names.join(', ').slice(0, LONG) }
 }
 
-// Сколько в чате ждёт человека: непрочитанное или приглашение в группу
-const waiting = (chat) => (chat.state === 'invited' ? 1 : chat.unread)
-
 // Когда сюда пришло последнее, чего он ждёт. Переписка со своего другого устройства — не новость
 function arrived(chat) {
   if (chat.state === 'invited') return chat.group.askedAt || 0
-  return chat.last === null || chat.last.history ? 0 : chat.last.at
+  return chat.news === null || chat.news.history ? 0 : chat.news.at
 }
 
 module.exports = { Notices }

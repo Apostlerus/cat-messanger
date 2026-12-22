@@ -56,6 +56,7 @@ const zlib = require('zlib')
  * @property {{ password: string, note: string }} secret  пароль под карточкой
  * @property {UpdateInfo} update
  * @property {import('../../renderer/src/shared/api').PageInfo | null} page  что нашлось на странице по ссылке; null — ничего
+ * @property {boolean} banners  включены ли уведомления системы о сообщениях
  * @property {{ path: string } | null} savedTo  куда человек сохранил файл; null — передумал
  * @property {OfferedFile} offered  ярлык выбранного файла
  * @property {Record<string, string>} fail  какие запросы отклоняются и с каким текстом. У запроса к ядру имя — сама
@@ -140,6 +141,7 @@ const RPC = {
 
   'chats.list': (state) => state.chats,
   'chats.pin': () => null,
+  'chats.notify': () => null,
   'chats.create': (state) => ({ id: 'c2', invite: state.invite, existing: state.existing }),
   'chats.join': (state) => ({ id: state.asked ? null : 'c1', existing: false }),
   'chats.invite': (state) => state.invite,
@@ -335,6 +337,13 @@ const LINKS = {
   preview: (state) => state.page
 }
 
+// Уведомления системы о сообщениях: включены ли
+/** @satisfies {Answers} */
+const NOTICES = {
+  state: (state) => ({ on: state.banners }),
+  set: (state, { on }) => ((state.banners = on === true), { on: state.banners })
+}
+
 // Запросы без действия: о себе и ярлык выбранного файла
 /** @satisfies {Answers} */
 const SINGLE = {
@@ -343,7 +352,7 @@ const SINGLE = {
 }
 
 // Каналы, у запросов которых есть действие. rpc — команды ядра
-const CHANNELS = { rpc: RPC, setup: SETUP, lock: LOCK, secret: SECRET, update: UPDATE, screen: SCREEN, files: FILES, links: LINKS }
+const CHANNELS = { rpc: RPC, setup: SETUP, lock: LOCK, secret: SECRET, update: UPDATE, screen: SCREEN, files: FILES, links: LINKS, notices: NOTICES }
 
 // Как запрос назван в fail и slow сцены
 const nameOf = (channel, action) => (channel === 'rpc' ? action : channel + '.' + action)

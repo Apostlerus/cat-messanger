@@ -9,6 +9,7 @@
 // update — что известно о новой версии приложения; profile — свой профиль изменился (core/profiles.js);
 // transfer — ход загрузки файла { id, pos, done, total }; sending — ход записи отправляемого файла { id, ticket, done, total }.
 // reminders — какие напоминания сработали (core/reminders.js); remind — нажали на уведомление: показать это напоминание;
+// open — нажали на уведомление о сообщении: показать этот чат (electron/notices.js);
 // secrets — пароли чата «Сохранённые» открылись или закрылись (electron/secrets.js).
 // guests — приглашение в Kot или просьбы о чате изменились (core/guests.js).
 // Заблокированное окно получает только fatal и ring (звонят или звонок пропущен): их шлёт главный процесс
@@ -31,6 +32,7 @@ export interface CoreEvent {
     | 'sending'
     | 'reminders'
     | 'remind'
+    | 'open'
     | 'secrets'
     | 'guests'
   data: any
@@ -57,6 +59,7 @@ interface Bridge {
   screen(action: string, payload?: unknown): Promise<Reply>
   files(action: string, payload?: unknown): Promise<Reply>
   links(action: string, payload?: unknown): Promise<Reply>
+  notices(action: string, payload?: unknown): Promise<Reply>
   offerFile(file: File): Promise<Reply>
 }
 
@@ -102,6 +105,9 @@ export const filesRequest = async <T>(action: string, payload: unknown = {}) => 
 
 // Ссылки в сообщениях: их открывает и загружает по ним страницы главный процесс, у окна сети нет
 export const linksRequest = async <T>(action: string, payload: unknown) => unwrap<T>(await native.links(action, payload))
+
+// Уведомления системы о сообщениях: показывает их главный процесс, он же помнит, включены ли они
+export const noticesRequest = async <T>(action: string, payload: unknown = {}) => unwrap<T>(await native.notices(action, payload))
 
 // Выбранный человеком файл: ярлык, имя и размер. null — у файла нет места на диске (вставлен из буфера обмена)
 export interface OfferedFile {

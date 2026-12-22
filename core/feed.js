@@ -53,6 +53,7 @@ const { openLog, nodeAt } = require('./base')
 const notes = require('./notes')
 const reads = require('./reads')
 const { AUTO_FILE_BYTES } = require('./attach')
+const { callOf } = require('./mentions')
 
 // На столько часы собеседников могут расходиться, чтобы сообщение не считалось опоздавшим
 const LATE_TOLERANCE = 60 * 1000
@@ -76,6 +77,7 @@ function putNote(batch, prefix, pos, m, note, base) {
   if (note.kind === 'edit') {
     value.body = note.body
     if (note.card !== undefined) value.card = note.card
+    if (note.mentions !== undefined) value.mentions = note.mentions
   }
   if (note.kind === 'drop') value.scope = note.scope
   if (note.kind === 'react') {
@@ -87,7 +89,7 @@ function putNote(batch, prefix, pos, m, note, base) {
   batch.put(prefix + 'x/' + note.of + '/' + posKey(pos), { ...value, ...where })
 }
 
-// Сообщение ответа, вложения, ссылки с превью или карточки: что из записи автора идёт в запись ленты. Файлу или голосовому —
+// Сообщение ответа, вложения, ссылки с превью, упоминания или карточки: что из записи автора идёт в запись ленты. Файлу или голосовому —
 // ещё и отметка, скачивать ли их (f/): голосовое и небольшой файл скачиваются сами, большой — по просьбе.
 // Карточке — отметка её вида (c/)
 function putMessage(batch, prefix, pos, record, note) {
@@ -96,6 +98,7 @@ function putMessage(batch, prefix, pos, record, note) {
   if (note.file !== undefined) record.file = note.file
   if (note.voice !== undefined) record.voice = note.voice
   if (note.from !== undefined) record.from = note.from
+  if (note.mentions !== undefined) record.mentions = note.mentions
   if (note.preview !== undefined) {
     const { image, ...preview } = note.preview
     record.preview = { ...preview, image: image === null ? null : { width: image.width, height: image.height } }
@@ -111,9 +114,9 @@ function putMessage(batch, prefix, pos, record, note) {
   }
 }
 
-// Ответ, вложение, ссылка с превью, карточка и сохранённое остаются в ленте сообщениями, остальное — заметки
+// Ответ, вложение, ссылка с превью, упоминание, карточка и сохранённое остаются в ленте сообщениями, остальное — заметки
 // о других сообщениях
-const MESSAGES = ['reply', 'attach', 'link', 'card', 'kept']
+const MESSAGES = ['reply', 'attach', 'link', 'mention', 'card', 'kept']
 const isMessage = (note) => MESSAGES.includes(note.kind)
 
 // Одна база чата в ленте: что из неё уже просмотрено
@@ -938,7 +941,8 @@ class Feed {
     await batch.flush()
   }
 
-  // Сколько в ленте чужих сообщений, которых человек ещё не видел; не больше limit.
+  // Чужие сообщения, которых человек ещё не видел: { count, calls, call }. count — сколько их, не больше limit;
+  // calls — места тех, что его зовут (core/mentions.js), от раннего к позднему, call — последнее из них или null.
   //   identity  личность владельца устройства. Его собственное сообщение, с какого бы устройства оно
   //             ни пришло, значит, что всё стоящее выше он уже видел
   //   history   считать ли историю — написанное до входа этого устройства в чат. У чата, полученного
@@ -951,14 +955,18 @@ class Feed {
       reverse: true,
       limit
     })
-    let count = 0
+    const out = { count: 0, calls: [], call: null }
     for (const { key, value } of rows) {
       if (value.identity === identity) break
       if (value.event !== undefined) continue // событие группы — не сообщение
-      if ((await this.dress({ pos: Number(key.slice(this.prefix.length + 2)), ...value }, identity)) === null) continue
-      if (history || !value.history) count++
+      const entry = await this.dress({ pos: Number(key.slice(this.prefix.length + 2)), ...value }, identity)
+      if (entry === null || (!history && value.history)) continue
+      out.count++
+      if (callOf(entry, identity) === null) continue
+      out.calls.unshift(entry.pos)
+      if (out.call === null) out.call = entry
     }
-    return count
+    return out
   }
 
   // Человек видел ленту до места pos включительно. Назад отметка не двигается.

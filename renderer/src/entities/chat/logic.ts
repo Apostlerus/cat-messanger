@@ -1,7 +1,7 @@
 // Всё, кроме внешнего вида. Отсюда срез берёт окно для телефона (mobile): внешний вид у него свой
-export { type ChatInfo, type ChatState, type GroupInfo, type GroupInvite, type GroupPerson, type PeerProfile, type Person, type ReachState } from './model/types'
+export { type ChatInfo, type ChatState, type GroupInfo, type GroupInvite, type GroupPerson, type NotifyLevel, type PeerProfile, type Person, type ReachState } from './model/types'
 export { useReach } from './model/useReach'
-export { changeChatKey, createChat, fetchChats, fetchInvite, joinChat, markChatRead, pinChat, renameContact } from './api/chatApi'
+export { changeChatKey, createChat, fetchChats, fetchInvite, joinChat, markChatRead, pinChat, renameContact, setChatNotify } from './api/chatApi'
 export {
   answerInvite,
   cancelInvite,
@@ -22,6 +22,7 @@ export { chatName, chatTitle, twinFinder } from './lib/name'
 export { eventText, membersOf, personName, personOf } from './lib/person'
 export { personPresence, presenceText, STATE_TITLES } from './lib/presence'
 export { chatKeyState, chatStatus } from './lib/summary'
+export { NOTIFY_HINT, notifyOptions, notifyTitle, type NotifyOption } from './lib/notify'
 export { isGroup, isSaved, SAVED_HINT, SAVED_TITLE } from './lib/saved'
 export { canCallIn, canEraseIn, canWriteIn, chatKnown } from './lib/abilities'
 export { addressesOf, candidatesOf, NOBODY_TO_INVITE, presentIn, REACH_TEXTS } from './lib/reach'

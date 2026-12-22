@@ -106,6 +106,12 @@ const usual = (chat) => ({
   peerBehind: false,
   pinned: null,
   key: chat.peer === null ? null : 'p' + chat.id,
+  called: 0,
+  calls: [],
+  notify: 'all',
+  // Чат со звуком: зовут все непрочитанные; приглашение в группу — одно
+  waits: chat.state === 'invited' ? 1 : chat.unread,
+  news: chat.last,
   ...chat
 })
 
@@ -151,6 +157,8 @@ function feed(items) {
     event: null,
     reply: null,
     preview: null,
+    mentions: [],
+    call: null,
     edited: null,
     removed: null,
     reactions: [],
@@ -281,6 +289,7 @@ function base() {
     update: { state: 'none', version: null, notes: '', shell: false, done: 0, total: 0 },
     savedTo: { path: 'C:\\Документы\\файл' },
     page: null,
+    banners: true,
     offered: { ticket: 'ticket1', name: 'Смета на ремонт.pdf', size: 1300000 },
     fail: {},
     slow: {}
@@ -593,7 +602,7 @@ const keys = (change) => (s) => Object.assign(s.chats[0], { changedAt: NOON - 30
 // Группа. Встаёт в список первой; люди в ней — и знакомые, и те, с кем чата нет
 const ZOYA = 'z7k2m4x9c1v5b8n3q6w8e2r4t7y9u1i3o5p7a9s1d3f5g7h9j1k3'
 /** @type {(address: string, name: string, more?: Partial<GroupPerson>) => GroupPerson} */
-const member = (address, name, more = {}) => ({ address, name, contactName: '', me: false, member: true, admin: false, helper: false, ready: true, joined: true, ...more })
+const member = (address, name, more = {}) => ({ address, name, contactName: '', me: false, member: true, admin: false, helper: false, ready: true, joined: true, tag: more.member === false ? null : '@' + (name || address.slice(0, 6) + '…' + address.slice(-4)), ...more })
 /** @type {(address: string, name: string, state: GroupInvite['state'], reach: GroupInvite['reach'], more?: Partial<GroupInvite>) => GroupInvite} */
 const invitee = (address, name, state, reach, more = {}) => ({ address, name, contactName: '', state, reach, ...more })
 // Группа, в которой ничего особенного: ведёт её кто-то другой
@@ -643,6 +652,46 @@ const group = (more = {}, change = {}) => (s) => {
   s.chats.unshift(usual({ id: 'g1', key: 'ggroup1', peer: null, peerName: '', contactName: '', peerJoined: true, state: 'ready', createdAt: NOON - 2 * DAY, size: 17, unread: 2, last: entry, group: info, ...change }))
   s.feeds.g1 = feedGroup()
 }
+// Упоминания: зовут самого человека, всех, тех, кто на связи, и другого; своё сообщение с упоминанием
+/** @type {(text: string, tag: string, who: string) => FeedEntry['mentions'][number]} */
+const called = (text, tag, who) => ({ start: text.indexOf(tag), end: text.indexOf(tag) + tag.length, who, me: who === ME })
+/** @type {(address: string, text: string, ts: number, tags: [string, string][], more?: Partial<FeedEntry>) => Partial<FeedEntry> & { ts: number }} */
+const calling = (address, text, ts, tags, more = {}) => said(address, text, ts, { mentions: tags.map(([tag, who]) => called(text, tag, who)), ...more })
+/** @type {Change} */
+const withMentions = (s) => {
+  group()(s)
+  s.feeds.g1 = feed([
+    calling(ALICE, '@Владимир возьмёшь палатку? Вот такая: https://example.com/@Владимир', NOON - 60 * MIN, [['@Владимир', ME]], { call: 'me' }),
+    calling(ME, '@Борис, она у тебя?', NOON - 55 * MIN, [['@Борис', BORIS]]),
+    calling(BORIS, '@all выезжаем в девять от метро, кто опоздает — догоняет на электричке', NOON - 50 * MIN, [['@all', 'all']], { call: 'all' }),
+    calling(ZOYA, '@here кто сейчас в магазине?', NOON - 40 * MIN, [['@here', 'here']]),
+    calling(ALICE, '@Зоя и @Борис уже там 🔥', NOON - 30 * MIN, [['@Зоя', ZOYA], ['@Борис', BORIS]])
+  ])
+}
+/** @type {(text: string) => Step[]} */
+const calledFor = (text) => [openChat(0), type('composer-input', text), `await t.wait('mention-list')`]
+// Человека звали выше видимого: лента в 40 сообщений, зовут во втором и в пятом
+/** @type {Change} */
+const withMissed = (s) => {
+  group({}, { unread: 39, called: 2, calls: [2, 5] })(s)
+  s.feeds.g1 = feed(Array.from({ length: 40 }, (unused, i) => (i === 1 || i === 4 ? calling(ALICE, '@Владимир, ответь, пожалуйста', NOON - (60 - i) * MIN, [['@Владимир', ME]], { call: 'me' }) : said(BORIS, 'Сообщение № ' + (i + 1), NOON - (60 - i) * MIN))))
+}
+// Чаты с разным выбором уведомлений: без звука; только когда зовут, и зовут; то же, но не зовут; без звука, и зовут
+/** @type {Change} */
+const withQuiet = (s) => {
+  /** @type {(id: string, title: string, change: Partial<ChatInfo>) => ChatInfo} */
+  const one = (id, title, change) => usual({ id, key: 'g' + id, peer: null, peerName: '', contactName: '', peerJoined: true, state: 'ready', createdAt: NOON - DAY, size: 17, unread: 0, last: last('Жду всех', NOON - 5 * MIN, false, { author: ALICE }), group: groupOf({ key: id, title, people: crowd(ALICE) }), ...change })
+  s.chats[1].notify = 'none'
+  s.chats[1].waits = 0
+  s.chats.unshift(
+    one('q1', 'Со звуком, и зовут', { unread: 7, called: 1, calls: [3] }),
+    one('q2', 'Только когда зовут: зовут', { notify: 'mentions', unread: 12, waits: 2, called: 2, calls: [3, 4] }),
+    one('q3', 'Только когда зовут: не зовут', { notify: 'mentions', unread: 5, waits: 0 }),
+    one('q4', 'Без уведомлений, и зовут', { notify: 'none', unread: 1200, waits: 0, called: 1, calls: [3] }),
+    one('q5', 'Без уведомлений, прочитано', { notify: 'none', pinned: NOON - DAY })
+  )
+}
+const chatNotify = (n) => [...chatMenu(n), click('chat-menu-notify'), `await t.wait('notify-options')`]
 const INVITES = [invitee(VERA, '', 'asked', 'online', { contactName: 'Вера' }), invitee(ALICE2, 'Алиса', 'asked', 'offline'), invitee(GLEB, 'Глеб', 'asked', 'outdated'), invitee(ZOYA, 'Зоя', 'no', 'online')]
 /** @type {(more?: Partial<GroupInfo>, change?: Partial<ChatInfo>) => Change} */
 const led = (more = {}, change) => group({ leading: true, people: crowd(ME), ...more }, change)
@@ -1308,6 +1357,27 @@ const SCENES = [
   { name: 'links-draft-dark', state: withPage, theme: 'dark', steps: [...composed, `await t.wait('link-preview')`, drawn] },
   { name: 'links-draft-refused', state: withPage, steps: [...composed, `await t.wait('link-preview')`, click('link-preview-refuse'), pause(900)] },
   { name: 'links-settings', steps: [...settings('look'), `t.q('link-previews-switch').scrollIntoView({ block: 'end' })`] },
+  // Упоминания: подсказка имён, выделение в тексте, полоса «Вас здесь звали»; о чём уведомлять в чате
+  { name: 'mention-feed', state: withMentions, steps: [openChat(0), drawn] },
+  { name: 'mention-feed-dark', state: withMentions, theme: 'dark', steps: [openChat(0), drawn] },
+  { name: 'mention-feed-manul', state: withMentions, steps: [...manul, openChat(0), drawn] },
+  { name: 'mention-feed-busya', state: withMentions, steps: [...busya, openChat(0), drawn] },
+  { name: 'mention-list', state: withMentions, steps: calledFor('Привет, @') },
+  { name: 'mention-list-dark', state: withMentions, theme: 'dark', steps: calledFor('Привет, @') },
+  { name: 'mention-list-min-size', state: group({ people: longCrowd(ALICE) }), size: [720, 480], steps: calledFor('@') },
+  { name: 'mention-list-named', state: withMentions, steps: calledFor('Привет, @бо') },
+  { name: 'mention-list-all', state: withMentions, steps: calledFor('Привет, @вс') },
+  { name: 'mention-picked', state: withMentions, steps: [...calledFor('Привет, @бо'), click('mention-option')] },
+  { name: 'mention-list-two', steps: [openChat(0), type('composer-input', 'Привет, @'), pause(200)] },
+  { name: 'mention-missed', state: withMissed, steps: [openChat(0), `await t.wait('missed-calls')`] },
+  { name: 'mention-missed-dark', state: withMissed, theme: 'dark', steps: [openChat(0), `await t.wait('missed-calls')`] },
+  { name: 'mention-missed-shown', state: withMissed, steps: [openChat(0), `await t.wait('missed-calls')`, click('missed-calls-show'), pause(1200)] },
+  { name: 'chat-list-quiet', state: withQuiet },
+  { name: 'chat-list-quiet-dark', state: withQuiet, theme: 'dark' },
+  { name: 'chat-list-quiet-active', state: withQuiet, steps: [openChat(3)] },
+  { name: 'chat-notify-group', state: withMentions, steps: chatNotify(0) },
+  { name: 'chat-notify-two', steps: chatNotify(0) },
+  { name: 'chat-notify-refused', state: (s) => (withMentions(s), (s.fail['chats.notify'] = 'Выбор не сохранён: запись не прошла')), steps: [...chatNotify(0), click('notify-option', 1)] },
   // С 0.14.0: темы «Манул» и «Буся», список тем в меню, стикеры с Бусей
   { name: 'menu-themes', steps: [menu, click('theme-button')] },
   { name: 'menu-themes-busya', steps: [...busya, menu, click('theme-button')] },

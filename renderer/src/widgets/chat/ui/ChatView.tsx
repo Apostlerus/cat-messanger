@@ -7,6 +7,7 @@ import { DrawButton, DrawDialog } from '@/features/draw-picture'
 import { ContactDialog } from '@/features/edit-contact'
 import { GroupDialog } from '@/features/manage-group'
 import { useMarkRead } from '@/features/mark-read'
+import { MentionList, MissedCalls, useMentions, useMissedCalls } from '@/features/mention-people'
 import { MessageMenu, PictureView, useToggleReaction } from '@/features/message-actions'
 import { EmojiButton, GifAddedNotice, showGifs, StickerSetDialog } from '@/features/pick-emoji'
 import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-voice'
@@ -130,6 +131,14 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   // Смайлик из панели встаёт туда, где стоял курсор, и заменяет выделенное — сразу картинкой
   const insertEmoji = (piece: string, spaced?: boolean) => input.current?.insert(piece, spaced)
   const toggleReaction = useToggleReaction(chat.id, setError)
+  // Набрали «@»: кого позвать. В чате на двоих и в «Сохранённых» звать некого
+  const mention = useMentions(chat.group === null || saved ? null : chat.group.people, message.text, (start, end, piece) => input.current?.replace(start, end, piece))
+  // Сообщения, которые звали человека, пока чат был закрыт, и остались выше видимого
+  const missed = useMissedCalls(chat.calls, feed.entries.length > 0, (pos) => {
+    const box = scroll.scroller.current?.querySelector('[data-pos="' + pos + '"]')?.getBoundingClientRect()
+    const view = scroll.scroller.current?.getBoundingClientRect()
+    return box !== undefined && view !== undefined && box.bottom > view.top && box.top < view.bottom
+  })
 
   // Как назвать человека в цитате, в подсказке у реакции и над полем ввода
   const people = chat.group === null ? [] : chat.group.people
@@ -244,6 +253,12 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   }
 
   const onKeyDown = (evt: KeyboardEvent<HTMLDivElement>) => {
+    // Открыта подсказка имён: стрелки, Enter, Tab и Esc — её. Дальше клавиша не идёт: Esc закрыл бы заодно и поиск по чату
+    if (!evt.shiftKey && !evt.nativeEvent.isComposing && mention.onKey(evt.key)) {
+      evt.preventDefault()
+      evt.stopPropagation()
+      return
+    }
     if (evt.key === 'Escape' && picker) setPicker(false)
     else if (evt.key === 'Escape' && message.target !== null) message.cancel()
     // Стрелка вверх в пустом поле — исправить своё последнее сообщение
@@ -337,6 +352,14 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       {group !== null && chat.state === 'invited' && <GroupInviteNotice id={chat.id} group={group} canAnswer={!revoked} />}
 
       {onJoin !== null && <GoingNotice group={group !== null} onJoin={onJoin} />}
+      <MissedCalls
+        count={missed.left.length}
+        onShow={() => {
+          void show(missed.left[0])
+          missed.next()
+        }}
+        onClose={missed.clear}
+      />
 
       <Feed
         chatId={chat.id}
@@ -411,6 +434,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
 
       {canEraseIn(chat) && <LeftNotice onErase={() => setContact('erase')} />}
 
+      {canWrite && !recording && <MentionList options={mention.options} index={mention.index} onPick={mention.pick} />}
       <Bar as="footer" edge="top" align="end" className={s.composer}>
         {recording ? (
           <RecordingBar phase={voice.phase} elapsed={voice.elapsed} level={voice.level} onCancel={voice.cancel} onSend={voice.send} />
@@ -428,6 +452,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
               onSubmit={message.send}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
+              onCaret={mention.onCaret}
             />
             <EmojiButton open={picker} onOpenChange={setPicker} onPick={insertEmoji} onSticker={message.sendSticker} onGif={message.sendGif} disabled={!canWrite} />
             {showMic ? (

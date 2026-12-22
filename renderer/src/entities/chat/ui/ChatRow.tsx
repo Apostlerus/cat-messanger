@@ -1,6 +1,7 @@
 import { EmojiText } from '@/shared/emoji'
-import { Counter, ListItem, ListItemAccent, ListItemIcon, PinIcon } from '@/shared/ui'
+import { BellOffIcon, Counter, ListItem, ListItemAccent, ListItemIcon, PinIcon } from '@/shared/ui'
 import { chatTitle } from '../lib/name'
+import { notifyTitle } from '../lib/notify'
 import { chatPreview, chatWhen, unreadLabel } from '../lib/summary'
 import { type ChatInfo } from '../model/types'
 import { ChatAvatar } from './ChatAvatar'
@@ -20,11 +21,12 @@ interface Props {
 
 // Чат в списке: кружок, название со временем и последнее сообщение с числом непрочитанных.
 // У закреплённого чата, пока непрочитанного нет, справа булавка. Есть новое — непрочитанное или приглашение
-// в группу — имя жирнее, последнее сообщение не бледное, а на кружке конверт: так новое видно издалека
+// в группу — имя жирнее, последнее сообщение не бледное, а на кружке конверт: так новое видно издалека.
+// Чат, о котором человек просил не уведомлять, этим не выделяется, и число у него серое. «@» — в непрочитанном зовут его
 export function ChatRow({ chat, selected, twin, onSelect, onMenu, quiet = false }: Props) {
   const line = chatPreview(chat)
   const title = chatTitle(chat)
-  const fresh = !quiet && (chat.unread > 0 || chat.state === 'invited')
+  const fresh = !quiet && chat.waits > 0
   return (
     <ListItem
       selected={selected}
@@ -37,6 +39,8 @@ export function ChatRow({ chat, selected, twin, onSelect, onMenu, quiet = false 
       data-title={title}
       data-unread={chat.unread}
       data-pinned={chat.pinned !== null}
+      data-notify={chat.notify}
+      data-called={chat.called}
       data-fresh={fresh}
       fresh={fresh}
       onClick={() => onSelect(chat.id)}
@@ -63,15 +67,29 @@ export function ChatRow({ chat, selected, twin, onSelect, onMenu, quiet = false 
             1
           </Counter>
         ) : chat.unread > 0 ? (
-          <Counter data-testid="chat-unread" title="Непрочитанные сообщения">
-            {unreadLabel(chat.unread)}
-          </Counter>
+          <>
+            {chat.called > 0 && (
+              <Counter quiet={chat.notify === 'none'} data-testid="chat-called" title="Вас зовут">
+                @
+              </Counter>
+            )}
+            <Counter quiet={chat.notify !== 'all'} data-testid="chat-unread" title="Непрочитанные сообщения">
+              {unreadLabel(chat.unread)}
+            </Counter>
+          </>
         ) : (
-          chat.pinned !== null && (
-            <ListItemIcon data-testid="chat-pinned" title="Закреплён">
-              <PinIcon size={16} />
-            </ListItemIcon>
-          )
+          <>
+            {chat.notify !== 'all' && (
+              <ListItemIcon data-testid="chat-quiet" title={notifyTitle(chat)}>
+                <BellOffIcon size={16} />
+              </ListItemIcon>
+            )}
+            {chat.pinned !== null && (
+              <ListItemIcon data-testid="chat-pinned" title="Закреплён">
+                <PinIcon size={16} />
+              </ListItemIcon>
+            )}
+          </>
         )
       }
     />

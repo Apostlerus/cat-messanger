@@ -67,7 +67,7 @@ function Root() {
 async function openAsked() {
   const asked = askedToOpen()
   if (asked === null) return
-  // Просьбы о чате: они стоят над списком чатов (phone/notices.js)
+  // Просьбы о чате: они стоят над списком чатов (core/notices.js)
   if (asked.id === 'guests') return void (navigation.isReady() && navigation.dispatch(StackActions.popToTop()))
   const pos = asked.msg === null ? null : await locateMessage(asked.id, asked.msg).catch(() => null)
   if (navigation.isReady()) navigation.navigate('Chat', { id: asked.id, pos: pos ?? undefined, asked: Date.now() })

@@ -309,6 +309,14 @@ export const SoundIcon = ({ size }: Props) => (
   </Icon>
 )
 
+// Колокольчик перечёркнутый: уведомлений нет
+export const BellOffIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5z" />
+    <path d="M10.3 20.5a2 2 0 0 0 3.4 0M12 5.5V3.8M4 4l16 16" />
+  </Icon>
+)
+
 // Треугольник: послушать
 export const PlayIcon = ({ size }: Props) => (
   <Icon size={size}>

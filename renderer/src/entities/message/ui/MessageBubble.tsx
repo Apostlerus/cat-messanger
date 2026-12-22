@@ -147,6 +147,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
       data-sticker={sticker?.id}
       data-author={author?.name}
       data-reply={reply?.id}
+      data-call={entry.call ?? undefined}
       data-edited={entry.edited !== null}
       data-removed={entry.removed ?? undefined}
       data-card={entry.card?.kind}
@@ -191,7 +192,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
         </Clickable>
       ) : (
         <BubbleText jumbo={big} data-testid="message-text">
-          <MessageText text={entry.text} />
+          <MessageText entry={entry} nameOf={nameOf} />
         </BubbleText>
       )}
       {entry.preview !== null && <MessagePreview chatId={chatId} entry={entry} />}

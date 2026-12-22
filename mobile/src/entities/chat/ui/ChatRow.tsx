@@ -15,12 +15,13 @@ interface Props {
   onLongPress: (chat: ChatInfo) => void
 }
 
-// Чат в списке: кружок, название со временем, последнее сообщение и число непрочитанных
+// Чат в списке: кружок, название со временем, последнее сообщение и число непрочитанных. Чат, о котором просили
+// не уведомлять, не выделяется, и число у него серое. «@» — в непрочитанном зовут самого человека
 export const ChatRow = memo(function ChatRow({ chat, twin, quiet, onPress, onLongPress }: Props) {
   const c = useColors()
   const line = chatPreview(chat)
   const asked = chat.state === 'invited'
-  const fresh = !quiet && (chat.unread > 0 || asked)
+  const fresh = !quiet && chat.waits > 0
   return (
     <Pressable testID="chat-item" accessibilityRole="button" android_ripple={{ color: c.shadow }} onPress={() => onPress(chat)} onLongPress={() => onLongPress(chat)} style={s.row}>
       <ChatAvatar chat={chat} size={54} />
@@ -40,7 +41,25 @@ export const ChatRow = memo(function ChatRow({ chat, twin, quiet, onPress, onLon
             {line.author !== null && <Text size="s" tone="accent">{line.author + ': '}</Text>}
             {line.text.replace(/\s+/g, ' ')}
           </Text>
-          {asked ? <Counter>1</Counter> : chat.unread > 0 ? <Counter testID="chat-unread" quiet={quiet}>{unreadLabel(chat.unread)}</Counter> : chat.pinned !== null && <Icon name="Pin" color={c.textMuted} size={16} />}
+          {asked ? (
+            <Counter>1</Counter>
+          ) : chat.unread > 0 ? (
+            <>
+              {chat.called > 0 && (
+                <Counter testID="chat-called" quiet={quiet || chat.notify === 'none'}>
+                  @
+                </Counter>
+              )}
+              <Counter testID="chat-unread" quiet={quiet || chat.notify !== 'all'}>
+                {unreadLabel(chat.unread)}
+              </Counter>
+            </>
+          ) : (
+            <>
+              {chat.notify !== 'all' && <Icon name="BellOff" color={c.textMuted} size={16} />}
+              {chat.pinned !== null && <Icon name="Pin" color={c.textMuted} size={16} />}
+            </>
+          )}
         </View>
       </View>
     </Pressable>

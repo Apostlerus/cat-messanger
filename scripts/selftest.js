@@ -2897,7 +2897,7 @@ async function main() {
       const tabs = await a.eval(`[...document.querySelectorAll('[data-testid="settings-tab"]')].map((el) => el.dataset.section + ':' + el.textContent.trim()).join()`)
       report.check(
         'семь разделов по порядку, открыт «Профиль»',
-        tabs === 'profile:Профиль,devices:Мои устройства,passcode:Код-пароль,look:Оформление,calls:Камера и микрофон,sounds:Звуки,update:Обновление' &&
+        tabs === 'profile:Профиль,devices:Мои устройства,passcode:Код-пароль,look:Оформление,calls:Камера и микрофон,sounds:Звуки и уведомления,update:Обновление' &&
           (await a.eval(`${q('settings')}.dataset.section`)) === 'profile' &&
           (await a.eval(`${q('my-name-input')}.value`)) === 'Алиса Кузнецова',
         tabs

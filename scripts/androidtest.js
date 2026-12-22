@@ -7,7 +7,7 @@
 //     --on emulator-N   какой эмулятор, если запущено несколько
 //     --only 4,7        только эти части (первые две идут всегда); 14 — большой файл и настоящая запись — идёт только так,
 //                       и эмулятор для неё нужен с -no-audio
-//                       15 меняет стоящий Kot на другую версию и потому идёт последней; 16 (ссылки) и 17 (свои гифки) — перед ней
+//                       15 меняет стоящий Kot на другую версию и потому идёт последней; 16 (ссылки), 17 (свои гифки) и 18 (упоминания) — перед ней
 //     --scene           эмулятор запущен с -camera-back virtualscene: в части 13 QR-код вешают на стену нарисованной
 //                       комнаты, и Kot читает его камерой. Без этого проверяется только, что вид с камеры открылся
 //
@@ -1762,6 +1762,100 @@ async function main() {
       check('убранной в панели больше нет', await h.until(async () => tiles().length === 1, 20000))
       await back()
       await gone('stickers', 5000)
+    })
+
+    await part(18, 'Упоминания и о чём уведомлять', async () => {
+      const group = await pc('groups.create', { title: 'Ночной дозор', people: [address] })
+      const toList = async () => {
+        for (let i = 0; i < 4 && !screen().some((one) => one.id === 'settings-button'); i++) await back()
+        await need('settings-button')
+      }
+      const toGroup = async () => {
+        if ((await see({ id: 'chat-header', text: '' }, 1000)) === null || (await see({ exact: 'Ночной дозор' }, 1000)) === null) {
+          await toList()
+          await tap({ exact: 'Ночной дозор' })
+        }
+        await need('chat')
+      }
+      const said = (text) => pc('msg.send', { id: group.id, text })
+      const told = (text) => notices().some((one) => one.title.startsWith('Ночной дозор') && one.text === text)
+      const last = async () => (await feed(group.id)).at(-1)
+      const away = async () => {
+        key('HOME')
+        await h.sleep(1500)
+      }
+      await toList()
+      await tap({ exact: 'Ночной дозор' }, 40000)
+      await tap('group-invite-yes', 30000)
+      await need('message-input', 60000)
+      const me = async () => (await pc('chats.list')).find((one) => one.id === group.id).group.people.find((one) => one.address === address)
+      check('компьютер знает, как упомянуть телефон', await h.until(async () => { const one = await me(); return one !== undefined && one.member && one.joined && one.tag !== null }, 60000), JSON.stringify(await me()))
+      const { tag } = await me()
+
+      // Подсказка имён
+      await type('message-input', '@')
+      check('набрали «@» — над полем подсказка: Барсик, @all и @here', (await see('mention-list', 10000)) !== null && ['mention-Барсик', 'mention-all', 'mention-here'].every((id) => screen().some((one) => one.id === id)))
+      shot('68-подсказка')
+      await tap('mention-Барсик')
+      check('нажатие поставило имя в поле, подсказка ушла', (await need('message-input')).text.trim() === '@Барсик' && (await gone('mention-list', 5000)), (await need('message-input')).text)
+      shell("input text 'come%shere'")
+      await h.sleep(500)
+      await tap('send')
+      check('на компьютер пришло сообщение, которое его зовёт', await h.until(async () => { const one = await last(); return one.text === '@Барсик come here' && one.call === 'me' }, 30000), JSON.stringify(await last()))
+      await lower()
+      await said(tag + ', иду! @Барсик, жди. @all, ужин')
+      await need({ text: ', иду!' }, 30000)
+      await h.sleep(800)
+      shot('69-упоминания')
+
+      // Только когда зовут
+      await toList()
+      await hold({ exact: 'Ночной дозор' })
+      await tap('chat-menu-notify')
+      check('у группы три выбора', ['notify-all', 'notify-mentions', 'notify-none'].every((id) => screen().some((one) => one.id === id)))
+      await h.sleep(500)
+      shot('70-о-чём-уведомлять')
+      await tap('notify-mentions')
+      await gone('chat-notify', 5000)
+      await away()
+      await said('Просто разговор')
+      await h.sleep(6000)
+      check('выбрано «когда зовут»: о простом сообщении уведомления нет', !told('Барсик: Просто разговор'), JSON.stringify(notices()))
+      const call = tag + ', ты на посту?'
+      await said(call)
+      check('позвали по имени — уведомление есть', await h.until(() => told('Барсик: ' + call), 30000), JSON.stringify(notices()))
+      open()
+      await toList()
+      check('в списке у группы «@» и число', (await see('chat-called', 10000)) !== null && (await see('chat-unread')) !== null)
+      await h.sleep(500)
+      shot('71-зовут')
+
+      // Звали выше видимого: полоса над лентой ведёт к сообщению
+      for (let i = 1; i <= 30; i++) await said('Строка ' + i)
+      await h.sleep(4000)
+      await tap({ exact: 'Ночной дозор' })
+      check('открыли — полоса «Вас здесь звали»', (await see('missed-calls', 15000)) !== null)
+      shot('72-звали')
+      await tap('missed-calls-show')
+      check('«Показать» прокрутило к сообщению, полосы больше нет', (await see({ text: 'ты на посту?' }, 15000)) !== null && (await gone('missed-calls', 5000)))
+      await h.sleep(500)
+      shot('73-показано')
+
+      await toList()
+      await hold({ exact: 'Ночной дозор' })
+      await tap('chat-menu-notify')
+      await tap('notify-none')
+      await gone('chat-notify', 5000)
+      await away()
+      await said('@all тревога')
+      await h.sleep(6000)
+      check('выбрано «ни о чём»: молчит, даже когда зовут всех', !told('Барсик: @all тревога'), JSON.stringify(notices()))
+      open()
+      await toList()
+      await h.sleep(500)
+      shot('74-без-уведомлений')
+      await toGroup()
+      check('сообщение на месте', (await see({ text: 'тревога' }, 20000)) !== null)
     })
 
     // Долгое: идёт, только если его назвать

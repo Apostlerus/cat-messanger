@@ -1,11 +1,11 @@
-import { Fragment, memo, useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { Image, Pressable, StyleSheet, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 import { type SecretGate } from '@/features/saved-notes'
 import { personName, type Person } from '@/entities/chat'
-import { quoteText, reactionOf, stickerOf, type FeedEntry, type Sticker } from '@/entities/message'
+import { quoteText, reactionOf, stickerOf, textParts, type FeedEntry, type Sticker } from '@/entities/message'
 import { openLink } from '@/shared/api'
-import { emojiOnly, formatMoment, formatTime, formatWritten, linkSpans } from '@/shared/lib'
+import { emojiOnly, formatMoment, formatTime, formatWritten } from '@/shared/lib'
 import { SavedCard } from '~/features/saved-notes'
 import { PersonAvatar } from '~/entities/chat'
 import { MessageFile, MessageVoice } from '~/entities/message'
@@ -43,22 +43,22 @@ const NBSP = '\u00A0'
 // Совсем прозрачный цвет React Native принимает за «не задан» и берёт цвет текста вокруг
 const UNSEEN = 'rgba(0, 0, 0, 0.004)'
 
-// Текст сообщения: ссылки в нём нажимаются
-function LinkedText({ text, onLongPress }: { text: string; onLongPress: () => void }) {
-  const links = useMemo(() => linkSpans(text), [text])
-  if (links.length === 0) return text
-  return (
-    <>
-      {links.map((link, i) => (
-        <Fragment key={link.start}>
-          {text.slice(i === 0 ? 0 : links[i - 1].end, link.start)}
-          <Text testID="message-link" tone="accent" accessibilityRole="link" style={s.link} onPress={() => openLink(link.url)} onLongPress={onLongPress}>
-            {link.text}
-          </Text>
-        </Fragment>
-      ))}
-      {text.slice(links[links.length - 1].end)}
-    </>
+// Текст сообщения: ссылки в нём нажимаются, упоминания выделены. Зовут самого человека — выделены заливкой
+function RichText({ entry, onLongPress }: { entry: FeedEntry; onLongPress: () => void }) {
+  const c = useColors()
+  const parts = useMemo(() => textParts(entry), [entry])
+  return parts.map((part) =>
+    part.kind === 'link' ? (
+      <Text key={part.start} testID="message-link" tone="accent" accessibilityRole="link" style={s.link} onPress={() => openLink(part.url)} onLongPress={onLongPress}>
+        {part.text}
+      </Text>
+    ) : part.kind === 'mention' ? (
+      <Text key={part.start} weight="medium" tone="accent" style={part.strong ? { color: c.onAccent, backgroundColor: c.accentFill } : undefined}>
+        {part.strong ? NBSP + part.text + NBSP : part.text}
+      </Text>
+    ) : (
+      part.text
+    )
   )
 }
 
@@ -149,7 +149,7 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
             !bare &&
             (card === null && entry.text !== '' ? (
               <Text testID="message-text" style={big ? s.big : undefined}>
-                <LinkedText text={entry.text} onLongPress={menu} />
+                <RichText entry={entry} onLongPress={menu} />
                 {entry.preview === null && <Text style={{ fontSize: font('2xs'), color: UNSEEN }}>{' ' + room}</Text>}
               </Text>
             ) : (

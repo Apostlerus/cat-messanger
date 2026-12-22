@@ -13,7 +13,7 @@ const { Secrets } = require('../electron/secrets')
 const { Session } = require('../electron/session')
 const { ACTIONS, Toasts } = require('../electron/toasts')
 const { Files } = require('./files')
-const { Notices } = require('./notices')
+const { Notices } = require('../core/notices')
 const { createStore } = require('./secretfile')
 
 // Что ядро знает о новой версии Kot (core/apkupdates.js). У телефона к этому добавляется:

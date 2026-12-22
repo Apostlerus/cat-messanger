@@ -396,7 +396,11 @@ class Chat extends Thread {
       size: this.feed.size,
       // Сколько чужих сообщений человек на этом устройстве ещё не видел (не больше UNREAD_LIMIT).
       // У чата, пришедшего с другого своего устройства, прежняя переписка не считается
-      unread: await this.feed.unread(this.messenger.identity, { history: this.record.adopted !== true }),
+      unread: (await this.feed.unread(this.messenger.identity, { history: this.record.adopted !== true })).count,
+      // Упоминания бывают только в группе (core/mentions.js)
+      called: 0,
+      calls: [],
+      lastCall: null,
       last: last
         ? {
             text: last.text,

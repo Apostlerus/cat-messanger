@@ -1,5 +1,5 @@
 import { request } from '@/shared/api'
-import { type ChatInfo } from '../model/types'
+import { type ChatInfo, type NotifyLevel } from '../model/types'
 
 export const fetchChats = () => request<ChatInfo[]>('chats.list')
 
@@ -17,6 +17,9 @@ export const changeChatKey = (id: string) => request<null>('chats.rekey', { id }
 
 // Закрепить чат сверху списка или открепить. Отметка дойдёт до всех своих устройств
 export const pinChat = (id: string, on: boolean) => request<null>('chats.pin', { id, on })
+
+// О чём уведомлять в чате. Выбор дойдёт до всех своих устройств
+export const setChatNotify = (id: string, level: NotifyLevel) => request<null>('chats.notify', { id, level })
 
 // Отметить весь чат прочитанным, не открывая его: ядро само остановит отметку на конце ленты
 export const markChatRead = (id: string) => request<null>('feed.seen', { id, pos: Number.MAX_SAFE_INTEGER - 1 })

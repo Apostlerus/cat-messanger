@@ -91,7 +91,7 @@ module.exports = async function unreadCheck(report) {
   await b.close()
   b = await start('b')
   report.check('после перезапуска те же два непрочитанных', (await unread(b, addressA)) === 2, String(await unread(b, addressA)))
-  report.check('предел счёта: дальше него лента не читается', (await b.chats.get(idB).feed.unread(b.identity, { limit: 1 })) === 1)
+  report.check('предел счёта: дальше него лента не читается', (await b.chats.get(idB).feed.unread(b.identity, { limit: 1 })).count === 1)
   await b.markRead(idB, await lastPos(b, idB))
   await b.close()
   b = await start('b')

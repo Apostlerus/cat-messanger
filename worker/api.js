@@ -169,6 +169,8 @@ function createApi({ storage, bootstrap = null, lateTolerance, remindLate, emit,
     peers: () => core().peers(),
     'chats.list': () => core().listChats(),
     'chats.pin': ({ id, on }) => core().pinChat(id, on),
+    // О чём уведомлять в этом чате: 'all', 'mentions' или 'none' (core/levels.js)
+    'chats.notify': ({ id, level }) => core().notifyChat(id, level),
     'tabs.list': () => core().listTabs(),
     'tabs.save': ({ tab }) => core().saveTab(tab),
     'tabs.remove': ({ id }) => core().removeTab(id),

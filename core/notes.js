@@ -20,6 +20,8 @@
 //                                                Могут стоять и в ответе: тогда это ответ файлом или голосом
 //   preview, body                                превью ссылки из текста (с 0.26.0, core/preview.js). Бывает и в ответе,
 //                                                и у сохранённого
+//   mentions, body                               кого зовут в группе: @Имя, @all, @here (с 0.26.0, core/mentions.js).
+//                                                Бывает и в ответе, у вложения, у ссылки и в правке
 //   card                                         список дел, напоминание или пароль (с 0.21.0, core/cards.js).
 //                                                В правке (edit) — карточка целиком, какой она стала
 //   from, body                                   сохранённое из другого чата (с 0.21.0): откуда оно. Бывает
@@ -30,6 +32,7 @@ const { MAX_TEXT } = require('./chat')
 const attach = require('./attach')
 const cards = require('./cards')
 const { previewRef } = require('./preview')
+const { mentionsRef, seen } = require('./mentions')
 
 // Реакции: шесть котов. Имя уходит по сети, поэтому его не меняют; смайлик — для текста старым сборкам
 const REACTIONS = [
@@ -44,7 +47,7 @@ const CATS = REACTIONS.map(({ cat }) => cat)
 
 // С чего начинается текст записи каждого вида. Человек может набрать такое и сам: тогда в журнале
 // лишних полей не найдётся, и запись останется обычным сообщением
-const MARKS = { reply: '↩️ «', edit: '✏️ ', drop: '🗑 ', react: '🐱 Реакция', file: '📎 ', voice: '🎤 ', link: '🔗 ', ...cards.MARKS }
+const MARKS = { reply: '↩️ «', edit: '✏️ ', drop: '🗑 ', react: '🐱 Реакция', file: '📎 ', voice: '🎤 ', link: '🔗 ', mention: '🔔 ', ...cards.MARKS }
 
 // Сколько текста исходного сообщения хранит ответ
 const QUOTE = 300
@@ -52,7 +55,7 @@ const QUOTE = 300
 const marked = (text) => typeof text === 'string' && Object.values(MARKS).some((mark) => text.startsWith(mark))
 // Метки того, что стоит в ленте само, а не меняет другое сообщение: карточки и сохранённое (core/cards.js)
 const carded = (text) => typeof text === 'string' && Object.values(cards.MARKS).some((mark) => text.startsWith(mark))
-// Ответ, вложение (файл или голосовое), ссылка с превью, карточка или заметка — по метке, пока самой записи из журнала ещё нет.
+// Ответ, вложение (файл или голосовое), ссылка с превью, упоминание, карточка или заметка — по метке, пока самой записи из журнала ещё нет.
 // Всё, кроме заметки, стоит в ленте и до того, как запись придёт
 const markOf = (text) =>
   text.startsWith(MARKS.reply)
@@ -61,9 +64,11 @@ const markOf = (text) =>
       ? 'attach'
       : text.startsWith(MARKS.link)
         ? 'link'
-        : carded(text)
-          ? 'card'
-          : 'note'
+        : text.startsWith(MARKS.mention)
+          ? 'mention'
+          : carded(text)
+            ? 'card'
+            : 'note'
 
 const isId = (id) => {
   if (typeof id !== 'string' || id.length > 90) return false
@@ -116,6 +121,7 @@ function attachOf(op) {
 //   card    { kind: 'card', card, body }       body — карточка одним текстом; у правки карточки — поле card
 //   kept    { kind: 'kept', from, body }       сохранённое из другого чата; у вложения — поле from
 //   link    { kind: 'link', body, preview }    ссылка с превью; у ответа и сохранённого preview тоже бывает
+//   mention { kind: 'mention', body, mentions }   зовут людей; у ответа, вложения, ссылки и правки mentions тоже бывает
 // Записи из сети не доверяем: всё, что составлено неверно, считается обычным сообщением
 function read(op) {
   if (op === null || typeof op !== 'object' || op.type !== 'msg') return null
@@ -125,16 +131,19 @@ function read(op) {
   // Негодное превью сообщения не портит: оно остаётся без превью
   const shown = op.preview === undefined || !isBody(op.body) ? null : previewRef(op.preview, op.body)
   const preview = shown === null ? {} : { preview: shown }
+  // С негодными упоминаниями — так же: сообщение остаётся, но никого не зовёт
+  const called = op.mentions === undefined || !isBody(op.body) ? null : mentionsRef(op.mentions, op.body)
+  const mentions = called === null ? {} : { mentions: called }
   if (op.reply !== undefined) {
     const r = op.reply
     if (r === null || typeof r !== 'object' || !isId(r.id) || !isKey(r.identity)) return null
     if (typeof r.text !== 'string' || r.text.length > QUOTE || typeof r.image !== 'boolean' || !isBody(op.body)) return null
-    return { kind: 'reply', reply: { id: r.id, identity: r.identity, text: r.text, image: r.image }, body: op.body, ...extra, ...preview }
+    return { kind: 'reply', reply: { id: r.id, identity: r.identity, text: r.text, image: r.image }, body: op.body, ...extra, ...preview, ...mentions }
   }
   const from = op.from === undefined ? null : cards.fromRef(op.from)
-  if (extra !== undefined) return isBody(op.body) ? { kind: 'attach', body: op.body, ...extra, ...(from === null ? {} : { from }) } : null
+  if (extra !== undefined) return isBody(op.body) ? { kind: 'attach', body: op.body, ...extra, ...(from === null ? {} : { from }), ...mentions } : null
   if (op.edit !== undefined) {
-    return isId(op.edit) && isBody(op.body) ? { kind: 'edit', of: op.edit, body: op.body, ...(card === null ? {} : { card }) } : null
+    return isId(op.edit) && isBody(op.body) ? { kind: 'edit', of: op.edit, body: op.body, ...(card === null ? {} : { card }), ...mentions } : null
   }
   if (op.drop !== undefined) return isId(op.drop) && (op.scope === 'others' || op.scope === 'all') ? { kind: 'drop', of: op.drop, scope: op.scope } : null
   if (op.react !== undefined) {
@@ -143,7 +152,8 @@ function read(op) {
   }
   if (card !== null) return { kind: 'card', card, body: cards.textOf(card) }
   if (from !== null) return isBody(op.body) ? { kind: 'kept', from, body: op.body, ...preview } : null
-  if (op.preview !== undefined) return isBody(op.body) ? { kind: 'link', body: op.body, ...preview } : null
+  if (op.preview !== undefined) return isBody(op.body) ? { kind: 'link', body: op.body, ...preview, ...mentions } : null
+  if (op.mentions !== undefined) return isBody(op.body) ? { kind: 'mention', body: op.body, ...mentions } : null
   return null
 }
 
@@ -186,6 +196,13 @@ function attached(what, body, to = null, from = null) {
 function linked(body, preview) {
   return { text: fallback(MARKS.link + body), fields: { body, preview } }
 }
+
+// Сообщение, которое зовёт людей (find в core/mentions.js). calling — то же для записи, у которой уже есть свой вид
+function mentioned(body, mentions) {
+  return { text: fallback(MARKS.mention + body), fields: { body, mentions } }
+}
+
+const calling = (note, mentions) => (mentions.length === 0 ? note : { text: note.text, fields: { ...note.fields, mentions } })
 
 // Новая карточка чата «Сохранённые» и правка прежней (core/cards.js)
 function carding(card) {
@@ -254,6 +271,10 @@ function apply(entry, notes, identity) {
   if (edited !== null) {
     out.text = edited.body
     out.edited = edited.ts
+    // Кого зовёт исправленное: так сказано в правке, а в правке сборки до 0.26.0 — те, чьё имя в тексте осталось
+    const mentions = edited.mentions || seen(entry.mentions || [], edited.body)
+    if (mentions === null) delete out.mentions
+    else out.mentions = mentions
   }
   // Ссылку из текста убрали правкой — превью больше не к чему
   if (out.preview !== undefined && !out.text.includes(out.preview.url)) delete out.preview
@@ -268,5 +289,5 @@ function apply(entry, notes, identity) {
 
 module.exports = {
   ...{ REACTIONS, CATS, MARKS, QUOTE, marked, markOf, carded, read, reply, attached, attachLabel, hasAttach },
-  ...{ linked, carding, recard, kept, edit, drop, react, apply, short, cut, isId }
+  ...{ linked, mentioned, calling, carding, recard, kept, edit, drop, react, apply, short, cut, isId }
 }

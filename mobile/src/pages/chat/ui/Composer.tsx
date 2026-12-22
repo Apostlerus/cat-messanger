@@ -1,9 +1,12 @@
-import { useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native'
+import { useMentions } from '@/features/mention-people'
 import { type useSendMessage } from '@/features/send-message'
+import { type GroupPerson } from '@/entities/chat'
 import { quoteText, STICKER_SETS, type Card, type GifInfo, type Sticker, type StickerSet } from '@/entities/message'
 import { formatSize } from '@/shared/lib'
 import { AttachDraftBar, AttachSheet, type AttachDraft, type useAttachDraft } from '~/features/attach-file'
+import { MentionList } from '~/features/mention-people'
 import { RecordingBar, type useVoiceRecorder } from '~/features/record-voice'
 import { NewCardRows } from '~/features/saved-notes'
 import { useBack } from '~/shared/nav'
@@ -18,6 +21,8 @@ interface Props {
   voice: ReturnType<typeof useVoiceRecorder>
   input: RefObject<TextInputInstance | null>
   nameOf: (address: string) => string
+  // Участники группы: их зовут через «@». null — звать некого
+  people: GroupPerson[] | null
   placeholder: string
   // Завести карточку: только в «Сохранённых»
   onCard?: (kind: Card['kind']) => void
@@ -27,7 +32,7 @@ interface Props {
 
 // Строка ввода: текст, стикеры, вложение, голосовое и отправка. Над ней — к чему относится набранное (ответ или
 // правка) и что приложено
-export function Composer({ message, attach, voice, input, nameOf, placeholder, onCard, onError }: Props) {
+export function Composer({ message, attach, voice, input, nameOf, people, placeholder, onCard, onError }: Props) {
   const c = useColors()
   const [stickers, setStickers] = useState(false)
   const [attaching, setAttaching] = useState(false)
@@ -36,6 +41,17 @@ export function Composer({ message, attach, voice, input, nameOf, placeholder, o
   const recording = voice.phase !== 'idle'
   useBack(recording, () => (voice.held ? voice.cancel() : voice.hold()))
   const { target, writing } = message
+  // Поле говорит о курсоре раньше, чем о тексте, или позже: место и текст запоминаются порознь
+  const [caret, setCaret] = useState<number | null>(null)
+  const mention = useMentions(people, message.text, (start, end, piece) => {
+    message.setText(message.text.slice(0, start) + piece + message.text.slice(end))
+    // Курсор — за вставленным. Новый текст поле получит со следующей отрисовкой
+    setTimeout(() => input.current?.setSelection(start + piece.length, start + piece.length), 0)
+  })
+  const { onCaret } = mention
+  const tracked = useRef(onCaret)
+  tracked.current = onCaret
+  useEffect(() => tracked.current(message.text, caret), [message.text, caret])
   const editing = target?.kind === 'edit'
   // Нечего отправлять — на месте «Отправить» микрофон
   const speak = message.empty && !editing && !attach.preparing && writing === null
@@ -56,6 +72,7 @@ export function Composer({ message, attach, voice, input, nameOf, placeholder, o
         </View>
       )}
       {!editing && (attach.preparing || attach.draft !== null) && <AttachDraftBar draft={attach.preparing ? null : attach.draft} onRemove={() => attach.setDraft(null)} />}
+      {!recording && !stickers && <MentionList options={mention.options} onPick={mention.pick} />}
       {message.preview !== null && <LinkPreviewBar preview={message.preview} onRefuse={message.refusePreview} />}
       {writing !== null && (
         <View style={[s.writing, { borderColor: c.border }]} testID="file-writing">
@@ -91,6 +108,8 @@ export function Composer({ message, attach, voice, input, nameOf, placeholder, o
           value={message.text}
           onChangeText={message.setText}
           onFocus={() => setStickers(false)}
+          onBlur={() => setCaret(null)}
+          onSelectionChange={({ nativeEvent: { selection } }) => setCaret(selection.start === selection.end ? selection.end : null)}
           style={[s.input, { color: c.text, fontSize: font('m') }]}
         />
         {!editing && (

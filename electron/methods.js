@@ -10,6 +10,7 @@ const WINDOW_METHODS = new Set([
   'peers',
   'chats.list',
   'chats.pin',
+  'chats.notify',
   'tabs.list',
   'tabs.save',
   'tabs.remove',

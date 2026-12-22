@@ -396,6 +396,7 @@ class Keyring {
       link.say({ type: 'keys', ...this._offer() })
       m.groups.share(link)
       m.pins.share(link)
+      m.levels.share(link)
       m.tabs.share(link)
       m.guests.share(link)
       m.profiles.soon()
@@ -440,6 +441,12 @@ class Keyring {
     if (message.type === 'pins') {
       if (this.trustsLink(link)) this.messenger.pins.heard(message)
       else if (link.keeps) link.pinsLater = message
+      return
+    }
+    // О чём уведомлять в чатах (core/levels.js) — так же
+    if (message.type === 'levels') {
+      if (this.trustsLink(link)) this.messenger.levels.heard(message)
+      else if (link.keeps) link.levelsLater = message
       return
     }
     // Свои вкладки (core/tabs.js) — так же

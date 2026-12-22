@@ -1,6 +1,6 @@
 import { useCallback, useState, type DragEvent } from 'react'
 import { UpdateNotice, type Update } from '@/features/apply-update'
-import { ChatMenu, type ChatAction } from '@/features/chat-actions'
+import { ChatMenu, NotifyDialog, type ChatAction } from '@/features/chat-actions'
 import { ChatTabsDialog, RemoveFromTabDialog, RemoveTabDialog, TabMenu, TabsDialog, type TabsStart } from '@/features/chat-tabs'
 import { ChatSearchField, filterChats } from '@/features/search-chats'
 import { FoundMessageRow, useMessageSearch } from '@/features/search-messages'
@@ -77,11 +77,15 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
   const [tabsDialog, setTabsDialog] = useState<TabsStart | null>(null)
   const [chatTabs, setChatTabs] = useState<string | null>(null)
   const chatTabsChat = chatTabs === null ? null : (chats.find((chat) => chat.id === chatTabs) ?? null)
+  // Чат, для которого выбирают, о чём уведомлять
+  const [notifying, setNotifying] = useState<string | null>(null)
+  const notifyChat = notifying === null ? null : (chats.find((chat) => chat.id === notifying) ?? null)
   // О чём спрашиваем: удалить ли вкладку, убрать ли чат из вкладки
   const [removing, setRemoving] = useState<CustomTab | null>(null)
   const [parting, setParting] = useState<{ chat: ChatInfo; parting: TabParting } | null>(null)
   const menuAction = (chat: ChatInfo, action: ChatAction) => {
     if (action === 'tabs') setChatTabs(chat.id)
+    else if (action === 'notify') setNotifying(chat.id)
     else if (action === 'untab') {
       const plan = current.custom === null ? '' : leaveTab(chat, current.custom, tabs)
       if (typeof plan !== 'string') setParting({ chat, parting: plan })
@@ -304,6 +308,8 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
 
       {removing !== null && <RemoveTabDialog tab={removing} onClose={() => setRemoving(null)} onRemoved={() => setRemoving(null)} />}
       {parting !== null && <RemoveFromTabDialog chat={parting.chat} parting={parting.parting} onClose={() => setParting(null)} />}
+
+      {notifyChat !== null && <NotifyDialog chat={notifyChat} onClose={() => setNotifying(null)} />}
 
       {chatTabs !== null && chatTabsChat !== null && (
         <ChatTabsDialog

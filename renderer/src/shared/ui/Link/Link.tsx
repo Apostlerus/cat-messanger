@@ -18,6 +18,11 @@ export function Link({ onOpen, className, ...rest }: LinkProps) {
   return <a className={cx(s.link, className)} draggable={false} rel="noreferrer" onClick={opener(onOpen)} {...rest} />
 }
 
+// Упоминание в тексте: «@Имя». strong — зовут самого человека
+export function Mention({ strong = false, className, ...rest }: HTMLAttributes<HTMLSpanElement> & { strong?: boolean }) {
+  return <span className={cx(s.mention, strong && s.mentionStrong, className)} {...rest} />
+}
+
 interface LinkCardProps extends Omit<HTMLAttributes<HTMLAnchorElement>, 'title' | 'onClick'> {
   href: string
   // Имя сайта, заголовок страницы и её описание; пустого не видно

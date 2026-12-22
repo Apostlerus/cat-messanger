@@ -5,6 +5,7 @@ export {
   type DueReminder,
   type KeptFrom,
   type LinkPreview,
+  type MentionSpan,
   type PreviewDraft,
   type RemindCard,
   type Repeat,
@@ -29,6 +30,7 @@ export {
   type RemoveScope,
   type ReplyInfo
 } from './model/types'
+export { mentionTitle, textParts, type TextPart } from './lib/textParts'
 export {
   editMessage,
   fetchFile,

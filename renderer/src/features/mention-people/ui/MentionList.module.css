@@ -1,0 +1,47 @@
+/* Стоит над строкой ввода, не сдвигая ленту. Подсказок не видно больше шести: дальше прокрутка */
+.anchor {
+  position: relative;
+}
+
+.root {
+  position: absolute;
+  left: var(--space-m);
+  bottom: var(--space-xs);
+  z-index: var(--z-popover);
+  width: 340px;
+  max-width: calc(100% - 2 * var(--space-m));
+  max-height: 276px;
+  padding: var(--space-xs);
+  overflow-y: auto;
+}
+
+.option {
+  display: flex;
+  gap: var(--space-s);
+  align-items: center;
+  width: 100%;
+  height: 44px;
+  padding: 0 var(--space-s);
+  border-radius: var(--radius-s);
+  text-align: left;
+}
+
+.chosen {
+  background: var(--color-hover);
+}
+
+.sign {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: var(--font-weight-bold);
+}
+
+.words {
+  min-width: 0;
+}

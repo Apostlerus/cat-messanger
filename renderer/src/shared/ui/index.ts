@@ -32,7 +32,7 @@ export { Field } from './Field/Field'
 export { IconButton, type IconButtonProps } from './IconButton/IconButton'
 export { Input, Select, TextArea, type InputProps, type SelectProps, type TextAreaProps } from './Input/Input'
 export { Lightbox } from './Lightbox/Lightbox'
-export { Link, LinkCard } from './Link/Link'
+export { Link, LinkCard, Mention } from './Link/Link'
 export { ContextMenu, MenuTiles } from './Menu/ContextMenu'
 export { ImageFrame, ImageFrameNote, LiveVideo, Thumbnail } from './Media/Media'
 export { ListHeading, ListItem, ListItemAccent, ListItemIcon, ListItemMark, ListItemNote } from './ListItem/ListItem'
@@ -84,6 +84,7 @@ export {
   ReplyIcon,
   CopyIcon,
   TrashIcon,
+  BellOffIcon,
   SoundIcon,
   PlayIcon,
   StopIcon,

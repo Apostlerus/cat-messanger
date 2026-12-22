@@ -100,6 +100,15 @@ export interface PreviewDraft extends LinkPreview {
   image: { data: string; width: number; height: number } | null
 }
 
+// Упоминание в тексте сообщения (с 0.26.0, core/mentions.js): место [start, end) и кого зовут — адрес человека,
+// 'all' (всех) или 'here' (кто был на связи). me — это сам человек
+export interface MentionSpan {
+  start: number
+  end: number
+  who: string
+  me: boolean
+}
+
 // Реакция на сообщение: какой кот и кто его поставил
 export interface ReactionInfo {
   cat: string
@@ -211,6 +220,10 @@ export interface FeedEntry {
   reply: ReplyInfo | null
   // Превью ссылки из текста; null — его нет
   preview: LinkPreview | null
+  // Кого зовут в тексте; бывает только в группе
+  mentions: MentionSpan[]
+  // Зовёт ли сообщение самого человека: по имени, вместе со всеми или с теми, кто был на связи
+  call: 'me' | 'all' | 'here' | null
   // Когда исправлено, по часам автора; null — не исправлялось
   edited: number | null
   // 'others' — своё сообщение, убранное у собеседника или у участников группы: его видит только сам человек

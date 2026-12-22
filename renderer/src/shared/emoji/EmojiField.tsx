@@ -25,6 +25,8 @@ export interface EmojiFieldHandle {
   // Вставить кусок на место курсора (заменяя выделенное). spaced — отделить пробелами от соседнего текста:
   // так код «:)» узнаётся смайликом
   insert: (piece: string, spaced?: boolean) => void
+  // Поставить кусок на место [start, end) значения; курсор — за ним
+  replace: (start: number, end: number, piece: string) => void
 }
 
 interface Props {
@@ -36,6 +38,8 @@ interface Props {
   onKeyDown?: (evt: KeyboardEvent<HTMLDivElement>) => void
   // Так же: отменило вставку — значит, вставили файл или картинку, текста не будет
   onPaste?: (evt: ClipboardEvent<HTMLDivElement>) => void
+  // Курсор сдвинулся: какое сейчас значение и где он в нём; null — его в поле нет или выделен кусок
+  onCaret?: (value: string, caret: number | null) => void
   disabled?: boolean
   placeholder?: string
   className?: string
@@ -189,6 +193,7 @@ export function EmojiField({
   onSubmit,
   onKeyDown,
   onPaste,
+  onCaret,
   disabled = false,
   placeholder,
   className,
@@ -205,6 +210,8 @@ export function EmojiField({
   // Где набирали, пока смайлики ещё не расставлены, и таймер, который их расставит
   const pending = useRef<{ from: number; to: number } | null>(null)
   const timer = useRef<number | null>(null)
+  const caretMoved = useRef(onCaret)
+  caretMoved.current = onCaret
 
   // Значение — наружу и в атрибуты: data-value читают проверки, data-empty показывает подсказку
   const report = (root: HTMLElement) => {
@@ -306,16 +313,23 @@ export function EmojiField({
     const root = box.current
     if (root === null) return
     const remember = () => {
-      const at = selectionIn(root, valueOf(root).length)
+      const now = valueOf(root)
+      const at = selectionIn(root, now.length)
       if (at !== null) saved.current = at
+      const here = at !== null && at.start === at.end && document.activeElement === root
+      caretMoved.current?.(now, here ? at.end : null)
     }
     const before = (evt: InputEvent) => {
       if (evt.inputType.startsWith('format') || evt.inputType === 'insertParagraph') evt.preventDefault()
     }
     document.addEventListener('selectionchange', remember)
+    root.addEventListener('focus', remember)
+    root.addEventListener('blur', remember)
     root.addEventListener('beforeinput', before)
     return () => {
       document.removeEventListener('selectionchange', remember)
+      root.removeEventListener('focus', remember)
+      root.removeEventListener('blur', remember)
       root.removeEventListener('beforeinput', before)
       if (timer.current !== null) window.clearTimeout(timer.current)
     }
@@ -340,6 +354,12 @@ export function EmojiField({
       const after = text.slice(at.end)
       const padded = !spaced ? piece : (before === '' || /\s$/.test(before) ? '' : ' ') + piece + (/^\s/.test(after) ? '' : ' ')
       put(root, at.start, at.end, padded)
+    },
+    replace: (start, end, piece) => {
+      const root = box.current
+      if (root === null || disabled) return
+      root.focus()
+      put(root, start, end, piece)
     }
   }))
 

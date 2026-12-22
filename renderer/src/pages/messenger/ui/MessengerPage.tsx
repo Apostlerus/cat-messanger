@@ -77,11 +77,12 @@ export function MessengerPage({ info }: { info: AppInfo }) {
     setActiveId(chatId)
     setJump((last) => ({ chatId, pos, n: last === null ? 1 : last.n + 1 }))
   }, [])
-  // Нажали на уведомление Windows о напоминании
+  // Нажали на уведомление Windows: о напоминании или о сообщении. Чат из уведомления — тот же, что открыт или открывали
   useEffect(
     () =>
       onCoreEvent((message) => {
         if (message.event === 'remind') openAt(message.data.id, message.data.pos)
+        else if (message.event === 'open') setActiveId(message.data.chat)
       }),
     [openAt]
   )

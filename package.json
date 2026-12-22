@@ -21,6 +21,7 @@
     "kit": "vite --open /kit.html --logLevel info",
     "start": "vite build && electron .",
     "start:b": "vite build && electron . --name b",
+    "bot": "node scripts/node22.js bot/main.js",
     "check": "node scripts/node22.js test/all.js",
     "check:bare": "node scripts/node22.js test/bare.js",
     "check:electron": "node scripts/electronnode.js test/all.js",

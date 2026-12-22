@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AppState, FlatList, Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, View, type TextInputInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useMissedCalls } from '@/features/mention-people'
 import { useToggleReaction } from '@/features/message-actions'
 import { useCardEditor } from '@/features/saved-notes'
 import { useSendMessage } from '@/features/send-message'
@@ -11,6 +12,7 @@ import { useFeed } from '@/widgets/chat'
 import { useAttachDraft } from '~/features/attach-file'
 import { useVoiceRecorder } from '~/features/record-voice'
 import { EraseSheet } from '~/features/manage-group'
+import { MissedCalls } from '~/features/mention-people'
 import { CardScreen, ReminderNotice, SecretGateScreen } from '~/features/saved-notes'
 import { ChatAvatar } from '~/entities/chat'
 import { stopVoice } from '~/entities/message'
@@ -86,7 +88,9 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
   const feed = useFeed(chat.id, setError)
   // Список перевёрнут: первым идёт последнее сообщение, и лента сама стоит внизу
   const rows = useMemo(() => layoutFeed(feed.entries).reverse(), [feed.entries])
-  const { seek, stop, flash, feed: seeking } = useSeekMessage(list, rows)
+  const { seek, stop, flash, looked, onScreen, feed: seeking } = useSeekMessage(list, rows)
+  // Сообщения, которые звали человека, пока чат был закрыт, и остались выше видимого
+  const missed = useMissedCalls(chat.calls, looked, onScreen)
   const toBottom = () => {
     stop()
     list.current?.scrollToOffset({ offset: 0, animated: false })
@@ -218,6 +222,14 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
           <Wallpaper>
             {chat.state === 'invited' && group !== null && <GroupInvite chat={chat} canAnswer={!revoked} />}
             {chat.state === 'ready' && group === null && !chat.peerJoined && <InviteNotice chat={chat} />}
+            <MissedCalls
+              count={missed.left.length}
+              onShow={() => {
+                void show(missed.left[0])
+                missed.next()
+              }}
+              onClose={missed.clear}
+            />
             <FlatList
               ref={list}
               inverted
@@ -275,7 +287,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
               </Pressable>
             )}
             {canWrite ? (
-              <Composer message={message} attach={attach} voice={voice} input={input} nameOf={nameOf} placeholder={saved ? 'Заметка себе…' : 'Сообщение'} onCard={saved ? cards.create : undefined} onError={setError} />
+              <Composer message={message} attach={attach} voice={voice} input={input} nameOf={nameOf} people={group === null || saved ? null : group.people} placeholder={saved ? 'Заметка себе…' : 'Сообщение'} onCard={saved ? cards.create : undefined} onError={setError} />
             ) : (
               <View style={s.closed}>
                 <Text tone="muted" style={s.middle}>

@@ -9,7 +9,7 @@ const b4a = require('b4a')
 const createTestnet = require('hyperdht/testnet')
 const h = require('./helpers')
 const { Lines } = require('../phone/lines')
-const { Notices } = require('../phone/notices')
+const { Notices } = require('../core/notices')
 const { flip, phone } = require('./fakephone')
 const { Lock } = require('../electron/lock')
 
@@ -135,7 +135,10 @@ module.exports = async function (report) {
 
   // Связь с собеседником бывает раньше, чем Kot первый раз прочитал список чатов
   const start = Date.now()
-  const talk = (id, at, unread = 1, history = false) => ({ id, state: 'ready', group: null, peer: address, peerName: id, contactName: '', unread, last: { text: 'слова', image: false, file: null, voice: false, at, history, mine: false } })
+  const talk = (id, at, unread = 1, history = false, more = {}) => {
+    const last = { text: 'слова', image: false, file: null, voice: false, at, history, mine: false }
+    return { id, state: 'ready', group: null, peer: address, peerName: id, contactName: '', unread, last, notify: 'all', waits: unread, news: last, ...more }
+  }
   const told = []
   const early = new Notices({
     guests: async () => [{ address: 'a'.repeat(52), name: 'Давний', at: start - 1000 }],
@@ -150,6 +153,27 @@ module.exports = async function (report) {
   report.check('ядро ещё поднимается — уведомлений нет', told.length === 0, told.join())
   await early.begin(start)
   report.check('пришло, пока Kot запускался, — уведомление есть; о старом и о перенесённом молчит', told.join() === 'notice.show новое', told.join())
+
+  // О чём уведомлять, человек выбирает у каждого чата: правило считает ядро, уведомления берут готовое
+  let list = [talk('тихий', start - 1000, 0, false, { notify: 'none', waits: 0 }), talk('когда зовут', start - 1000, 0, false, { notify: 'mentions' })]
+  const heard = []
+  const picky = new Notices({ guests: async () => [], list: async () => list, ask: async (what, { tag, text = '' }) => void heard.push([what.slice(7), tag, text].join('|')), hidden: () => true, locked: () => false, quiet: async () => false, onerror: (err) => heard.push(err.message) })
+  await picky.begin(start)
+  const then = async (next) => {
+    list = next
+    heard.length = 0
+    await picky.soon()
+    return heard.join()
+  }
+  const mute = await then([talk('тихий', start + 5, 3, false, { notify: 'none', waits: 0 }), talk('когда зовут', start + 5, 3, false, { notify: 'mentions', waits: 0, news: null })])
+  report.check('чат без уведомлений и сообщения, которые никого не зовут, — молчит', mute === '', mute)
+  const called = { ...talk('x', start + 6).last, text: '@Борис, где ты?' }
+  const loud = await then([list[0], talk('когда зовут', start + 7, 4, false, { notify: 'mentions', waits: 1, news: called })])
+  report.check('позвали — уведомление, и в нём то сообщение, что звало, а не последнее', loud === 'show|когда зовут|@Борис, где ты?', loud)
+  const back = await then([talk('тихий', start + 5, 3), list[1]])
+  report.check('чату вернули уведомления — о прежнем непрочитанном молчит', back === '', back)
+  const more = await then([talk('тихий', start + 9, 4), list[1]])
+  report.check('а о новом скажет', more === 'show|тихий|слова', more)
 
   report.step('5. Просьбы о чате по приглашению в Kot')
   const c = phone(folder('c'), options)

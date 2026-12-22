@@ -44,6 +44,12 @@
   cursor: pointer;
 }
 
+/* С пояснением под подписью */
+.tall {
+  height: auto;
+  padding-block: var(--space-s);
+}
+
 .item:hover:not(:disabled) {
   background: var(--color-hover);
 }
@@ -60,6 +66,13 @@
 
 .itemLabel {
   flex: 1;
+}
+
+.itemHint {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-s);
+  font-weight: var(--font-weight-normal);
 }
 
 .danger,

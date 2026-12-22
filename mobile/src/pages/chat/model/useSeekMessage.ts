@@ -18,6 +18,8 @@ export function useSeekMessage(list: RefObject<FlatList<FeedRow> | null>, rows: 
   const goal = useRef<{ pos: number; till: number; calm: number } | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const visible = useRef(new Set<number>())
+  // Лента уже показана: известно, какие сообщения на экране
+  const [looked, setLooked] = useState(false)
   const latest = useRef(rows)
   latest.current = rows
 
@@ -62,11 +64,14 @@ export function useSeekMessage(list: RefObject<FlatList<FeedRow> | null>, rows: 
     stop,
     // Какое сообщение сейчас подсвечено
     flash,
+    looked,
+    onScreen: (pos: number) => visible.current.has(pos),
     // Свойства FlatList, без которых поиск слеп
     feed: {
       viewabilityConfig: VIEWABILITY,
       onViewableItemsChanged: useCallback(({ viewableItems }: { viewableItems: { item: FeedRow }[] }) => {
         visible.current = new Set(viewableItems.map(({ item }) => item.entry.pos))
+        if (viewableItems.length > 0) setLooked(true)
       }, []),
       onScrollToIndexFailed: ({ index, averageItemLength }: { index: number; averageItemLength: number }) =>
         list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false })

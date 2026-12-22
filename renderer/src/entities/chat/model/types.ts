@@ -39,7 +39,27 @@ export interface PeerProfile {
   seenBucket: 'recent' | 'week' | 'month' | 'long' | null
 }
 
+// О чём уведомлять в чате (core/levels.js): обо всём, только когда зовут по имени, ни о чём
+export type NotifyLevel = 'all' | 'mentions' | 'none'
+
+// Сообщение коротко. image: в нём картинка; file — имя файла в нём; voice — это голосовое. text тогда — подпись,
+// он может быть пустым. author и event — только в группе: адрес автора и событие, если это не сообщение
+export interface Glance {
+  text: string
+  image: boolean
+  file: string | null
+  voice: boolean
+  ts: number
+  at: number
+  history: boolean
+  mine: boolean
+  author: string | null
+  event: GroupEvent | null
+}
+
 export interface GroupPerson extends Person {
+  // Как его упомянуть: «@Имя» (core/mentions.js). null — в группе его уже нет
+  tag: string | null
   // Это мы сами
   me: boolean
   // Состоит ли сейчас. Ушедшие тоже в списке: их сообщения в ленте остались
@@ -117,23 +137,19 @@ export interface ChatInfo {
   size: number
   // Сколько чужих сообщений человек на этом устройстве ещё не видел; не больше 1000
   unread: number
+  // Какие из них зовут этого человека (@Имя, @all, @here): сколько их и места в ленте, от раннего к позднему
+  called: number
+  calls: number[]
+  // О чём здесь уведомлять. При таком выборе waits — сколько непрочитанных зовут человека (приглашение в группу
+  // зовёт всегда), news — последнее сообщение, о котором стоит сказать звуком; null — такого нет
+  notify: NotifyLevel
+  waits: number
+  news: Glance | null
   // Когда чат закрепили сверху списка (core/pins.js); null — не закреплён. Закреплённые ядро ставит первыми
   pinned: number | null
   // Имя чата, одно на всех своих устройствах: g<имя группы> или p<личность собеседника>. Им чат назван в своих
   // вкладках (core/tabs.js). null — собеседник ещё неизвестен, и во вкладку чат пока не добавить
   key: string | null
-  // image: в последнем сообщении картинка; file — имя файла в нём; voice — это голосовое. text тогда — подпись,
-  // он может быть пустым. author и event — только в группе: адрес автора и событие, если это не сообщение
-  last: {
-    text: string
-    image: boolean
-    file: string | null
-    voice: boolean
-    ts: number
-    at: number
-    history: boolean
-    mine: boolean
-    author: string | null
-    event: GroupEvent | null
-  } | null
+  // Последнее сообщение
+  last: Glance | null
 }

@@ -14,6 +14,21 @@
   outline-offset: 1px;
 }
 
+/* ---------------------------------------------------------------- упоминание */
+
+.mention {
+  color: var(--color-accent);
+  font-weight: var(--font-weight-medium);
+}
+
+/* Зовут самого человека: заливка, чтобы глаз нашёл её в длинной переписке */
+.mentionStrong {
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--color-accent-fill);
+  color: var(--color-on-accent);
+}
+
 /* ---------------------------------------------------------------- карточка страницы */
 
 .card {

@@ -39,3 +39,9 @@
   font-weight: var(--font-weight-bold);
   line-height: 1;
 }
+
+/* О чём не уведомляют: число есть, но не зовёт */
+.quiet {
+  background: var(--counter-bg, var(--color-text-muted));
+  color: var(--counter-text, var(--color-bg));
+}

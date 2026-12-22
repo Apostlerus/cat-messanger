@@ -1,0 +1,22 @@
+import { type ChatInfo, type NotifyLevel } from '../model/types'
+import { isGroup } from './saved'
+
+// О чём уведомлять в чате: слова для выбора (core/levels.js)
+
+export interface NotifyOption {
+  level: NotifyLevel
+  title: string
+  hint: string
+}
+
+const ALL: NotifyOption = { level: 'all', title: 'Обо всех сообщениях', hint: 'Звук, уведомление и число на значке Kot' }
+const MENTIONS: NotifyOption = { level: 'mentions', title: 'Только когда зовут', hint: 'По имени (@Имя), всех (@all) или тех, кто на связи (@here)' }
+const NONE: NotifyOption = { level: 'none', title: 'Ни о чём', hint: 'Сообщения приходят молча, их число в списке серое' }
+
+export const NOTIFY_HINT = 'Выбор действует на всех ваших устройствах. Собеседники о нём не узнают. Звонки звонят в любом случае.'
+
+// Упоминания бывают только в группе
+export const notifyOptions = (chat: ChatInfo) => (isGroup(chat) ? [ALL, MENTIONS, NONE] : [ALL, NONE])
+
+// Что выбрано, коротко: подсказка у значка в списке чатов
+export const notifyTitle = (chat: ChatInfo) => (chat.notify === 'none' ? 'Без уведомлений' : chat.notify === 'mentions' ? 'Уведомления, только когда зовут' : 'Уведомления обо всём')

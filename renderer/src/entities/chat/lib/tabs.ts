@@ -59,8 +59,8 @@ export function chatsInTab(chats: ChatInfo[], entry: TabEntry, keep: string | nu
   return chats.filter((chat) => belongs(chat, tab) && (!tab.unread || chatFresh(chat) || chat.id === keep))
 }
 
-// Число у вкладки: в скольких её чатах есть новое
-export const tabUnread = (chats: ChatInfo[], entry: TabEntry) => chatsInTab(chats, entry).filter(chatFresh).length
+// Число у вкладки: в скольких её чатах есть новое, которое зовёт человека. Чат без звука в него не входит
+export const tabUnread = (chats: ChatInfo[], entry: TabEntry) => chatsInTab(chats, entry).filter((chat) => chat.waits > 0).length
 
 // Что пишет пустая вкладка
 export function emptyTabText(entry: TabEntry) {

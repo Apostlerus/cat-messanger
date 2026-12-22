@@ -27,6 +27,8 @@ export function Drawer({ label, onClose, children, className, ...rest }: DrawerP
 interface MenuItemProps extends Omit<ComponentProps<'button'>, 'children'> {
   icon: ReactNode
   label: string
+  // Пояснение под подписью, мелко
+  hint?: string
   // Что стоит справа от подписи: отметка, переключатель
   trailing?: ReactNode
   // danger — пункт, который что-то уничтожает: красный
@@ -34,11 +36,14 @@ interface MenuItemProps extends Omit<ComponentProps<'button'>, 'children'> {
 }
 
 // Пункт меню: значок, подпись и, если нужно, что-то справа
-export function MenuItem({ icon, label, trailing, tone = 'default', type = 'button', className, ...rest }: MenuItemProps) {
+export function MenuItem({ icon, label, hint, trailing, tone = 'default', type = 'button', className, ...rest }: MenuItemProps) {
   return (
-    <button type={type} className={cx(s.item, tone === 'danger' && s.danger, className)} {...rest}>
+    <button type={type} className={cx(s.item, hint !== undefined && s.tall, tone === 'danger' && s.danger, className)} {...rest}>
       <span className={s.itemIcon}>{icon}</span>
-      <span className={s.itemLabel}>{label}</span>
+      <span className={s.itemLabel}>
+        {label}
+        {hint !== undefined && <span className={s.itemHint}>{hint}</span>}
+      </span>
       {trailing}
     </button>
   )
