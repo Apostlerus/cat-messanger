@@ -122,7 +122,7 @@ class Host {
       ask,
       hidden: () => this.hiddenAt !== null,
       locked,
-      quiet: async () => (await call('profile')).state === 'dnd',
+      silent: async () => (await call('profile')).state === 'dnd',
       onerror: (err) => log('уведомления: ' + err.message)
     })
     // Напоминания чата «Сохранённые». Имя уведомления — само напоминание, а не его номер: процесс могли убить

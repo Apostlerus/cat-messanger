@@ -125,6 +125,13 @@ class KotCoreModule : Module() {
     Function("online") { -> KotService.wanted(context) }
     Function("setOnline") { on: Boolean -> KotService.set(context, on) }
 
+    // Уведомления: не выключил ли их человек в настройках Android, и сами эти настройки
+    Function("noticesAllowed") { -> Notices.allowed(context) }
+    Function("openNotices") { ->
+      val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+      context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     // Разрешение работать, когда телефон лежит без дела: без него Android на это время отключает сеть и службе
     Function("unrestricted") { -> context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) }
     Function("askUnrestricted") { -> askUnrestricted() }

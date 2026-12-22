@@ -8,7 +8,7 @@
   "main": "electron/start.js",
   "releaseKey": "f7d7241754e96c6067fb44246d9458b7d44d76e02c842f1895aeeb020566fdf8",
   "reserveKey": "12f5058bd41e24dd70731d4283646c3c6cbc69a0acfcca42b6d94aa7f47c59b0",
-  "apkCert": "",
+  "apkCert": "fe15f68082d2ab68edf06af115389416d7a18c01e3c41dea01801d8629679727",
   "electronBase": {
     "win32": "45.6.1",
     "linux": "45.8.2"

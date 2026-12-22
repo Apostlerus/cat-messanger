@@ -10,7 +10,8 @@
 // собеседником бывает раньше, чем список чатов прочитан впервые. Отличает их время прихода.
 // У каждого чата уведомление одно, с последним сообщением. Одно и на все просьбы о чате: приглашение в Kot расходится
 // по рукам, и просить могут сразу многие. Пока Kot закрыт код-паролем, уведомление не говорит, кто и что написал.
-// При «Не беспокоить» уведомлений нет.
+// При «Не беспокоить» компьютер молчит: число видно на значке. На телефоне такого значка нет, а состояние одно на все
+// свои устройства, поэтому там уведомление есть, но без звука и плашки (silent).
 const HIDDEN = 'hidden'
 // Имя уведомления о просьбах; оно же вместо чата: по нему окно открывает список, где просьбы и стоят
 const GUESTS = 'guests'
@@ -36,9 +37,10 @@ class Notices {
   // ask       (что, параметры) — просьба к системе
   // hidden    не на экране ли сейчас окно
   // locked    закрыт ли Kot код-паролем
-  // quiet     () — стоит ли «Не беспокоить»
-  constructor({ list, guests, ask, hidden, locked, quiet, onerror }) {
-    Object.assign(this, { list, guests, ask, hidden, locked, quiet, onerror })
+  // quiet     () — не показывать ли уведомлений совсем
+  // silent    () — показывать ли их без звука
+  constructor({ list, guests, ask, hidden, locked, quiet = async () => false, silent = async () => false, onerror }) {
+    Object.assign(this, { list, guests, ask, hidden, locked, quiet, silent, onerror })
     this.since = null // с какого времени ядро работает; null — ещё не поднялось, и список чатов неполон
     this.known = null // чат -> { waits, notify }: сколько уже учтено и при каком выборе; null — список ещё не читали
     this.asked = null // о чьих просьбах уже сказано: адреса; null — ещё не читали
@@ -97,12 +99,13 @@ class Notices {
     const fresh = chats.filter((chat) => chat.notify === known(chat).notify && chat.waits > known(chat).waits)
     const came = guests.filter((guest) => !asked.has(guest.address))
     if ((fresh.length === 0 && came.length === 0) || (await this.quiet())) return
+    const how = (await this.silent()) ? { silent: true } : {}
     if (this.locked()) {
       const text = fresh.length === 0 ? 'Вас просят начать чат. Введите код, чтобы посмотреть' : 'Новое сообщение. Введите код, чтобы прочитать'
-      await this._show(HIDDEN, { chat: '', title: 'Kot', text, count: 0 })
+      await this._show(HIDDEN, { chat: '', title: 'Kot', text, count: 0, ...how })
       return
     }
-    if (came.length > 0) await this._show(GUESTS, { chat: GUESTS, ...guestsText(guests), count: guests.length })
+    if (came.length > 0) await this._show(GUESTS, { chat: GUESTS, ...guestsText(guests), count: guests.length, ...how })
     for (const chat of fresh) {
       const invited = chat.state === 'invited'
       if (!invited && (chat.news === null || chat.news.mine)) continue
@@ -110,7 +113,8 @@ class Notices {
         chat: chat.id,
         title: titleOf(chat),
         text: invited ? (chat.group.by === null ? 'Вас зовут' : nameOf(chat.group.by) + ' зовёт вас') + ' в группу' : textOf(chat),
-        count: chat.waits
+        count: chat.waits,
+        ...how
       })
     }
   }

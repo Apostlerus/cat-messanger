@@ -57,6 +57,9 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
   // Служба в фоне. null — человек ещё не решал, нужна ли она
   online(): boolean | null
   setOnline(on: boolean): void
+  // Видны ли человеку уведомления о сообщениях, и настройки Android, где их включают
+  noticesAllowed(): boolean
+  openNotices(): void
   // Разрешено ли Kot работать, когда телефон лежит без дела, и просьба это разрешить
   unrestricted(): boolean
   askUnrestricted(): void

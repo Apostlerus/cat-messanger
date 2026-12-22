@@ -11,7 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Уведомления о новых сообщениях и напоминания. Когда и какие показать, решает ядро: о сообщениях — phone/notices.js,
+ * Уведомления о новых сообщениях и напоминания. Когда и какие показать, решает ядро: о сообщениях — core/notices.js,
  * о напоминаниях — phone/host.js. Что Kot обновился, говорит Installer.
  */
 internal object Notices {
@@ -44,14 +44,23 @@ internal object Notices {
 
   private fun remember(context: Context, rung: JSONObject) = Prefs.set(context, RUNG, if (rung.length() == 0) null else rung.toString())
 
-  /** notice: kind, tag, title, text; у сообщения — chat и count, у напоминания — id чата, msg, at и подписи кнопок actions. */
+  /** Видны ли человеку уведомления о сообщениях: в настройках Android можно выключить и все сразу, и только их. */
+  fun allowed(context: Context): Boolean {
+    val channel = manager(context).getNotificationChannel(Kind.MESSAGE.channel)
+    return manager(context).areNotificationsEnabled() && channel?.importance != NotificationManager.IMPORTANCE_NONE
+  }
+
+  /**
+   * notice: kind, tag, title, text и silent — без звука; у сообщения — chat и count, у напоминания — id чата, msg, at
+   * и подписи кнопок actions.
+   */
   @Synchronized
   fun show(context: Context, notice: JSONObject) {
     val kind = kindOf(notice)
     val tag = notice.getString("tag")
     // Процесс запустился заново, а напоминание всё ещё ждёт. Второй раз оно не звонит, а смахнутое и не показывается:
     // о нём говорит полоса в самом Kot
-    var silent = false
+    var silent = notice.optBoolean("silent")
     if (notice.has("at")) {
       val rung = rung(context)
       val before = rung.optJSONObject(tag)

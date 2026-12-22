@@ -250,6 +250,8 @@ const notices = () => {
     .map((part) => ({
       title: (/android\.title=String \((.*)\)/.exec(part) || [])[1] || '',
       text: (/android\.text=String \((.*)\)/.exec(part) || [])[1] || '',
+      // Без звука и плашки: так его помечает Notices.kt
+      silent: /groupKey=silent|groupKey=\S*g:silent|groupAlertBehavior=1/.test(part),
       buttons: [...part.matchAll(/\[\d\] "(.*)" -> /g)].map(([, text]) => text)
     }))
 }
@@ -1856,6 +1858,78 @@ async function main() {
       shot('74-без-уведомлений')
       await toGroup()
       check('сообщение на месте', (await see({ text: 'тревога' }, 20000)) !== null)
+    })
+
+    await part(19, '«Не беспокоить» и запрет Android', async () => {
+      const toSettings = async () => {
+        // Плашка о сообщении закрывает кнопку настроек, а «Назад» до того, как окно открылось, закроет его снова
+        if (!topIsKot()) {
+          await h.sleep(7000)
+          open()
+          await h.until(() => topIsKot() && screen().some((one) => ['chats', 'chat', 'settings'].includes(one.id)), 20000)
+        }
+        for (let i = 0; i < 5 && !screen().some((one) => one.id === 'settings-button'); i++) await back()
+        await tap('settings-button')
+        await need('open-background')
+      }
+      const setState = async (state) => {
+        await toSettings()
+        await tap('open-profile')
+        await reach('state-' + state)
+        await tap('state-' + state)
+        await h.sleep(1000)
+        await back()
+      }
+      // Окно убрали, собеседник написал: каким пришло уведомление
+      const arrive = async (text, ms = 30000) => {
+        key('HOME')
+        await h.sleep(1500)
+        await pc('msg.send', { id: chat.id, text })
+        let note
+        await h.until(() => (note = notices().find((one) => one.text === text)) !== undefined, ms)
+        return note
+      }
+      const loud = await arrive('Обычное')
+      check('обычное сообщение: уведомление со звуком', loud !== undefined && !loud.silent, JSON.stringify(notices()))
+
+      await setState('dnd')
+      check('в настройках сказано про «Не беспокоить»', (await see({ text: 'без звука' }, 5000)) !== null)
+      shot('75-не-беспокоить')
+      const calm = await arrive('Потише')
+      check('«Не беспокоить»: уведомление есть, но без звука', calm !== undefined && calm.silent, JSON.stringify(notices()))
+      shell('cmd statusbar expand-notifications')
+      await h.sleep(2500)
+      shot('76-уведомление-без-звука')
+      shell('cmd statusbar collapse')
+      await setState('online')
+      const again = await arrive('Погромче')
+      check('снова «В сети»: уведомление опять со звуком', again !== undefined && !again.silent, JSON.stringify(notices()))
+
+      // Уведомления Kot выключили в настройках Android. Сам переключатель у каждой версии назван по-своему
+      const flip = async () => {
+        const node = await either([{ text: 'All Kot notifications' }, { text: 'Show notifications' }, { exact: 'On' }, { exact: 'Off' }], 15000)
+        if (node === null) throw new Error('Не нашёлся переключатель уведомлений')
+        shell('input tap ' + middle(node).join(' '))
+        await h.sleep(1500)
+      }
+      shell('am start -a android.settings.APP_NOTIFICATION_SETTINGS --es android.provider.extra.APP_PACKAGE ' + APP)
+      await flip()
+      shot('77-android-выключил')
+      key('HOME')
+      await toSettings()
+      check('в настройках сказано, что Android не показывает уведомления', (await see({ text: 'Android не показывает' }, 5000)) !== null)
+      await pick('open-background')
+      check('и внутри — с кнопкой', (await see('notices-settings', 5000)) !== null)
+      shot('78-уведомления-запрещены')
+      await tap('notices-settings')
+      await flip()
+      await back()
+      check('разрешили и вернулись — предупреждение ушло', await gone('notices-settings', 10000))
+      shot('79-уведомления-разрешены')
+      const last = await arrive('Теперь видно')
+      check('и сообщение снова видно', last !== undefined, JSON.stringify(notices()))
+      await toSettings()
+      await back()
     })
 
     // Долгое: идёт, только если его назвать

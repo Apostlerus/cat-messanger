@@ -96,6 +96,11 @@ export async function askNotices(): Promise<boolean> {
   return allowed('android.permission.POST_NOTIFICATIONS')
 }
 
+// Видны ли уведомления о сообщениях: человек мог отказать или выключить их потом. Второй раз Android не спросит,
+// остаются только его настройки
+export const noticesAllowed = () => KotCore.noticesAllowed()
+export const openNotices = () => KotCore.openNotices()
+
 // Есть ли разрешение; нет — система спросит человека
 async function allowed(name: 'android.permission.POST_NOTIFICATIONS' | 'android.permission.RECORD_AUDIO' | 'android.permission.CAMERA'): Promise<boolean> {
   if (await PermissionsAndroid.check(name)) return true

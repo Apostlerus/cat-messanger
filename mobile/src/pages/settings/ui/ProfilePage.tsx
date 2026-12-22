@@ -52,7 +52,7 @@ function Form({ profile }: { profile: Profile }) {
         <OptionRow key={item.id} label={item.title} selected={item.id === profile.state} testID={'state-' + item.id} onPress={() => run(() => updateProfile({ state: item.id }))} />
       ))}
       <Text size="s" tone="muted">
-        Состояние видят собеседники, пока вы в сети. «Не беспокоить» к тому же выключает уведомления о сообщениях.
+        Состояние видят собеседники, пока вы в сети. Оно одно на все ваши устройства. При «Не беспокоить» уведомления на телефоне приходят без звука, а на компьютере их нет.
       </Text>
 
       <Heading>Что видят другие</Heading>

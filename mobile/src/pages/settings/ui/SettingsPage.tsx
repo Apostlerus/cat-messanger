@@ -7,7 +7,7 @@ import { appInfo } from '@/shared/api'
 import { updateTitle } from '~/features/apply-update'
 import { useKot } from '~/entities/messenger'
 import { CopyButton } from '~/shared/clipboard'
-import { isOnline, isUnrestricted } from '~/shared/native'
+import { isOnline, isUnrestricted, noticesAllowed } from '~/shared/native'
 import { type ScreenProps } from '~/shared/nav'
 import { ShowQrButton } from '~/shared/qr'
 import { Avatar, Code, Heading, MenuRow, Page, Row, Text, THEME_TITLES, useTheme } from '~/shared/ui'
@@ -20,12 +20,14 @@ export function SettingsPage({ navigation }: ScreenProps<'Settings'>) {
   const [version, setVersion] = useState('')
   const [locked, setLocked] = useState<boolean | null>(null)
   const [online, setOnline] = useState(true)
+  const [heard, setHeard] = useState(true)
 
   // Вернулись из раздела — там могло измениться и то, что написано здесь
   useEffect(() => {
     const read = () => {
       void fetchLock().then((lock) => setLocked(lock.enabled), () => {})
       setOnline(isOnline() !== false && isUnrestricted())
+      setHeard(noticesAllowed())
     }
     read()
     void appInfo().then((info) => setVersion(info.version))
@@ -33,6 +35,14 @@ export function SettingsPage({ navigation }: ScreenProps<'Settings'>) {
   }, [navigation])
 
   const silent = silentDevices(devices).length
+  // Почему уведомлений может не быть: сначала то, что мешает сильнее
+  const calls = !heard
+    ? 'Android не показывает уведомления Kot'
+    : profile !== null && profile.state === 'dnd'
+      ? '«Не беспокоить»: уведомления без звука'
+      : online
+        ? 'Сообщения приходят сразу'
+        : 'Сообщения могут приходить с опозданием'
   return (
     <Page title="Настройки" onBack={navigation.goBack} testID="settings">
       <View style={s.me}>
@@ -63,7 +73,7 @@ export function SettingsPage({ navigation }: ScreenProps<'Settings'>) {
         <MenuRow icon="Person" label="Профиль" note="Имя, о себе, состояние" testID="open-profile" onPress={() => navigation.navigate('Profile')} />
         <MenuRow icon="Devices" label="Мои устройства" note={silent > 0 ? 'Давно молчат: ' + silent : devices === null ? undefined : 'Всего: ' + devices.devices.filter((one) => one.revoke === null).length} testID="open-devices" onPress={() => navigation.navigate('Devices')} />
         <MenuRow icon="Lock" label="Код-пароль" note={locked === null ? undefined : locked ? 'Включён' : 'Выключен'} testID="open-passcode" onPress={() => navigation.navigate('Passcode')} />
-        <MenuRow icon="Bell" label="Работа в фоне" note={online ? 'Сообщения приходят сразу' : 'Сообщения могут приходить с опозданием'} testID="open-background" onPress={() => navigation.navigate('Background')} />
+        <MenuRow icon="Bell" label="Уведомления и работа в фоне" note={calls} testID="open-background" onPress={() => navigation.navigate('Background')} />
         <MenuRow icon="Palette" label="Оформление" note={THEME_TITLES[choice]} testID="open-look" onPress={() => navigation.navigate('Look')} />
         <MenuRow icon="Download" label="Обновление" note={updateTitle(info) ?? 'Новее версии нет'} testID="open-update" onPress={() => navigation.navigate('Update')} />
       </View>

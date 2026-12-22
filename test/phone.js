@@ -131,6 +131,15 @@ module.exports = async function (report) {
   await h.until(async () => ok(await b.ask('request', 'feed.read', { id: idB })).entries.some((m) => m.text === 'при открытом окне'), 20000)
   await h.sleep(500)
   report.check('Kot на экране — уведомлений нет', b.system.notices.size === 0)
+  // Состояние одно на все свои устройства: его могли включить на компьютере, и телефон не должен замолчать совсем
+  b.host.visible(false)
+  ok(await b.ask('request', 'profile.update', { state: 'dnd' }))
+  ok(await a.ask('request', 'msg.send', { id: chat.id, text: 'потише' }))
+  report.check('«Не беспокоить» — уведомление есть, но без звука', (await h.until(() => text(b, idB) === 'потише', 20000)) && b.system.notices.get(idB).silent === true, JSON.stringify(b.system.notices.get(idB)))
+  ok(await b.ask('request', 'profile.update', { state: 'online' }))
+  ok(await a.ask('request', 'msg.send', { id: chat.id, text: 'погромче' }))
+  report.check('снова «В сети» — уведомление обычное', (await h.until(() => text(b, idB) === 'погромче', 20000)) && b.system.notices.get(idB).silent === undefined, JSON.stringify(b.system.notices.get(idB)))
+  b.host.visible(true)
   report.check('о своих сообщениях уведомлений нет', a.system.notices.size === 0)
 
   // Связь с собеседником бывает раньше, чем Kot первый раз прочитал список чатов
@@ -223,7 +232,7 @@ module.exports = async function (report) {
   still = true
   const calm = await next([ask('Борис'), ask('Вера')])
   still = false
-  report.check('«Не беспокоить» — молчит', calm === '', calm)
+  report.check('так просит компьютер при «Не беспокоить» — молчит', calm === '', calm)
   covered = true
   const dark = await next([ask('Борис'), ask('Вера'), ask('Глеб')])
   report.check('под замком — без имени', dark === 'show|hidden|Kot|Вас просят начать чат. Введите код, чтобы посмотреть', dark)
