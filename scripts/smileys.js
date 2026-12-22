@@ -6,9 +6,8 @@
 // переписывает в renderer/src/shared/emoji/icq.ts (между строками «<smileys>» и «</smileys>»): поправить смайлик
 // или добавить новый можно здесь, в одном месте.
 //
-// Рисунки свои, в духе колобков старой аськи и QIP, но не копии: голова — круг с мягким тёмным контуром, жёлтый
-// к низу и правому краю уходит в оранжевый, глаза — большие белые, зрачки смотрят к переносице, ручки — круглые
-// кулачки и ладошки. Голову и кулачки рисует disc() по формуле, лица и предметы — строками точек.
+// У колобков общая сетка 19×19. Силуэт, свет на макушке и тени заданы по рядам пикселей,
+// глаза и рот меняются независимо. Предметы и движения дорисованы для каждого смайлика.
 //
 //   node scripts/smileys.js --sheet <файл.html>   ещё и лист со всеми кадрами крупно
 const fs = require('fs')
@@ -17,33 +16,31 @@ const path = require('path')
 const OUT = path.join(__dirname, '..', 'renderer', 'src', 'shared', 'emoji', 'icq')
 const TABLE = path.join(__dirname, '..', 'renderer', 'src', 'shared', 'emoji', 'icq.ts')
 
-// Цвета точек. Одна буква — для рисунков строками («.» — пусто); длинные имена ставит только disc()
+// Буквы в спрайтах — ключи палитры, точка оставляет прежний цвет.
 const PAL = {
-  K: '#584207', // контур головы
-  q: '#7d5a05',
-  j: '#a97f04',
-  1: '#fff36a', // блик
-  2: '#ffe824', // лицо: от светлого к тёмному
-  3: '#fde01a',
-  4: '#fad60e',
-  5: '#f7cb05',
-  6: '#f3be01',
-  7: '#eeae00',
-  8: '#e39b00',
-  9: '#cd8600',
-  D: '#401510', // глаза и рот
+  K: '#6b360e', // тёплый контур
+  k: '#9c530c',
+  1: '#ffffcb',
+  2: '#fff781',
+  3: '#ffea36',
+  4: '#ffda12',
+  5: '#ffc007',
+  6: '#f99d03',
+  7: '#e47b09',
+  D: '#321806', // глаза и рот
+  i: '#190e0a', // зрачок
   W: '#ffffff',
-  w: '#cfe3f5', // стекло
-  M: '#8a1a12', // рот внутри
-  T: '#ff6b7a', // язык
+  w: '#dee4ea', // стекло
+  M: '#831634', // рот внутри
+  T: '#ff6379', // язык
   R: '#e3221b', // красное
-  r: '#ff9c86', // румянец
-  H: '#ff2e55', // сердце
+  r: '#ff9050', // румянец
+  H: '#f62554', // сердце
   h: '#ff9fb4',
-  B: '#1d1d22', // чёрное
-  b: '#55555f',
+  B: '#221832', // чёрное
+  b: '#534a6b',
   S: '#d4d8de', // серое
-  s: '#8b929b',
+  s: '#787693',
   C: '#3fa9ff', // вода
   c: '#bde3ff',
   G: '#2aa845', // зелень
@@ -60,52 +57,9 @@ const PAL = {
   O: '#ff7b1c', // оранжевое
   E: '#f3eedc', // бумага
   L: '#fffbe6', // свет
-  // Красная голова (злюсь, чертёнок)
-  rK: '#5a0b06',
-  rq: '#7e140c',
-  rj: '#a51d12',
-  r2: '#ff8f7a',
-  r3: '#ff7a66',
-  r4: '#fb6552',
-  r5: '#f4513f',
-  r6: '#ea3f2e',
-  r7: '#dc3022',
-  r8: '#c82419',
-  r9: '#ad1a12',
-  // Зеленоватая (болею)
-  gK: '#3e4a10',
-  gq: '#5a6a14',
-  gj: '#7a8c1c',
-  g2: '#f1f7a0',
-  g3: '#e6f08a',
-  g4: '#d9e877',
-  g5: '#cbdf63',
-  g6: '#bcd452',
-  g7: '#a9c443',
-  g8: '#94b136',
-  g9: '#7d9a2b'
-}
-
-const TONES = {
-  yellow: { rim: ['K', 'q', 'j'], body: ['2', '3', '4', '5', '6', '7', '8', '9'] },
-  red: { rim: ['rK', 'rq', 'rj'], body: ['r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9'] },
-  green: { rim: ['gK', 'gq', 'gj'], body: ['g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9'] }
-}
-
-const RGB = Object.fromEntries(Object.entries(PAL).map(([k, v]) => [k, [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16))]))
-
-function nearest(rgb, keys) {
-  let best = keys[0]
-  let gap = Infinity
-  for (const k of keys) {
-    const c = RGB[k]
-    const d = (c[0] - rgb[0]) ** 2 + (c[1] - rgb[1]) ** 2 + (c[2] - rgb[2]) ** 2
-    if (d < gap) {
-      gap = d
-      best = k
-    }
-  }
-  return best
+  // Красный и зелёный варианты освещения
+  r1: '#ffe9b1', r2: '#ffa268', r3: '#ff6340', r4: '#fa422d', r5: '#ec292b', r6: '#cf203a', r7: '#a51b38',
+  g1: '#ffffcd', g2: '#e5fc74', g3: '#c1eb46', g4: '#a4dc35', g5: '#7abd3e', g6: '#52a248', g7: '#31723a'
 }
 
 class Frame {
@@ -118,7 +72,9 @@ class Frame {
   put(x, y, c) {
     x = Math.round(x)
     y = Math.round(y)
-    if (x >= 0 && x < this.w && y >= 0 && y < this.h) this.px[y][x] = c
+    if (x < 0 || x >= this.w || y < 0 || y >= this.h) throw new Error(`Точка (${x}, ${y}) за краем кадра ${this.w}×${this.h}`)
+    if (c !== null && !PAL[c]) throw new Error(`Нет цвета «${c}» в палитре`)
+    this.px[y][x] = c
   }
 
   // Рисунок строками: «.» — пусто, буква — цвет из PAL
@@ -129,49 +85,31 @@ class Frame {
       })
     })
   }
-
-  // Стереть точки (под предметом, который заслоняет лицо)
-  clear(x0, y0, w, h) {
-    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if (x >= 0 && x < this.w && y >= 0 && y < this.h) this.px[y][x] = null
-  }
 }
 
 const flip = (rows) => rows.map((row) => [...row].reverse().join(''))
 
-// Круг с объёмом: мягкий контур, свет слева сверху, тень справа снизу. Каждая точка — среднее 16 проб,
-// подогнанное к ближайшему цвету тона, поэтому край сглажен без полупрозрачных точек
-function disc(f, cx, cy, r, tone = 'yellow') {
-  const { rim, body } = TONES[tone]
-  const keys = [...rim, ...body]
-  const edge = r > 5 ? 1.0 : 0.8
-  const shade = (px, py) => {
-    const u = (px - (cx - 0.25 * r)) / r
-    const v = (py - (cy - 0.2 * r)) / r
-    const s = Math.hypot(u, v) * 0.85 + 0.35 * ((py - cy) / r) + 0.15 * ((px - cx) / r)
-    return body[Math.max(0, Math.min(body.length - 1, Math.round(s * 6.2)))]
-  }
-  const N = 4
-  for (let y = Math.floor(cy - r - 1); y <= Math.ceil(cy + r + 1); y++) {
-    for (let x = Math.floor(cx - r - 1); x <= Math.ceil(cx + r + 1); x++) {
-      let inside = 0
-      const acc = [0, 0, 0]
-      for (let sy = 0; sy < N; sy++) {
-        for (let sx = 0; sx < N; sx++) {
-          const px = x + (sx + 0.5) / N
-          const py = y + (sy + 0.5) / N
-          const d = Math.hypot(px - cx, py - cy)
-          if (d > r) continue
-          inside++
-          const c = RGB[d > r - edge ? rim[0] : shade(px, py)]
-          acc[0] += c[0]
-          acc[1] += c[1]
-          acc[2] += c[2]
-        }
-      }
-      if (inside / (N * N) < 0.45) continue
-      f.put(x, y, nearest(acc.map((v) => v / inside), keys))
+// Полуширина ряда от макушки до экватора. В местах, где ширина растёт сразу
+// на две точки, продолжаем контур предыдущего ряда до следующей ступеньки.
+const HEAD = [3, 5, 6, 7, 8, 8, 9, 9, 9, 9]
+// Свет несимметричный, на лбу — блик, под подбородком — узкая полоса отражённого света.
+const GLINT = ['....2222', '..211122', '.21122..', '.122....', '22......']
+function drawHead(f, tone) {
+  const prefix = { yellow: '', red: 'r', green: 'g' }[tone]
+  for (let y = -9; y <= 9; y++) {
+    const row = 9 - Math.abs(y)
+    const half = HEAD[row]
+    for (let x = -half; x <= half; x++) {
+      const edge = row === 0 || Math.abs(x) >= Math.min(half, HEAD[row - 1] + 1)
+      const d = Math.hypot(x + 1.3, y + 2.4)
+      const fill = d > 10.6 ? 7 : d > 9.5 ? 6 : d > 8.1 ? 5 : d > 6.5 ? 4 : d > 4 ? 3 : 2
+      const rim = tone === 'yellow' && x + 2 * y < -6 ? 'k' : 'K'
+      f.put(f.ax + x, f.ay + y, edge ? rim : prefix + fill)
     }
   }
+  const light = GLINT.map((row) => [...row].map((c) => (c === '.' ? c : prefix + c)))
+  f.at(light, -7, -8)
+  f.at([[prefix + 6, prefix + 6, prefix + 6]], -2, 8)
 }
 
 // Кадр в пути SVG: по одному пути на цвет, строки разбиты на отрезки
@@ -233,60 +171,74 @@ function svg(frames, w, h) {
 
 // ------------------------------------------------------------------ части колобка
 
-// Глаза. Рисунок — левый глаз, 5 точек в ширину; правый — его зеркало, у пары общая средняя полоса.
-// in — зрачок к переносице и вниз, out — к виску, y — сдвиг верхнего края от середины лица
+// Глаза почти соприкасаются. Положение зрачков меняется, а белки остаются
+// на месте. Для правого глаза отражаем спрайт вместе со зрачком.
+function eye(x, y) {
+  const rows = ['..KKK.', '.KWWWK', 'KWWWWK', 'KWWWWK', 'KWWWWK', '.KwwwK', '..kkk.'].map((row) => [...row])
+  for (const dy of [0, 1]) for (const dx of [0, 1]) rows[y + dy][x + dx] = 'i'
+  return { y: -6, rows: rows.map((row) => row.join('')) }
+}
+
 const EYE = {
-  in: { y: -6, rows: ['.DDD.', 'DWWWD', 'DWWWD', 'DWWDD', 'DWWDD', '.DDD.'] },
-  out: { y: -6, rows: ['.DDD.', 'DWWWD', 'DWWWD', 'DDWWD', 'DDWWD', '.DDD.'] },
-  up: { y: -6, rows: ['.DDD.', 'DWWDD', 'DWWDD', 'DWWWD', 'DWWWD', '.DDD.'] },
-  upout: { y: -6, rows: ['.DDD.', 'DDWWD', 'DDWWD', 'DWWWD', 'DWWWD', '.DDD.'] },
-  mid: { y: -6, rows: ['.DDD.', 'DWWWD', 'DWDWD', 'DWDWD', 'DWWWD', '.DDD.'] },
-  big: { y: -7, rows: ['.DDD.', 'DWWWD', 'DWWWD', 'DWDWD', 'DWWWD', 'DWWWD', '.DDD.'] },
-  dot: { y: -7, rows: ['.DDD.', 'DWWWD', 'DWWWD', 'DWWWD', 'DWWDD', 'DWWWD', '.DDD.'] },
-  half: { y: -5, rows: ['DDDDD', 'DWWWD', 'DWWDD', '.DDD.'] },
-  sleepy: { y: -4, rows: ['DDDDD', 'DWWDD', '.DDD.'] },
-  happy: { y: -4, rows: ['.DDD.', 'D...D'] },
-  shut: { y: -3, rows: ['D...D', '.DDD.'] },
-  line: { y: -3, rows: ['DDDD.'] },
-  gt: { y: -6, rows: ['DD...', '..DD.', '....D', '..DD.', 'DD...'] },
-  x: { y: -6, rows: ['D..D.', '.DD..', '.DD..', 'D..D.'] },
-  angry: { y: -6, rows: ['DD...', '..DD.', '.DDDD', 'DWWDD', 'DWWDD', '.DDD.'] },
-  raised: { y: -7, rows: ['.DDD.', '.....', '.DDD.', 'DWWWD', 'DWWDD', 'DWWDD', '.DDD.'] }
+  in: eye(3, 4),
+  out: eye(1, 3),
+  mid: eye(2, 3),
+  up: eye(3, 1),
+  upout: eye(1, 2),
+  side: eye(1, 3),
+  near: eye(3, 3),
+  big: { y: -7, rows: ['.KKKK.', 'KWWWWK', 'KWWWWK', 'KWiiWK', 'KWiiWK', 'KWWWWK', 'KwwwwK', '.kkkk.'] },
+  dot: { y: -5, rows: ['.KKK..', 'KWWWK.', 'KWiWK.', 'KWWWK.', '.kkk..'] },
+  half: { y: -4, rows: ['DDDDDD', 'KWWWWK', 'KWWiiK', 'KwwiiK', '.kkkk.'] },
+  sleepy: { y: -2, rows: ['DDDDDD', 'KwwiiK', '.kkkk.'] },
+  happy: { y: -4, rows: ['..DD..', '.D..D.', 'D....D'] },
+  shut: { y: -3, rows: ['D....D', '.DDDD.'] },
+  wink: { y: -5, rows: ['D.....', '.DD...', '...DDD', '.DD...', 'D.....'] },
+  line: { y: -2, rows: ['.DDDD.'] },
+  gt: { y: -6, rows: ['DD....', '..DD..', '....DD', '..DD..', 'DD....'] },
+  x: { y: -5, rows: ['DD..DD', '.DDDD.', '..DD..', '.DDDD.', 'DD..DD'] },
+  angry: { y: -6, rows: ['DD....', '.DDD..', '.KWWDD', 'KWWiiK', 'KwwiiK', '.kkkk.'] },
+  raised: { y: -6, rows: ['.KKKK.', 'KWWWWK', 'KWiiWK', 'KWiiWK', 'KWWWWK', 'KwwwwK', '.kkkk.'] },
+  squint: { y: -3, rows: ['DD....', '..DDDD', 'KwwiiK', '.kkkk.'] }
 }
 
 // Рты по середине лица; y — сдвиг верхнего края вниз от середины
 const MOUTH = {
-  smile: { y: 2, rows: ['D.......D', '.D.....D.', '..DDDDD..'] },
+  smile: { y: 2, rows: ['.........DD', 'D........D.', '.D.....DD..', '..DDDDD....'] },
   small: { y: 3, rows: ['D.....D', '.DDDDD.'] },
-  grin: { y: 2, rows: ['DDDDDDDDD', 'DWWDWDWWD', '.DWWDWWD.', '..DDDDD..'] },
-  laugh: { y: 2, rows: ['DDDDDDDDD', 'DMMMMMMMD', '.DMTTTMD.', '..DDDDD..'] },
-  laugh2: { y: 2, rows: ['DDDDDDDDD', '.DMTTTMD.', '..DDDDD..'] },
-  open: { y: 3, rows: ['.DDDDD.', 'DMMMMMD', '.DMTMD.', '..DDD..'] },
-  sad: { y: 4, rows: ['..DDDDD..', '.D.....D.', 'D.......D'] },
-  cry: { y: 3, rows: ['..DDDDD..', '.DMMMMMD.', 'DMMMMMMMD', 'DDDDDDDDD'] },
+  grin: { y: 2, rows: ['DDDDDDDDDDDDD', 'DWWWWwWWWWWWD', '.DwWwWwWwWwD.', '..DDDDDDDDD..'] },
+  laugh: { y: 0, rows: ['D...........D', 'DDDDDDDDDDDDD', '.DMMMMMMMMMD.', '.DMMMMMMMMMD.', '..DMMTTTTMD..', '...DTTTTTD...', '....DDDDD....'] },
+  laugh2: { y: 1, rows: ['D.........D', '.DDDDDDDDD.', '.DMMMMMMMD.', '..DMTTTMD..', '...DDDDD...'] },
+  crooked: { y: 2, rows: ['......DD.', '.....D...', 'DDDDD....'] },
+  pout: { y: 3, rows: ['.DDDDD.', 'D.....D', '...kkk.'] },
+  unsure: { y: 4, rows: ['...DD', 'DDD..'] },
+  blank: { y: 4, rows: ['DDDD.'] },
+  buck: { y: 2, rows: ['D.......D', '.DDDDDDD.', '..DWDWD..', '..DWDWD..', '...DDD...'] },
+  open: { y: 3, rows: ['.DDDDD.', 'DMMMMMD', 'DMhTTMD', '.DDDDD.'] },
+  sad: { y: 4, rows: ['..DDD..', '.DD.DD.', 'D.....D'] },
+  cry: { y: 2, rows: ['...DDD...', '..DMMMD..', '.DMMMMMD.', 'DMhTTTTMD', 'DDDDDDDDD'] },
   flat: { y: 4, rows: ['DDDDDDD'] },
-  o: { y: 3, rows: ['.DDD.', 'DMMMD', 'DMMMD', '.DDD.'] },
-  O: { y: 2, rows: ['.DDD.', 'DMMMD', 'DMMMD', 'DMMMD', 'DMMMD', '.DDD.'] },
-  tiny: { y: 4, rows: ['.D.', 'D.D', '.D.'] },
-  tongue: { y: 2, rows: ['D.......D', '.DDDDDDD.', '..DTTTD..', '..DTTTD..', '...DDD...'] },
-  tongue2: { y: 2, rows: ['D.......D', '.DDDDDDD.', '...DTTD..', '...DTTD..', '....DD...'] },
-  smirk: { y: 2, rows: ['........D', 'D......D.', '.DDDDDD..'] },
-  slant: { y: 4, rows: ['.....DD', '..DDD..', 'DD.....'] },
+  o: { y: 3, rows: ['.DDD.', 'DMMMD', 'DMTMD', '.DDD.'] },
+  O: { y: 2, rows: ['..DDD..', '.DMMMD.', 'DMMMMMD', 'DMMMMMD', '.DTTTD.', '..DDD..'] },
+  tiny: { y: 4, rows: ['.D.', 'DMD', '.D.'] },
+  tongue: { y: 2, rows: ['D.......D', 'DDDDDDDDD', '.DhTDTTD.', '.DTTHTTD.', '..DTTTD..', '...DDD...'] },
+  tongue2: { y: 2, rows: ['D.......D', 'DDDDDDDDD', '..DhTDTTD', '..DTTHTTD', '...DTTTD.', '....DDD..'] },
+  smirk: { y: 2, rows: ['......DDD', '.......D.', 'D.....D..', '.DDDDD...'] },
+  slant: { y: 3, rows: ['.....DD', '..DDD..', 'DD.....'] },
   wavy: { y: 3, rows: ['.DD...DD.', 'D..D.D..D', '....D....'] },
-  grit: { y: 3, rows: ['DDDDDDDDD', 'DWDWDWDWD', 'DDDDDDDDD'] },
+  grit: { y: 3, rows: ['.DDDDDDD.', 'DWWwWwWWD', 'DDDDDDDDD'] },
   cat: { y: 3, rows: ['D...D...D', '.DDD.DDD.'] },
-  evil: { y: 2, rows: ['D.......D', 'DDDDDDDDD', '.DWDDDWD.', '..DDDDD..'] },
-  teeth: { y: 3, rows: ['DDDDDDD', 'D.DWD.D', '.DDDDD.'] },
-  scream: { y: 1, rows: ['..DDDDD..', '.DMMMMMD.', 'DMMMMMMMD', 'DMMMMMMMD', 'DMMTTTMMD', '.DMTTTMD.', '..DDDDD..'] }
+  evil: { y: 2, rows: ['D.......D', 'DDDDDDDDD', '.DWMMMWD.', '..DTTTD..', '...DDD...'] },
+  scream: { y: 2, rows: ['..DDDDD..', '.DMMMMMD.', 'DMMMMMMMD', 'DMMTTTMMD', '.DTTTTTD.', '..DDDDD..'] }
 }
 
-// Колобок: кадр w×h, голова с центром (cx, cy) и радиусом r; ax, ay — середина лица в точках
+// Колобок: кадр w×h, голова с центром (cx, cy); ax, ay — середина лица в точках
 class Kol extends Frame {
-  constructor({ w = 21, h = 21, cx = 10.5, cy = 10.5, r = 9, tone = 'yellow' } = {}) {
+  constructor({ w = 21, h = 21, cx = 10.5, cy = 10.5, tone = 'yellow' } = {}) {
     super(w, h)
-    disc(this, cx, cy, r, tone)
     this.ax = Math.floor(cx)
     this.ay = Math.floor(cy)
+    drawHead(this, tone)
   }
 
   at(rows, dx, dy) {
@@ -296,8 +248,11 @@ class Kol extends Frame {
   eyes(left = 'in', right = left, dx = 0, dy = 0) {
     const l = EYE[left]
     const r = EYE[right]
-    this.at(l.rows, -4 + dx, l.y + dy)
-    this.at(flip(r.rows), r.rows[0].length - 5 + dx, r.y + dy)
+    if (right === 'raised') this.at(['.DDD.', 'D...D'], 1, -8)
+    // Чуть выше одно веко у ухмылки. Слишком ровная пара делает лицо неподвижным.
+    const raised = right === 'wink' || right === 'side' || right === 'happy' ? -1 : 0
+    this.at(l.rows, -5 + dx, l.y + dy)
+    this.at(flip(r.rows), dx, r.y + dy + raised)
   }
 
   mouth(kind, dx = 0, dy = 0) {
@@ -306,36 +261,34 @@ class Kol extends Frame {
   }
 
   cheeks(dy = 0, c = 'r') {
-    this.at([c + c], -7, 1 + dy)
-    this.at([c + c], 6, 1 + dy)
+    const blush = [c + c + c, '.' + c + '.']
+    this.at(blush, -8, 1 + dy)
+    this.at(flip(blush), 6, 1 + dy)
   }
 }
 
-// Ручки: кулачок — маленький круг с тем же объёмом, ладошка — круг с тремя пальцами
-function fist(f, x, y, tone = 'yellow') {
-  disc(f, x, y, 2.7, tone)
+// Ладонь и кулачок имеют собственный контур на фоне лица.
+function fist(f, x, y) {
+  f.sprite(['.KKK.', 'K123K', 'K334K', 'K456K', '.KKK.'], Math.floor(x) - 2, Math.floor(y) - 2)
 }
 
 function palm(f, x, y) {
-  disc(f, x, y + 1, 3, 'yellow')
-  f.sprite(['.K.K.K.', 'K3K3K4K', 'K3K4K5K'], Math.round(x - 3.5), Math.round(y - 3))
-  f.put(x - 1.5, y, 'K')
-  f.put(x + 0.5, y, 'K')
+  const rows = ['...K...', '.KK3KK.', 'K2K3K3K', 'K23333K', '.K3334K', 'K23445K', '.K556K.', '..KKK..']
+  f.sprite(x < f.w / 2 ? flip(rows) : rows, Math.floor(x) - 3, Math.floor(y) - 3)
 }
 
 const THUMB = ['.KK..', 'K33K.', 'K34K.', 'K34KKK', 'K44556K', 'K4KKKKK', 'K45666K', 'K5KKKK.', 'K56777K', '.KKKKK.']
-const HEART = ['.HH.HH.', 'HhHHHHH', 'HhHHHHH', '.HHHHH.', '..HHH..', '...H...']
-const HEART_S = ['HH.HH', 'HHHHH', '.HHH.', '..H..']
-const DROP = ['.C.', 'CcC', '.C.']
-const NOTE = ['..DD', '..D.', '..D.', 'DDD.', 'DD..']
+const HEART_S = ['HH.HH', 'HhHHH', '.HHH.', '..M..']
+const DROP = ['.C.', 'CcC', 'CWC', '.Z.']
+const NOTE = ['..CCC', '..C..', '..C..', 'CCC..', 'ZZ...']
 const Z_BIG = ['ZZZZ', '..Z.', '.Z..', 'ZZZZ']
 const Z_SMALL = ['ZZZ', '.Z.', 'ZZZ']
 const SPARK = ['.L.', 'LWL', '.L.']
-const MUG = ['.WWWWW..', 'WWWWWWW.', 'KAaAAAKKK', 'KAaAAAK.K', 'KAaAAAK.K', 'KAaAAAKKK', 'KAAAAAK..', '.KKKKK...']
-const ROSE = ['.RRR.', 'RRrRR', 'RrRRR', '.RRR.', '..G..', '.GG..', '..G.G', '..GG.', '..G..']
-const HALO = ['.aaaaaa.', 'aA....Aa', '.aaaaaa.']
+const MUG = ['.wwwww...', 'wWWWWWw..', 'KaaWAAKKK', 'KAaWWAK.K', 'KAaAAAK.K', 'KAAAOOKKK', 'KwwwwwK..', '.KKKKK...']
+const ROSE = ['.MM.MM.', 'MRRMRRM', 'MRhRRHM', '.MRRHM.', '..MMM..', 'G..G...', 'gG.G.GG', '..GGGg.', '...G...']
+const HALO = ['..AAAAAA..', '.AW11111A.', 'A........A', '.AAAAAAAA.']
 const HORN = ['M....', 'MR...', 'MRR..', '.MRRR', '..MRR']
-const WALL = ['NNNnNNN', 'nnnnnnn', 'NnNNNnN', 'nnnnnnn']
+const WALL = ['nnnnnE', 'NNNNNE', 'EEEEEE']
 const BULB_ON = ['..LLL..', '.LaaaL.', 'LaaAaaL', 'LaAAAaL', '.LaAaL.', '..LsL..', '..SSS..', '..sss..', '...s...']
 const BULB_OFF = ['..SSS..', '.SEEES.', 'SEEEEES', 'SEEEEES', '.SEEES.', '..SsS..', '..SSS..', '..sss..', '...s...']
 
@@ -410,43 +363,51 @@ function face(eyesL, mouth, { eyesR = eyesL, tone } = {}) {
 // --- лица
 
 add('smile', ':)', 'Улыбка', '[:=]-?\\)+', [
-  [face('in', 'smile'), 2400],
-  [face('shut', 'smile'), 150],
-  [face('in', 'smile'), 1500],
-  [face('out', 'smile'), 700]
+  [face('in', 'smile'), 1150],
+  [face('shut', 'smile'), 110],
+  [face('near', 'smile', { eyesR: 'side' }), 550],
+  [face('near', 'crooked', { eyesR: 'side' }), 850],
+  [face('shut', 'crooked'), 100],
+  [face('in', 'smile'), 450]
 ])
 
 {
-  const laugh = (dy, m) => {
+  const laugh = (dy, m, eyes = 'gt') => {
     const f = new Kol({ h: 22, cy: 11.5 + dy })
-    f.eyes('happy')
+    f.eyes(eyes)
     f.mouth(m)
     return f
   }
   add('laugh', ':D', 'Смех', '[:=]-?D+', [
-    [laugh(0, 'laugh'), 160],
-    [laugh(-1, 'laugh2'), 160],
-    [laugh(0, 'laugh'), 160],
-    [laugh(-1, 'laugh2'), 160]
+    [laugh(0, 'laugh', 'happy'), 210],
+    [laugh(-1, 'laugh2'), 100],
+    [laugh(0, 'laugh'), 130],
+    [laugh(-1, 'laugh2'), 90],
+    [laugh(0, 'grin', 'in'), 470],
+    [laugh(0, 'grin', 'shut'), 110]
   ])
 }
 
 add('wink', ';)', 'Подмигиваю', ';-?\\)+', [
-  [face('in', 'smile'), 1300],
-  [face('in', 'smirk', { eyesR: 'happy' }), 600]
+  [face('near', 'smirk', { eyesR: 'wink' }), 450],
+  [face('near', 'crooked', { eyesR: 'side' }), 1100],
+  [face('near', 'smirk', { eyesR: 'wink' }), 170],
+  [face('near', 'smirk'), 300]
 ])
 
 {
-  // Брови домиком: у переносицы выше, к вискам ниже; глаза на точку ниже обычного
-  const sad = (e) => {
+  // Брови домиком, у переносицы выше
+  const sad = (e, mouth = 'sad') => {
     const f = new Kol()
-    f.at(['..DD...DD..', 'DD.......DD'], -5, -7)
+    f.at(['...D...D...', '.DD.....DD.'], -5, -7)
     f.eyes(e, e, 0, 1)
-    f.mouth('sad')
+    f.mouth(mouth)
     return f
   }
   add('sad', ':(', 'Грущу', '[:=]-?\\(+', [
-    [sad('in'), 2200],
+    [sad('in'), 1400],
+    [sad('shut', 'pout'), 200],
+    [sad('up', 'pout'), 600],
     [sad('shut'), 160]
   ])
 }
@@ -454,12 +415,13 @@ add('wink', ';)', 'Подмигиваю', ';-?\\)+', [
 {
   const cry = (phase) => {
     const f = new Kol({ h: 22 })
+    f.at(['..DD...DD..', 'DD.......DD'], -5, -6)
     f.eyes('shut')
     f.mouth('cry')
     for (const x of [5, 15]) {
       for (let i = 0; i < 2; i++) {
-        const y = 10 + ((phase * 2 + i * 5) % 11)
-        f.sprite(DROP, x - 1 + (x > 10 ? 1 : -1) * Math.floor((y - 10) / 5), y)
+        const y = 10 + ((phase * 2 + i * 5) % 10)
+        f.sprite(DROP.slice(0, f.h - y), x - 1 + (x > 10 ? 1 : -1) * Math.floor((y - 10) / 5), y)
       }
     }
     return f
@@ -468,19 +430,24 @@ add('wink', ';)', 'Подмигиваю', ';-?\\)+', [
 }
 
 add('tongue', ':P', 'Дразнюсь', '[:=]-?P', [
-  [face('in', 'tongue', { eyesR: 'happy' }), 260],
-  [face('in', 'tongue2', { eyesR: 'happy' }), 260]
+  [face('up', 'tongue', { eyesR: 'wink' }), 280],
+  [face('in', 'tongue2', { eyesR: 'wink' }), 180],
+  [face('up', 'tongue', { eyesR: 'wink' }), 260],
+  [face('near', 'buck'), 950]
 ])
 
 add('wow', ':O', 'Ого', '[:=]-?[O0]', [
-  [face('mid', 'o'), 900],
-  [face('big', 'O'), 1100]
+  [face('big', 'O'), 920],
+  [face('shut', 'o'), 120],
+  [face('dot', 'tiny'), 680],
+  [face('big', 'o', { eyesR: 'dot' }), 210]
 ])
 
 {
   const cool = (glint) => {
     const f = new Kol()
-    f.at(['BBBBBBBBBBBBBBBBB', '.BBBBBBB.BBBBBBB.', '.BBBBBB...BBBBBB.', '..BBBB.....BBBB..'], -8, -5)
+    f.at(['BBBBBBBBBBBBBBBBB', '.BbbbBBB.BbbbBBB.', '.BbbBBBB.BbbBBBB.', '.BbBBBB...BbBBBB.', '..BBBB.....BBBB..'], -8, -4)
+    f.cheeks()
     f.mouth('smirk')
     for (const [x, y] of glint) {
       f.put(f.ax + x, f.ay + y, 'w')
@@ -500,9 +467,9 @@ add('wow', ':O', 'Ого', '[:=]-?[O0]', [
 {
   const kiss = (hy) => {
     const f = new Kol({ w: 26, h: 21 })
-    f.eyes('shut')
-    f.at(['.HH', 'HH.', '.HH'], 0, 3)
-    f.cheeks(-1)
+    f.cheeks()
+    f.eyes(hy === null ? 'in' : 'shut', hy === null ? 'out' : 'shut')
+    f.at(['DD.', '..D', '.D.', '..D', 'DD.'], 1, 2)
     if (hy !== null) f.sprite(hy < 3 ? HEART_S.slice(0, 3) : HEART_S, 21, hy)
     return f
   }
@@ -521,29 +488,33 @@ add('wow', ':O', 'Ого', '[:=]-?[O0]', [
     f.eyes('angry')
     f.mouth('grit')
     if (steam) {
-      f.sprite(['.s.', 's.s'], 0, 1)
-      f.sprite(['.s.', 's.s'], 20, 1)
+      f.sprite(['.s.', 'sws'], 0, 1)
+      f.sprite(['.s.', 'sws'], 20, 1)
     }
     return f
   }
   add('angry', '>:(', 'Злюсь', '>:-?\\(', [
-    [angry(-1, false), 120],
-    [angry(1, true), 120],
-    [angry(-1, true), 120],
-    [angry(1, false), 120]
+    [angry(0, false), 760],
+    [angry(-1, false), 90],
+    [angry(1, true), 90],
+    [angry(-1, true), 90],
+    [angry(1, false), 90],
+    [angry(0, false), 420]
   ])
 }
 
 add('neutral', ':|', 'Без слов', ':-?\\|', [
-  [face('in', 'flat'), 1500],
-  [face('out', 'flat', { eyesR: 'in' }), 700],
-  [face('in', 'flat'), 300],
-  [face('in', 'flat', { eyesR: 'out' }), 700]
+  [face('half', 'blank'), 1200],
+  [face('near', 'blank', { eyesR: 'side' }), 300],
+  [face('side', 'blank', { eyesR: 'near' }), 470],
+  [face('line', 'blank'), 150],
+  [face('mid', 'blank'), 1100]
 ])
 
 add('skeptic', ':/', 'Сомневаюсь', ':-?[/\\\\]', [
-  [face('half', 'slant', { eyesR: 'raised' }), 1600],
-  [face('half', 'slant', { eyesR: 'in' }), 500]
+  [face('squint', 'slant', { eyesR: 'raised' }), 1150],
+  [face('half', 'unsure'), 520],
+  [face('half', 'slant', { eyesR: 'big' }), 680]
 ])
 
 {
@@ -567,8 +538,8 @@ add('skeptic', ':/', 'Сомневаюсь', ':-?[/\\\\]', [
 {
   const blush = (warm) => {
     const f = new Kol()
-    f.eyes('shut')
-    f.mouth('small')
+    f.eyes(warm ? 'shut' : 'out', warm ? 'shut' : 'in')
+    f.mouth(warm ? 'small' : 'unsure')
     f.cheeks(0, warm ? 'R' : 'r')
     if (warm) f.cheeks(-1, 'r')
     return f
@@ -582,14 +553,16 @@ add('skeptic', ':/', 'Сомневаюсь', ':-?[/\\\\]', [
 {
   const angel = (hy) => {
     const f = new Kol({ h: 25, cy: 14.5 })
-    f.eyes('up')
-    f.mouth('smile')
-    f.sprite(HALO, 7, hy)
+    f.eyes(hy === 2 ? 'near' : 'up', hy === 2 ? 'side' : 'up')
+    f.mouth(hy === 2 ? 'crooked' : 'smile')
+    f.sprite(HALO, hy === 2 ? 10 : 6, hy)
     return f
   }
   add('angel', 'O:)', 'Ангел', '[O0]:-?\\)', [
-    [angel(1), 400],
-    [angel(0), 400]
+    [angel(1), 820],
+    [angel(0), 360],
+    [angel(2), 770],
+    [angel(0), 190]
   ])
 }
 
@@ -628,30 +601,34 @@ add('skeptic', ':/', 'Сомневаюсь', ':-?[/\\\\]', [
 {
   const silent = (look) => {
     const f = new Kol()
-    f.eyes(look < 0 ? 'out' : 'in', look > 0 ? 'out' : 'in')
+    f.eyes(look < 0 ? 'side' : 'near', look > 0 ? 'side' : 'near')
     f.at(['DDDDDDDDD', 'DSsSsSsSD', 'DDDDDDDDD'], -4, 3)
-    f.at(['SS', 'Ss'], 5, 4)
+    f.at(['bSb', 'bWb', '.b.'], 3, 3)
+    if (look === 0) f.at(['..D.', '.D..', 'D...'], 6, 0)
     return f
   }
   add('silent', ':X', 'Молчу', ':-?X', [
-    [silent(-1), 900],
-    [silent(1), 900]
+    [silent(-1), 520],
+    [silent(1), 650],
+    [silent(0), 350],
+    [silent(-1), 810]
   ])
 }
 
 {
   const sleep = (k) => {
     const f = new Kol({ w: 26, h: 22, cy: 12.5 })
-    f.eyes('shut')
-    f.mouth('tiny', 0, 1)
-    if (k >= 1) f.sprite(Z_SMALL, 19, 5)
-    if (k >= 2) f.sprite(Z_BIG, 21, 0)
+    f.eyes(k === 3 ? 'half' : 'shut', 'shut', 0, k === 2 ? 1 : 0)
+    f.mouth(k === 1 ? 'o' : 'tiny')
+    if (k === 1 || k === 2) f.sprite(Z_SMALL, 19, 5)
+    if (k === 2) f.sprite(Z_BIG, 21, 0)
     return f
   }
   add('sleep', '|-)', 'Сплю', '\\|-\\)', [
     [sleep(0), 600],
     [sleep(1), 600],
-    [sleep(2), 900]
+    [sleep(2), 900],
+    [sleep(3), 520]
   ])
 }
 
@@ -661,12 +638,11 @@ add('skeptic', ':/', 'Сомневаюсь', ':-?[/\\\\]', [
     const ear = ['K....', 'KK...', 'KpK..', 'K3pK.', 'K433K']
     f.sprite(ear, 3, twitch ? 2 : 1)
     f.sprite(flip(ear), 13, 1)
-    f.eyes('in')
+    f.eyes(twitch ? 'happy' : 'in')
+    f.at(['.M.', '.H.'], -1, 1)
     f.mouth('cat')
-    f.at(['DD'], -9, 3)
-    f.at(['DD'], -9, 5)
-    f.at(['DD'], 8, 3)
-    f.at(['DD'], 8, 5)
+    f.at(['DDD', '...', 'DD.'], -10, 3)
+    f.at(['DDD', '...', '.DD'], 8, 3)
     return f
   }
   add('cat', ':3', 'Мур', ':-?3', [
@@ -678,9 +654,9 @@ add('skeptic', ':/', 'Сомневаюсь', ':-?[/\\\\]', [
 {
   const love = (big) => {
     const f = new Kol()
-    const heart = big ? ['HH.HH', 'HHHHH', 'HHHHH', '.HHH.', '..H..'] : ['.....', '.H.H.', '.HHH.', '..H..', '.....']
-    f.at(heart, -6, -6)
-    f.at(heart, 2, -6)
+    const heart = big ? ['.MM.MM.', 'MhHMHHM', 'MHHHHHM', '.MHHHM.', '..MHM..', '...M...'] : HEART_S
+    f.at(heart, big ? -7 : -6, big ? -5 : -4)
+    f.at(heart, big ? 1 : 2, big ? -5 : -4)
     f.mouth('smile')
     f.cheeks(0)
     return f
@@ -699,7 +675,7 @@ add('grin', '*GRIN*', 'Во все зубы', '\\*GRIN\\*', [
 {
   const crazy = (k) => {
     const f = new Kol()
-    f.eyes(k % 2 ? 'big' : 'mid', k % 2 ? 'dot' : 'up')
+    f.eyes(['big', 'dot', 'up', 'out'][k], ['dot', 'up', 'big', 'out'][k])
     f.mouth(k % 2 ? 'tongue2' : 'tongue')
     return f
   }
@@ -709,7 +685,7 @@ add('grin', '*GRIN*', 'Во все зубы', '\\*GRIN\\*', [
 {
   const dead = (k) => {
     const f = new Kol()
-    f.at(['D...D...D', '.D.D.D.D.', '..D...D..', '.D.D.D.D.', 'D...D...D'], -4, -6)
+    f.eyes('x')
     f.mouth(k ? 'tongue2' : 'tongue')
     return f
   }
@@ -722,13 +698,8 @@ add('grin', '*GRIN*', 'Во все зубы', '\\*GRIN\\*', [
 {
   const nerd = (glint) => {
     const f = new Kol()
-    f.at(['.BBBB.BBBB.', 'BwWWwBwWWwB', 'BWWDWBWDWWB', 'BWWDWBWDWWB', 'BwWWwBwWWwB', '.BBBB.BBBB.'], -5, -6)
-    f.at(['B', 'B'], -7, -4)
-    f.at(['B', 'B'], 6, -4)
-    if (glint) {
-      f.put(f.ax - 4, f.ay - 5, 'W')
-      f.put(f.ax + 1, f.ay - 5, 'W')
-    }
+    f.at(['..BBBBB.BBBBB..', '.BwWWWWBWWWWwB.', 'BBWWWDWBWDWWWBB', '.BWWWDWBWDWWWB.', '.BwwwwwBwwwwwB.', '..BBBBB.BBBBB..'], -7, -5)
+    if (glint) f.at(['..W....W.', '.W....W..', 'W....W...'], -5, -4)
     f.at(['D.....D', '.DDDDD.', '..DWD..', '..DWD..', '...D...'], -3, 2)
     return f
   }
@@ -745,7 +716,7 @@ add('grin', '*GRIN*', 'Во все зубы', '\\*GRIN\\*', [
       for (let x = 0; x < f.w; x++) {
         const c = f.px[y][x]
         if (c === null) continue
-        const outline = c === 'K' || c === 'q'
+        const outline = c === 'K'
         if (y < f.ay - 6 || y > f.ay - 1) f.px[y][x] = outline ? 'B' : y < f.ay - 6 ? 'b' : 'B'
       }
     }
@@ -764,10 +735,9 @@ add('grin', '*GRIN*', 'Во все зубы', '\\*GRIN\\*', [
     const f = new Kol({ h: 22, cy: 11.5 })
     f.sprite(['....RRRRRRRRRR....', '..RRRRRRRRRRRRRR..', '.RRRWRRRRRRRWRRRR.', 'RRRRRRRRRRRRRRRRRRR'], 1, 1)
     f.sprite(['.RR', 'RR.', 'R..'], 18, 4)
-    f.at(['BBBBB', 'BBBBB', '.BBB.'], -4, -5)
-    f.at(['B', 'B'], -6, -6)
-    f.at(['D'], 1, -6)
-    f.at(EYE[blink ? 'shut' : 'in'].rows.map((r) => [...r].reverse().join('')), 0, blink ? -3 : -6)
+    f.at(['BB......', '..BBBBBB', '..BBBBBB', '...BbBBB', '....BBB.'], -8, -5)
+    const eye = EYE[blink ? 'shut' : 'in']
+    f.at(flip(eye.rows), 1, eye.y)
     f.mouth('smirk')
     return f
   }
@@ -784,8 +754,8 @@ add('grin', '*GRIN*', 'Во все зубы', '\\*GRIN\\*', [
     f.sprite(bow, 1, up ? 1 : 2)
     f.sprite(bow, 19, up ? 1 : 2)
     f.eyes('in')
-    f.at(['D', '.'], -5, -7)
-    f.at(['D'], 5, -7)
+    f.at(['D.D', '.DD'], -6, -7)
+    f.at(['D.D', 'DD.'], 4, -7)
     f.at(['.HHH.', 'HhHHH', '.HHH.'], -2, 3)
     f.cheeks(0)
     return f
@@ -801,7 +771,7 @@ add('grin', '*GRIN*', 'Во все зубы', '\\*GRIN\\*', [
     const f = new Kol({ w: 25, tone: 'green' })
     f.eyes('sleepy')
     f.at(['.DDD.', 'D...D'], -2, 4)
-    f.sprite(['......S', '.....SR', '....SRS', '...SRS.', '..SSS..'], 15 + k, 11 - k)
+    f.sprite(['......b', '.....bR', '....bRs', '...bRs.', '..bWs..', '.bWs...', 'bs.....'], 13, 10 - k)
     return f
   }
   add('sick', '*SICK*', 'Болею', '\\*SICK\\*', [
@@ -813,12 +783,12 @@ add('grin', '*GRIN*', 'Во все зубы', '\\*GRIN\\*', [
 {
   const deer = (k) => {
     const f = new Kol({ w: 25, h: 25, cx: 12.5, cy: 14.5 })
-    const antler = ['N.N.N', 'NN.N.', '.NNN.', '..N..', '..N..']
+    const antler = ['N.N.N', 'NnNnN', '.NNN.', '...N.', '...NN', '....N', '....N']
     f.sprite(antler, 2 + k, 0)
     f.sprite(flip(antler), 18 - k, 0)
     f.eyes('in')
-    f.at(['.RR.', 'RRWR', 'RRRR', '.RR.'], -1, 0)
-    f.mouth('smile', 0, 3)
+    f.at(['.RRR.', 'RhWRR', 'RRRRM', '.MMM.'], -2, 0)
+    f.mouth('small', 0, 2)
     return f
   }
   add('deer', '*DEER*', 'Новогодний олень', '\\*DEER\\*', [
@@ -832,15 +802,15 @@ add('grin', '*GRIN*', 'Во все зубы', '\\*GRIN\\*', [
 {
   const yahoo = (up) => {
     const f = new Kol({ w: 29, h: 24, cx: 14.5, cy: 13.5 - (up ? 1 : 0) })
-    f.eyes('happy')
-    f.mouth('laugh')
+    f.eyes(up ? 'gt' : 'in')
+    f.mouth(up ? 'laugh' : 'grin')
     palm(f, 3.5, up ? 3 : 6)
     palm(f, 25.5, up ? 3 : 6)
     return f
   }
   add('yahoo', '*YAHOO*', 'Ура!', '\\*YAHOO\\*', [
-    [yahoo(false), 180],
-    [yahoo(true), 180]
+    [yahoo(false), 580],
+    [yahoo(true), 320]
   ])
 }
 
@@ -848,36 +818,37 @@ function paste(dst, src, ox = 0, oy = 0) {
   for (let y = 0; y < src.h; y++) for (let x = 0; x < src.w; x++) if (src.px[y][x] !== null) dst.put(x + ox, y + oy, src.px[y][x])
 }
 
-function brickWall(f, x0, shake = 0) {
+function brickWall(f, x0) {
   for (let y = 0; y < f.h; y++) {
-    const row = WALL[y % 4]
-    for (let i = 0; i < f.w - x0; i++) {
-      const ch = row[(i + (Math.floor(y / 2) % 2 ? 2 : 0)) % row.length]
-      f.put(x0 + i + shake, y, ch === 'n' ? 's' : ch)
-    }
+    const row = WALL[y % WALL.length]
+    const offset = Math.floor(y / WALL.length) % 2 ? 3 : 0
+    for (let x = x0; x < f.w; x++) f.put(x, y, x === x0 ? 'K' : row[(x - x0 + offset) % row.length])
   }
-  for (let y = 0; y < f.h; y++) f.put(x0 + shake, y, 'K')
 }
 
 {
-  const wall = (k) => {
-    const hit = k === 2
-    const f = new Kol({ w: 31, cx: [7.5, 9.5, 11.5, 9.5][k] })
-    if (hit) f.eyes('gt')
-    else f.eyes('in', 'out')
-    f.mouth(hit ? 'grit' : 'flat')
-    brickWall(f, 21, hit ? 1 : 0)
+  // Оценивает стену, бьётся, приходит в себя и молча смотрит на собеседника.
+  const wall = (x, left, right, mouth, hit = false) => {
+    const f = new Kol({ w: 31, cx: x })
+    f.eyes(left, right, hit ? 1 : 0)
+    f.mouth(mouth, hit ? 1 : 0)
+    brickWall(f, hit ? 23 : 22)
     if (hit) {
-      f.sprite(['L.L', '.L.', 'L.L'], 2, 1)
-      f.sprite(['.L.', 'LWL', '.L.'], 4, 15)
+      f.sprite(SPARK, 2, 1)
+      f.sprite(SPARK, 4, 15)
+      f.sprite(['O..A.', '.A.A.', '..O.A'], 19, 0)
     }
     return f
   }
   add('wall', '*WALL*', 'Бьюсь головой о стену', '\\*WALL\\*', [
-    [wall(0), 220],
-    [wall(1), 120],
-    [wall(2), 200],
-    [wall(3), 120]
+    [wall(10, 'near', 'side', 'flat'), 900],
+    [wall(9, 'shut', 'shut', 'grit'), 160],
+    [wall(12, 'gt', 'gt', 'grit'), 70],
+    [wall(15, 'gt', 'gt', 'grit', true), 160],
+    [wall(10, 'x', 'x', 'wavy'), 230],
+    [wall(11, 'near', 'side', 'blank'), 430],
+    [wall(11, 'mid', 'side', 'blank'), 170],
+    [wall(11, 'mid', 'mid', 'blank'), 1100]
   ])
 }
 
@@ -901,18 +872,19 @@ function rotate(f, quarter) {
   ball.eyes('gt')
   ball.mouth('laugh')
   const turns = [0, 1, 2, 3, 2, 1]
-  add('rofl', '*ROFL*', 'Катаюсь со смеху', '\\*ROFL\\*', turns.map((q, i) => {
+  add('rofl', '*ROFL*', 'Катаюсь со смеху', '\\*ROFL\\*', turns.map((q) => {
     const f = new Frame(33, 21)
-    paste(f, rotate(ball, q), [0, 4, 8, 12, 8, 4][i], 0)
-    return [f, 150]
+    paste(f, rotate(ball, q), q * 4, 0)
+    if (q === 0 || q === 3) f.sprite(DROP, q === 0 ? 21 : 8, 6)
+    return [f, q === 0 || q === 3 ? 360 : 125]
   }))
 }
 
 {
   const clap = (k) => {
     const f = new Kol({ w: 25, h: 24, cx: 12.5 })
-    f.eyes('happy')
-    f.mouth('laugh')
+    f.eyes(k ? 'shut' : 'near')
+    f.mouth(k ? 'laugh2' : 'grin')
     if (k) {
       palm(f, 10.5, 19)
       palm(f, 14.5, 19)
@@ -931,10 +903,10 @@ function rotate(f, quarter) {
 
 {
   const dance = (k) => {
-    const left = k % 2 === 0
-    const f = new Kol({ w: 29, h: 23, cx: left ? 12.5 : 16.5, cy: 10.5 })
-    f.eyes('happy')
-    f.mouth('smile')
+    const left = k < 2
+    const f = new Kol({ w: 29, h: 23, cx: [12, 14, 16, 14][k], cy: k % 2 ? 12 : 10 })
+    f.eyes(left ? 'near' : 'side', left ? 'side' : 'near')
+    f.mouth(k % 2 ? 'tiny' : 'crooked', left ? 1 : -1)
     if (left) {
       palm(f, 3.5, 4)
       fist(f, 23.5, 14)
@@ -945,41 +917,58 @@ function rotate(f, quarter) {
     f.sprite(NOTE, left ? 24 : 1, 0)
     return f
   }
-  add('dance', '*DANCE*', 'Танцую', '\\*DANCE\\*', range(4).map((k) => [dance(k), 260]))
+  add('dance', '*DANCE*', 'Танцую', '\\*DANCE\\*', range(4).map((k) => [dance(k), k % 2 ? 140 : 300]))
 }
 
 {
   const facepalm = (k) => {
     const f = new Kol({ h: 22 })
-    f.eyes('shut')
-    f.mouth('flat')
-    const y = k ? 6 : 9
-    disc(f, 9.5, y + 2, 4.2)
-    f.sprite(['.K.K.K.K.', 'K3K3K4K5K', 'K3K4K4K5K'], 5, y - 3)
-    f.put(7, y, 'K')
-    f.put(9, y, 'K')
-    f.put(11, y, 'K')
+    // После затяжной паузы осторожно выглядывает из-за ладони.
+    f.eyes(k === 0 ? 'half' : 'shut', k === 4 ? 'raised' : 'shut', k === 4 ? 2 : 0)
+    f.mouth('blank')
+    const y = [10, 6, 3, 4, 5][k]
+    f.sprite([
+      '....K.......',
+      '..KK2KK.....',
+      '.K2K3K2KK...',
+      '.K2K3K3K2K..',
+      '.K2K3K3K3K..',
+      '.K2333334KK.',
+      '.K2333344K2K',
+      '.K23334453K.',
+      '..K344555K..',
+      '...K5566K...',
+      '....KKKK....'
+    ], k === 4 ? 0 : 4, y)
     return f
   }
   add('facepalm', '*FACEPALM*', 'Рукалицо', '\\*FACEPALM\\*', [
-    [facepalm(0), 600],
-    [facepalm(1), 1400]
+    [facepalm(0), 350],
+    [facepalm(1), 90],
+    [facepalm(2), 160],
+    [facepalm(3), 1150],
+    [facepalm(4), 800],
+    [facepalm(3), 560],
+    [facepalm(1), 130]
   ])
 }
 
 {
   const scratch = (k) => {
     const f = new Kol({ w: 24, h: 22, cy: 11.5 })
-    f.eyes('up', 'upout')
-    f.mouth('slant')
+    f.eyes(k === 2 ? 'dot' : 'up', k === 2 ? 'big' : 'upout')
+    f.mouth(k === 2 ? 'tiny' : 'slant')
     palm(f, 19.5, k ? 3 : 4)
     f.sprite(k ? ['.D', 'D.'] : ['D.', '.D'], 22, 0)
-    f.sprite(['DD.', '..D', '.D.', '...', '.D.'], 1, 1)
+    f.sprite(['VV.', '..V', '.V.', '...', '.V.'], 1, 1)
     return f
   }
   add('scratch', '*SCRATCH*', 'Чешу затылок', '\\*SCRATCH\\*', [
-    [scratch(0), 180],
-    [scratch(1), 180]
+    [scratch(0), 170],
+    [scratch(1), 160],
+    [scratch(0), 170],
+    [scratch(1), 160],
+    [scratch(2), 840]
   ])
 }
 
@@ -1002,10 +991,10 @@ function rotate(f, quarter) {
 {
   const rose = (k) => {
     const f = new Kol({ w: 25, cx: 10.5 })
-    f.eyes('shut')
-    f.mouth('small')
+    f.eyes(k ? 'shut' : 'in', k ? 'shut' : 'out')
+    f.mouth(k ? 'small' : 'crooked')
     f.cheeks(0)
-    f.sprite(ROSE, 19, 5 + k)
+    f.sprite(ROSE, 18, 5 + k)
     fist(f, 19.5, 15 + k)
     return f
   }
@@ -1018,8 +1007,8 @@ function rotate(f, quarter) {
 {
   const thumbs = (k) => {
     const f = new Kol({ w: 27, cx: 10.5 })
-    f.eyes('in', 'happy')
-    f.mouth('smirk')
+    f.eyes(k ? 'near' : 'in', k ? 'wink' : 'out')
+    f.mouth(k ? 'grin' : 'smirk')
     f.sprite(THUMB, 19, 8 - k)
     if (k) f.sprite(SPARK, 22, 0)
     return f
@@ -1033,40 +1022,44 @@ function rotate(f, quarter) {
 {
   const hi = (k) => {
     const f = new Kol({ w: 26, cx: 10.5 })
-    f.eyes('in')
-    f.mouth('smile')
-    palm(f, 21.5 + (k % 2 ? 1 : -1), 6)
-    f.sprite(k % 2 ? ['.D', 'D.', '.D'] : ['D.', '.D', 'D.'], 24, 1)
+    f.eyes(k === 2 ? 'happy' : 'in', k === 2 ? 'happy' : 'out')
+    f.mouth(k === 2 ? 'laugh2' : 'smile')
+    palm(f, [20, 21, 22, 21][k], [7, 6, 5, 6][k])
+    f.sprite(k === 2 ? ['AA', '.A'] : ['A.', '.A'], 24, 0)
     return f
   }
-  add('hi', '*HI*', 'Привет', '\\*HI\\*', range(4).map((k) => [hi(k), 170]))
+  add('hi', '*HI*', 'Привет', '\\*HI\\*', range(4).map((k) => [hi(k), k === 0 ? 520 : 140]))
 }
 
 {
   const nod = (dy) => {
     const f = new Kol({ h: 23, cy: 10.5 + dy })
-    f.eyes('happy', 'happy', 0, dy ? 1 : 0)
-    f.mouth('smile', 0, dy ? 0 : 0)
+    const eyes = dy ? 'shut' : 'up'
+    f.eyes(eyes, eyes, 0, dy)
+    f.mouth(dy ? 'smile' : 'small', 0, dy ? 1 : 0)
     return f
   }
   add('yes', '*YES*', 'Да', '\\*YES\\*', [
+    [nod(0), 800],
+    [nod(2), 180],
     [nod(0), 180],
-    [nod(2), 180]
+    [nod(2), 220]
   ])
 }
 
 {
   const shake = (dx) => {
     const f = new Kol({ w: 23, cx: 11.5 + dx })
-    f.eyes('shut', 'shut', dx > 0 ? 1 : dx < 0 ? -1 : 0)
-    f.mouth('flat', dx > 0 ? 1 : dx < 0 ? -1 : 0)
+    const eyes = dx === 0 ? 'half' : 'shut'
+    f.eyes(eyes, eyes, Math.sign(dx) * 2)
+    f.mouth('flat', Math.sign(dx) * 2)
     return f
   }
   add('no', '*NO*', 'Нет', '\\*NO\\*', [
     [shake(-2), 150],
     [shake(0), 100],
     [shake(2), 150],
-    [shake(0), 100]
+    [shake(0), 820]
   ])
 }
 
@@ -1104,23 +1097,24 @@ function rotate(f, quarter) {
 {
   const tormoz = (k) => {
     const f = new Kol({ w: 29, h: 25, cx: 14.5, cy: 10.5 })
-    f.eyes(k ? 'sleepy' : 'half', k ? 'sleepy' : 'half')
-    f.mouth('o', 0, 0)
-    f.sprite(['.s.....s.', 's.......s'], 10, 15)
+    f.eyes(k < 2 ? 'sleepy' : 'big', k === 0 ? 'sleepy' : 'big')
+    f.mouth(k === 2 ? 'o' : 'tiny', 0, -2)
     plate(f, 'ТОРМОЗ', 0, 16, { ink: 'B', paper: 'S', frame: 'b', pad: 1 })
     return f
   }
   add('tormoz', '*ТОРМОЗ*', 'Торможу', '\\*ТОРМОЗ\\*', [
-    [tormoz(0), 1500],
-    [tormoz(1), 1500]
+    [tormoz(0), 1550],
+    [tormoz(1), 850],
+    [tormoz(2), 640],
+    [tormoz(1), 320]
   ])
 }
 
 {
   const hammer = (k) => {
     const f = new Kol({ w: 30, h: 22, cx: 10.5, cy: 11.5 })
-    f.eyes('angry')
-    f.mouth('grit')
+    f.eyes(k === 0 ? 'angry' : 'big', k === 0 ? 'angry' : 'dot')
+    f.mouth(k === 0 ? 'grit' : 'tiny')
     if (k === 0) {
       f.sprite(['bbbbbbb', 'bSSSSSb', 'bSsssSb', 'bbbbbbb'], 21, 0)
       for (let y = 4; y < 14; y++) {
@@ -1148,8 +1142,8 @@ function rotate(f, quarter) {
 {
   const mail = (k) => {
     const f = new Kol({ w: 30, h: 22, cx: 10.5, cy: 11.5 })
-    f.eyes('in', 'happy')
-    f.mouth('smile')
+    f.eyes('near', k ? 'wink' : 'side')
+    f.mouth(k ? 'smile' : 'crooked')
     const y = k ? 3 : 9
     f.sprite(['EEEEEEEEE', 'EsEEEEEsE', 'EEsEEEsEE', 'EEEsEsEEE', 'EEEEsEEEE', 'EEEEEEEEE'].map((r) => 's' + r + 's'), 19, y)
     for (let x = 19; x < 30; x++) {
@@ -1169,61 +1163,69 @@ function rotate(f, quarter) {
 {
   const coffee = (k) => {
     const f = new Kol({ w: 28, h: 22, cx: 10.5, cy: 11.5 })
-    f.eyes(k === 2 ? 'shut' : 'in')
-    f.mouth(k === 2 ? 'small' : 'smile')
-    f.sprite(['sssssss...', 'sNNNNNs...', 'sWWWWWsss.', 'sWWWWWs.s.', 'sWWWWWsss.', '.sWWWs....', '..sss.....'], 18, 12)
-    fist(f, 18.5, 17)
-    const steam = k % 2 ? ['.s', 's.', '.s'] : ['s.', '.s', 's.']
-    f.sprite(steam, 20, 9)
-    f.sprite(steam, 23, 8)
+    const sip = k === 2
+    const eyes = ['sleepy', 'half', 'shut', 'dot', 'big'][k]
+    f.eyes(eyes)
+    const x = [15, 11, 6, 11, 15][k]
+    const y = [14, 13, 12, 13, 14][k]
+    if (!sip) f.mouth(k === 4 ? 'buck' : 'blank')
+    f.sprite(['.BBBBBBB...', 'BNnnNNNNB..', 'BWWWWWWwBBB', 'BWWWWWWwB.B', 'BwWWWWwwBBB', '.BwwwwwB...', '..BBBBB....'], x, y)
+    fist(f, x - 1, y + 4)
+    if (sip) fist(f, x + 9, y + 4)
+    const steam = k % 2 ? ['.s', 's.', '.S'] : ['S.', '.s', 's.']
+    f.sprite(steam, x + 2, y - 3)
+    f.sprite(steam, x + 5, y - 4)
     return f
   }
-  add('coffee', '*COFFEE*', 'Кофе', '\\*COFFEE\\*', range(3).map((k) => [coffee(k), 600]))
+  add('coffee', '*COFFEE*', 'Кофе', '\\*COFFEE\\*', range(5).map((k) => [coffee(k), [950, 160, 700, 200, 1200][k]]))
 }
 
 {
   const hungry = (k) => {
     const f = new Kol({ w: 31, h: 23, cx: 15.5, cy: 10.5 })
-    f.eyes('up')
-    f.mouth('open')
-    const dy = k ? -1 : 0
+    f.eyes(k === 2 ? 'near' : 'up', k === 2 ? 'side' : 'up')
+    f.mouth(k === 2 ? 'tongue2' : 'open')
+    const dy = k === 1 ? -1 : 0
     // вилка
-    f.sprite(['S.S.S', 'S.S.S', 'SSSSS', '..S..', '..S..', '..S..', '..S..', '..S..'], 0, 8 + dy)
+    f.sprite(['b.b.b', 'b.b.b', 'swsws', '.bsb.', '..b..', '..b..', '..b..', '..b..'], 0, 8 + dy)
     fist(f, 2.5, 18 + dy)
     // нож
-    f.sprite(['.S', 'SS', 'SS', 'SS', 'SS', '.N', '.N', '.N'], 27, 8 - dy)
+    f.sprite(['.b', 'bs', 'bw', 'bw', 'bb', '.N', '.N', '.N'], 27, 8 - dy)
     fist(f, 28.5, 18 - dy)
     return f
   }
   add('hungry', '*HUNGRY*', 'Хочу есть', '\\*HUNGRY\\*', [
-    [hungry(0), 250],
-    [hungry(1), 250]
+    [hungry(0), 180],
+    [hungry(1), 180],
+    [hungry(0), 180],
+    [hungry(1), 180],
+    [hungry(2), 720]
   ])
 }
 
 {
   const cake = (k) => {
     const f = new Kol({ w: 31, h: 23, cx: 10.5, cy: 11.5 })
-    f.eyes('happy')
-    f.mouth('laugh')
+    f.eyes(k ? 'happy' : 'near', k ? 'happy' : 'side')
+    f.mouth(k ? 'laugh' : 'tiny')
     f.sprite(k ? ['.A.', 'AOA', '.A.'] : ['.O.', 'OAO', '.A.'], 24, 3)
     f.sprite(['P', 'P', 'p'], 25, 6)
     f.sprite(['.EEEEEEEEE.', 'EEpEEEEEpEE', 'NENNENNNENN', 'NNNNNNNNNNN', 'nnHnnnnnHnn', 'NNNNNNNNNNN', 'NNNNNNNNNNN'], 20, 9)
-    f.sprite(['sssssssssssss'], 19, 16)
+    f.sprite(['ssssssssssss'], 19, 16)
     fist(f, 19.5, 16)
     return f
   }
   add('cake', '*CAKE*', 'С днём рождения', '\\*CAKE\\*', [
-    [cake(0), 200],
-    [cake(1), 200]
+    [cake(0), 690],
+    [cake(1), 950]
   ])
 }
 
 {
   const daisy = (k) => {
     const f = new Kol({ w: 28, h: 22, cx: 10.5, cy: 11.5 })
-    f.eyes('upout', 'up')
-    f.mouth('small')
+    f.eyes(k ? 'in' : 'up', k ? 'out' : 'upout')
+    f.mouth(k ? 'unsure' : 'small')
     const petals = ['.s.s.s.', 'sWsWsWs', '.WWAWW.', 'sWAAAWs', '.WWAWW.', 'sWsWsWs', '.s.s.s.']
     const lost = k ? petals.map((r, i) => (i === 0 ? '.......' : i === 1 ? '.WsWsWs' : r)) : petals
     f.sprite(lost, 19, 1)
@@ -1258,44 +1260,49 @@ function rotate(f, quarter) {
 {
   const think = (k) => {
     const f = new Kol({ w: 26, h: 23, cx: 10.5, cy: 10.5 })
-    f.eyes('upout', 'up')
-    f.mouth('slant')
-    fist(f, 14.5, 18)
-    f.sprite(['DDD', '..D', '.D.', '...', '.D.'].slice(0, 5), 21, k ? 0 : 1)
+    f.eyes(k === 2 ? 'half' : 'upout', k === 2 ? 'raised' : 'up')
+    f.mouth(k === 2 ? 'crooked' : 'slant')
+    fist(f, 14.5 - k, 18 - k)
+    f.sprite(['.CCC.', 'C...C', '...C.', '..Z..', '.....', '..Z..'], 21, k ? 0 : 1)
     f.sprite(['.S.', 'S.S', '.S.'], 18, k ? 5 : 6)
     return f
   }
   add('think', '*THINK*', 'Думаю', '\\*THINK\\*', [
-    [think(0), 700],
-    [think(1), 700]
+    [think(0), 630],
+    [think(1), 230],
+    [think(2), 920],
+    [think(1), 300]
   ])
 }
 
 {
   const scream = (dx) => {
     const f = new Kol({ w: 27, h: 22, cx: 13.5 + dx, cy: 11.5 })
-    f.eyes('big')
-    f.mouth('scream', 0, 0)
-    palm(f, 3.5 + dx, 12)
-    palm(f, 23.5 + dx, 12)
+    f.eyes(dx ? 'big' : 'dot')
+    f.mouth(dx ? 'scream' : 'tiny')
+    palm(f, 4.5 + dx, 12 + dx)
+    palm(f, 22.5 + dx, 12 - dx)
     return f
   }
   add('scream', '*SCREAM*', 'Кричу', '\\*SCREAM\\*', [
-    [scream(-1), 90],
-    [scream(1), 90]
+    [scream(-1), 145],
+    [scream(1), 145],
+    [scream(-1), 145],
+    [scream(1), 145],
+    [scream(0), 770]
   ])
 }
 
 {
   const music = (k) => {
     const f = new Kol({ w: 27, h: 22, cx: 13.5, cy: 11.5 + (k % 2 ? 1 : 0) })
-    f.eyes('shut')
-    f.mouth('smile')
+    f.eyes(k === 2 ? 'near' : 'shut', k === 2 ? 'side' : 'shut')
+    f.mouth(k % 2 ? 'tiny' : 'crooked')
     const y = k % 2 ? 1 : 0
     for (let x = 6; x < 22; x++) f.put(x, 2 + y - (x > 8 && x < 19 ? 1 : 0), 'B')
-    f.sprite(['BB', 'BBB', 'BBB', 'BBB', 'BB'], 3, 8 + y)
-    f.sprite(['.BB', 'BBB', 'BBB', 'BBB', '.BB'], 21, 8 + y)
-    f.sprite(NOTE, k < 2 ? 22 : 0, 0)
+    f.sprite(['.BBB', 'BZzB', 'BZZB', 'BZZB', 'BZZB', '.BBB'], 2, 8 + y)
+    f.sprite(['BBB.', 'BzZB', 'BZZB', 'BZZB', 'BZZB', 'BBB.'], 21, 8 + y)
+    f.sprite(NOTE, k < 2 ? 22 : 0, y)
     return f
   }
   add('music', '*MUSIC*', 'Слушаю музыку', '\\*MUSIC\\*', range(4).map((k) => [music(k), 250]))
@@ -1304,8 +1311,8 @@ function rotate(f, quarter) {
 {
   const idea = (on) => {
     const f = new Kol({ h: 30, cy: 19.5 })
-    f.eyes('up')
-    f.mouth(on ? 'laugh2' : 'small')
+    f.eyes(on ? 'big' : 'up')
+    f.mouth(on ? 'buck' : 'unsure')
     f.sprite(on ? BULB_ON : BULB_OFF, 7, 0)
     if (on) {
       f.sprite(['L'], 4, 3)
@@ -1316,16 +1323,18 @@ function rotate(f, quarter) {
     return f
   }
   add('idea', '*IDEA*', 'Есть идея', '\\*IDEA\\*', [
-    [idea(false), 600],
-    [idea(true), 1200]
+    [idea(false), 1050],
+    [idea(true), 150],
+    [idea(false), 120],
+    [idea(true), 1150]
   ])
 }
 
 {
   const party = (k) => {
     const f = new Kol({ w: 25, h: 26, cx: 12.5, cy: 15.5 })
-    f.eyes('happy')
-    f.mouth('laugh')
+    f.eyes(k === 1 ? 'shut' : 'near', k === 1 ? 'shut' : 'side')
+    f.mouth(k === 1 ? 'laugh2' : 'grin')
     f.sprite(['...A...', '...V...', '..VZV..', '..ZVZ..', '.VZVZV.', '.ZVZVZ.', 'VZVZVZV'], 9, 0)
     const bits = [
       [1, 2, 'H'],
@@ -1344,47 +1353,34 @@ function rotate(f, quarter) {
   const heart = (big) => {
     const f = new Frame(17, 15)
     const rows = big
-      ? ['..KKK...KKK..', '.KHHHK.KHHHK.', 'KHhhHHKHHHHHK', 'KHhHHHHHHHHHK', 'KHHHHHHHHHHHK', '.KHHHHHHHHHK.', '..KHHHHHHHK..', '...KHHHHHK...', '....KHHHK....', '.....KHK.....', '......K......']
-      : ['...KK...KK...', '..KHHK.KHHK..', '.KHhHHKHHHHK.', '.KHHHHHHHHHK.', '..KHHHHHHHK..', '...KHHHHHK...', '....KHHHK....', '.....KHK.....', '......K......']
-    f.sprite(
-      rows.map((r) => r.replace(/K/g, 'M')),
-      2,
-      big ? 2 : 3
-    )
+      ? ['..MMM...MMM..', '.MhhhM.MHHHM.', 'MhWWHHMHHHHHM', 'MhWHHHHHHHHHM', 'MhHHHHHHHHHHM', 'MHHHHHHHHHHHM', '.MHHHHHHHHHM.', '..MHHHHHHHM..', '...MHHHHHM...', '....MHHHM....', '.....MHM.....', '......M......']
+      : ['..MM...MM..', '.MhhM.MHHM.', 'MhWHHMHHHHM', 'MhHHHHHHHHM', 'MHHHHHHHHHM', '.MHHHHHHHM.', '..MHHHHHM..', '...MHHHM...', '....MHM....', '.....M.....']
+    f.sprite(rows, big ? 2 : 3, big ? 1 : 3)
+    if (big) f.sprite(SPARK, 14, 0)
     return f
   }
   add('heart', '<3', 'Сердце', '<3|\\*HEART\\*', [
-    [heart(false), 500],
-    [heart(true), 300]
+    [heart(false), 750],
+    [heart(true), 160],
+    [heart(false), 120],
+    [heart(true), 200]
   ])
 }
 
 {
   const rip = () => {
     const f = new Frame(19, 21)
-    f.sprite(
-      [
-        '....sssssss....',
-        '..ssSSSSSSSss..',
-        '.sSSSSSSSSSSSs.',
-        '.sSSSSSSSSSSSs.',
-        'sSSSSSSSSSSSSSs',
-        'sSSSSSSSSSSSSSs',
-        'sSSSSSSSSSSSSSs',
-        'sSSSSSSSSSSSSSs',
-        'sSSSSSSSSSSSSSs',
-        'sSSSSSSSSSSSSSs',
-        'sSSSSSSSSSSSSSs',
-        'sSSSSSSSSSSSSSs',
-        'sSSSSSSSSSSSSSs',
-        'sSSSSSSSSSSSSSs',
-        'sSSSSSSSSSSSSSs'
-      ],
-      2,
-      2
-    )
-    text(f, 'RIP', 4, 6, 'b')
+    f.sprite([
+      '....bbbbbbb....',
+      '..bbwwwwwwwbb..',
+      '.bwWWwwwwwwwsb.',
+      'bwWwwwwwwwwsssb',
+      ...Array(10).fill('bwSSSSSSSSSSssb'),
+      'bsssssssssssssb'
+    ], 2, 2)
+    text(f, 'RIP', 4, 7, 'B')
     f.sprite(['.G..G...G..G..G..', 'GgGGgGGgGGgGGgGGg', 'NNNNNNNNNNNNNNNNN', 'nnnnnnnnnnnnnnnnn'], 1, 17)
+    f.sprite(['.H.H.', 'HhHHH', '.MHM.', '..M..', '..G.g', '..GG.'], 14, 13)
     return f
   }
   add('rip', '*RIP*', 'Покойся с миром', '\\*RIP\\*', [[rip(), 1000]])
@@ -1396,7 +1392,8 @@ const js = (s) => "'" + s.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'"
 
 function writeAll() {
   fs.mkdirSync(OUT, { recursive: true })
-  for (const name of fs.readdirSync(OUT)) if (name.endsWith('.svg')) fs.unlinkSync(path.join(OUT, name))
+  const names = new Set(SMILEYS.map(({ id }) => id + '.svg'))
+  for (const name of fs.readdirSync(OUT)) if (name.endsWith('.svg') && !names.has(name)) fs.unlinkSync(path.join(OUT, name))
   for (const { id, frames, w, h } of SMILEYS) fs.writeFileSync(path.join(OUT, id + '.svg'), svg(frames, w, h))
 
   // Таблица в icq.ts — между строками-метками; остальное в файле не трогается

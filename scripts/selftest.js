@@ -1189,8 +1189,8 @@ async function main() {
       return { frames: (svg.match(/<animate /g) || []).length, width: Math.round(box.width), height: Math.round(box.height) }
     })()`)
     report.check(
-      '«*WALL*» — колобок бьётся головой о стену (четыре кадра), 31×21 точка',
-      wallPic !== null && wallPic.frames === 4 && wallPic.width === 31 && wallPic.height === 21,
+      '«*WALL*» — колобок бьётся головой о стену (восемь кадров), 31×21 точка',
+      wallPic !== null && wallPic.frames === 8 && wallPic.width === 31 && wallPic.height === 21,
       JSON.stringify(wallPic)
     )
     await b.send(':) :(')
