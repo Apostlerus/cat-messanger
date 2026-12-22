@@ -1220,8 +1220,8 @@ async function main() {
       'стикеры в панели'
     )
     report.check(
-      'во вкладке шестнадцать разных стикеров, все рисунки открылись',
-      tiles.count === 16 && tiles.loaded && tiles.titles === 16 && tiles.sources === 16,
+      'во вкладке 28 разных стикеров, все рисунки открылись',
+      tiles.count === 28 && tiles.loaded && tiles.titles === 28 && tiles.sources === 28,
       JSON.stringify(tiles)
     )
     await a.shot('2-a-stickers')

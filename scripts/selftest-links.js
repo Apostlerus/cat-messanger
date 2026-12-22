@@ -139,7 +139,7 @@ async function pass({ report, launch, create, stop, q, chatItem, site }) {
       'набор стикеров'
     )
     .catch(() => null)
-  report.check('нажатие на стикер показало весь его набор', set !== null && set.set === 'manul' && set.count === 16 && set.loaded, JSON.stringify(set))
+  report.check('нажатие на стикер показало весь его набор', set !== null && set.set === 'manul' && set.count === 28 && set.loaded, JSON.stringify(set))
   await vera.shot('8-l2-sticker-set')
   await vera.clickSel('[data-testid="sticker-set-item"][data-sticker="hug"]')
   const hug = await anna.waitFor(`!!document.querySelector('[data-testid="message"][data-sticker="hug"]')`, 'стикер из набора').catch(() => false)

@@ -45,6 +45,18 @@ export const STICKERS: Sticker[] = [
   sticker('call', 'Звоню'),
   sticker('shock', 'Шок'),
   sticker('bye', 'Пока'),
+  sticker('warm-paws', 'Грею лапы на хвосте'),
+  sticker('round', 'Сферический манул'),
+  sticker('watch', 'Всё вижу'),
+  sticker('hiss', 'Шиплю'),
+  sticker('branch', 'Свисаю с ветки'),
+  sticker('stalk', 'Крадусь'),
+  sticker('lick', 'Облизываюсь'),
+  sticker('den', 'Меня нет дома'),
+  sticker('carry', 'Всё, мы уходим'),
+  sticker('cub', 'Сели на голову'),
+  sticker('stretch', 'Что там наверху?'),
+  sticker('judge', 'Осуждаю'),
 
   // С 0.14.0. Сборки до неё покажут их словами: «🐱 Стикер: Буся спит»
   busya('hello', 'Буся здоровается'),
