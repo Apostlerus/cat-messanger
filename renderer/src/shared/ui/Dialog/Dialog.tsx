@@ -20,7 +20,8 @@ export function Dialog({ title, onClose, children, size = 'm', closeLabel = 'З�
   useEscape(onClose)
 
   return (
-    <div className={s.overlay} onMouseDown={(evt) => evt.target === evt.currentTarget && onClose()}>
+    // data-layer — чтобы панель, над которой открыто окно, не считала нажатие в нём нажатием мимо себя
+    <div className={s.overlay} data-layer="dialog" onMouseDown={(evt) => evt.target === evt.currentTarget && onClose()}>
       <div className={cx(s.panel, s[size])} role="dialog" aria-label={title} data-testid="dialog">
         <div className={s.head}>
           <h2>{title}</h2>

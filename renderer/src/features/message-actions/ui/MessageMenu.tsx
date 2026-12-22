@@ -3,7 +3,7 @@ import { type GroupPerson } from '@/entities/chat'
 import { copyPicture, editable, REACTIONS, savePicture, type FeedEntry, type RemoveScope } from '@/entities/message'
 import { copyToClipboard } from '@/shared/api'
 import { formatMoment } from '@/shared/lib'
-import { BookmarkIcon, BrushIcon, ContextMenu, CopyIcon, DoubleCheckIcon, DownloadIcon, MenuItem, MenuTiles, PencilIcon, ReplyIcon, Text, TileButton, TrashIcon } from '@/shared/ui'
+import { BookmarkIcon, BrushIcon, ContextMenu, CopyIcon, DoubleCheckIcon, DownloadIcon, GifIcon, MenuItem, MenuTiles, PencilIcon, ReplyIcon, Text, TileButton, TrashIcon } from '@/shared/ui'
 import { ReadersList } from './ReadersList'
 import s from './MessageMenu.module.css'
 
@@ -26,6 +26,8 @@ interface Props {
   saved?: boolean
   // Положить копию в «Сохранённые». Нет — пункта нет
   onKeep?: () => void
+  // Положить гифку в свои (core/gifs.js); нет — пункта нет
+  onKeepGif?: () => void
   // Дорисовать на картинке сообщения: рисунок встанет над полем ввода. Нет — пункта нет
   onDraw?: () => void
   // Картинку не получилось скопировать или сохранить
@@ -35,7 +37,7 @@ interface Props {
 
 // Меню сообщения: реакции строкой котов, ниже — ответить, исправить, скопировать, удалить.
 // «Удалить» не закрывает меню, а показывает на его месте, у кого убрать. Так же и «Прочитали»: кто и когда
-export function MessageMenu({ chatId, entry, x, y, canWrite, onReact, onReply, onEdit, onRemove, people, saved = false, onKeep, onDraw, onError, onClose }: Props) {
+export function MessageMenu({ chatId, entry, x, y, canWrite, onReact, onReply, onEdit, onRemove, people, saved = false, onKeep, onKeepGif, onDraw, onError, onClose }: Props) {
   const [removing, setRemoving] = useState(false)
   const [reading, setReading] = useState(false)
   // Свои реакции: их может быть несколько, каждая отмечена
@@ -122,6 +124,9 @@ export function MessageMenu({ chatId, entry, x, y, canWrite, onReact, onReply, o
         <MenuItem icon={<BrushIcon />} label="Дорисовать" data-testid="menu-draw" onClick={act(onDraw)} />
       )}
       {onKeep !== undefined && <MenuItem icon={<BookmarkIcon />} label="В сохранённые" data-testid="menu-keep" onClick={act(onKeep)} />}
+      {onKeepGif !== undefined && shown && entry.image?.mime === 'image/gif' && (
+        <MenuItem icon={<GifIcon />} label="В гифки" data-testid="menu-keep-gif" onClick={act(onKeepGif)} />
+      )}
       {entry.text !== '' && (editable(entry) || (entry.card !== null && entry.card.kind !== 'secret')) && (
         <MenuItem icon={<CopyIcon />} label="Копировать текст" data-testid="menu-copy" onClick={act(() => void copyToClipboard(entry.text))} />
       )}

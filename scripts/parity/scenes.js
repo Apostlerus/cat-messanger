@@ -257,6 +257,7 @@ function base() {
     // «Сохранённых» ещё нет: в списке вместо них строка, и чат появится, когда на неё нажмут
     saved: savedChat(),
     due: [],
+    gifs: [],
     readers: [],
     found: { total: 0, results: [] },
     devices: devices(),
@@ -519,7 +520,21 @@ const withStickers = (s) => {
   ])
   s.chats[0].last = last(sticker('Лайк'), NOON - 10 * MIN, true)
 }
-const stickers = [openChat(0), click('emoji-button'), click('sticker-tab')]
+const stickers = [openChat(0), click('emoji-button'), click('panel-section', 1), click('sticker-tab')]
+// Свои гифки (с 0.26.0): третий раздел панели
+const gifs = [openChat(0), click('emoji-button'), click('panel-section', 2)]
+const withGifs = (s) => {
+  s.gifs = [[320, 240], [480, 270], [240, 240], [300, 400], [500, 280], [200, 150], [360, 360], [400, 300]].map(([width, height], n) => ({ chat: s.saved.id, pos: 40 + n, id: 'gif' + n, width, height }))
+}
+// В переписке с Алисой гифка: её можно положить в свои
+const withGifMessage = (s) => {
+  s.feeds.c1 = feed([
+    { text: 'Смотри, что нашла', ts: NOON - 30 * MIN },
+    { image: { ...picture(320, 240), mime: 'image/gif' }, ts: NOON - 29 * MIN },
+    { mine: true, text: 'Ахаха', ts: NOON - 10 * MIN }
+  ])
+  s.chats[0].last = last('Ахаха', NOON - 10 * MIN, true)
+}
 const stickerSet = [openChat(0), click('message-sticker', 1), `await t.wait('sticker-set')`]
 
 // Ссылки: в тексте, с превью (широкая картинка, маленькая, без картинки), вместе с цитатой, под чужой ссылкой
@@ -1268,6 +1283,22 @@ const SCENES = [
   { name: 'sticker-set', state: withStickers, steps: stickerSet },
   { name: 'sticker-set-dark', state: withStickers, theme: 'dark', steps: stickerSet },
   { name: 'sticker-set-min-size', state: withStickers, size: [720, 480], steps: stickerSet },
+  // С 0.26.0: в панели три раздела — эмодзи, стикеры и свои гифки
+  { name: 'gif-panel-empty', steps: gifs },
+  { name: 'gif-panel', state: withGifs, steps: [...gifs, drawn] },
+  { name: 'gif-panel-dark', state: withGifs, theme: 'dark', steps: [...gifs, drawn] },
+  { name: 'gif-panel-min-size', state: withGifs, size: [720, 480], steps: [...gifs, drawn] },
+  { name: 'gif-hover', state: withGifs, steps: [...gifs, drawn, { hover: ['gif-item', 1] }] },
+  { name: 'gif-remove', state: withGifs, steps: [...gifs, drawn, click('gif-remove', 1), `await t.wait('gif-remove-question')`, drawn] },
+  { name: 'gif-remove-dark', state: withGifs, theme: 'dark', steps: [...gifs, drawn, click('gif-remove', 1), `await t.wait('gif-remove-question')`, drawn] },
+  { name: 'gif-remove-cancel', state: withGifs, steps: [...gifs, drawn, click('gif-remove', 1), `await t.wait('gif-remove-question')`, click('gif-remove-cancel'), drawn] },
+  { name: 'gif-list-error', state: (s) => (s.fail['gifs.list'] = '«Сохранённые» ещё приходят с другого вашего устройства'), steps: gifs },
+  { name: 'gif-sent', state: withGifs, steps: [...gifs, drawn, click('gif-item', 0)] },
+  { name: 'gif-menu', state: withGifMessage, steps: [openChat(0), drawn, messageMenu(1)] },
+  { name: 'gif-added', state: withGifMessage, steps: [openChat(0), drawn, messageMenu(1), click('menu-keep-gif'), `await t.wait('gif-added')`] },
+  { name: 'gif-added-open', state: (s) => (withGifMessage(s), withGifs(s)), steps: [openChat(0), drawn, messageMenu(1), click('menu-keep-gif'), `await t.wait('gif-added')`, click('gif-added-open'), `await t.wait('gif-grid')`, drawn] },
+  { name: 'gif-keep-error', state: (s) => (withGifMessage(s), (s.fail['gifs.keep'] = 'Эта гифка уже есть в ваших гифках')), steps: [openChat(0), drawn, messageMenu(1), click('menu-keep-gif')] },
+  { name: 'emoji-sections-stickers', steps: [openChat(0), click('emoji-button'), click('panel-section', 1), drawn] },
   { name: 'sticker-set-send', state: withStickers, steps: [...stickerSet, click('sticker-set-item', 3)] },
   { name: 'links-feed', state: withLinks, steps: [openChat(0), `await t.wait('message-preview')`, drawn] },
   { name: 'links-feed-dark', state: withLinks, theme: 'dark', steps: [openChat(0), `await t.wait('message-preview')`, drawn] },

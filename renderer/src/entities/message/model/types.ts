@@ -12,6 +12,16 @@ export interface PictureInfo {
   state: 'ready' | 'wanted' | 'bad'
 }
 
+// Гифка своей коллекции (core/gifs.js). chat и pos — где лежит её запись в «Сохранённых», id — постоянное имя
+// этой записи: по нему картинка гифки кэшируется, как картинка любого сообщения
+export interface GifInfo {
+  chat: string
+  pos: number
+  id: string
+  width: number
+  height: number
+}
+
 // Где файл или голосовое: ready — лежит на этом устройстве; auto — скачивается само; asked — скачивается, потому что
 // попросили; idle — сам не скачивается (файл больше 20 МБ), ждёт «Скачать»; bad — скачанное не то, что заявлено
 export type TransferState = 'ready' | 'auto' | 'asked' | 'idle' | 'bad'

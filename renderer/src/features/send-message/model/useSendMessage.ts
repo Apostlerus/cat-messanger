@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { onCoreEvent } from '@/shared/api'
-import { editMessage, sendAttachment, sendText, stickerText, type FeedEntry, type OutgoingAttachment, type Sticker } from '@/entities/message'
+import { editMessage, sendAttachment, sendGif as sendGifTo, sendText, stickerText, type FeedEntry, type GifInfo, type OutgoingAttachment, type Sticker } from '@/entities/message'
 import { useLinkPreview } from './useLinkPreview'
 
 // К какому сообщению относится набранное: ответ на него или его новый текст
@@ -105,16 +105,19 @@ export function useSendMessage<A extends OutgoingAttachment>({ chatId, attachmen
     }
   }
 
-  // Стикер уходит сразу и мимо поля: набранный текст и выбранное вложение остаются ждать своей отправки.
-  // Если отвечали на сообщение, стикер и есть ответ
-  const sendSticker = async (sticker: Sticker) => {
+  // Стикер и гифка из своих уходят сразу и мимо поля: набранный текст и выбранное вложение остаются ждать своей
+  // отправки. Если отвечали на сообщение, стикер или гифка и есть ответ
+  const sendSticker = (sticker: Sticker) => sendAside((reply) => sendText(chatId, stickerText(sticker), reply))
+  const sendGif = (gif: GifInfo) => sendAside((reply) => sendGifTo(chatId, gif, reply))
+
+  const sendAside = async (go: (reply: number | null) => Promise<unknown>) => {
     if (busy) return
     const aim = target?.kind === 'reply' ? target : null
     setBusy(true)
     onError(null)
     onStart()
     try {
-      await sendText(chatId, stickerText(sticker), aim === null ? null : aim.entry.pos)
+      await go(aim === null ? null : aim.entry.pos)
       if (aim !== null) setTarget((now) => (now === aim ? null : now))
       await onSent()
     } catch (err) {
@@ -135,6 +138,7 @@ export function useSendMessage<A extends OutgoingAttachment>({ chatId, attachmen
     empty: text.trim().length === 0 && (attachment === null || target?.kind === 'edit') && !canBeEmpty,
     send,
     sendSticker,
+    sendGif,
     // Превью ссылки, которое уйдёт вместе с сообщением; null — его нет. refuse — отправить без него
     preview: link.shown,
     refusePreview: link.refuse,

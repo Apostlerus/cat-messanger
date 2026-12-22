@@ -45,6 +45,8 @@ const { Pins } = require('./pins')
 const { Tabs } = require('./tabs')
 const { Guests } = require('./guests')
 const { Saved } = require('./saved')
+const { Gifs } = require('./gifs')
+const { isGif } = require('./cards')
 const { Reminders } = require('./reminders')
 const { Updates } = require('./updates')
 const { ApkUpdates } = require('./apkupdates')
@@ -172,6 +174,7 @@ class Messenger extends EventEmitter {
     this.groups = new Groups(this) // группы человека: приглашения и свои устройства
     this.erased = new Erased(this) // удалённые группы: что ещё не стёрто с диска
     this.saved = new Saved(this) // чат «Сохранённые»: заметки, списки дел, напоминания и пароли
+    this.gifs = new Gifs(this) // свои гифки: скрытые записи «Сохранённых»
     this.reminders = new Reminders(this) // какие напоминания сработали и когда следующее
     this.calls = new Calls(this, call) // звонки: состояние и обмен с собеседником
     this.search = new Search(this) // поиск по переписке: указатель только в памяти
@@ -1288,7 +1291,7 @@ class Messenger extends EventEmitter {
       // Есть ли раньше показанных ещё записи. По size этого не понять: убранные сообщения в нём тоже есть
       earlier,
       // События группы в «Сохранённых» ни к чему: там никого нет
-      entries: entries.filter((m) => !saved || m.event === undefined).map((m) => [m, chat.readOf(m)]).map(([m, read]) => ({
+      entries: entries.filter((m) => !saved || (m.event === undefined && !isGif(m))).map((m) => [m, chat.readOf(m)]).map(([m, read]) => ({
         pos: m.pos,
         id: m.id,
         mine: m.identity === this.identity,
@@ -1411,6 +1414,7 @@ class Messenger extends EventEmitter {
     await this.guests.close()
     this.reminders.close()
     await this.saved.close()
+    await this.gifs.close()
     if (this.updates !== null) await this.updates.close()
     await this.calls.close()
     this.handover.close()

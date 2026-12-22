@@ -196,6 +196,7 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   const [one, two] = ['Привет от Бориса', 'И ещё одно'].map((text) => pair.find((m) => m.text === text) || {})
   report.check('в пачке имя стоит над первым сообщением, кружок — у последнего', one.label === 'Борис' && one.face === false && two.label === null && two.face === true)
   await c.click('emoji-button')
+  await c.clickSel('[data-testid="panel-section"][data-section="stickers"]')
   await c.click('sticker-tab')
   await c.clickSel('[data-testid="sticker-item"][data-sticker="hello"]')
   const sticker = await waitFeed(a, (list) => list.some((m) => m.sticker !== null && m.author === 'Вера'))

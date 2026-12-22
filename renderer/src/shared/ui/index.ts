@@ -106,6 +106,7 @@ export {
   TabsIcon,
   HideIcon,
   BookmarkIcon,
+  GifIcon,
   ChecklistIcon,
   BellIcon,
   KeyIcon,

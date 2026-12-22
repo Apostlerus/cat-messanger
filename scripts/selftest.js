@@ -1085,12 +1085,16 @@ async function main() {
           big: el.dataset.emojiOnly === 'true'
         }
       })()`)
+    // С 0.26.0 панель открывается там, где её оставили: здесь — на символах. Лица — первый раздел
     const tileFluent = await a.eval(`(() => {
       ${q('emoji-button')}.click()
       return new Promise((done) => setTimeout(() => {
-        const tile = document.querySelector('[data-testid="emoji-item"][data-emoji="😀"] [data-testid="emoji"]')
-        done(!!tile && /\\.webp/.test(tile.style.backgroundImage))
-      }, 300))
+        document.querySelector('[data-testid="emoji-tab"][data-group="faces"]').click()
+        setTimeout(() => {
+          const tile = document.querySelector('[data-testid="emoji-item"][data-emoji="😀"] [data-testid="emoji"]')
+          done(!!tile && /\\.webp/.test(tile.style.backgroundImage))
+        }, 300)
+      }, 100))
     })()`)
     const tabCount = await a.eval(`document.querySelectorAll('[data-testid="emoji-tab"]').length`)
     report.check('на плитках панели объёмные смайлики Fluent; разделов теперь восемь, восьмой — «Как в аське»', tileFluent === true && tabCount === 8 && (await a.has('emoji-panel')), 'разделов ' + tabCount)
@@ -1199,10 +1203,12 @@ async function main() {
     report.check('смайлик, которого нет в наборе, рисует Windows: картинкой он не подменяется', notInSet !== null && notInSet.emojis.length === 0)
     await a.shot('2-a-emoji-pictures')
 
-    // Стикеры: вкладка той же панели. Нажатие отправляет сразу, набранное в поле остаётся
+    // Стикеры: второй раздел той же панели (с 0.26.0 разделов три: эмодзи, стикеры, гифки). Нажатие отправляет сразу,
+    // набранное в поле остаётся
     const STICKER = '\u{1F431} Стикер: '
     await a.type('composer-input', 'недописанное')
     await a.click('emoji-button')
+    await a.clickSel('[data-testid="panel-section"][data-section="stickers"]')
     await a.click('sticker-tab')
     const tiles = await a.waitFor(
       `(() => {
@@ -1240,6 +1246,7 @@ async function main() {
     const strange = await a.waitMessage(STICKER + 'Космос')
     report.check('слова вокруг и незнакомый стикер показаны текстом', around !== null && around.sticker === null && strange !== null && strange.sticker === null)
     await b.click('emoji-button')
+    await b.clickSel('[data-testid="panel-section"][data-section="stickers"]')
     await b.click('sticker-tab')
     await b.clickSel('[data-testid="sticker-item"][data-sticker="box"]')
     const boxAtA = await a.waitSticker('box')
@@ -1247,6 +1254,7 @@ async function main() {
 
     // Второй набор, с Бусей: своя вкладка рядом с манулом
     await b.click('emoji-button')
+    await b.clickSel('[data-testid="panel-section"][data-section="stickers"]')
     await b.clickSel('[data-testid="sticker-tab"][data-set="busya"]')
     const busya = await b.waitFor(
       `(() => {

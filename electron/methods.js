@@ -47,6 +47,12 @@ const WINDOW_METHODS = new Set([
   'saved.done',
   'saved.snooze',
   'saved.reminders',
+  // Свои гифки (с 0.26.0)
+  'gifs.list',
+  'gifs.keep',
+  'gifs.add',
+  'gifs.send',
+  'gifs.remove',
   'feed.read',
   'feed.seen',
   'feed.readers',

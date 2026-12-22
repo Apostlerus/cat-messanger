@@ -275,7 +275,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
               </Pressable>
             )}
             {canWrite ? (
-              <Composer message={message} attach={attach} voice={voice} input={input} nameOf={nameOf} placeholder={saved ? 'Заметка себе…' : 'Сообщение'} onCard={saved ? cards.create : undefined} />
+              <Composer message={message} attach={attach} voice={voice} input={input} nameOf={nameOf} placeholder={saved ? 'Заметка себе…' : 'Сообщение'} onCard={saved ? cards.create : undefined} onError={setError} />
             ) : (
               <View style={s.closed}>
                 <Text tone="muted" style={s.middle}>

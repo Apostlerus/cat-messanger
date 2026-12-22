@@ -14,6 +14,7 @@ export {
   type TodoItem,
   type FeedEntry,
   type FeedPage,
+  type GifInfo,
   type FileDraft,
   type FileInfo,
   type MessageReader,
@@ -67,7 +68,9 @@ export { layoutFeed, type FeedRow } from './lib/feed'
 export { STICKER_SETS, STICKERS, type Sticker, type StickerSet } from './config/stickers'
 export { stickerOf, stickerText } from './lib/sticker'
 export { editable, quoteText } from './lib/quote'
-export { loadPicture, loadPreviewImage } from './lib/pictureCache'
+export { loadGif, loadPicture, loadPreviewImage } from './lib/pictureCache'
+export { addGif, fetchGifs, keepGif, removeGif, sendGif } from './api/gifsApi'
+export { useGifs } from './model/useGifs'
 export { previewUrl } from './lib/preview'
 export { copyPicture, pictureName, savePicture } from './lib/pictureFile'
 export { describeFile } from './lib/describeFile'

@@ -23,6 +23,7 @@ const { logLength, deviceState, nameNewer, hex, unhex } = require('./base')
 const { encodeAddress } = require('./codec')
 const { Thread, Part } = require('./thread')
 const rules = require('./groupline')
+const { isGif } = require('./cards')
 
 // Запись входа повторяется не чаще, чем раз в столько миллисекунд
 const JOIN_RETRY = 3000
@@ -465,7 +466,7 @@ class GroupChat extends Thread {
     // В «Сохранённых» событий группы не показывают, в списке чатов — тоже
     const saved = record !== null && this.messenger.saved.is(record)
     const recent = await this.feed.read({ limit: saved ? 20 : 1, me: this.messenger.identity })
-    const last = recent.filter((entry) => !saved || entry.event === undefined).pop()
+    const last = recent.filter((entry) => !saved || (entry.event === undefined && !isGif(entry))).pop()
     const everyone = new Set(this.attached.flatMap((part) => [...part.people, ...part.profiles].map(({ key }) => key)))
     for (const part of this.attached) for (const out of part.outs) everyone.add(out.identity)
     const address = (identity) => (identity === null ? null : encodeAddress(unhex(identity)))

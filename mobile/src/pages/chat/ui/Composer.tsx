@@ -1,13 +1,14 @@
 import { useState, type RefObject } from 'react'
 import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native'
 import { type useSendMessage } from '@/features/send-message'
-import { quoteText, STICKER_SETS, type Card, type Sticker, type StickerSet } from '@/entities/message'
+import { quoteText, STICKER_SETS, type Card, type GifInfo, type Sticker, type StickerSet } from '@/entities/message'
 import { formatSize } from '@/shared/lib'
 import { AttachDraftBar, AttachSheet, type AttachDraft, type useAttachDraft } from '~/features/attach-file'
 import { RecordingBar, type useVoiceRecorder } from '~/features/record-voice'
 import { NewCardRows } from '~/features/saved-notes'
 import { useBack } from '~/shared/nav'
 import { font, Icon, IconButton, Text, useColors } from '~/shared/ui'
+import { GifGrid } from './GifGrid'
 import { LinkPreviewBar } from './LinkPreviewBar'
 import { StickerGrid } from './StickerGrid'
 
@@ -20,11 +21,13 @@ interface Props {
   placeholder: string
   // Завести карточку: только в «Сохранённых»
   onCard?: (kind: Card['kind']) => void
+  // Отказ текстом для человека; null снимает прежний
+  onError: (text: string | null) => void
 }
 
 // Строка ввода: текст, стикеры, вложение, голосовое и отправка. Над ней — к чему относится набранное (ответ или
 // правка) и что приложено
-export function Composer({ message, attach, voice, input, nameOf, placeholder, onCard }: Props) {
+export function Composer({ message, attach, voice, input, nameOf, placeholder, onCard, onError }: Props) {
   const c = useColors()
   const [stickers, setStickers] = useState(false)
   const [attaching, setAttaching] = useState(false)
@@ -68,7 +71,7 @@ export function Composer({ message, attach, voice, input, nameOf, placeholder, o
       <View style={[s.line, recording && s.hidden]}>
         <IconButton
           name="Smile"
-          label="Стикеры"
+          label="Стикеры и гифки"
           testID="stickers-button"
           color={stickers ? c.accent : undefined}
           onPress={() => {
@@ -120,32 +123,45 @@ export function Composer({ message, attach, voice, input, nameOf, placeholder, o
           )}
         </AttachSheet>
       )}
-      {stickers && (
-        <Stickers onPick={(sticker) => void message.sendSticker(sticker)} />
-      )}
+      {stickers && <Stickers onPick={(sticker) => void message.sendSticker(sticker)} onGif={(gif) => void message.sendGif(gif)} onError={onError} />}
     </View>
   )
 }
 
-// Панель стикеров: два набора, как на компьютере
-function Stickers({ onPick }: { onPick: (sticker: Sticker) => void }) {
+// Панель под полем ввода: наборы стикеров, как на компьютере, и свои гифки. Смайлики есть на клавиатуре телефона.
+// Открывается там, где её оставили, пока открыт Kot
+type Shelf = StickerSet | 'gifs'
+let lastShelf: Shelf = 'manul'
+
+function Stickers({ onPick, onGif, onError }: { onPick: (sticker: Sticker) => void; onGif: (gif: GifInfo) => void; onError: (text: string | null) => void }) {
   const c = useColors()
   const { width } = useWindowDimensions()
-  const [set, setSet] = useState<StickerSet>('manul')
+  const [set, setShelf] = useState<Shelf>(lastShelf)
+  const setSet = (next: Shelf) => {
+    lastShelf = next
+    setShelf(next)
+  }
+  const shelves: { id: Shelf; title: string }[] = [...STICKER_SETS, { id: 'gifs', title: 'Гифки' }]
   return (
     <View testID="stickers" style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
       <View style={s.sets}>
-        {STICKER_SETS.map((one) => (
-          <Pressable key={one.id} accessibilityRole="tab" accessibilityState={{ selected: one.id === set }} onPress={() => setSet(one.id)} style={[s.set, one.id === set && { borderColor: c.accent }]}>
+        {shelves.map((one) => (
+          <Pressable key={one.id} testID={'shelf-' + one.id} accessibilityRole="tab" accessibilityState={{ selected: one.id === set }} onPress={() => setSet(one.id)} style={[s.set, one.id === set && { borderColor: c.accent }]}>
             <Text size="s" weight="medium" tone={one.id === set ? 'accent' : 'muted'}>
               {one.title}
             </Text>
           </Pressable>
         ))}
       </View>
-      <ScrollView style={s.panel} contentContainerStyle={s.grid}>
-        <StickerGrid set={set} width={width - 16} onPick={onPick} />
-      </ScrollView>
+      {set === 'gifs' ? (
+        <View style={[s.panel, s.grid]}>
+          <GifGrid width={width - 16} onPick={onGif} onError={onError} />
+        </View>
+      ) : (
+        <ScrollView style={s.panel} contentContainerStyle={s.grid}>
+          <StickerGrid set={set} width={width - 16} onPick={onPick} />
+        </ScrollView>
+      )}
     </View>
   )
 }

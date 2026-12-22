@@ -196,6 +196,13 @@ function createApi({ storage, bootstrap = null, lateTolerance, remindLate, emit,
     'saved.reminders': () => core().reminders.check(),
     // Пароль и заметка к нему. Окно этого не зовёт: только главный процесс, после код-пароля
     'saved.reveal': ({ id, pos }) => core().saved.reveal(id, pos),
+    // Свои гифки (с 0.26.0, core/gifs.js). chat и pos называют гифку: это её запись в «Сохранённых».
+    // Файл гифки идёт строкой base64, как картинка в picture.send
+    'gifs.list': () => core().gifs.list(),
+    'gifs.keep': ({ id, pos }) => core().gifs.keep(id, pos),
+    'gifs.add': ({ data, width, height }) => core().gifs.add({ bytes: b4a.from(String(data || ''), 'base64'), width, height }),
+    'gifs.send': ({ id, chat, pos, reply = null }) => core().gifs.send(id, chat, pos, reply),
+    'gifs.remove': ({ chat, pos }) => core().gifs.remove(chat, pos),
     'feed.read': ({ id, limit, before }) => core().readFeed(id, { limit, before }),
     // Человек видел ленту до места pos: для счётчика непрочитанных и для ✓✓ у авторов
     'feed.seen': ({ id, pos }) => core().markRead(id, pos),

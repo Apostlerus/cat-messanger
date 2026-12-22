@@ -1,5 +1,5 @@
 // Записи чата «Сохранённые» (с 0.21.0): список дел, напоминание, пароль, а ещё подпись «откуда» у сообщения,
-// сохранённого из другого чата. Сам чат — в core/saved.js.
+// сохранённого из другого чата, и гифка своей коллекции (с 0.26.0, core/gifs.js). Сам чат — в core/saved.js.
 //
 // Как и ответы (core/notes.js), это обычные сообщения с лишними полями: apply базы их не читает, вид базы у всех
 // сборок один. Сборка до 0.21.0 видит понятный текст: «☑️ Покупки», ниже «☐ молоко»; «⏰ 18.12.2026, 15:00 — позвонить».
@@ -9,6 +9,7 @@
 //   card: { kind: 'todo', title, ts, items: [{ id, text, done, ts } или { id, gone: true, ts }] }
 //   card: { kind: 'remind', text, at, plan, first, repeat, done }
 //   card: { kind: 'secret', title, login, password, site, note }
+//   card: { kind: 'gif', hash }      сама гифка — картинка той же записи; hash — BLAKE2b её байтов (core/gifs.js)
 //   from: { who, mine, chat, group, ts }, body
 //
 // Меняют карточку обычной правкой (edit, body) с полем card — новым видом карточки целиком: сборка до 0.21.0
@@ -40,11 +41,12 @@ const SNOOZES = ['10m', '1h', 'tomorrow']
 // Во сколько напомнить завтра
 const MORNING = 9
 
-const MARKS = { kept: '📌 ', todo: '☑️ ', remind: '⏰ ', secret: '🔑 ' }
+const MARKS = { kept: '📌 ', todo: '☑️ ', remind: '⏰ ', secret: '🔑 ', gif: '🎬 ' }
 
 const isText = (text, max, min = 0) => typeof text === 'string' && text.length >= min && text.length <= max
 const isTime = (ts) => Number.isSafeInteger(ts) && ts >= 0 && ts <= MAX_TIME
 const isItemId = (id) => typeof id === 'string' && /^[0-9a-f]{16}$/.test(id)
+const isHash = (hash) => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)
 
 // ------------------------------------------------------------------ что пришло в записи
 
@@ -74,6 +76,7 @@ function cardRef(card) {
     if (!isText(card.site, MAX_SITE) || !isText(card.note, MAX_NOTE)) return null
     return { kind: 'secret', title: card.title, login: card.login, password: card.password, site: card.site, note: card.note }
   }
+  if (card.kind === 'gif') return isHash(card.hash) ? { kind: 'gif', hash: card.hash } : null
   return null
 }
 
@@ -252,6 +255,9 @@ function merge(card, edits) {
   return { kind: 'todo', title: name.title, ts: name.ts, items: order.map((id) => found.get(id)).slice(0, MAX_RECORDS) }
 }
 
+// Запись ленты — гифка своей коллекции (core/gifs.js). В ленте «Сохранённых» такие не показываются
+const isGif = (entry) => entry.card !== undefined && entry.card !== null && entry.card.kind === 'gif'
+
 // Дела списка, которые видны
 const shown = (card) => card.items.filter((item) => item.gone !== true)
 
@@ -268,6 +274,7 @@ const EVERY = { none: '', day: ', каждый день', week: ', каждую 
 function textOf(card) {
   if (card.kind === 'todo') return MARKS.todo + [card.title === '' ? 'Список дел' : card.title, ...shown(card).map((item) => (item.done ? '☑ ' : '☐ ') + item.text)].join('\n')
   if (card.kind === 'remind') return MARKS.remind + card.text
+  if (card.kind === 'gif') return MARKS.gif + 'Гифка'
   return MARKS.secret + [card.title, card.login, card.site].filter((part) => part !== '').join('\n')
 }
 
@@ -275,6 +282,7 @@ function textOf(card) {
 function textFor(card) {
   if (card.kind === 'remind') return MARKS.remind + (card.done === null ? moment(card.at) + EVERY[card.repeat] : 'Выполнено') + '\n' + card.text
   if (card.kind === 'secret') return textOf(card) + '\nПароль виден в Kot 0.21.0 и новее'
+  if (card.kind === 'gif') return MARKS.gif + 'Гифка из ваших гифок. Панель гифок есть в Kot 0.26.0 и новее'
   return textOf(card)
 }
 
@@ -287,6 +295,7 @@ function fromText(from) {
 
 module.exports = {
   MARKS,
+  isGif,
   REPEATS,
   SNOOZES,
   MAX_ITEMS,

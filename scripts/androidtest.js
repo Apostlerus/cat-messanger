@@ -7,7 +7,7 @@
 //     --on emulator-N   какой эмулятор, если запущено несколько
 //     --only 4,7        только эти части (первые две идут всегда); 14 — большой файл и настоящая запись — идёт только так,
 //                       и эмулятор для неё нужен с -no-audio
-//                       15 меняет стоящий Kot на другую версию и потому идёт последней; 16 (ссылки) — перед ней
+//                       15 меняет стоящий Kot на другую версию и потому идёт последней; 16 (ссылки) и 17 (свои гифки) — перед ней
 //     --scene           эмулятор запущен с -camera-back virtualscene: в части 13 QR-код вешают на стену нарисованной
 //                       комнаты, и Kot читает его камерой. Без этого проверяется только, что вид с камеры открылся
 //
@@ -377,34 +377,6 @@ function fromCamera(jpeg) {
   return Buffer.concat([jpeg.subarray(0, 2), head, Buffer.from('Exif\0\0'), tiff, jpeg.subarray(2)])
 }
 
-// GIF в два кадра, красный и синий, по полсекунды
-function blinking() {
-  const side = 64
-  // Сжатие GIF без сжатия: каждые две точки таблица начинается заново, и код всегда в три бита
-  const frame = (color) => {
-    const codes = []
-    for (let i = 0; i < side * side; i += 2) codes.push(4, color, color)
-    codes.push(5)
-    const bytes = []
-    let bits = 0
-    let count = 0
-    for (const code of codes) {
-      bits |= code << count
-      count += 3
-      while (count >= 8) {
-        bytes.push(bits & 255)
-        bits >>= 8
-        count -= 8
-      }
-    }
-    if (count > 0) bytes.push(bits)
-    const blocks = []
-    for (let i = 0; i < bytes.length; i += 255) blocks.push(Math.min(255, bytes.length - i), ...bytes.slice(i, i + 255))
-    return Buffer.from([0x21, 0xf9, 4, 0, 50, 0, 0, 0, 0x2c, 0, 0, 0, 0, side, 0, side, 0, 0, 2, ...blocks, 0])
-  }
-  return Buffer.concat([Buffer.from('GIF89a'), Buffer.from([side, 0, side, 0, 0xf0, 0, 0, 220, 20, 20, 20, 40, 220]), Buffer.from([0x21, 0xff, 11]), Buffer.from('NETSCAPE2.0'), Buffer.from([3, 1, 0, 0, 0]), frame(0), frame(1), Buffer.from([0x3b])])
-}
-
 // Точки экрана, по четыре байта
 function points() {
   const raw = adb(['exec-out', 'screencap'], { binary: true })
@@ -669,7 +641,7 @@ async function main() {
       check('места съёмки и названия камеры в нём больше нет', !bytes.includes('Exif') && !bytes.includes('KotCamera'))
 
       // GIF уходит как есть и живёт в ленте
-      const gif = blinking()
+      const gif = h.blinkingGif()
       put(gif, 'DCIM/Camera/kot-cat.gif')
       await attach('gallery')
       await choosePhoto('kot-cat')
@@ -1724,6 +1696,72 @@ async function main() {
       shot('63-набор')
       await tap('sticker-love')
       check('выбранный из набора ушёл, набор закрылся', (await h.until(async () => (await last()).mine === false && (await last()).text.startsWith('🐱 Стикер: '), 30000)) && (await gone('sticker-set', 5000)))
+    })
+
+    await part(17, 'Свои гифки', async () => {
+      const last = async () => (await feed(chat.id)).at(-1)
+      if ((await see('chat', 1500)) === null) await tap({ exact: 'Барсик' })
+      // Плитка гифки: testID — «gif-» и её место в журнале «Сохранённых»
+      const tiles = () => screen().filter((one) => /^gif-[0-9a-f]+:\d+$/.test(one.id) && visible(one))
+      const press = (node, long = false) => shell(long ? `input swipe ${middle(node).join(' ')} ${middle(node).join(' ')} 700` : 'input tap ' + middle(node).join(' '))
+      const bytesOf = async (pos) => Buffer.from((await pc('picture.read', { id: chat.id, pos })).data, 'base64')
+      const openShelf = async () => {
+        if ((await see('gif-grid', 1500)) !== null) return
+        if ((await see('stickers', 500)) === null) await tap('stickers-button')
+        await tap('shelf-gifs')
+        await need('gif-grid')
+      }
+      // Галерея с Android 13 имён не говорит и даёт последнее по времени: файл кладётся прямо перед выбором
+      const fromGallery = async (bytes, name) => {
+        put(bytes, 'DCIM/Camera/' + name + '.gif')
+        await h.sleep(1000)
+        await openShelf()
+        await tap('gif-add')
+        await choosePhoto(name)
+      }
+
+      const gif = h.blinkingGif()
+      // С подписью: по ней на телефоне видно, что дошла именно эта
+      await pc('picture.send', { id: chat.id, data: gif.toString('base64'), mime: 'image/gif', width: 64, height: 64, text: 'Loop for you' })
+      await need({ id: 'message-text', text: 'Loop for you' }, 40000)
+      // «В гифки» есть только у скачанной
+      await h.sleep(3000)
+      await hold({ id: 'message-text', text: 'Loop for you' })
+      check('у гифки в меню есть «В гифки»', (await see('menu-keep-gif')) !== null)
+      shot('64-меню-гифки')
+      await tap('menu-keep-gif')
+      await openShelf()
+      check('гифка встала в свои', await h.until(async () => tiles().length === 1, 20000))
+      await h.sleep(1200)
+      shot('65-гифки')
+      const colors = new Set()
+      for (let i = 0; i < 12 && colors.size < 2; i++) {
+        const [red, , blue] = pixel(middle(tiles()[0]))
+        colors.add(red > blue ? 'красный' : 'синий')
+        await h.sleep(170)
+      }
+      check('и в панели она шевелится', colors.size === 2, [...colors].join())
+      const sent = (await last()).pos
+      press(tiles()[0])
+      check(
+        'нажатие отправило её: на компьютер пришла та же гифка',
+        (await h.until(async () => { const one = await last(); return one.pos > sent && one.mine === false && one.image !== null && one.image.mime === 'image/gif' && one.image.state === 'ready' }, 60000)) && (await bytesOf((await last()).pos)).equals(gif)
+      )
+
+      // Из галереи: та же не ложится, другая ложится первой
+      await fromGallery(gif, 'kot-loop')
+      check('та же гифка из галереи второй раз не ложится', (await see({ id: 'chat-error', text: 'уже есть' }, 20000)) !== null && tiles().length === 1)
+      await fromGallery(h.blinkingGif([160, 20, 20], [20, 160, 60]), 'kot-dance')
+      check('другая из галереи легла', await h.until(async () => tiles().length === 2, 30000))
+      shot('66-две-гифки')
+
+      press(tiles()[0], true)
+      check('долгое нажатие спрашивает, убрать ли', (await see('gif-remove-menu')) !== null)
+      shot('67-убрать')
+      await tap('gif-remove-confirm')
+      check('убранной в панели больше нет', await h.until(async () => tiles().length === 1, 20000))
+      await back()
+      await gone('stickers', 5000)
     })
 
     // Долгое: идёт, только если его назвать

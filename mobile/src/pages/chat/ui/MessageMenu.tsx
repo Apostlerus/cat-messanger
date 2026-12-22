@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Image, Pressable, StyleSheet, View } from 'react-native'
-import { editable, keepMessage, REACTIONS, type FeedEntry, type RemoveScope } from '@/entities/message'
+import { editable, keepGif, keepMessage, REACTIONS, type FeedEntry, type RemoveScope } from '@/entities/message'
 import { copyToClipboard } from '@/shared/api'
 import { formatMoment } from '@/shared/lib'
 import { canKeep, saveAttachment, shareAttachment } from '~/entities/message'
@@ -70,6 +70,9 @@ export function MessageMenu({ chatId, entry, canWrite, group, saved, onReact, on
       {canWrite && <MenuRow icon="Reply" label="Ответить" testID="menu-reply" onPress={act(onReply)} />}
       {canWrite && entry.mine && (editable(entry) || entry.card !== null) && <MenuRow icon="Pencil" label="Изменить" testID="menu-edit" onPress={act(onEdit)} />}
       {!saved && <MenuRow icon="Bookmark" label="В сохранённые" testID="menu-keep" onPress={act(() => told(keepMessage(chatId, entry.pos).then(() => toast('Сохранено'))))} />}
+      {entry.image !== null && entry.image.mime === 'image/gif' && entry.image.state === 'ready' && (
+        <MenuRow icon="Gif" label="В гифки" testID="menu-keep-gif" onPress={act(() => told(keepGif(chatId, entry.pos).then(() => toast('Гифка добавлена в ваши'))))} />
+      )}
       {canKeep(entry) && <MenuRow icon="Download" label={entry.file !== null ? 'Сохранить файл' : 'Сохранить в галерею'} testID="menu-save" onPress={act(() => told(saveAttachment(chatId, entry)))} />}
       {canKeep(entry) && <MenuRow icon="Share" label="Поделиться" testID="menu-share" onPress={act(() => told(shareAttachment(chatId, entry)))} />}
       {entry.text !== '' && (editable(entry) || (entry.card !== null && entry.card.kind !== 'secret')) && <MenuRow icon="Copy" label="Копировать текст" testID="menu-copy" onPress={act(() => void copyToClipboard(entry.text))} />}

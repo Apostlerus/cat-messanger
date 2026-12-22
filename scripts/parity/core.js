@@ -35,6 +35,7 @@ const zlib = require('zlib')
  * @property {Record<string, FeedEntry[]>} feeds  ленты по id чата
  * @property {ChatInfo} saved  чат «Сохранённые», который ядро заведёт, когда его откроют впервые
  * @property {DueReminder[]} due  сработавшие напоминания
+ * @property {import('../../renderer/src/entities/message').GifInfo[]} gifs  свои гифки, новые первыми
  * @property {MessageReader[]} readers  кто прочитал сообщение
  * @property {FoundPage} found  что нашёл поиск по переписке
  * @property {string} invite
@@ -182,6 +183,12 @@ const RPC = {
   'saved.snooze': () => null,
   'saved.reminders': (state) => ({ due: state.due, next: null }),
 
+  'gifs.list': (state) => state.gifs,
+  'gifs.keep': () => null,
+  'gifs.add': () => null,
+  'gifs.send': () => null,
+  'gifs.remove': () => null,
+
   /** @returns {FeedPage} */
   'feed.read': (state, { id, limit, before }) => {
     const all = state.feeds[id] || []
@@ -209,6 +216,9 @@ const RPC = {
   'msg.react': () => null,
   'picture.send': () => null,
   'picture.read': (state, params) => {
+    // Гифка своей коллекции: её записи в ленте «Сохранённых» нет. Стенд рисует её неподвижной
+    const gif = state.gifs.find((one) => one.chat === params.id && one.pos === params.pos)
+    if (gif !== undefined) return { mime: 'image/png', data: pictureData(gif.width, gif.height) }
     const entry = entryAt(state, params)
     if (!entry || entry.image === null || entry.image.state !== 'ready') return null
     return { mime: 'image/png', data: pictureData(entry.image.width, entry.image.height) }

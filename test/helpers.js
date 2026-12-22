@@ -236,6 +236,34 @@ function pictureHead(mime, width = 1, height = 1) {
   throw new Error('нет заголовка для ' + mime)
 }
 
+// Живой GIF 64 × 64 в два кадра, по умолчанию красный и синий, по полсекунды. Настоящий: его показывают и окно, и телефон
+function blinkingGif(first = [220, 20, 20], second = [20, 40, 220]) {
+  const side = 64
+  // Сжатие GIF без сжатия: каждые две точки таблица начинается заново, и код всегда в три бита
+  const frame = (color) => {
+    const codes = []
+    for (let i = 0; i < side * side; i += 2) codes.push(4, color, color)
+    codes.push(5)
+    const bytes = []
+    let bits = 0
+    let count = 0
+    for (const code of codes) {
+      bits |= code << count
+      count += 3
+      while (count >= 8) {
+        bytes.push(bits & 255)
+        bits >>= 8
+        count -= 8
+      }
+    }
+    if (count > 0) bytes.push(bits)
+    const blocks = []
+    for (let i = 0; i < bytes.length; i += 255) blocks.push(Math.min(255, bytes.length - i), ...bytes.slice(i, i + 255))
+    return b4a.from([0x21, 0xf9, 4, 0, 50, 0, 0, 0, 0x2c, 0, 0, 0, 0, side, 0, side, 0, 0, 2, ...blocks, 0])
+  }
+  return b4a.concat([b4a.from('GIF89a'), b4a.from([side, 0, side, 0, 0xf0, 0, 0, ...first, ...second]), b4a.from([0x21, 0xff, 11]), b4a.from('NETSCAPE2.0'), b4a.from([3, 1, 0, 0, 0]), frame(0), frame(1), b4a.from([0x3b])])
+}
+
 // Учёт проверок: печатает строку и запоминает результат
 function createReport(title) {
   let failed = 0
@@ -263,6 +291,7 @@ function createReport(title) {
 
 module.exports = {
   pictureHead,
+  blinkingGif,
   isBare,
   exit,
   tmpRoot,

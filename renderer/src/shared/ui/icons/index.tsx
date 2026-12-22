@@ -500,6 +500,14 @@ export const HideIcon = ({ size }: Props) => (
 )
 
 // Закладка: чат «Сохранённые»
+// Гифка: буквы GIF в рамке
+export const GifIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="2.5" y="5.5" width="19" height="13" rx="2.5" />
+    <path d="M10.4 9.5H7.8a1.3 1.3 0 0 0-1.3 1.3v2.4a1.3 1.3 0 0 0 1.3 1.3h1.3a1.3 1.3 0 0 0 1.3-1.3v-1H8.6M13 9.5v5M15.6 14.5v-5h2.9M15.6 12h2.3" />
+  </Icon>
+)
+
 export const BookmarkIcon = ({ size }: Props) => (
   <Icon size={size}>
     <path d="M7 4.5h10v15l-5-4-5 4z" />

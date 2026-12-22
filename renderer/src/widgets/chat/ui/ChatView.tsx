@@ -8,13 +8,13 @@ import { ContactDialog } from '@/features/edit-contact'
 import { GroupDialog } from '@/features/manage-group'
 import { useMarkRead } from '@/features/mark-read'
 import { MessageMenu, PictureView, useToggleReaction } from '@/features/message-actions'
-import { EmojiButton, StickerSetDialog } from '@/features/pick-emoji'
+import { EmojiButton, GifAddedNotice, showGifs, StickerSetDialog } from '@/features/pick-emoji'
 import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-voice'
 import { CardDialog, KeptNotice, NewCardButton, SavedCard, SecretGateDialog, useCardEditor } from '@/features/saved-notes'
 import { ChatSearchBar, useChatSearch, useFoundPaint } from '@/features/search-in-chat'
 import { ComposeTargetBar, LinkPreviewBar, MessageField, SendButton, useSendMessage } from '@/features/send-message'
 import { canCallIn, canEraseIn, canWriteIn, chatKnown, chatTitle, isSaved, personName, personOf, type ChatInfo } from '@/entities/chat'
-import { editable, keepMessage, loadPicture, locateMessage, removeMessage, type FeedEntry, type Sticker } from '@/entities/message'
+import { editable, keepGif, keepMessage, loadPicture, locateMessage, removeMessage, type FeedEntry, type Sticker } from '@/entities/message'
 import { type EmojiFieldHandle } from '@/shared/emoji'
 import { formatSize, shortAddress } from '@/shared/lib'
 import { Bar, Meter, Text } from '@/shared/ui'
@@ -90,6 +90,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const saved = isSaved(chat)
   const cards = useCardEditor(chat.id, setError)
   const [kept, setKept] = useState(0) // сообщение отсюда положили в «Сохранённые»; 0 — об этом уже не говорим
+  const [gifAdded, setGifAdded] = useState(0) // гифку отсюда положили в свои; 0 — об этом уже не говорим
 
   const feed = useFeed(chat.id, setError)
   const scroll = useStickToBottom(feed.entries)
@@ -215,6 +216,13 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       (err: Error) => setError(err.message)
     )
   }
+  const keepAsGif = (entry: FeedEntry) => {
+    setError(null)
+    keepGif(chat.id, entry.pos).then(
+      () => setGifAdded((n) => n + 1),
+      (err: Error) => setError(err.message)
+    )
+  }
   const startEdit = (entry: FeedEntry) => {
     if (entry.card !== null) return cards.change(entry)
     attach.setDraft(null)
@@ -252,6 +260,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const closeContact = useCallback(() => setContact(null), [])
   const closeMenu = useCallback(() => setMenu(null), [])
   const closeKept = useCallback(() => setKept(0), [])
+  const closeGifAdded = useCallback(() => setGifAdded(0), [])
 
   const { group } = chat
   const canWrite = canWriteIn(chat, revoked)
@@ -366,6 +375,17 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       )}
 
       {kept > 0 && <KeptNotice key={kept} onOpen={onSaved} onClose={closeKept} />}
+      {gifAdded > 0 && (
+        <GifAddedNotice
+          key={gifAdded}
+          onOpen={() => {
+            setGifAdded(0)
+            showGifs()
+            setPicker(true)
+          }}
+          onClose={closeGifAdded}
+        />
+      )}
 
       {message.target !== null && canWrite && (
         <ComposeTargetBar
@@ -409,7 +429,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
               onKeyDown={onKeyDown}
               onPaste={onPaste}
             />
-            <EmojiButton open={picker} onOpenChange={setPicker} onPick={insertEmoji} onSticker={message.sendSticker} disabled={!canWrite} />
+            <EmojiButton open={picker} onOpenChange={setPicker} onPick={insertEmoji} onSticker={message.sendSticker} onGif={message.sendGif} disabled={!canWrite} />
             {showMic ? (
               <VoiceButton disabled={!canWrite || attach.preparing} onClick={voice.start} />
             ) : (
@@ -433,6 +453,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           people={group === null ? null : group.people}
           saved={saved}
           onKeep={saved || revoked ? undefined : () => keep(menu.entry)}
+          onKeepGif={revoked ? undefined : () => keepAsGif(menu.entry)}
           onDraw={message.target?.kind === 'edit' ? undefined : () => drawOn(menu.entry)}
           onError={setError}
           onClose={closeMenu}

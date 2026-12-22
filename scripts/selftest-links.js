@@ -1,10 +1,10 @@
-// Самопроверка, проход 8: ссылки в сообщениях, их превью и набор стикеров, открытый из переписки. Вызывается из
-// scripts/selftest.js; отдельно — npm run selftest -- links
+// Самопроверка, проход 8: ссылки в сообщениях, их превью, набор стикеров, открытый из переписки, и свои гифки.
+// Вызывается из scripts/selftest.js; отдельно — npm run selftest -- links
 //
 // Два экземпляра и местный сайт на этом же компьютере: по его журналу видно, кто и сколько раз на него ходил.
 // Браузер самопроверка не открывает: главный процесс запоминает, какой адрес открыл бы.
 const http = require('http')
-const { sleep } = require('../test/helpers')
+const { sleep, blinkingGif } = require('../test/helpers')
 const { pictureData } = require('./parity/core')
 
 // l1 — Анна, l2 — Вера
@@ -124,6 +124,7 @@ async function pass({ report, launch, create, stop, q, chatItem, site }) {
 
   report.step('Стикеры. Набор, открытый из переписки')
   await anna.click('emoji-button')
+  await anna.clickSel('[data-testid="panel-section"][data-section="stickers"]')
   await anna.click('sticker-tab')
   await anna.clickSel('[data-testid="sticker-item"][data-sticker="hello"]')
   await vera.click('message-sticker')
@@ -143,6 +144,67 @@ async function pass({ report, launch, create, stop, q, chatItem, site }) {
   await vera.clickSel('[data-testid="sticker-set-item"][data-sticker="hug"]')
   const hug = await anna.waitFor(`!!document.querySelector('[data-testid="message"][data-sticker="hug"]')`, 'стикер из набора').catch(() => false)
   report.check('выбранный из набора ушёл собеседнику, окно набора закрылось', hug === true && !(await vera.has('sticker-set')))
+
+  report.step('Свои гифки')
+  // Свой блок: имена проверки гифок не пересекаются с прежними
+  {
+    const gif = blinkingGif()
+    const chatOf = (app) => app.eval(`${q('chat')}.dataset.chatId`)
+    await ask(anna, 'picture.send', { id: await chatOf(anna), data: gif.toString('base64'), mime: 'image/gif', width: 64, height: 64, text: '' })
+    const lastPicture = `[...document.querySelectorAll('[data-testid="message-picture"][data-mime="image/gif"][data-state="ready"]')].at(-1)`
+    await vera.waitFor(`!!${lastPicture}`, 'гифка у Веры', 40000)
+    await vera.eval(`${lastPicture}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 }))`)
+    await vera.waitFor(`!!${q('message-menu')}`, 'меню гифки')
+    report.check('у гифки в меню есть «В гифки»', await vera.has('menu-keep-gif'))
+    await vera.click('menu-keep-gif')
+    await vera.click('gif-added-open')
+    const ready = (n) => `document.querySelectorAll('[data-testid="gif-item"][data-ready="yes"]').length === ${n}`
+    const inPanel = await vera.waitFor(ready(1), 'гифка в панели').catch(() => false)
+    report.check('«Открыть гифки» открыло панель на своих гифках, гифка там', inPanel === true && (await vera.eval(`${q('emoji-panel')}.dataset.section`)) === 'gifs')
+    await vera.shot('8-l2-gifs')
+    const before = await ask(anna, 'feed.read', { id: await chatOf(anna), limit: 1, before: null }).then((page) => page.entries[0].pos)
+    await vera.click('gif-item')
+    const got = await anna
+      .waitFor(
+        `window.bridge.request('feed.read', { id: ${q('chat')}.dataset.chatId, limit: 1, before: null }).then((r) => { const e = r.result.entries[0]; return e.pos > ${before} && !e.mine && e.image !== null && e.image.mime === 'image/gif' && e.image.state === 'ready' ? e.pos : null })`,
+        'гифка у Анны',
+        40000
+      )
+      .catch(() => null)
+    const same = got === null ? null : await ask(anna, 'picture.read', { id: await chatOf(anna), pos: got })
+    report.check('нажатие отправило её: у Анны та же гифка', same !== null && same.data === gif.toString('base64'))
+    report.check('панель после отправки закрылась', !(await vera.has('emoji-panel')))
+
+    // Из файла: тот же файл не ложится, другой ложится первым
+    const offer = (bytes) =>
+      vera.eval(`(() => {
+        const bytes = Uint8Array.from(atob(${JSON.stringify(bytes.toString('base64'))}), (ch) => ch.charCodeAt(0))
+        const files = new DataTransfer()
+        files.items.add(new File([bytes], 'kot.gif', { type: 'image/gif' }))
+        const input = ${q('gif-file')}
+        input.files = files.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+    await vera.click('emoji-button')
+    await vera.waitFor(ready(1), 'панель на гифках')
+    await offer(gif)
+    const twice = await vera.waitFor(`(${q('gif-error')} || {}).textContent`, 'отказ').catch(() => '')
+    report.check('тот же файл второй раз не ложится', /уже есть/.test(twice), twice)
+    const first = await vera.eval(`${q('gif-item')}.dataset.gif`)
+    await offer(blinkingGif([30, 160, 60], [240, 200, 40]))
+    const added = await vera.waitFor(ready(2), 'вторая гифка').catch(() => false)
+    report.check('другой файл лёг первым', added === true && (await vera.eval(`${q('gif-item')}.dataset.gif`)) !== first)
+
+    // Убрать: вопрос — отдельное окно, и нажатие в нём панель не закрывает
+    await vera.click('gif-remove')
+    await vera.waitFor(`!!${q('gif-remove-question')}`, 'вопрос «убрать?»')
+    await vera.eval(`${q('gif-remove-confirm')}.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
+    report.check('пока окно с вопросом открыто, панель на месте', await vera.has('emoji-panel'))
+    await vera.shot('8-l2-gif-remove')
+    await vera.click('gif-remove-confirm')
+    const removed = await vera.waitFor(ready(1), 'одна гифка').catch(() => false)
+    report.check('убранной в панели больше нет, панель открыта', removed === true && (await vera.eval(`${q('gif-item')}.dataset.gif`)) === first && (await vera.has('emoji-panel')))
+  }
 
   for (const app of [anna, vera]) await stop(app)
 }
