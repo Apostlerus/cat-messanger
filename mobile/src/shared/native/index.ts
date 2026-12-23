@@ -1,10 +1,10 @@
 // То, что умеет только телефон: связь с ядром, служба в фоне, буфер обмена
-import './bridge'
+import { ask } from './bridge'
 import { PermissionsAndroid, Platform, ToastAndroid } from 'react-native'
 import { t } from '@/shared/lang'
-import KotCore, { ScannerView, type RecordState, type VoiceEvent } from '../../../modules/kot-core'
+import KotCore, { CallView, ScannerView, type RecordState, type VoiceEvent } from '../../../modules/kot-core'
 
-export { ScannerView, type RecordState, type VoiceEvent }
+export { CallView as CallVideo, ScannerView, type RecordState, type VoiceEvent }
 
 export const pasteText = () => KotCore.paste()
 
@@ -27,6 +27,7 @@ export async function pickAttachment(kind: PickKind): Promise<Picked | null> {
 // Камера: для снимка и для QR-кода
 export const NO_CAMERA = t('Kot не может снимать: разрешите ему камеру в настройках телефона, в разделе приложений')
 export const allowCamera = () => allowed('android.permission.CAMERA')
+export const allowMicrophone = () => allowed('android.permission.RECORD_AUDIO')
 
 // QR-код с картинки из галереи: null — человек передумал, пустая строка — кода на ней не нашлось
 export const readQrPicture = () => KotCore.readQr()
@@ -70,6 +71,20 @@ export const player = {
   stop: () => KotCore.voiceStop(),
   listen: (listener: (event: VoiceEvent) => void) => KotCore.addListener('voice', listener)
 }
+
+// Звонок: его ведёт ядро телефона (phone/calls.js), а окно только просит
+export async function callRequest<T = null>(action: string, params: unknown = {}): Promise<T> {
+  const reply = await ask('call', action, params)
+  if (!reply.ok) throw new Error(reply.error)
+  return reply.result as T
+}
+
+// Не гасить экран: на нём видео
+export const keepScreen = (on: boolean) => KotCore.keepScreen(on)
+
+// Показывает ли Android звонок во весь экран, когда телефон заперт: с Android 14 это отдельная настройка
+export const callScreenAllowed = () => KotCore.callScreenAllowed()
+export const openCallScreen = () => KotCore.openCallScreen()
 
 // Что просит открыть нажатое уведомление: чат и, если это напоминание, сообщение в нём. Отвечает один раз
 export const askedToOpen = () => KotCore.opened()

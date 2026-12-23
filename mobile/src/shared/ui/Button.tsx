@@ -79,6 +79,38 @@ export function IconButton({ name, label, color, filled = false, size = 48, disa
   )
 }
 
+interface RoundButtonProps extends Omit<PressableProps, 'children' | 'style'> {
+  name: IconName
+  label: string
+  // soft — обычная, scrim — она же поверх видео, accent — включено, danger — положить трубку, success — ответить
+  tone: 'soft' | 'scrim' | 'accent' | 'danger' | 'success'
+  size?: number
+  // Подпись стоит поверх видео
+  onVideo?: boolean
+}
+
+// Круглая кнопка с подписью: управление звонком
+export function RoundButton({ name, label, tone, size = 58, onVideo = false, disabled, ...rest }: RoundButtonProps) {
+  const c = useColors()
+  const look = {
+    soft: { back: c.field, icon: c.text },
+    scrim: { back: c.scrim, icon: c.onDark },
+    accent: { back: c.accentFill, icon: c.onAccent },
+    danger: { back: c.danger, icon: c.onDark },
+    success: { back: c.successFill, icon: c.onDark }
+  }[tone]
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} {...rest} style={[s.called, { opacity: disabled ? 0.4 : 1 }]}>
+      <View style={[s.round, { width: size, height: size, borderRadius: size / 2, backgroundColor: look.back }]}>
+        <Icon name={name} color={look.icon} size={Math.round(size * 0.45)} />
+      </View>
+      <Text size="2xs" tone={onVideo ? 'onDark' : 'muted'} numberOfLines={2} style={s.caption}>
+        {label}
+      </Text>
+    </Pressable>
+  )
+}
+
 // Ряд кнопок: не поместились — переходят на следующую строку
 export const Row = ({ children }: { children: ReactNode }) => <View style={s.row}>{children}</View>
 
@@ -87,5 +119,7 @@ const s = StyleSheet.create({
   block: { alignSelf: 'stretch' },
   choice: { alignSelf: 'stretch', gap: 6, marginTop: 14 },
   round: { alignItems: 'center', justifyContent: 'center' },
+  called: { flex: 1, maxWidth: 96, alignItems: 'center', gap: 6 },
+  caption: { textAlign: 'center' },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 10 }
 })

@@ -8,6 +8,7 @@
 //     --only 4,7        только эти части (первые две идут всегда); 14 — большой файл и настоящая запись — идёт только так,
 //                       и эмулятор для неё нужен с -no-audio
 //                       15 меняет стоящий Kot на другую версию и потому идёт последней; 16 (ссылки), 17 (свои гифки) и 18 (упоминания) — перед ней
+//                       22 — звонки с двумя окнами Kot на этом компьютере: до неё нужен npm run build
 //     --scene           эмулятор запущен с -camera-back virtualscene: в части 13 QR-код вешают на стену нарисованной
 //                       комнаты, и Kot читает его камерой. Без этого проверяется только, что вид с камеры открылся
 //
@@ -27,6 +28,7 @@ const electron = require('electron') // из Node это путь к electron.ex
 const h = require('../test/helpers')
 const { phone: fakePhone } = require('../test/fakephone')
 const { Publisher } = require('./release/publisher')
+const calls = require('./androidcalls')
 const { KEYTOOL, ALIAS } = require('./release/apkkey')
 
 const ROOT = path.join(__dirname, '..')
@@ -93,9 +95,32 @@ function hostAddress() {
 const UNESCAPE = { '&quot;': '"', '&apos;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&', '&#10;': '\n' }
 const plain = (text) => text.replace(/&(quot|apos|lt|gt|amp|#10);/g, (code) => UNESCAPE[code])
 
+// Пока на экране идут часы, uiautomator не отвечает: он ждёт секунду тишины. Для таких экранов свой читатель
+// (ScreenDump.java): собираем его здесь же и кладём на эмулятор. on = false — снова uiautomator
+let quick = false
+function reader(on) {
+  quick = on
+  if (!on) return
+  const java = path.join(path.dirname(KEYTOOL), 'java.exe')
+  const sdk = path.join(path.dirname(ADB), '..')
+  const newest = (dir) => path.join(sdk, dir, fs.readdirSync(path.join(sdk, dir)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop())
+  const out = path.join(ROOT, '.data', 'android', 'reader-' + serial)
+  const library = path.join(newest('platforms'), 'android.jar')
+  fs.rmSync(out, { recursive: true, force: true })
+  fs.mkdirSync(out, { recursive: true })
+  const run = (command, args) => {
+    const { status, stdout, stderr } = spawnSync(command, args, { encoding: 'utf8' })
+    if (status !== 0) throw new Error(path.basename(command) + ': ' + stdout + stderr)
+  }
+  run(path.join(path.dirname(KEYTOOL), 'javac.exe'), ['-encoding', 'UTF-8', '-nowarn', '-source', '11', '-target', '11', '-cp', library, '-d', out, path.join(__dirname, 'ScreenDump.java')])
+  run(java, ['-cp', path.join(newest('build-tools'), 'lib', 'd8.jar'), 'com.android.tools.r8.D8', '--min-api', '29', '--lib', library, '--output', path.join(out, 'reader.jar'), path.join(out, 'ScreenDump.class')])
+  adb(['push', path.join(out, 'reader.jar'), '/data/local/tmp/kot-reader.jar'])
+}
+
 // Всё, что сейчас на экране: { id, text, desc, box, on }
 function screen() {
-  const xml = shell('rm -f /sdcard/kot-ui.xml; uiautomator dump /sdcard/kot-ui.xml >/dev/null 2>&1; cat /sdcard/kot-ui.xml', { quiet: true })
+  const read = 'CLASSPATH=/system/framework/uiautomator.jar:/data/local/tmp/kot-reader.jar app_process /system/bin ScreenDump 2>/dev/null'
+  const xml = shell(quick ? read : 'rm -f /sdcard/kot-ui.xml; uiautomator dump /sdcard/kot-ui.xml >/dev/null 2>&1; cat /sdcard/kot-ui.xml', { quiet: true })
   const nodes = [...xml.matchAll(/<node ([^>]*)>/g)].map(([, attrs]) => {
     const of = (name) => plain((new RegExp(' ' + name + '="([^"]*)"').exec(' ' + attrs) || ['', ''])[1])
     const box = (/\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(of('bounds')) || [0, 0, 0, 0, 0]).slice(1).map(Number)
@@ -2110,6 +2135,8 @@ async function main() {
     })
 
     // Последней: после неё на телефоне стоит другая версия
+    await part(22, 'Звонки с Kot на компьютере', () => calls({ bootstrap, address, tools: { APP, on: serial, reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, either, middle, pick } }))
+
     await part(15, 'Новая версия Kot', async () => {
       const pair = crypto.keyPair()
       const publisher = new Publisher({ dir: path.join(root, 'release'), publicKey: pair.publicKey, bootstrap: testnet.bootstrap })

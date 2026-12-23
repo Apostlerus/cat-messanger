@@ -221,6 +221,17 @@ async function serve(publisher) {
   process.on('SIGTERM', stop)
 }
 
+// Kot, открытый прямо из out, не даёт положить на его место новый. Узнать об этом лучше сразу, а не после сборки APK
+function ensureClosed(pkg) {
+  const folder = path.join('out', pkg.productName + '-win32-x64')
+  try {
+    // Запущенную программу Windows на запись не открывает. Сам файл от этого не меняется
+    fs.closeSync(fs.openSync(path.join(ROOT, folder, pkg.productName + '.exe'), 'r+'))
+  } catch (err) {
+    if (err.code !== 'ENOENT') refuse('Открыт Kot из папки ' + folder + ', и собрать новый на его место нельзя.\nЗакройте его: правой кнопкой по манулу у часов → «Выйти». Потом повторите выпуск')
+  }
+}
+
 // Собирает версию для одной системы. base — самый ранний Electron, в котором этот код там работает
 function build(pkg, script, system) {
   const built = spawnSync('npm run ' + script, { cwd: ROOT, shell: true, stdio: ['ignore', 'ignore', 'inherit'] })
@@ -260,6 +271,7 @@ async function release(line, phone) {
   const { notes, notesEn } = twoTexts(line)
   const key = readKey()
   const pkg = readPackage()
+  ensureClosed(pkg)
   if (!pkg.reserveKey) {
     console.log('Запасного ключа нет: если основной украдут или он потеряется, по сети Kot больше не обновить.')
     console.log('Создать: npm run release:reserve -- E:\\ (флешка). Прервать этот выпуск: Ctrl+C.\n')

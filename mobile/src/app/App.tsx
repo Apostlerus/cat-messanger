@@ -7,6 +7,8 @@ import { fetchLock, fetchSetupState, type SetupState } from '@/entities/identity
 import { locateMessage } from '@/entities/message'
 import { onCoreEvent } from '@/shared/api'
 import { t } from '@/shared/lang'
+import { CallScreen, CallTop } from '~/widgets/call'
+import { CallProvider } from '~/entities/call'
 import { MessengerProvider } from '~/entities/messenger'
 import { ChatPage } from '~/pages/chat'
 import { ChatInfoPage, GroupInvitePage } from '~/pages/chat-info'
@@ -88,31 +90,36 @@ function Messenger() {
 
   return (
     <MessengerProvider>
-      <View style={{ flex: 1, backgroundColor: c.bg }}>
-        <NavigationContainer
-          ref={navigation}
-          onReady={() => void openAsked()}
-          theme={{ ...DefaultTheme, dark: c.dark, colors: { ...DefaultTheme.colors, background: c.bg, card: c.bg, text: c.text, border: c.border, primary: c.accent } }}
-        >
-          <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
-            <Stack.Screen name="Chats" component={ChatsPage} />
-            <Stack.Screen name="Chat" component={ChatPage} getId={({ params }) => params.id} />
-            <Stack.Screen name="ChatInfo" component={ChatInfoPage} />
-            <Stack.Screen name="GroupInvite" component={GroupInvitePage} />
-            <Stack.Screen name="NewChat" component={NewChatPage} />
-            <Stack.Screen name="NewGroup" component={NewGroupPage} />
-            <Stack.Screen name="JoinChat" component={JoinChatPage} />
-            <Stack.Screen name="InviteToKot" component={InviteToKotPage} />
-            <Stack.Screen name="Settings" component={SettingsPage} />
-            <Stack.Screen name="Profile" component={ProfilePage} />
-            <Stack.Screen name="Devices" component={DevicesPage} />
-            <Stack.Screen name="Passcode" component={PasscodePage} />
-            <Stack.Screen name="Look" component={LookPage} />
-            <Stack.Screen name="Background" component={BackgroundPage} />
-            <Stack.Screen name="Update" component={UpdatePage} />
-          </Stack.Navigator>
-        </NavigationContainer>
-      </View>
+      <CallProvider>
+        <View style={{ flex: 1, backgroundColor: c.bg }}>
+          <CallTop>
+            <NavigationContainer
+              ref={navigation}
+              onReady={() => void openAsked()}
+              theme={{ ...DefaultTheme, dark: c.dark, colors: { ...DefaultTheme.colors, background: c.bg, card: c.bg, text: c.text, border: c.border, primary: c.accent } }}
+            >
+              <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+                <Stack.Screen name="Chats" component={ChatsPage} />
+                <Stack.Screen name="Chat" component={ChatPage} getId={({ params }) => params.id} />
+                <Stack.Screen name="ChatInfo" component={ChatInfoPage} />
+                <Stack.Screen name="GroupInvite" component={GroupInvitePage} />
+                <Stack.Screen name="NewChat" component={NewChatPage} />
+                <Stack.Screen name="NewGroup" component={NewGroupPage} />
+                <Stack.Screen name="JoinChat" component={JoinChatPage} />
+                <Stack.Screen name="InviteToKot" component={InviteToKotPage} />
+                <Stack.Screen name="Settings" component={SettingsPage} />
+                <Stack.Screen name="Profile" component={ProfilePage} />
+                <Stack.Screen name="Devices" component={DevicesPage} />
+                <Stack.Screen name="Passcode" component={PasscodePage} />
+                <Stack.Screen name="Look" component={LookPage} />
+                <Stack.Screen name="Background" component={BackgroundPage} />
+                <Stack.Screen name="Update" component={UpdatePage} />
+              </Stack.Navigator>
+            </NavigationContainer>
+          </CallTop>
+          <CallScreen />
+        </View>
+      </CallProvider>
     </MessengerProvider>
   )
 }

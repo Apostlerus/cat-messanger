@@ -11,6 +11,7 @@ import { shortAddress, useAction } from '@/shared/lib'
 import { useFeed } from '@/widgets/chat'
 import { t } from '@/shared/lang'
 import { useAttachDraft } from '~/features/attach-file'
+import { CallButtons, GoingNotice } from '~/features/call'
 import { useVoiceRecorder } from '~/features/record-voice'
 import { EraseSheet } from '~/features/manage-group'
 import { MissedCalls } from '~/features/mention-people'
@@ -217,8 +218,11 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
               </View>
             </Pressable>
           }
-        />
+        >
+          <CallButtons chat={chat} revoked={revoked} onError={setError} />
+        </Header>
         <ReminderNotice />
+        <GoingNotice chat={chat} onError={setError} />
         <KeyboardAvoidingView behavior="padding" enabled={!covered} style={s.fill}>
           <Wallpaper>
             {chat.state === 'invited' && group !== null && <GroupInvite chat={chat} canAnswer={!revoked} />}

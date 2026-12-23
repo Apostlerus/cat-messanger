@@ -11,10 +11,10 @@ import {
   startCall,
   type CallInfo,
   type CallMember,
+  type CallProgress,
   type CallReason,
   type CallSignal,
-  type GoingCall,
-  type Voices
+  type GoingCall
 } from '@/entities/call'
 import { onCoreEvent } from '@/shared/api'
 import { t } from '@/shared/lang'
@@ -26,23 +26,7 @@ import { GROUP_RATES, GroupHub, type MemberLine } from '../lib/groupHub'
 import { MediaLine } from '../lib/mediaLine'
 
 // Что окно знает о звонке
-export interface CallSessionState {
-  // Чат, в котором звонят; null — звонка нет и показывать нечего или это групповой, который собрали мы
-  chatId: string | null
-  // Групповой звонок собираем мы
-  hosting: boolean
-  // Звонок, как его ведёт ядро. null, пока он не начат: включается микрофон или начать не получилось
-  call: CallInfo | null
-  // Включается микрофон, а за ним, если звонят с видео, камера
-  opening: boolean
-  // Звук: none — ещё рано; connecting — окна ищут путь; talking — идёт; lost — пропал, путь ищется заново
-  line: 'none' | 'connecting' | 'talking' | 'lost'
-  // Когда пошёл звук
-  since: number | null
-  // Сколько длился оконченный разговор, мс
-  lasted: number | null
-  muted: boolean
-  error: string | null
+export interface CallSessionState extends CallProgress {
   // Какой микрофон включён и из каких выбирать
   mic: MicrophoneView
   // То же о камере, и картинка с неё
@@ -51,24 +35,8 @@ export interface CallSessionState {
   screen: ScreenView
   // Картинка собеседника; null — его камера выключена
   picture: MediaStream | null
-  // На картинке собеседника его экран, а не камера
-  pictureScreen: boolean
-  // Групповой звонок: чья это картинка, номер в звонке; null — ничья или звонок вдвоём
-  pictureFrom: number | null
-  // Умеет ли собеседник видео; null — ещё не известно. В групповом звонке — умеет ли его держащий видео в группе
-  canVideo: boolean | null
   // Показывать видео крупно, на месте переписки. Нет — маленьким, на плашке
   wide: boolean
-  // Групповой звонок: кто сейчас говорит и у кого выключен микрофон
-  voices: Voices
-  // То же у организатора: как идёт звук с каждым участником
-  lines: Record<number, MemberLine>
-  // Разговор с видео стал групповым, а держащий звонок видео в группе не умеет: камеры выключились
-  videoDropped: boolean
-  // Групповые звонки, которые идут без нас
-  going: GoingCall[]
-  // Тот из них, в который стоит предложить войти; null — такого нет или уже предлагали
-  offer: GoingCall | null
 }
 
 // Есть ли что показать
@@ -161,6 +129,9 @@ export class CallSession {
   })
   private line: MediaLine | null = null
   private hub: GroupHub | null = null
+  // Разговор становится групповым не у всех разом. Что собеседник сказал о себе (able, mic) раньше, чем это окно
+  // стало держать звонок, ждёт здесь: иначе видео ему не пересылалось бы
+  private readonly early = new Map<string, CallSignal>()
   // В какие звонки больше не звать: человек их уже видел на экране и закрыл
   private readonly hushed = new Set<string>()
   private tune: { kind: SoundKind; stop: () => void } | null = null
@@ -397,6 +368,7 @@ export class CallSession {
     if (this.hub !== null) this.hub.take(member, data)
     else if (data.type === 'voices') this.onVoices(data)
     else if (data.type === 'stage') this.set({ pictureFrom: Number.isInteger(data.n) ? data.n : null })
+    else if (data.type === 'able' || data.type === 'mic') this.early.set(data.type, data)
     else if (this.line !== null) this.line.take(data)
   }
 
@@ -459,6 +431,7 @@ export class CallSession {
         window.clearTimeout(this.timer)
         const { line } = this.state
         this.hub.adopt(peer.n, peer.session, this.line, line === 'none' ? 'connecting' : line)
+        for (const data of this.early.values()) this.hub.take(peer.n, data)
         this.line = null
       }
     }
@@ -627,6 +600,7 @@ export class CallSession {
     this.line = null
     if (this.hub !== null) this.hub.close()
     this.hub = null
+    this.early.clear()
     this.mic.close()
     this.camera.close()
     this.screen.close()

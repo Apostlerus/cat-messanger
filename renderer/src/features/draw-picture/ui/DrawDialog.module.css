@@ -61,7 +61,7 @@
 .canvas {
   display: block;
   max-width: 100%;
-  max-height: calc(100vh - 290px);
+  max-height: calc(100cqh - 290px);
   width: auto;
   height: auto;
   border-radius: var(--radius-s);

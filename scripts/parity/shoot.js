@@ -182,7 +182,21 @@ const FACTS = `(() => {
 
 // Снимает сцену в окне со сборкой index (путь к её index.html) и кладёт снимок в файл target.
 // side — old или new: какое это из двух окон сцены. Возвращает запись о сцене для facts.json
-async function shoot(scene, side, index, target, language) {
+// Окно потянули за край: страница стала больше окна, а Kot занимает в ней прежнее место (electron/edge.js). Говорит
+// странице то же, что и главный процесс. Возвращает ту часть страницы, которую видит человек
+async function pullEdge(win) {
+  // Размер страницы в точках экрана: у окна спрашивать нельзя, оно отвечает округлённо
+  const { width, height } = (await win.webContents.capturePage(undefined, { stayHidden: true })).getSize()
+  const scale = await win.webContents.executeJavaScript('devicePixelRatio')
+  const large = win.getContentSize().map((one, i) => one + [400, 300][i])
+  win.webContents.send('edge', 'take', [width, height], large.map((one) => Math.round(one * scale)), 1000 / 60)
+  await sleep(100)
+  win.setContentSize(...large)
+  await sleep(200)
+  return { x: 0, y: 0, width, height }
+}
+
+async function shoot(scene, side, index, target, language, edge) {
   const state = base()
   state.language = language
   if (scene.state) scene.state(state)
@@ -260,6 +274,7 @@ async function shoot(scene, side, index, target, language) {
     // Скрытое окно само кадров не рисует: после прокрутки на снимке остался бы прежний кадр. Просим перерисовать.
     // Снимок берётся, когда два кадра подряд совпали и кадр не пустой: так на снимок не попадает ни прежний,
     // ни недорисованный кадр
+    const part = edge ? await pullEdge(win) : undefined
     let image = null
     let before = null
     let shots = 0
@@ -268,6 +283,7 @@ async function shoot(scene, side, index, target, language) {
       await run(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`)
       await sleep(150)
       image = await win.webContents.capturePage(undefined, { stayHidden: true })
+      if (part) image = image.crop(part)
       shots++
       const data = image.toBitmap()
       if (isBlank(data)) before = null

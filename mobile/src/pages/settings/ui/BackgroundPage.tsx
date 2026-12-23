@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { t } from '@/shared/lang'
 import { usePermits } from '~/features/stay-online'
 import { useKot } from '~/entities/messenger'
-import { askUnrestricted, isOnline, openNotices, setOnline } from '~/shared/native'
+import { askUnrestricted, isOnline, openCallScreen, openNotices, setOnline } from '~/shared/native'
 import { type ScreenProps } from '~/shared/nav'
 import { Button, Heading, Page, Row, SwitchRow, Text } from '~/shared/ui'
 
@@ -11,7 +11,7 @@ import { Button, Heading, Page, Row, SwitchRow, Text } from '~/shared/ui'
 export function BackgroundPage({ navigation }: ScreenProps<'Background'>) {
   const [on, setOn] = useState(isOnline() !== false)
   const { profile } = useKot()
-  const { allowed, free } = usePermits()
+  const { allowed, free, ringing } = usePermits()
   return (
     <Page title={t('Уведомления и работа в фоне')} onBack={navigation.goBack} testID="background">
       {!allowed && (
@@ -20,6 +20,17 @@ export function BackgroundPage({ navigation }: ScreenProps<'Background'>) {
           <Text>{t('Сообщения приходят, но сказать о них Kot не может. Включите его уведомления в настройках Android.')}</Text>
           <Row>
             <Button testID="notices-settings" onPress={openNotices}>
+              {t('Открыть настройки')}
+            </Button>
+          </Row>
+        </>
+      )}
+      {allowed && !ringing && (
+        <>
+          <Heading>{t('Звонок на запертом экране')}</Heading>
+          <Text>{t('Android показывает звонок только маленьким уведомлением. Чтобы ответить, не отпирая телефон, разрешите Kot уведомления во весь экран.')}</Text>
+          <Row>
+            <Button testID="call-screen-settings" onPress={openCallScreen}>
               {t('Открыть настройки')}
             </Button>
           </Row>

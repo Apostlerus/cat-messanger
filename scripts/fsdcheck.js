@@ -18,6 +18,8 @@
 //   8. команды   — каждая команда ядра, которую окно шлёт через request('…'), есть в списке WINDOW_METHODS
 //                  главного процесса (electron/methods.js). Иначе главный процесс её молча не пропустит.
 //                  Проверяется только для renderer/src: у чужой папки списка нет.
+//   9. размеры   — в стилях нет долей окна vh и vw, вместо них cqh и cqw. Пока окно тянут за край, страница
+//                  больше окна (electron/edge.js), и vh считались бы от неё.
 //
 // У телефона правила те же, отличаются пути: своё он берёт через «~/…», а «@/…» — это код компьютера. Оттуда
 // можно взять shared и срезы, у которых есть logic.ts. UI kit телефона стоит на React Native.
@@ -222,13 +224,18 @@ const COLOR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(/
 const NAMED = /:\s*(?:white|black|red|green|blue|gray|grey|orange|yellow|purple|pink|silver)\s*(?:;|$)/
 const FONT = /^\s*font(?:-family)?\s*:(?!\s*(?:inherit|var\())/
 
+const WINDOW_SHARE = /\d[sld]?v(?:h|w|i|b|min|max)\b/
+
 const styles = files.filter((file) => file.endsWith('.css'))
 for (const file of styles) {
   const here = place(file)
-  if (here.layer === 'shared' && here.slice === 'ui') continue
-  if (!file.endsWith('.module.css')) report(file, 0, 'оформление', 'стили среза лежат в файле *.module.css: общих стилей вне UI kit нет')
   // Замечания в стилях не проверяем: в них можно писать что угодно
   const text = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, (found) => found.replace(/[^\n]/g, ' '))
+  text.split('\n').forEach((row, index) => {
+    if (WINDOW_SHARE.test(row)) report(file, index + 1, 'размеры', 'доля окна через vh или vw: пока окно тянут за край, она неверная. Берите cqh или cqw — ' + row.trim())
+  })
+  if (here.layer === 'shared' && here.slice === 'ui') continue
+  if (!file.endsWith('.module.css')) report(file, 0, 'оформление', 'стили среза лежат в файле *.module.css: общих стилей вне UI kit нет')
   text.split('\n').forEach((row, index) => {
     if (COLOR.test(row) || NAMED.test(row)) report(file, index + 1, 'оформление', 'свой цвет вне UI kit: берите токен var(--color-…) — ' + row.trim())
     if (FONT.test(row)) report(file, index + 1, 'оформление', 'свой шрифт вне UI kit: берите токен var(--font…) — ' + row.trim())

@@ -1277,5 +1277,18 @@
   "Буся будит мяуканием": "Busya wakes you up with a meow",
   "Буся будит когтем": "Busya wakes you up with a claw",
   "Гифка": "GIF",
-  "«{title}»": "“{title}”"
+  "«{title}»": "“{title}”",
+  "До {maxPeople} человек вместе с вами. Крупно видно того, кто говорит. Звонок держится на вашем телефоне: выйдете вы — он закончится у всех. Держать его лучше на компьютере: голоса и видео всех участников идут через вас.": "Up to {maxPeople} people including you. Whoever is speaking is shown large. The call is held by your phone: if you leave, it ends for everyone. A computer is a better place to hold it, because everyone’s voice and video goes through you.",
+  "Сначала закончите разговор": "Finish your current call first",
+  "Собрать людей из своих чатов": "Bring together people from your chats",
+  "Звонок на запертом экране": "Calls on the lock screen",
+  "Android показывает звонок только маленьким уведомлением. Чтобы ответить, не отпирая телефон, разрешите Kot уведомления во весь экран.": "Android shows a call only as a small notification. To answer without unlocking the phone, allow Kot full-screen notifications.",
+  "К уху": "Earpiece",
+  "Динамик": "Speaker",
+  "Наушники": "Headphones",
+  "Повернуть": "Flip",
+  "Куда идёт звук": "Sound output",
+  "Свернуть звонок": "Minimise the call",
+  "Кто в звонке": "Who is in the call",
+  "Вернуться к звонку": "Return to the call"
 }

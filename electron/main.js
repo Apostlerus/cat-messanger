@@ -33,6 +33,7 @@ const update = require('./update')
 const engine = require('./shell')
 const shortcuts = require('./shortcuts')
 const { Badge } = require('./badge')
+const { attachEdge } = require('./edge')
 const { Language } = require('./language')
 const { t } = require('../core/lang')
 
@@ -690,6 +691,7 @@ async function createWindow() {
   })
   win.setMenuBarVisibility(false)
   if (badge !== null) badge.attach(win)
+  attachEdge(win, log)
   // Kot открыли: уведомление без слов, показанное под замком, своё дело сделало
   win.on('focus', () => notices.seen())
   // Крестик прячет окно в трей, если он есть: Kot работает дальше. Закрывается окно, только когда

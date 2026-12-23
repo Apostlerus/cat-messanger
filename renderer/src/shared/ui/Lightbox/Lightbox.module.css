@@ -9,8 +9,8 @@
 }
 
 .root > img {
-  max-width: 94vw;
-  max-height: 94vh;
+  max-width: 94cqw;
+  max-height: 94cqh;
   object-fit: contain;
 }
 

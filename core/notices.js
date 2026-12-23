@@ -170,4 +170,4 @@ function arrived(chat) {
   return chat.news === null || chat.news.history ? 0 : chat.news.at
 }
 
-module.exports = { Notices }
+module.exports = { Notices, titleOf }

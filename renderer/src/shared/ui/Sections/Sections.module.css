@@ -3,7 +3,7 @@
   display: grid;
   grid-template-columns: 200px 1fr;
   gap: var(--space-l);
-  height: min(560px, calc(100vh - 140px));
+  height: min(560px, calc(100cqh - 140px));
   min-height: 0;
 }
 

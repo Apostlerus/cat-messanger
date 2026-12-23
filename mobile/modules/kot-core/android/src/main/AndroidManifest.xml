@@ -20,6 +20,13 @@
     android:name="android.hardware.microphone"
     android:required="false" />
 
+  <!-- Звонки: микрофон и камера, пока окно закрыто; куда идёт звук; вибрация; экран звонка поверх замка -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
   <!-- QR-код. Спрашивается, когда человек впервые нажмёт «Сканировать QR» или «Снять фото»: раз разрешение названо здесь,
        без него Android не пустит и в программу камеры -->
   <uses-permission android:name="android.permission.CAMERA" />
@@ -53,6 +60,29 @@
         android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
         android:value="Peer-to-peer messenger without a server: receives messages directly from other people while the window is closed" />
     </service>
+
+    <!-- Держит микрофон и камеру, пока идёт разговор -->
+    <service
+      android:name=".KotCallService"
+      android:exported="false"
+      android:foregroundServiceType="microphone|camera" />
+
+    <!-- Кнопки в уведомлении о звонке -->
+    <receiver
+      android:name=".KotCallService$Press"
+      android:exported="false" />
+
+    <!-- Экран звонка поверх замка телефона. Своя задача: из неё не вернуться в переписку, не отперев телефон -->
+    <activity
+      android:name=".KotCallActivity"
+      android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+      android:excludeFromRecents="true"
+      android:exported="false"
+      android:launchMode="singleInstance"
+      android:showWhenLocked="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Material.NoActionBar"
+      android:turnScreenOn="true" />
 
     <!-- Будильник напоминаний и кнопки в их уведомлениях. Зовёт его только сама система -->
     <receiver

@@ -132,8 +132,10 @@ differ('команды', Object.keys(RPC), [...list[1].replace(/\/\/.*$/gm, '').
 
 const PRELOAD = path.join(ROOT, 'electron', 'preload.js')
 const channels = [...fs.readFileSync(PRELOAD, 'utf8').matchAll(/ipcRenderer\.(?:invoke|send)\('([^']+)'/g)].map((match) => match[1])
-// copy и unread ничего не отвечают: они только записываются (shoot.js)
-differ('команды', [...Object.keys(CHANNELS), ...Object.keys(SINGLE), 'copy', 'unread'], [...new Set(channels)], shown(PRELOAD))
+// На эти сообщения окну не отвечают. copy и unread стенд записывает (shoot.js), а edge-* страница шлёт, только пока
+// окно тянут за край: стенд его не тянет
+const SILENT = ['copy', 'unread', 'edge-taken', 'edge-start']
+differ('команды', [...Object.keys(CHANNELS), ...Object.keys(SINGLE), ...SILENT], [...new Set(channels)], shown(PRELOAD))
 
 // ------------------------------------------------------------------ 4. сцены
 

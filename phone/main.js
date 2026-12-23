@@ -7,6 +7,7 @@
 //   { id, channel, method, params }                      вопрос окна
 //   { answer, result } или { answer, error }             ответ на нашу просьбу
 //   { visible }                                          видно ли окно
+//   { call }                                             весть о звонке (phone/calls.js)
 //   { id, system, params }                               пора напомнить (alarm), нажали кнопку уведомления (button)
 //                                                        или обновление не встало (install)
 //   { stop: true }                                       закрыть хранилища: приложение завершается
@@ -67,6 +68,8 @@ async function onMessage(message) {
     setLanguage(message.language)
   } else if (message.visible !== undefined) {
     if (host !== null) host.visible(message.visible === true)
+  } else if (message.call !== undefined) {
+    if (host !== null) host.media(message.call)
   } else if (message.stop === true) {
     if (host !== null) await host.close()
     lines.send('s stopped')

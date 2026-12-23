@@ -7,7 +7,8 @@ import KotCore from '../../../modules/kot-core'
 type Reply = { ok: true; result: unknown } | { ok: false; error: string }
 type Listener = (message: { event: string; data: unknown }) => void
 
-const ask = async (channel: string, method: string, params: unknown = {}): Promise<Reply> =>
+// Запрос мимо window.bridge: звонок на телефоне ведёт ядро, и у компьютера такого канала нет
+export const ask = async (channel: string, method: string, params: unknown = {}): Promise<Reply> =>
   JSON.parse(await KotCore.ask(channel, method, JSON.stringify(params ?? {})))
 
 const listeners = new Set<Listener>()

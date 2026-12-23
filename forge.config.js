@@ -85,8 +85,8 @@ module.exports = {
     }
   },
 
-  // Ничего не пересобираем под Electron: в главном процессе нет модулей на C++, а готовые сборки *.node,
-  // которые модули Holepunch несут с собой, написаны на Node-API и подходят к Node внутри Electron без пересборки
+  // Ничего не пересобираем под Electron: и свой модуль рамки (electron/edge.node, его собирает npm run edge), и готовые
+  // сборки *.node, которые модули Holepunch несут с собой, написаны на Node-API и подходят к Node внутри Electron
   rebuildConfig: { onlyModules: [] },
 
   hooks: {
@@ -94,6 +94,8 @@ module.exports = {
       const removed = prunePrebuilds(path.join(buildPath, 'node_modules'), platform + '-' + arch)
       console.log('\n  убрано готовых сборок под другие системы и под Bare: ' + removed)
       pruneIcons(path.join(buildPath, 'build'), platform)
+      // Рамка окна — только для Windows
+      if (platform !== 'win32') fs.rmSync(path.join(buildPath, 'electron', 'edge.node'), { force: true })
       addLauncher(buildPath)
       if (!pkg.releaseKey) console.log('  ВНИМАНИЕ: ключа выпуска нет (npm run release:key), обновляться по сети эта сборка не будет')
     }

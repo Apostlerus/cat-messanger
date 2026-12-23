@@ -490,5 +490,8 @@
   "Буся ждёт, когда встанут": "Busya waits for you to get up",
   "Буся будит мяуканием": "Busya wakes you up with a meow",
   "Буся будит когтем": "Busya wakes you up with a claw",
-  "«{title}»": "“{title}”"
+  "«{title}»": "“{title}”",
+  "Камера отключилась: собеседник вас не видит": "The camera went off: the other person can't see you",
+  "Микрофон отключился: вас не слышно": "The microphone went off: nobody can hear you",
+  "Групповой звонок": "Group call"
 }

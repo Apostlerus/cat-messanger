@@ -3,6 +3,6 @@
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
   gap: var(--space-2xs);
   margin-top: var(--space-xs);
-  max-height: 60vh;
+  max-height: 60cqh;
   overflow-y: auto;
 }

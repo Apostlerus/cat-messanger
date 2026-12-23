@@ -1,5 +1,4 @@
-import { type CallSessionState } from '@/features/call'
-import { type CallMember } from '@/entities/call'
+import { type CallMember, type CallProgress } from '@/entities/call'
 import { chatTitle, personName, personOf, type ChatInfo, type GroupPerson } from '@/entities/chat'
 import { t } from '@/shared/lang'
 
@@ -19,7 +18,7 @@ export interface MemberLook {
 }
 
 // Как узнавать людей группового звонка. В звонке из группы — по самой группе, иначе по своим чатам
-export function memberLooks({ call }: CallSessionState, chats: ChatInfo[]): (member: CallMember) => MemberLook {
+export function memberLooks({ call }: CallProgress, chats: ChatInfo[]): (member: CallMember) => MemberLook {
   const room = call !== null && call.group !== null && call.group.room ? (chats.find(({ id }) => id === call.chatId) ?? null) : null
   const people = room !== null && room.group !== null ? room.group.people : []
   return (member) => {
@@ -31,9 +30,9 @@ export function memberLooks({ call }: CallSessionState, chats: ChatInfo[]): (mem
 
 // Чья картинка стоит крупно в групповом звонке, словами: «Вера» или «Вера показывает экран». Пустая строка — не групповой
 // звонок или картинки нет
-export function shownTitle(state: CallSessionState, chats: ChatInfo[]): string {
+export function shownTitle(state: CallProgress, chats: ChatInfo[]): string {
   const { call, picture, pictureFrom, pictureScreen } = state
-  if (call === null || call.group === null || picture === null || pictureFrom === null) return ''
+  if (call === null || call.group === null || !picture || pictureFrom === null) return ''
   const member = call.group.members.find(({ n }) => n === pictureFrom)
   const title = member === undefined ? t('Участник') : memberLooks(state, chats)(member).title
   return pictureScreen ? t('{title} показывает экран', { title }) : title
@@ -52,7 +51,7 @@ const ABSENT: Record<string, string> = {
 }
 
 // Что сейчас с человеком, второй строкой. Пустая строка — просто разговаривает
-export function memberStatus(member: CallMember, { lines, voices, call }: CallSessionState): string {
+export function memberStatus(member: CallMember, { lines, voices, call }: CallProgress): string {
   if (member.stage === 'ended') return ABSENT[member.reason ?? 'hangup'] ?? ABSENT.hangup
   if (member.stage === 'ringing') return t('ждём ответа…')
   // Звонок из группы перешёл к нам, а человек ещё не вошёл к нам снова

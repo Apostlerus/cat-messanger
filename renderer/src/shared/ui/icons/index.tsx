@@ -189,6 +189,23 @@ export const MicOffIcon = ({ size }: Props) => (
   </Icon>
 )
 
+// Наушники: звук звонка идёт в них. Как и поворот камеры, значок для телефона (mobile)
+export const HeadphonesIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4.5 14.5V12a7.5 7.5 0 0 1 15 0v2.5" />
+    <rect x="3.5" y="13.5" width="4.2" height="6.2" rx="1.8" />
+    <rect x="16.3" y="13.5" width="4.2" height="6.2" rx="1.8" />
+  </Icon>
+)
+
+// Повернуть камеру: другая сторона телефона
+export const FlipIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M4.5 11a7.6 7.6 0 0 1 13.6-3.6M19.5 13a7.6 7.6 0 0 1-13.6 3.6" />
+    <path d="M18.6 3.6v4.2h-4.2M5.4 20.4v-4.2h4.2" />
+  </Icon>
+)
+
 export const CameraIcon = ({ size }: Props) => (
   <Icon size={size}>
     <rect x="3" y="6.5" width="12.5" height="11" rx="2.5" />

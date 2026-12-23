@@ -1,6 +1,7 @@
 package kot.core
 
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -65,6 +66,13 @@ class KotCoreModule : Module() {
     // QR-код: живой вид с камеры, который его ищет, и чтение с картинки. null — передумали, "" — кода на ней нет
     View(ScannerView::class) { Events("onRead", "onFail") }
     AsyncFunction("readQr") Coroutine { -> readQr() }
+
+    // Картинка звонка: which — remote (собеседник) или own (своя камера)
+    View(CallView::class) {
+      Prop("which") { view: CallView, name: String -> view.which(name) }
+      Prop("mirror") { view: CallView, on: Boolean -> view.mirror(on) }
+      Prop("whole") { view: CallView, on: Boolean -> view.fit(on) }
+    }
 
     // «Поделиться»: текст или картинка с QR-кодом и этот же текст. rows — клетки кода, строки из 0 и 1
     AsyncFunction("share") Coroutine { text: String, rows: List<String>? ->
@@ -142,6 +150,12 @@ class KotCoreModule : Module() {
     Function("openNotices") { ->
       val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
       context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    // Звонок во весь экран, когда телефон заперт: с Android 14 это можно запретить в настройках
+    Function("callScreenAllowed") { -> Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent() }
+    Function("openCallScreen") { ->
+      if (Build.VERSION.SDK_INT >= 34) context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     // Разрешение работать, когда телефон лежит без дела: без него Android на это время отключает сеть и службе

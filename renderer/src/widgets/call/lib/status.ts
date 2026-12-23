@@ -1,10 +1,9 @@
-import { type CallSessionState } from '@/features/call'
-import { callEnded } from '@/entities/call'
+import { callEnded, type CallProgress } from '@/entities/call'
 import { t } from '@/shared/lang'
 import { formatDuration } from '@/shared/lib'
 
 // Что происходит со звонком, одной строкой
-export function callStatus({ call, opening, line, since, lasted, camera }: CallSessionState, now: number): string {
+export function callStatus({ call, opening, line, since, lasted, camera }: CallProgress, now: number): string {
   const switching = camera.opening ? t('Включаем камеру…') : t('Включаем микрофон…')
   if (call === null) return opening ? switching : t('Позвонить не получилось')
   const { group } = call

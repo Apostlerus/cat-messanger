@@ -11,11 +11,13 @@ interface Props {
   title?: string
   onClose: () => void
   children: ReactNode
+  // Кнопка под пунктами: стоит на месте, даже когда их много
+  footer?: ReactNode
   testID?: string
 }
 
 // Панель снизу: меню сообщения, чата, вопрос перед удалением. Закрывается нажатием мимо и кнопкой «Назад»
-export function Sheet({ title, onClose, children, testID }: Props) {
+export function Sheet({ title, onClose, children, footer, testID }: Props) {
   const c = useColors()
   const insets = useSafeAreaInsets()
   return (
@@ -30,6 +32,7 @@ export function Sheet({ title, onClose, children, testID }: Props) {
           )}
           {children}
         </ScrollView>
+        {footer !== undefined && <View style={s.footer}>{footer}</View>}
       </View>
     </Modal>
   )
@@ -38,5 +41,6 @@ export function Sheet({ title, onClose, children, testID }: Props) {
 const s = StyleSheet.create({
   back: { flex: 1 },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '85%', width: '100%', maxWidth: 560, alignSelf: 'center', marginHorizontal: 'auto', borderTopLeftRadius: radius.xl + 4, borderTopRightRadius: radius.xl + 4, paddingTop: 12, paddingHorizontal: 16 },
-  title: { paddingVertical: 6 }
+  title: { paddingVertical: 6 },
+  footer: { paddingTop: 10, paddingBottom: 4, gap: 6 }
 })

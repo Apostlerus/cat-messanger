@@ -157,6 +157,19 @@ async function main() {
     const user = await install('user')
     const penguin = await install('penguin', 'linux-x64')
     writePackage({ version: '1.1.0' })
+    // Kot, открытый прямо из out: вместо него работает копия Node под его именем
+    const opened = path.join(COPY, 'out', readPackage().productName + '-win32-x64', readPackage().productName + '.exe')
+    fs.mkdirSync(path.dirname(opened), { recursive: true })
+    fs.copyFileSync(process.execPath, opened)
+    const kot = spawn(opened, ['-e', 'setInterval(() => {}, 1000)'], { windowsHide: true, stdio: 'ignore' })
+    await sleep(500)
+    const busy = await command(['publish'], [MAIN], '46.0.0')
+    report.check('Kot открыт из out: выпуск говорит об этом сразу, до пароля и сборки', busy.code === 1 && /Открыт Kot из папки/.test(busy.text) && !/Собираю/.test(busy.text), tail(busy))
+    const closed = new Promise((resolve) => kot.once('exit', resolve))
+    kot.kill()
+    await closed
+    fs.rmSync(opened, { force: true, maxRetries: 10, retryDelay: 100 })
+
     let serving = start(['publish', 'Новый', 'Electron'], [MAIN], '46.0.0')
     report.check('версия выпущена вместе с Electron и раздаётся', (await says(serving, /Раздаю версию 1\.1\.0/)) && /Укладываю Electron 46\.0\.0 \(Windows\)/.test(serving.text) && /Укладываю Electron 46\.0\.0 \(Linux\)/.test(serving.text) && !/ВНИМАНИЕ|Запасного ключа нет/.test(serving.text), tail(serving))
     report.check('ключа APK нет: выпуск идёт без телефона и говорит об этом', /Ключа APK нет .*телефоны останутся на прежней версии/.test(serving.text) && !/Пароль ключа APK/.test(serving.text) && !fs.existsSync(path.join(COPY, 'apk-passwords')))

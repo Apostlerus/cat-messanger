@@ -12,7 +12,7 @@
 .group {
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - var(--size-bar) - var(--space-m) - var(--space-l));
+  max-height: calc(100cqh - var(--size-bar) - var(--space-m) - var(--space-l));
 }
 
 .behind {

@@ -10,9 +10,11 @@ import { formatWhen } from '@/shared/lib'
 import { useChatTab } from '@/widgets/sidebar'
 import { t } from '@/shared/lang'
 import { UpdateNotice } from '~/features/apply-update'
+import { GatherSheet } from '~/features/call'
 import { ReminderNotice } from '~/features/saved-notes'
 import { OnlineNotice } from '~/features/stay-online'
 import { GuestsNotice } from '~/features/welcome-guests'
+import { gatherTalk, useCall } from '~/entities/call'
 import { ChatAvatar, ChatRow } from '~/entities/chat'
 import { useKot } from '~/entities/messenger'
 import { useBack, type ScreenProps } from '~/shared/nav'
@@ -29,6 +31,8 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
   const [tab, setTab] = useChatTab()
   const [menu, setMenu] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [gathering, setGathering] = useState(false)
+  const { calling } = useCall()
   const [error, setError] = useState<string | null>(null)
 
   // Запереть Kot можно, только когда задан код-пароль. Задают его в настройках, поэтому по возвращении смотрим снова
@@ -190,8 +194,20 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
           <MenuRow icon="Group" label={t('Новая группа')} note={t('Название и кого позвать из своих чатов')} testID="new-group-button" onPress={go('NewGroup')} />
           <MenuRow icon="Invite" label={t('Войти по приглашению')} note={t('Вам прислали строку, сообщение или QR-код')} testID="join-button" onPress={go('JoinChat')} />
           <MenuRow icon="AddPerson" label={t('Пригласить в Kot')} note={t('Одно приглашение, хоть сразу нескольким людям')} testID="invite-button" onPress={go('InviteToKot')} />
+          <MenuRow
+            icon="Phone"
+            label={t('Групповой звонок')}
+            note={calling ? t('Сначала закончите разговор') : t('Собрать людей из своих чатов')}
+            disabled={calling}
+            testID="gather-button"
+            onPress={() => {
+              setAdding(false)
+              setGathering(true)
+            }}
+          />
         </Sheet>
       )}
+      {gathering && <GatherSheet chats={chats} present={[]} adding={false} onGather={gatherTalk} onClose={() => setGathering(false)} />}
       {menuChat !== null && <ChatMenu chat={menuChat} canWrite={canWriteIn(menuChat, revoked)} onInfo={() => navigation.navigate('ChatInfo', { id: menuChat.id })} onClose={() => setMenu(null)} />}
     </View>
   )

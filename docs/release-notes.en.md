@@ -57,6 +57,7 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 - Group calls with up to 10 people: put one together from your chats or call straight from a group.
 - Video in group calls, with the current speaker shown large.
 - Sharing the screen or a single window, in one-to-one and group calls.
+- The same calls on the phone, even a locked one (0.28.0).
 
 **Updates and protection**
 - Kot also runs on Linux: Ubuntu, Mint, Debian.
@@ -67,12 +68,23 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 
 ## By version
 
+### 0.28.0 — 23 December 2026
+
+- **Calls on the phone.** The handset and camera buttons are at the top of a chat, as on the computer. You can call from phone to phone and between a phone and a computer.
+- **An incoming call** always rings: when Kot is minimised and when the phone is locked. You can answer without unlocking it. If Kot has a passcode, the lock screen doesn't show who is calling, and you answer after entering the code.
+- **The call goes on when Kot is minimised.** A call bar stands above the chats, and the notification has a “Hang up” button.
+- **Sound** goes to the earpiece, the speaker, headphones or Bluetooth. The screen turns off when the phone is at your ear.
+- **Video:** the other person fills the screen, you are in the corner, and you can flip the camera. You can see a computer's shared screen on the phone; sharing the phone's own screen isn't possible yet.
+- **A group call** starts from “+” → “Group call”, or with the handset in a group. A computer is a better place to hold it: everyone's voice and video goes through whoever holds the call.
+- **The microphone and the camera** are allowed in Android separately, at the first call.
+- **The window no longer jerks when you resize it.** The frame used to run ahead, and the messages caught up in jumps. Now they move together. This is on Windows; on Linux it works as before.
+
 ### 0.27.0 — 23 December 2026
 
 - **Kot now speaks English too.** A new Kot takes the language from your system, and one you already use stays in Russian. You can choose the language yourself in “Settings” → “Appearance” → “Language”, and in the same place on the phone. Each device has its own language.
 - **The release notes are in two languages as well,** starting with the very first version. Everyone sees them in their own.
 - **Kot doesn't translate messages:** you see them exactly as they were written. A person with the other language has the same conversation, and a sticker in the chat list is labelled in their language.
-- **No more white strip flashing on the right** when you resize the window.
+- **The strip on the right while you resize the window is no longer white:** it has the colour of the chat background. It is gone completely in 0.28.0.
 
 ### 0.26.1 — 23 December 2026
 
@@ -403,5 +415,4 @@ The first version that was given out:
 
 ## What's next
 
-- **The next big thing** is Kot for Android: messages first, calls later.
 - **After that**, Kot for macOS.

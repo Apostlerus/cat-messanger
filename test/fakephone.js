@@ -19,7 +19,62 @@ function phone(dir, { left = [], ...options }) {
   // alarm: на какое время поставлен будильник. kept: о каких напоминаниях велено помнить, что уже звонили. blind: Kot не на экране, и буфер обмена ему не прочесть
   const system = { clip: '', secretClip: false, blind: false, notices: new Map(left), alarm: null, kept: null, picked: new Map(), shown: [], outside, full: false, paid: false, allowed: true, settings: 0, installed: [], refuses: null, web: {}, sites: [] }
   const pending = new Map()
+  // Звонок: подставные соединения договариваются теми же сообщениями, что и настоящие (CallLine.kt), только звука
+  // в них нет. deaf — разрешения на микрофон нет, blindfold — камера не включается, walled — прямого пути нет.
+  // shown — что система сейчас показывает о звонке, sounds — какие мелодии и гудки были
+  const media = { open: false, camera: false, hosting: false, muted: false, lines: new Map(), stage: null, shown: null, sounds: [], deaf: false, blindfold: false, walled: false }
+  system.media = media
+  const news = (message) => setTimeout(() => host.media(message), 1)
+  const picture = (line, one) => news({ line, signal: { type: 'camera', on: one.from !== null, ...(one.screen && { screen: true }) } })
+  const agree = (line, one) => {
+    one.agreed = true
+    news({ line, video: true })
+    if (!media.walled) news({ line, state: 'talking' })
+    if (one.from !== null) picture(line, one)
+  }
+  const film = () => {
+    if (media.blindfold) throw new Error('Камера не включается')
+    media.camera = true
+    return { front: true }
+  }
   const answers = {
+    'call.open': ({ video }) => {
+      if (media.deaf) throw new Error('Kot не разрешён микрофон')
+      Object.assign(media, { open: true, muted: false })
+      return video ? film() : { front: true }
+    },
+    'call.close': () => void Object.assign(media, { open: false, camera: false }),
+    'call.line': ({ line, offer, group, video }) => {
+      media.lines.set(line, { group, from: video ? 'own' : null, screen: false, agreed: false })
+      if (offer) news({ line, signal: { type: 'offer', sdp: 'предложение' } })
+    },
+    'call.take': ({ line, data }) => {
+      const one = media.lines.get(line)
+      if (one === undefined) return
+      if (data.type === 'offer') news({ line, signal: { type: 'answer', sdp: 'ответ' } })
+      if (data.type === 'offer' || data.type === 'answer') agree(line, one)
+      if (data.type === 'camera') news({ line, picture: data.on, screen: data.screen === true })
+    },
+    'call.send': ({ line, from, screen }) => {
+      const one = media.lines.get(line)
+      Object.assign(one, { from, screen })
+      if (one.agreed) picture(line, one)
+    },
+    'call.limit': ({ line }) => void (media.lines.get(line).group = true),
+    'call.host': ({ on }) => void (media.hosting = on),
+    'call.stage': ({ line }) => void (media.stage = line),
+    'call.drop': ({ line }) => {
+      media.lines.delete(line)
+      if (media.stage === line) media.stage = null
+    },
+    'call.mute': ({ on }) => void (media.muted = on),
+    'call.camera': ({ on }) => (on ? film() : void (media.camera = false)),
+    'call.flip': () => news({ camera: { front: false } }),
+    'call.route': ({ to }) => news({ route: to, routes: ['ear', 'speaker'] }),
+    'call.show': (about) => {
+      media.shown = about.stage === null ? null : about
+      media.sounds.push(about.stage)
+    },
     'web.page': ({ url }) => {
       system.sites.push(url)
       if (system.web[url] === undefined) throw new Error('Страница не открылась')

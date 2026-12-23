@@ -35,6 +35,7 @@ const PARTS = [
       'renderer/src/shared/lang/wire.ts': 'слова внутри сообщения, по которым их узнают',
       'renderer/src/shared/ui/lib/layers.ts': 'слой для других слоёв, не для человека',
       'mobile/src/entities/messenger/model/context.tsx': 'ошибка разработчика',
+      'mobile/src/entities/call/model/context.tsx': 'ошибка разработчика',
       'mobile/src/shared/ui/theme/theme.tsx': 'ошибка разработчика'
     }
   },

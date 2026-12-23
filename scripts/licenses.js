@@ -158,7 +158,21 @@ const NATIVE = [
   { name: 'giflib', so: ['libgifimage.so'], license: 'MIT', text: () => mit('1997 Eric S. Raymond') },
   { name: 'Zstandard', so: ['libzstd-kmp.so'], license: 'BSD-3-Clause', text: () => fromElectron('Zstandard') },
   { name: 'Bolts', so: [], license: 'BSD-3-Clause', text: () => bsd3('2013-present, Facebook, Inc.', 'Facebook') },
-  { name: 'libwebp', so: ['libstatic-webp.so'], license: 'BSD-3-Clause', text: () => fromElectron('WebP image encoder/decoder') }
+  { name: 'libwebp', so: ['libstatic-webp.so'], license: 'BSD-3-Clause', text: () => fromElectron('WebP image encoder/decoder') },
+  // Звонки. Чужие части WebRTC лежат внутри его же файла
+  { name: 'WebRTC', so: ['libjingle_peerconnection_so.so'], license: 'BSD-3-Clause', text: () => fromElectron('WebRTC') },
+  { name: 'BoringSSL', so: ['libjingle_peerconnection_so.so'], license: 'Apache-2.0 AND ISC', text: () => fromElectron('BoringSSL') },
+  { name: 'libvpx', so: ['libjingle_peerconnection_so.so'], license: 'BSD-3-Clause', text: () => fromElectron('libvpx') },
+  { name: 'Opus', so: ['libjingle_peerconnection_so.so'], license: 'BSD-3-Clause', text: () => fromElectron('opus') },
+  { name: 'libaom', so: ['libjingle_peerconnection_so.so'], license: 'BSD-2-Clause', text: () => fromElectron('Alliance for Open Media Video Codec') },
+  { name: 'dav1d', so: ['libjingle_peerconnection_so.so'], license: 'BSD-2-Clause', text: () => fromElectron('dav1d is an AV1 decoder :)') },
+  { name: 'libsrtp', so: ['libjingle_peerconnection_so.so'], license: 'BSD-3-Clause', text: () => fromElectron('libsrtp') },
+  { name: 'libyuv', so: ['libjingle_peerconnection_so.so'], license: 'BSD-3-Clause', text: () => fromElectron('libyuv') },
+  { name: 'PFFFT', so: ['libjingle_peerconnection_so.so'], license: 'BSD', text: () => fromElectron('PFFFT: a pretty fast FFT.') },
+  { name: 'FFT Такуи Ооуры', so: ['libjingle_peerconnection_so.so'], license: 'свободная', text: () => fromElectron('General Purpose FFT (Fast Fourier/Cosine/Sine Transform) Package') },
+  { name: 'spl_sqrt_floor', so: ['libjingle_peerconnection_so.so'], license: 'свободная', text: () => fromElectron('spl sqrt floor') },
+  { name: 'CRC32C', so: ['libjingle_peerconnection_so.so'], license: 'BSD-3-Clause', text: () => fromElectron('CRC32C') },
+  { name: 'JNI Zero', so: ['libjingle_peerconnection_so.so'], license: 'BSD-3-Clause', text: () => fromElectron('JNI Zero') }
 ]
 
 const read = (file) => fs.readFileSync(file, 'utf8')

@@ -63,6 +63,9 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
   // Видны ли человеку уведомления о сообщениях, и настройки Android, где их включают
   noticesAllowed(): boolean
   openNotices(): void
+  // Показывает ли Android звонок во весь экран, когда телефон заперт, и настройка, где это включают
+  callScreenAllowed(): boolean
+  openCallScreen(): void
   // Разрешено ли Kot работать, когда телефон лежит без дела, и просьба это разрешить
   unrestricted(): boolean
   askUnrestricted(): void
@@ -72,4 +75,7 @@ export default requireNativeModule<KotCore>('KotCore')
 
 // Живой вид с камеры, который ищет QR-код. Камера работает, пока он на экране
 type Said = (event: { nativeEvent: { text: string } }) => void
-export const ScannerView: ComponentType<ViewProps & { onRead: Said; onFail: Said }> = requireNativeView('KotCore')
+export const ScannerView: ComponentType<ViewProps & { onRead: Said; onFail: Said }> = requireNativeView('KotCore', 'ScannerView')
+
+// Картинка звонка: which — remote (собеседник) или own (своя камера). whole — показать кадр целиком, а не заполнить рамку
+export const CallView: ComponentType<ViewProps & { which: 'remote' | 'own'; mirror?: boolean; whole?: boolean }> = requireNativeView('KotCore', 'CallView')

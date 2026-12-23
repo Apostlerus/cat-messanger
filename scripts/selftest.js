@@ -45,6 +45,7 @@ const crypto = require('crypto')
 const createTestnet = require('hyperdht/testnet')
 const { encodeAddress } = require('../core/codec')
 const { createReport, sleep } = require('../test/helpers')
+const { SPY } = require('./selftestspy')
 
 // Ждёт, пока проверка вернёт не ложь, и отдаёт её ответ (until из test/helpers отдаёт только да или нет). Не дождались — исключение
 async function waitValue(check, timeout) {
@@ -91,47 +92,6 @@ const chatItem = (address) => `[data-testid="chat-item"][data-peer="${address}"]
 const ACTIVE_PREVIEW = '[data-testid="chat-item"][data-active="true"] [data-testid="chat-preview"]'
 // Чужое (не это) устройство в окне «Мои устройства»
 const OTHER = '[data-testid="device-item"][data-current="false"]'
-
-// Подсматривает за звонком изнутри страницы, ничего в нём не меняя: запоминает соединения WebRTC, включённые
-// микрофоны (mics), камеры (cams) и показы экрана (screens). deny и denyCamera — имя ошибки, с которой микрофон или камера «не включится»; dead — вместо микрофона ровная тишина, как от
-// выключенного кнопкой; plug — что «подключено» к компьютеру: меняет список микрофонов и сообщает об этом странице
-const SPY = `(() => {
-  if (window.callSpy) return true
-  const spy = (window.callSpy = { lines: [], mics: [], cams: [], screens: [], deny: null, denyCamera: null, dead: false })
-  const Real = window.RTCPeerConnection
-  window.RTCPeerConnection = class extends Real {
-    constructor(...args) {
-      super(...args)
-      spy.lines.push(this)
-    }
-  }
-  const media = navigator.mediaDevices
-  spy.real = media.getUserMedia.bind(media)
-  media.getUserMedia = async (want) => {
-    if (want.video) {
-      if (spy.denyCamera !== null) throw new DOMException('проверка', spy.denyCamera)
-      const picture = await spy.real(want)
-      spy.cams.push(picture)
-      return picture
-    }
-    if (spy.deny !== null) throw new DOMException('проверка', spy.deny)
-    const stream = spy.dead ? new AudioContext().createMediaStreamDestination().stream : await spy.real(want)
-    spy.mics.push(stream)
-    return stream
-  }
-  const display = media.getDisplayMedia.bind(media)
-  media.getDisplayMedia = async (want) => {
-    const screen = await display(want)
-    spy.screens.push(screen)
-    return screen
-  }
-  const list = media.enumerateDevices.bind(media)
-  spy.plug = (change) => {
-    media.enumerateDevices = async () => change((await list()).map((device) => device.toJSON()))
-    media.dispatchEvent(new Event('devicechange'))
-  }
-  return true
-})()`
 
 // Один запущенный экземпляр приложения и управление его окном
 class Instance {

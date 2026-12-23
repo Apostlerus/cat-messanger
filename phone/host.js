@@ -3,7 +3,8 @@
 //
 // Ядро здесь же, в том же потоке Bare, поэтому запрос к нему — обычный вызов. Окно (React Native) и всё, что умеет
 // только система, — по другую сторону связи:
-//   окно      спрашивает: info, setup, lock, secret, update, request, files, links — как window.bridge на компьютере
+//   окно      спрашивает: info, setup, lock, secret, update, request, files, links — как window.bridge на компьютере,
+//             и call: звонок здесь ведёт не окно, а phone/calls.js
 //   система   сама сообщает, видно ли окно, будит Kot ко времени напоминания и передаёт, какую кнопку нажали
 //             в уведомлении, а по просьбе шифрует файлы, кладёт текст в буфер обмена и показывает уведомления
 const { createApi } = require('../worker/api')
@@ -12,6 +13,7 @@ const { Previews } = require('../electron/previews')
 const { Secrets } = require('../electron/secrets')
 const { Session } = require('../electron/session')
 const { ACTIONS, Toasts } = require('../electron/toasts')
+const { PhoneCalls } = require('./calls')
 const { Files } = require('./files')
 const { Notices } = require('../core/notices')
 const { createStore } = require('./secretfile')
@@ -37,8 +39,8 @@ class Host {
   // update      откуда брать новые версии: { key, reserve, platform }, null — ниоткуда
   // ask         (что, параметры) — просьба к системе, отвечает обещанием
   // emit        (сообщение) — событие окну { event, data }
-  // bootstrap, lateTolerance, silentAfter, leadAfter — для проверок, как у worker/main.js
-  constructor({ dir, cache, version, deviceName, apk = null, update = null, ask, emit, log = console.log, bootstrap = null, lateTolerance, silentAfter, leadAfter }) {
+  // bootstrap, lateTolerance, silentAfter, leadAfter — для проверок, как у worker/main.js. callTimes — тоже (calls.js)
+  constructor({ dir, cache, version, deviceName, apk = null, update = null, ask, emit, log = console.log, bootstrap = null, lateTolerance, silentAfter, leadAfter, callTimes }) {
     this.version = version
     this.deviceName = deviceName
     this.ask = ask
@@ -57,7 +59,6 @@ class Host {
     this.bootOptions = { silentAfter, leadAfter }
 
     this.core = null
-    this.callStage = null
     this.booting = false
     // С какого времени окна не видно; null — человек в нём
     this.hiddenAt = Date.now()
@@ -73,6 +74,15 @@ class Host {
       idle: () => (this.hiddenAt === null ? 0 : (Date.now() - this.hiddenAt) / 1000),
       busy: () => this.calling(),
       onidle: () => this.gate.turn(() => this.gate.lockNow())
+    })
+    this.calls = new PhoneCalls({
+      call,
+      ask,
+      tell: (state) => this.toWindow({ event: 'talk', data: state }),
+      locked: () => this.lock.locked,
+      front: () => this.hiddenAt === null,
+      log,
+      times: callTimes
     })
     this.files = new Files({ dir: cache, ask, call })
     // Страницы для превью ссылок загружает система (Web.kt)
@@ -103,10 +113,11 @@ class Host {
         this.files.clear()
         this.previews.clear()
         this.later(this.notices.clear())
+        this.calls.onWindow()
         this.emit({ event: 'locked', data: null })
       },
       onerase: () => {
-        this.callStage = null
+        this.calls.reset()
         this.news = NO_NEWS
         this.toasts.clear()
         this.files.clear()
@@ -162,7 +173,7 @@ class Host {
   }
 
   calling() {
-    return this.callStage !== null && this.callStage !== 'ended'
+    return this.calls.busy
   }
 
   // Закрытому окну из событий ядра достаётся только одно: ядро остановилось
@@ -178,10 +189,12 @@ class Host {
     const { event, data } = message
     if (event === 'warning') this.log('предупреждение ядра: ' + data.text)
     if (event === 'call') {
-      this.callStage = data.stage
       const ring = this.gate.onCall(data)
       if (ring !== undefined) this.emit({ event: 'ring', data: { ring } })
+      return this.calls.onCall(data)
     }
+    if (event === 'signal') return this.calls.onSignal(data)
+    if (event === 'going') return this.calls.onGoing(data)
     if (event === 'chats' || event === 'guests') this.notices.soon()
     if (event === 'reminders') {
       this.due = data.due
@@ -212,6 +225,7 @@ class Host {
     })
     this.log('адрес ' + profile.address)
     this.notices.begin(since)
+    this.calls.onGoing(await this.call('call.going'))
     // Уведомления прошлого запуска и память о них: остаются только те, чьё напоминание ещё ждёт
     this.later(this.ask('notice.keep', { tags: [...this.reminders] }))
   }
@@ -231,6 +245,7 @@ class Host {
   }
 
   async close() {
+    this.calls.close()
     await this.secrets.wipe().catch(() => {})
     if (this.core !== null) await this.core.close()
   }
@@ -248,6 +263,7 @@ class Host {
       // Обновление ждало Wi-Fi: может быть, он уже есть
       if (this.news.state === 'waiting') this.later(this.call('update.check', {}))
     } else if (this.hiddenAt === null) this.hiddenAt = Date.now()
+    this.calls.onWindow()
   }
 
   // ---------------------------------------------------------------- новая версия Kot
@@ -335,6 +351,11 @@ class Host {
     return null
   }
 
+  // Весть о звонке: от соединений, камеры или кнопки в уведомлении (phone/calls.js)
+  media(news) {
+    this.calls.media(news)
+  }
+
   // Вопрос окна. Ответ всегда { ok: true, result } или { ok: false, error }
   async window(channel, method, params) {
     const { gate } = this
@@ -343,8 +364,14 @@ class Host {
         return { ok: true, result: { name: 'a', version: this.version } }
       case 'setup':
         return gate.setup(method, params)
-      case 'lock':
-        return gate.lockAction(method, params)
+      case 'lock': {
+        const reply = await gate.lockAction(method, params)
+        // Код ввели, пока звонит: теперь видно, кто
+        this.calls.onWindow()
+        return reply
+      }
+      case 'call':
+        return gate.withCore(() => this.calls.action(method, params))
       case 'secret':
         return gate.secret(method, params)
       case 'update':

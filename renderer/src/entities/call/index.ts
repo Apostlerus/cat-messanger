@@ -2,6 +2,7 @@
 export {
   type CallInfo,
   type CallMember,
+  type CallProgress,
   type CallReason,
   type CallSignal,
   type CallStage,

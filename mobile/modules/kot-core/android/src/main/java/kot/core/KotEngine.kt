@@ -106,6 +106,9 @@ internal object KotEngine {
     }
   }
 
+  /** Весть о звонке (phone/calls.js). Идут строго по очереди и ответа не ждут. */
+  fun call(news: JSONObject) = send("{\"call\":$news}")
+
   fun visible(on: Boolean) = send("{\"visible\":$on}")
 
   fun language(now: String) = send("{\"language\":\"$now\"}")
@@ -143,17 +146,19 @@ internal object KotEngine {
       'a' -> {
         val (id, what, params) = line.substring(2).split(' ', limit = 3)
         // Файл из облака система открывает долго, обновление долго читает, а страницу загружает из сети: остальные
-        // просьбы их не ждут. Порядок между ними важен
+        // просьбы их не ждут. Порядок между ними важен. У звонка своя очередь
+        if (what.startsWith("call.")) return KotCall.ask(app, what, JSONObject(params)) { done -> reply(id, what, done) }
         if (what.startsWith("file.") || what.startsWith("update.") || what.startsWith("web.")) scope.launch { answer(id, what, JSONObject(params)) } else answer(id, what, JSONObject(params))
       }
       's' -> Log.i(TAG, "ядро: " + line.substring(2))
     }
   }
 
-  private fun answer(id: String, what: String, params: JSONObject) {
-    val reply =
-      try {
-        val result: Any? =
+  private fun answer(id: String, what: String, params: JSONObject) =
+    reply(
+      id,
+      what,
+      runCatching<Any?> {
           when (what) {
             "seal" -> Vault.seal(params.getString("text"))
             "open" -> Vault.open(params.getString("data"))
@@ -179,11 +184,14 @@ internal object KotEngine {
             "update.install" -> Installer.install(app, params.getString("path"), params.getString("version")).let { null }
             else -> throw IllegalArgumentException("Неизвестная просьба: $what")
           }
-        JSONObject().put("answer", id.toLong()).put("result", result ?: JSONObject.NULL)
-      } catch (err: Exception) {
-        Log.e(TAG, "просьба «$what» не выполнена", err)
-        JSONObject().put("answer", id.toLong()).put("error", err.message ?: err.javaClass.simpleName)
       }
+    )
+
+  private fun reply(id: String, what: String, done: Result<Any?>) {
+    val err = done.exceptionOrNull()
+    if (err != null) Log.e(TAG, "просьба «$what» не выполнена", err)
+    val reply = JSONObject().put("answer", id.toLong())
+    if (err == null) reply.put("result", done.getOrNull() ?: JSONObject.NULL) else reply.put("error", err.message ?: err.javaClass.simpleName)
     send(reply.toString())
   }
 }
