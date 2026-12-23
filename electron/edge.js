@@ -37,6 +37,10 @@ class Edge {
     // calm — окно не тянут, taking — страница переходит на свой размер, live — рамка ждёт страницу, ending — край
     // отпустили, но последний размер ещё у страницы, plain — до конца этого раза окно тянется по-старому
     this.stage = 'calm'
+    // Который раз тянут. После короткого рывка ответ страницы может прийти, когда край схватили снова
+    this.round = 0
+    // Chromium видит большое окно, и рамку двигает модуль. До этого она стоит
+    this.held = false
     // Какая рамка под каким номером обещана странице и когда: { rect: [x, y, ширина, высота] в точках экрана, at }
     this.plans = new Map()
     this.turn = 0
@@ -67,8 +71,8 @@ class Edge {
       clearInterval(this.guard)
     })
     const own = (evt) => !win.isDestroyed() && evt.sender === win.webContents
-    ipc.on('edge-taken', (evt) => {
-      if (own(evt)) this.taken()
+    ipc.on('edge-taken', (evt, round) => {
+      if (own(evt) && round === this.round) this.taken()
     })
     ipc.on('edge-start', (evt, turn) => {
       if (own(evt)) this.start(turn)
@@ -127,17 +131,18 @@ class Edge {
     }, CHECK)
     this.since = now
     this.screen = area
-    this.send('take', this.whole(this.inner()), area.large, area.beat)
+    this.send('take', ++this.round, this.whole(this.inner()), area.large, area.beat)
   }
 
   // Страница держит свой размер сама: можно сказать Chromium, что окно огромное. На вид ничего не меняется
   taken() {
-    if (this.stage !== 'taking') return
+    if (this.held || (this.stage !== 'taking' && this.stage !== 'ending')) return
     const outer = this.native.outer(this.hwnd)
     const inner = this.inner()
     this.frame = [outer[2] - inner[0], outer[3] - inner[1]]
-    if (!this.native.hold(this.hwnd, ...this.screen.large)) return
-    this.stage = 'live'
+    this.held = this.native.hold(this.hwnd, ...this.screen.large)
+    if (!this.held) return
+    if (this.stage === 'taking') this.stage = 'live'
     this.since = 0
     this.plan(performance.now())
   }
@@ -169,9 +174,10 @@ class Edge {
     if (this.stage === 'ending' && this.plans.size === 0) this.finish()
   }
 
-  // Край отпустили. Последний размер мог ещё не дойти до страницы: дождёмся её, но недолго
+  // Край отпустили. Последний размер мог ещё не дойти до страницы: дождёмся её, но недолго. После короткого рывка так
+  // бывает всегда: он кончается раньше, чем страница ответит в первый раз, и рамка ещё не двигалась
   release() {
-    if (this.stage === 'live' && this.plans.size > 0) {
+    if (this.stage === 'taking' || (this.stage === 'live' && this.plans.size > 0)) {
       this.stage = 'ending'
       this.timer = setTimeout(() => this.finish(), WAIT)
       return
@@ -187,21 +193,23 @@ class Edge {
   }
 
   giveUp(why) {
+    // Край уже отпустили: тянуть по-старому нечего
+    const over = this.stage === 'ending'
     this.finish()
-    this.plain(why)
+    if (!over) this.plain(why)
   }
 
-  // Окно снова у Chromium. Рамка при этом встаёт туда, куда её просили в последний раз
+  // Окно снова у Chromium. Рамку модуль при этом ставит туда, куда её просили в последний раз, даже если страница
+  // так и не ответила
   finish() {
     clearTimeout(this.timer)
     clearInterval(this.guard)
-    const waiting = this.plans.size > 0
     this.stage = 'calm'
+    this.held = false
     this.plans.clear()
+    this.last = null
     this.since = 0
     if (this.win.isDestroyed()) return
-    if (waiting) this.native.move(this.hwnd, ...this.last)
-    this.last = null
     this.native.free(this.hwnd)
     this.send('free')
     if (this.told || this.waits.length < STEPS) return

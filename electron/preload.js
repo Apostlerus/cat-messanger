@@ -130,8 +130,8 @@ const leave = () => {
 }
 
 const pullSteps = {
-  // Край потянули: держать размер самой. beat — такт монитора, мс
-  take(size, large, beat) {
+  // Край потянули: держать размер самой. round — который это раз, его ждут в ответе, beat — такт монитора, мс
+  take(round, size, large, beat) {
     clearTimeout(pull.leaving)
     pull.leaving = 0
     pull.size = large
@@ -139,7 +139,7 @@ const pullSteps = {
     pull.beat = beat
     resize(size)
     document.documentElement.setAttribute('data-edge', '')
-    requestAnimationFrame(() => afterFrame(() => ipcRenderer.send('edge-taken')))
+    requestAnimationFrame(() => afterFrame(() => ipcRenderer.send('edge-taken', round)))
   },
   go(turn, size) {
     pull.want = [turn, size]

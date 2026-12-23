@@ -39,9 +39,11 @@ function scene(area = SCREEN) {
       if (now.held) log.push(['рамка', ...rect])
       return now.held
     },
+    // Как настоящий: рамка, пока она у модуля, встаёт туда, куда просили в последний раз
     free: () => {
+      if (now.blocked) now.outer = now.asked
       now.blocked = now.held = false
-      log.push(['отдали'])
+      log.push(['отдали', now.outer[2]])
     },
     dragging: () => now.dragging,
     other: () => [0x14, 0, 0, 1500, 900, 100, 100, 1027, 746],
@@ -63,7 +65,8 @@ function scene(area = SCREEN) {
       win.emit('will-resize')
     },
     drop: () => win.emit('resized'),
-    taken: () => ipc.emit('edge-taken', own),
+    // round — на который раз страница отвечает
+    taken: (round = edge.round) => ipc.emit('edge-taken', own, round),
     start: (turn, evt = own) => ipc.emit('edge-start', evt, turn),
     // Что записано в журнал с прошлого раза
     wrote: () => journal.splice(0).join(' | '),
@@ -77,7 +80,7 @@ module.exports = async function edgeCheck(report) {
   {
     const s = scene()
     s.pull(1027)
-    report.check('край потянули: странице велено держать размер, рамка стоит', s.said() === 'take 1000x700 2660x1540 ' + 1000 / 60 && s.now.outer === HOME)
+    report.check('край потянули: странице велено держать размер, рамка стоит', s.said() === 'take 1 1000x700 2660x1540 ' + 1000 / 60 && s.now.outer === HOME)
     s.pull(1035)
     report.check('пока страница готовится, её не торопят', s.said() === '')
     s.taken()
@@ -96,7 +99,7 @@ module.exports = async function edgeCheck(report) {
     s.drop()
     report.check('край отпустили, а последний размер ещё у страницы: ждём её', s.said() === 'go 5 1053x700' && s.edge.stage === 'ending')
     s.start(5)
-    report.check('дождались: окно снова у Chromium', s.said() === 'рамка 100 100 1070 746 | отдали | free' && s.edge.stage === 'calm')
+    report.check('дождались: окно снова у Chromium', s.said() === 'рамка 100 100 1070 746 | отдали 1070 | free' && s.edge.stage === 'calm')
     report.check('короткую протяжку в журнал не пишем', s.wrote() === '')
     const long = (from) => {
       s.pull(from)
@@ -133,7 +136,7 @@ module.exports = async function edgeCheck(report) {
     await h.sleep(SILENCE)
     s.said()
     s.pull(1030)
-    report.check('не ответила сразу: рамку двигает Windows', s.said() === 'отдали | free' && s.edge.stage === 'plain')
+    report.check('не ответила сразу: рамку двигает Windows', s.said() === 'отдали 1030 | free' && s.edge.stage === 'plain')
     const line = s.wrote()
     report.check('в журнале видно почему', /^окно тянется по-старому: страница молчит 1[5-9]\d мс$|^окно тянется по-старому: страница молчит [2-9]\d\d мс$/.test(line), line)
     s.pull(1040)
@@ -147,7 +150,7 @@ module.exports = async function edgeCheck(report) {
     s.said()
     await h.sleep(SILENCE)
     s.pull(1060)
-    report.check('замолчала посреди протяжки: рамка встаёт, куда просили, и дальше едет сама', s.said() === 'рамка 100 100 1050 746 | отдали | free')
+    report.check('замолчала посреди протяжки: рамка встаёт, куда просили, и дальше едет сама', s.said() === 'отдали 1060 | free')
     s.drop()
 
     s.pull(1070)
@@ -155,14 +158,14 @@ module.exports = async function edgeCheck(report) {
     s.drop()
     s.said()
     await h.sleep(SILENCE)
-    report.check('замолчала под конец: рамка не осталась на полпути', s.said() === 'рамка 100 100 1070 746 | отдали | free' && s.edge.stage === 'calm')
+    report.check('замолчала под конец: рамка не осталась на полпути', s.said() === 'отдали 1070 | free' && s.edge.stage === 'calm')
 
     s.pull(1080)
     s.now.crashed = true
     s.said()
     await h.sleep(SILENCE)
     s.pull(1090)
-    report.check('упала: ей ничего не пишут, окно тянется', s.said() === 'отдали')
+    report.check('упала: ей ничего не пишут, окно тянется', s.said() === 'отдали 1090')
   }
 
   report.step('4. Окно поменял кто-то ещё')
@@ -176,7 +179,7 @@ module.exports = async function edgeCheck(report) {
     s.now.outer = [0, 0, 1500, 900]
     s.said()
     s.pull(1030)
-    report.check('дальше тянет сама Windows', s.said() === 'отдали | free' && s.edge.stage === 'plain')
+    report.check('дальше тянет сама Windows', s.said() === 'отдали 1500 | free' && s.edge.stage === 'plain')
     const line = s.wrote()
     report.check('в журнале — чего от окна хотели', line === 'окно тянется по-старому: его поменял кто-то ещё, флаги 0x14, 0,0,1500,900 вместо 100,100,1027,746', line)
     report.check('рамку назад не тащим', s.now.outer.join() === '0,0,1500,900')
@@ -188,7 +191,7 @@ module.exports = async function edgeCheck(report) {
     again.drop()
     again.said()
     again.pull(1050)
-    report.check('край схватили снова, не дождавшись конца: прошлый раз закончен, начат новый', /^рамка 100 100 1027 746 \| отдали \| free \| take /.test(again.said()))
+    report.check('край схватили снова, не дождавшись конца: прошлый раз закончен, начат новый', /^отдали 1050 \| free \| take 2 /.test(again.said()))
   }
 
   report.step('5. Конец протяжки не дошёл')
@@ -202,13 +205,61 @@ module.exports = async function edgeCheck(report) {
     report.check('край держат и не двигают: ничего не меняется', s.said() === '' && s.edge.stage === 'live')
     s.now.dragging = false
     await h.sleep(1.2 * CHECK)
-    report.check('Windows говорит, что окно уже не тянут: оно снова у Chromium', s.said() === 'отдали | free' && s.edge.stage === 'calm')
+    report.check('Windows говорит, что окно уже не тянут: оно снова у Chromium', s.said() === 'отдали 1027 | free' && s.edge.stage === 'calm')
     s.pull(1040)
     await h.sleep(2.2 * CHECK)
-    report.check('и рамка не застряла, если страница тоже молчит', s.said().endsWith('отдали | free') && s.edge.stage === 'calm' && !s.now.blocked)
+    report.check('и рамка не застряла, если страница тоже молчит', s.said().endsWith('отдали 1040 | free') && s.edge.stage === 'calm' && !s.now.blocked)
   }
 
-  report.step('6. Когда по-новому нельзя')
+  report.step('6. Короткий рывок: край отпустили раньше, чем страница ответила')
+  {
+    const s = scene()
+    s.pull(1027)
+    s.pull(1090)
+    s.drop()
+    report.check('её ждут, как и после длинной протяжки', s.said() === 'take 1 1000x700 2660x1540 ' + 1000 / 60 && s.edge.stage === 'ending' && s.now.outer === HOME)
+    s.taken()
+    report.check('ответила: ей сразу назван последний размер', s.said() === 'большая 2660 1540 | go 1 1073x700' && s.edge.stage === 'ending')
+    s.start(1)
+    report.check('рамка и картинка меняются вместе, окно снова у Chromium', s.said() === 'рамка 100 100 1090 746 | отдали 1090 | free' && s.edge.stage === 'calm')
+
+    s.pull(1140)
+    s.drop()
+    s.said()
+    await h.sleep(SILENCE)
+    report.check('молчит: рамка всё равно там, где её отпустили', s.said() === 'отдали 1140 | free' && s.edge.stage === 'calm')
+    s.taken()
+    report.check('поздний ответ ничего не меняет', s.said() === '' && s.edge.stage === 'calm')
+
+    s.pull(1150)
+    s.drop()
+    s.pull(1160)
+    s.said()
+    s.taken(s.edge.round - 1)
+    report.check('ответ на прошлый рывок не сойдёт за ответ на этот', s.said() === '' && s.edge.stage === 'taking')
+    s.taken()
+    report.check('а свой принят', s.said() === 'большая 2660 1540 | go 2 1143x700' && s.edge.stage === 'live')
+    s.start(2)
+    s.drop()
+    s.said()
+
+    s.pull(1170)
+    s.now.blocked = false
+    s.now.outer = [0, 0, 1500, 900]
+    s.drop()
+    s.said()
+    await h.sleep(SILENCE)
+    report.check('окно за это время поменял кто-то ещё: рамку не трогаем', s.now.outer.join() === '0,0,1500,900' && s.edge.stage === 'calm')
+
+    const wide = scene()
+    wide.pull(4000)
+    wide.drop()
+    wide.said()
+    wide.taken()
+    report.check('рывок шире большой страницы: рамка на месте, следующий раз снова по-новому', wide.said() === 'большая 2660 1540 | отдали 4000 | free' && wide.edge.stage === 'calm', wide.edge.stage)
+  }
+
+  report.step('7. Когда по-новому нельзя')
   {
     const s = scene(null)
     s.pull(1027)
@@ -224,17 +275,17 @@ module.exports = async function edgeCheck(report) {
     wide.start(1)
     wide.said()
     wide.pull(4000)
-    report.check('окно шире большой страницы: дальше тянет Windows', wide.said() === 'отдали | free' && wide.edge.stage === 'plain')
+    report.check('окно шире большой страницы: дальше тянет Windows', wide.said() === 'отдали 4000 | free' && wide.edge.stage === 'plain')
 
     const alien = scene()
     alien.pull(1027)
     alien.said()
-    alien.ipc.emit('edge-taken', { sender: {} })
+    alien.ipc.emit('edge-taken', { sender: {} }, 1)
     alien.start(1, { sender: {} })
     report.check('слушаемся только своей страницы', alien.said() === '')
   }
 
-  report.step('7. Модуль рамки')
+  report.step('8. Модуль рамки')
   report.check('electron/edge.node собран из нынешнего native/edge.cc', builtFrom() === fingerprint(), 'нужен npm run edge')
   if (process.platform === 'win32') {
     const native = require('../electron/edge.node')

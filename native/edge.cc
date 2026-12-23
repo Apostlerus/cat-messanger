@@ -8,7 +8,7 @@
 //   hold  Chromium думает, что окно внутри очень большое, и рисует страницу на такую величину. На деле окно прежнее,
 //         лишнее Windows обрезает по рамке
 //   move  сдвинуть рамку. Chromium об этом не узнаёт
-//   free  Chromium видит настоящее окно и дальше занимается им сам
+//   free  Chromium видит настоящее окно и дальше занимается им сам. Рамка встаёт туда, куда её просили в последний раз
 //
 // Windows всё это время ведёт протяжку как обычно и на каждое движение мыши сама просит новый размер. Эту просьбу
 // мы запоминаем (WM_SIZING), а сдвиг отменяем. Если же окно меняет кто-то ещё — человек нажал Esc, край прилип
@@ -149,8 +149,15 @@ static void hold(HWND hwnd, int width, int height) {
 }
 
 static void release(HWND hwnd) {
+  // Последнюю просьбу Windows мы могли отменить и сами не исполнить: край отпустили раньше, чем страница успела
+  const bool owed = blocked;
+  const int width = wanted.right - wanted.left, height = wanted.bottom - wanted.top;
   blocked = false;
-  if (!held) return;
+  if (!held) {
+    if (owed) SetWindowPos(hwnd, nullptr, wanted.left, wanted.top, width, height, KEEP);
+    return;
+  }
+  if (owed) slide(hwnd, wanted.left, wanted.top, width, height);
   held = false;
   SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | KEEP);
   // Размер Chromium теперь прочёл сам, а о новом месте окна ему говорят отдельно
