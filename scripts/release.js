@@ -3,7 +3,8 @@
 //   npm run release:key                     один раз: создать ключ выпуска и записать его адрес в package.json
 //   npm run release                         собрать версию из package.json для Windows, Linux и Android, выпустить
 //                                           и раздавать
-//   npm run release -- "Что нового"         то же, с текстом для людей
+//   npm run release -- "Что нового // What's new"   то же, с текстом для людей: по-русски и, после « // »,
+//                                           по-английски. Каждый увидит текст на языке своего Kot
 //   npm run release -- --no-phone "…"       без Android: телефоны останутся на прежней версии до следующего выпуска
 //   npm run release:serve                   только раздавать то, что уже выпущено
 //   npm run release:reserve -- E:\           один раз: создать запасной ключ и положить его в эту папку (флешка)
@@ -30,7 +31,7 @@ const fs = require('fs')
 const os = require('os')
 const b4a = require('b4a')
 const { sealSecret, unsealSecret } = require('../core/passcode')
-const { logKey, newer, fits, WINDOWS } = require('../core/releases')
+const { logKey, newer, fits, MAX_NOTES, WINDOWS } = require('../core/releases')
 const { Publisher } = require('./release/publisher')
 const { ROOT, readPackage, writeField, askPassword, Refusal, refuse } = require('./release/common')
 const { findApkKey, openApkKey, usual } = require('./release/apkkey')
@@ -248,12 +249,25 @@ async function phonePassword(phone) {
 
 const inMb = (bytes) => Math.max(1, Math.round(bytes / (1024 * 1024))) + ' МБ'
 
-async function release(notes, phone) {
+// «Что нового // What's new»: два текста одной строкой. Слова без кавычек npm передаёт по одному, поэтому граница
+// между языками стоит в самом тексте, а не в порядке слов команды
+function twoTexts(line) {
+  const [notes, ...rest] = line.split(/\s+\/\/\s+/)
+  return { notes: notes.trim(), notesEn: rest.join(' // ').trim() }
+}
+
+async function release(line, phone) {
+  const { notes, notesEn } = twoTexts(line)
   const key = readKey()
   const pkg = readPackage()
   if (!pkg.reserveKey) {
     console.log('Запасного ключа нет: если основной украдут или он потеряется, по сети Kot больше не обновить.')
     console.log('Создать: npm run release:reserve -- E:\\ (флешка). Прервать этот выпуск: Ctrl+C.\n')
+  }
+  if (Math.max(notes.length, notesEn.length) > MAX_NOTES) refuse('«Что нового» длиннее ' + MAX_NOTES + ' знаков')
+  if (notes !== '' && notesEn === '') {
+    console.log('Английского текста нет: у кого Kot по-английски, увидит русский.')
+    console.log('Добавить: npm run release -- "Что нового // What\'s new". Прервать этот выпуск: Ctrl+C.\n')
   }
   const pair = await openKey(key)
   const password = await phonePassword(phone)
@@ -275,7 +289,7 @@ async function release(notes, phone) {
       if (electron !== base && (had === null || had.shell === null || had.shell.version !== electron)) console.log('Укладываю Electron ' + electron + ' (' + TITLES[platform] + ') для тех, у кого он прежний: это несколько минут…')
     }
 
-    const result = await publisher.publish({ ...windows, others: { [LINUX]: linux }, apks, notes, keyPair: pair })
+    const result = await publisher.publish({ ...windows, others: { [LINUX]: linux }, apks, notes, notesEn, keyPair: pair })
     console.log('Выпущена версия ' + result.version + ' для Windows и Linux: файлов ' + result.total + ', из них новых или изменённых ' + result.added.files + ' (' + Math.ceil(result.added.bytes / 1024) + ' КБ)')
     for (const [platform, shell] of Object.entries(result.shells)) {
       if (shell !== null && shell.bytes > 0) console.log('С ней придёт Electron ' + shell.version + ' (' + TITLES[platform] + '): ' + Math.round(shell.bytes / (1024 * 1024)) + ' МБ тем, у кого он прежний')

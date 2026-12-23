@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react'
 import { type AvatarRef, usePhoto } from '@/shared/api'
 import { bigEmoji, EmojiText } from '@/shared/emoji'
+import { t } from '@/shared/lang'
 import { formatMoment, formatTime, formatWritten } from '@/shared/lib'
 import { Avatar, Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, BubbleTicks, Clickable, Quote, Reaction, Text } from '@/shared/ui'
 import { reactionOf } from '../config/reactions'
@@ -25,12 +26,12 @@ function AuthorAvatar({ author }: { author: { address: string; short: string; av
 // Что значат отметки у своего сообщения. В группе ✓✓ говорит о другом, чем в чате на двоих
 const TICKS = {
   pair: {
-    sent: 'Ждёт, пока его получит большинство устройств чата',
-    fixed: 'Порядок закреплён: сообщение получило большинство устройств чата'
+    sent: t('Ждёт, пока его получит большинство устройств чата'),
+    fixed: t('Порядок закреплён: сообщение получило большинство устройств чата')
   },
   group: {
-    sent: 'Сообщения пока нет ни у кого, кроме вас: дойдёт, когда в сети окажется кто-нибудь из группы',
-    fixed: 'Сообщение есть хотя бы у одного участника: до остальных оно дойдёт и без вас'
+    sent: t('Сообщения пока нет ни у кого, кроме вас: дойдёт, когда в сети окажется кто-нибудь из группы'),
+    fixed: t('Сообщение есть хотя бы у одного участника: до остальных оно дойдёт и без вас')
   }
 }
 
@@ -38,14 +39,14 @@ const TICKS = {
 function ticksTitle(entry: FeedEntry, group: boolean) {
   const { read } = entry
   if (read === null) return TICKS[group ? 'group' : 'pair'][entry.fixed ? 'fixed' : 'sent']
-  if (group) return 'Прочитали: ' + read.count + '. Кто именно — в меню сообщения'
-  return read.at === null ? 'Прочитано' : 'Прочитано: ' + formatMoment(read.at)
+  if (group) return t('Прочитали: {count}. Кто именно — в меню сообщения', { count: read.count })
+  return read.at === null ? t('Прочитано') : t('Прочитано: {moment}', { moment: formatMoment(read.at) })
 }
 
 // Откуда сообщение сохранено: «Анна · 12 декабря, 14:05», «Анна, группа «Дача» · …»
 function fromText(from: KeptFrom) {
-  const who = from.mine ? 'Вы' : from.who
-  const place = from.group ? ', группа «' + from.chat + '»' : from.mine ? ', чат: ' + from.chat : ''
+  const who = from.mine ? t('Вы') : from.who
+  const place = from.group ? t(', группа «{chat}»', { chat: from.chat }) : from.mine ? t(', чат: {chat}', { chat: from.chat }) : ''
   return who + place + ' · ' + formatMoment(from.ts)
 }
 
@@ -159,16 +160,16 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
       )}
       {entry.removed === 'others' && (
         <Text as="div" tone="muted" size="xs" data-testid="message-removed">
-          {group ? 'Убрано у участников группы' : 'Убрано у собеседника'}
+          {group ? t('Убрано у участников группы') : t('Убрано у собеседника')}
         </Text>
       )}
       {entry.late && (
         <Text as="div" tone="warning" size="xs" data-testid="message-late">
-          написано {formatWritten(entry.ts, entry.at)}, пришло позже
+          {t('написано {written}, пришло позже', { written: formatWritten(entry.ts, entry.at) })}
         </Text>
       )}
       {entry.from !== null && (
-        <Text as="div" tone="accent" size="s" className={s.from} title="Откуда сохранено" data-testid="message-from">
+        <Text as="div" tone="accent" size="s" className={s.from} title={t('Откуда сохранено')} data-testid="message-from">
           {fromText(entry.from)}
         </Text>
       )}
@@ -187,7 +188,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
       {card !== undefined ? (
         card
       ) : sticker !== null ? (
-        <Clickable className={s.sticker} title={'Весь набор «' + (STICKER_SETS.find((set) => set.id === sticker.set)?.title ?? '') + '»'} data-testid="message-sticker" onClick={() => onSticker(sticker)}>
+        <Clickable className={s.sticker} title={t('Весь набор «{title}»', { title: STICKER_SETS.find((set) => set.id === sticker.set)?.title ?? '' })} data-testid="message-sticker" onClick={() => onSticker(sticker)}>
           <StickerImage sticker={sticker} size="chat" />
         </Clickable>
       ) : (
@@ -198,8 +199,8 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
       {entry.preview !== null && <MessagePreview chatId={chatId} entry={entry} />}
       <BubbleMeta overlay={bare || plain}>
         {entry.edited !== null && (
-          <span data-testid="message-edited" title={'Исправлено в ' + formatTime(entry.edited)}>
-            изменено
+          <span data-testid="message-edited" title={t('Исправлено в {time}', { time: formatTime(entry.edited) })}>
+            {t('изменено')}
           </span>
         )}
         {formatTime(entry.ts)}

@@ -1,4 +1,5 @@
 import { describeFile, fetchFile, stopFile, useTransfer, type FeedEntry, type FileInfo } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Attachment, AttachmentAction } from '~/shared/ui'
 import { openAttachment, saveAttachment, shareAttachment } from '../lib/keep'
@@ -26,7 +27,7 @@ export function MessageFile({ chatId, entry, file, onLongPress }: Props) {
     <Attachment
       testID="message-file"
       icon={file.state === 'idle' ? 'Download' : loading ? 'Close' : 'File'}
-      label={ready ? 'Открыть ' + file.name : loading ? 'Остановить загрузку' : file.state === 'idle' ? 'Скачать ' + file.name : 'Файл'}
+      label={ready ? t('Открыть {name}', { name: file.name }) : loading ? t('Остановить загрузку') : file.state === 'idle' ? t('Скачать {name}', { name: file.name }) : t('Файл')}
       onPress={busy ? undefined : act}
       onLongPress={onLongPress}
       progress={progress}
@@ -37,10 +38,10 @@ export function MessageFile({ chatId, entry, file, onLongPress }: Props) {
         ready && (
           <>
             <AttachmentAction testID="file-save" disabled={busy} onPress={() => void run(() => saveAttachment(chatId, entry))}>
-              Сохранить
+              {t('Сохранить')}
             </AttachmentAction>
             <AttachmentAction testID="file-share" disabled={busy} onPress={() => void run(() => shareAttachment(chatId, entry))}>
-              Поделиться
+              {t('Поделиться')}
             </AttachmentAction>
           </>
         )

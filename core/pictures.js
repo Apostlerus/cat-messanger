@@ -21,6 +21,7 @@ const crypto = require('hypercore-crypto')
 const b4a = require('b4a')
 const { hex, unhex, IMAGE_BLOCK } = require('./chat')
 const { bearable } = require('./imagesize')
+const { t } = require('./lang')
 
 const SIGNATURES = [
   ['image/jpeg', [0xff, 0xd8, 0xff]],
@@ -107,7 +108,7 @@ class Pictures {
     }
     try {
       for await (const chunk of chunks) {
-        if (this.closed) throw new Error('Чат закрыт')
+        if (this.closed) throw new Error(t('Чат закрыт'))
         let bytes = rest === null ? b4a.from(chunk) : b4a.concat([rest, chunk])
         while (bytes.byteLength >= IMAGE_BLOCK) {
           await write(bytes.subarray(0, IMAGE_BLOCK))
@@ -144,7 +145,7 @@ class Pictures {
     const core = await this._core(ref.core)
     for (let i = 0; i < ref.blockLength; i++) {
       const block = await core.get(ref.blockOffset + i, { wait: false })
-      if (block === null) throw new Error('Файл скачан не до конца')
+      if (block === null) throw new Error(t('Файл скачан не до конца'))
       yield block
     }
   }

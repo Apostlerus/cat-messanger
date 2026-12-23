@@ -28,6 +28,7 @@ import {
 } from '@/entities/chat'
 import { SilentDevicesNotice, type DeviceInfo } from '@/entities/device'
 import { WaitingAccountNotice, type Profile } from '@/entities/viewer'
+import { t } from '@/shared/lang'
 import { Bar, cx, IconButton, ListHeading, LockIcon, MenuIcon, PlusIcon, Tab, Tabs, Text } from '@/shared/ui'
 import { useChatTab } from '../model/useChatTab'
 import s from './Sidebar.module.css'
@@ -143,12 +144,12 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
   return (
     <aside className={s.root}>
       <Bar height="bar" className={s.top}>
-        <IconButton label="Меню" data-testid="menu-button" onClick={onMenu}>
+        <IconButton label={t('Меню')} data-testid="menu-button" onClick={onMenu}>
           <MenuIcon />
         </IconButton>
         <ChatSearchField value={query} onChange={setQuery} />
         {onLock !== null && (
-          <IconButton label="Заблокировать (Ctrl+L)" data-testid="lock-button" onClick={onLock}>
+          <IconButton label={t('Заблокировать (Ctrl+L)')} data-testid="lock-button" onClick={onLock}>
             <LockIcon />
           </IconButton>
         )}
@@ -161,7 +162,7 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
 
       {chats.length > 0 && !searching && (
         <div className={s.tabsRow}>
-          <Tabs label="Какие чаты показать" className={s.tabs} data-testid="chat-tabs" data-tab={current.id}>
+          <Tabs label={t('Какие чаты показать')} className={s.tabs} data-testid="chat-tabs" data-tab={current.id}>
             {row.map((entry) => (
               <Tab
                 key={entry.id}
@@ -172,7 +173,7 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
                 data-testid="chat-tab"
                 data-tab={entry.id}
                 data-custom={entry.custom !== null}
-                title={entry.id === TAB_ALL ? 'Правая кнопка — меню вкладок' : 'Чатов с новым. Правая кнопка — меню вкладки, мышью можно перетащить'}
+                title={entry.id === TAB_ALL ? t('Правая кнопка — меню вкладок') : t('Чатов с новым. Правая кнопка — меню вкладки, мышью можно перетащить')}
                 draggable={entry.id !== TAB_ALL}
                 onClick={() => setTab(entry.id)}
                 onContextMenu={(evt) => {
@@ -204,7 +205,7 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
             ))}
           </Tabs>
           <span className={s.tabAdd}>
-            <IconButton label="Новая вкладка" size="s" disabled={own >= MAX_TABS} data-testid="tab-new" onClick={() => setTabsDialog({ view: 'edit', id: null })}>
+            <IconButton label={t('Новая вкладка')} size="s" disabled={own >= MAX_TABS} data-testid="tab-new" onClick={() => setTabsDialog({ view: 'edit', id: null })}>
               <PlusIcon />
             </IconButton>
           </span>
@@ -222,7 +223,7 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
         {offerSaved && <SavedRow onOpen={onSaved} />}
         {chats.length === 0 && !waiting && (
           <Text tone="muted" className={s.note} data-testid="chat-list-empty">
-            Чатов пока нет. Новый чат и вход по приглашению — в меню слева вверху.
+            {t('Чатов пока нет. Новый чат и вход по приглашению — в меню слева вверху.')}
           </Text>
         )}
         {chats.length > 0 && !searching && inTab.length === 0 && !offerSaved && (
@@ -232,11 +233,11 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
         )}
         {chats.length > 0 && nothing && (
           <Text tone="muted" className={s.note} data-testid="chat-search-empty">
-            Ничего не найдено
+            {t('Ничего не найдено')}
           </Text>
         )}
         {/* Разделы нужны, только когда нашлось и то и другое: без сообщений список чатов выглядит как всегда */}
-        {found.length > 0 && shown.length > 0 && <ListHeading data-testid="found-chats-heading">Чаты</ListHeading>}
+        {found.length > 0 && shown.length > 0 && <ListHeading data-testid="found-chats-heading">{t('Чаты')}</ListHeading>}
         {shown.map((chat) => (
           <ChatRow
             key={chat.id}
@@ -250,7 +251,7 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
         ))}
         {found.length > 0 && (
           <ListHeading data-testid="found-messages-heading">
-            {search.found!.total > found.length ? 'Сообщения: последние ' + found.length + ' из ' + search.found!.total : 'Сообщения'}
+            {search.found!.total > found.length ? t('Сообщения: последние {count} из {total}', { count: found.length, total: search.found!.total }) : t('Сообщения')}
           </ListHeading>
         )}
         {found.map(({ one, chat }) => (
@@ -268,7 +269,7 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
         ))}
         {search.error !== null && (
           <Text tone="muted" className={s.note} data-testid="found-error">
-            Сообщения не найти: {search.error}
+            {t('Сообщения не найти: {error}', { error: search.error })}
           </Text>
         )}
       </nav>

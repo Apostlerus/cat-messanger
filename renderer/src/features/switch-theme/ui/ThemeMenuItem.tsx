@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { t } from '@/shared/lang'
 import { CheckIcon, MenuItem, PaletteIcon, Text, ThemeSwatch, type ThemeChoice } from '@/shared/ui'
 import { CHOICES, titleOf } from '../config/titles'
 import s from './ThemeMenuItem.module.css'
@@ -16,7 +17,7 @@ export function ThemeMenuItem({ choice, onChange }: Props) {
     <>
       <MenuItem
         icon={<PaletteIcon />}
-        label="Тема"
+        label={t('Тема')}
         aria-expanded={open}
         data-testid="theme-button"
         data-choice={choice}
@@ -28,7 +29,7 @@ export function ThemeMenuItem({ choice, onChange }: Props) {
         onClick={() => setOpen(!open)}
       />
       {open && (
-        <div role="radiogroup" aria-label="Тема" className={s.list} data-testid="theme-list">
+        <div role="radiogroup" aria-label={t('Тема')} className={s.list} data-testid="theme-list">
           {CHOICES.map((item) => (
             <MenuItem
               key={item.id}

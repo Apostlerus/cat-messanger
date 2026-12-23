@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent, type WheelEvent } from 'react'
+import { t } from '@/shared/lang'
 import { Button, DialogActions, ErrorText, Notice, Slider, Text } from '@/shared/ui'
 import { squareOf, type AvatarSource, type Square } from '../lib/avatar'
 import s from './AvatarEditor.module.css'
@@ -66,19 +67,19 @@ export function AvatarEditor({ source, busy, error, onCancel, onSave }: Props) {
         />
         <span className={s.ring} />
       </div>
-      <Slider label="Приблизить" className={s.zoom} value={(zoom - 1) / (MAX_ZOOM - 1)} data-testid="avatar-zoom" onChange={(value) => zoomTo(1 + value * (MAX_ZOOM - 1))} />
+      <Slider label={t('Приблизить')} className={s.zoom} value={(zoom - 1) / (MAX_ZOOM - 1)} data-testid="avatar-zoom" onChange={(value) => zoomTo(1 + value * (MAX_ZOOM - 1))} />
       <Text tone="muted" size="s">
-        Двигайте картинку мышью, приближайте ползунком или колёсиком.
-        {source.animated && ' Анимация останется анимацией.'}
+        {t('Двигайте картинку мышью, приближайте ползунком или колёсиком.')}
+        {source.animated && t(' Анимация останется анимацией.')}
       </Text>
-      {source.flattened && <Notice data-testid="avatar-flattened">Анимация больше 2 МБ: аватаркой станет её первый кадр.</Notice>}
+      {source.flattened && <Notice data-testid="avatar-flattened">{t('Анимация больше 2 МБ: аватаркой станет её первый кадр.')}</Notice>}
       {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
       <DialogActions>
         <Button variant="soft" data-testid="avatar-cancel" disabled={busy} onClick={onCancel}>
-          Отмена
+          {t('Отмена')}
         </Button>
         <Button data-testid="avatar-save" disabled={busy} onClick={() => onSave(square)}>
-          Поставить
+          {t('Поставить')}
         </Button>
       </DialogActions>
     </div>

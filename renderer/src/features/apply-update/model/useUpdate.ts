@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { onCoreEvent } from '@/shared/api'
+import { LANG } from '@/shared/lang'
 import { allowUpdate, checkUpdate, downloadUpdate, fetchUpdate, restartToUpdate, skipUpdate, unskipUpdate } from '../api/updateApi'
 import { type UpdateInfo } from './types'
 
@@ -22,6 +23,9 @@ function readLater(): Later | null {
     return null
   }
 }
+
+// Слова о версии — на языке окна. Перевод к выпуску приложить могли забыть, тогда русские
+const inMyWords = (info: UpdateInfo): UpdateInfo => (LANG === 'en' && info.notesEn ? { ...info, notes: info.notesEn } : info)
 
 // Новая версия приложения для страницы: что о ней известно, отложена ли она и что с ней сделать
 export function useUpdate() {
@@ -90,7 +94,7 @@ export function useUpdate() {
   // Плашку прячем, пока версия отложена «на потом» или пропущена совсем
   const hidden = info.state === 'skipped' || (later !== null && later.version === info.version && later.until > now)
 
-  return { info, hidden, error, busy, checked, restart, postpone, skip, unskip, check, download, allow }
+  return { info: inMyWords(info), hidden, error, busy, checked, restart, postpone, skip, unskip, check, download, allow }
 }
 
 export type Update = ReturnType<typeof useUpdate>

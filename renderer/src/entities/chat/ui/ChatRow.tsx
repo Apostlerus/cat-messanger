@@ -1,4 +1,5 @@
 import { EmojiText } from '@/shared/emoji'
+import { t } from '@/shared/lang'
 import { BellOffIcon, Counter, ListItem, ListItemAccent, ListItemIcon, PinIcon } from '@/shared/ui'
 import { chatTitle } from '../lib/name'
 import { notifyTitle } from '../lib/notify'
@@ -63,17 +64,17 @@ export function ChatRow({ chat, selected, twin, onSelect, onMenu, quiet = false 
       }
       trailing={
         chat.state === 'invited' ? (
-          <Counter data-testid="chat-asked" title="Вас зовут в группу">
+          <Counter data-testid="chat-asked" title={t('Вас зовут в группу')}>
             1
           </Counter>
         ) : chat.unread > 0 ? (
           <>
             {chat.called > 0 && (
-              <Counter quiet={chat.notify === 'none'} data-testid="chat-called" title="Вас зовут">
+              <Counter quiet={chat.notify === 'none'} data-testid="chat-called" title={t('Вас зовут')}>
                 @
               </Counter>
             )}
-            <Counter quiet={chat.notify !== 'all'} data-testid="chat-unread" title="Непрочитанные сообщения">
+            <Counter quiet={chat.notify !== 'all'} data-testid="chat-unread" title={t('Непрочитанные сообщения')}>
               {unreadLabel(chat.unread)}
             </Counter>
           </>
@@ -85,7 +86,7 @@ export function ChatRow({ chat, selected, twin, onSelect, onMenu, quiet = false 
               </ListItemIcon>
             )}
             {chat.pinned !== null && (
-              <ListItemIcon data-testid="chat-pinned" title="Закреплён">
+              <ListItemIcon data-testid="chat-pinned" title={t('Закреплён')}>
                 <PinIcon size={16} />
               </ListItemIcon>
             )}

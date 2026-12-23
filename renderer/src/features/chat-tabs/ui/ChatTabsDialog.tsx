@@ -1,4 +1,5 @@
 import { chatTitle, inTabByFlag, inTabByHand, MAX_TABS, saveTab, type ChatInfo, type TabLayout } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, CheckItem, Dialog, DialogActions, ErrorText, Text } from '@/shared/ui'
 import s from './TabsDialog.module.css'
@@ -18,10 +19,10 @@ export function ChatTabsDialog({ chat, layout, onClose, onNew }: Props) {
   const key = chat.key
   const tabs = layout === null ? [] : layout.tabs
   return (
-    <Dialog title={'Вкладки чата «' + chatTitle(chat) + '»'} onClose={onClose}>
+    <Dialog title={t('Вкладки чата «{chatTitle}»', { chatTitle: chatTitle(chat) })} onClose={onClose}>
       {tabs.length === 0 && (
         <Text tone="muted" data-testid="chat-tabs-none">
-          Своих вкладок пока нет.
+          {t('Своих вкладок пока нет.')}
         </Text>
       )}
       <div className={s.flags} data-testid="chat-tabs" data-chat-id={chat.id}>
@@ -35,7 +36,7 @@ export function ChatTabsDialog({ chat, layout, onClose, onNew }: Props) {
                 data-testid="chat-tab-pick"
                 data-tab={tab.id}
                 label={tab.name}
-                hint={byFlag ? (chat.group === null ? 'Во вкладке все чаты на двоих' : 'Во вкладке все группы') : tab.unread ? 'Только когда есть новое' : undefined}
+                hint={byFlag ? (chat.group === null ? t('Во вкладке все чаты на двоих') : t('Во вкладке все группы')) : tab.unread ? t('Только когда есть новое') : undefined}
                 checked={checked}
                 disabled={busy || byFlag}
                 onChange={(on) => run(() => saveTab({ ...tab, chats: on ? [...tab.chats, key] : tab.chats.filter((one) => one !== key) }))}
@@ -45,16 +46,16 @@ export function ChatTabsDialog({ chat, layout, onClose, onNew }: Props) {
       </div>
       {tabs.length > 0 && !tabs.some((tab) => inTabByFlag(chat, tab) || inTabByHand(chat, tab)) && (
         <Text tone="muted" data-testid="chat-tabs-nowhere">
-          Чата нет ни в одной из ваших вкладок. Он есть во вкладке «Все».
+          {t('Чата нет ни в одной из ваших вкладок. Он есть во вкладке «Все».')}
         </Text>
       )}
       {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
       <DialogActions>
         <Button variant="soft" disabled={tabs.length >= MAX_TABS} data-testid="chat-tabs-new" onClick={onNew}>
-          Новая вкладка
+          {t('Новая вкладка')}
         </Button>
         <Button data-testid="chat-tabs-done" onClick={onClose}>
-          Готово
+          {t('Готово')}
         </Button>
       </DialogActions>
     </Dialog>

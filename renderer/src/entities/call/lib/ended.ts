@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { formatTime } from '@/shared/lib'
 import { type CallInfo } from '../model/types'
 
@@ -5,26 +6,26 @@ import { type CallInfo } from '../model/types'
 export function callEnded(call: CallInfo): string {
   switch (call.reason) {
     case 'declined':
-      return 'Собеседник отклонил звонок'
+      return t('Собеседник отклонил звонок')
     case 'busy':
-      return 'Собеседник уже разговаривает'
+      return t('Собеседник уже разговаривает')
     case 'no-answer':
-      return 'Собеседник не ответил'
+      return t('Собеседник не ответил')
     case 'offline':
-      return 'Собеседника нет в сети'
+      return t('Собеседника нет в сети')
     case 'missed':
-      return (call.group === null ? (call.video ? 'Пропущенный видеозвонок, ' : 'Пропущенный звонок, ') : call.group.room ? 'Пропущенный звонок в группе, ' : 'Пропущенный групповой звонок, ') + formatTime(call.at)
+      return (call.group === null ? (call.video ? t('Пропущенный видеозвонок, ') : t('Пропущенный звонок, ')) : call.group.room ? t('Пропущенный звонок в группе, ') : t('Пропущенный групповой звонок, ')) + formatTime(call.at)
     case 'failed':
-      return 'Не удалось соединиться напрямую'
+      return t('Не удалось соединиться напрямую')
     case 'lost':
-      return 'Связь оборвалась'
+      return t('Связь оборвалась')
     case 'nobody':
-      return 'Никто не ответил'
+      return t('Никто не ответил')
     case 'removed':
-      return 'Вас убрали из звонка'
+      return t('Вас убрали из звонка')
     case 'full':
-      return 'В этом звонке уже нет мест'
+      return t('В этом звонке уже нет мест')
     default:
-      return 'Звонок окончен'
+      return t('Звонок окончен')
   }
 }

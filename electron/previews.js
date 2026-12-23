@@ -4,6 +4,7 @@
 // Страница — чужой текст: здесь из неё достают только заголовок, описание и адрес картинки, ничего не выполняя.
 // Берётся разметка Open Graph, которую сайты и пишут ради таких карточек, а если её нет — обычные title и description.
 const { line, MAX_TITLE, MAX_TEXT } = require('../core/preview')
+const { t } = require('../core/lang')
 
 // Столько страниц помнится: пока человек пишет сообщение, об одной ссылке спрашивают не раз
 const KEEP = 20
@@ -139,10 +140,10 @@ class Previews {
   }
 
   async _find(url) {
-    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('это не адрес страницы')
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error(t('это не адрес страницы'))
     let timer = null
     const late = new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('страница не открылась вовремя')), LIMIT)
+      timer = setTimeout(() => reject(new Error(t('страница не открылась вовремя'))), LIMIT)
     })
     try {
       return await Promise.race([this._load(url), late])

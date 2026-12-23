@@ -1,4 +1,4 @@
-// Заметки о выпусках из docs/release-notes.md: раздел «По версиям», в нём «### 0.17.0 — 17.12.2026»
+// Заметки о выпусках из docs/release-notes.md: раздел «По версиям» (в переводе By version), в нём «### 0.17.0 — 17.12.2026»
 // и под ним пункты списка. Остальные разделы документа (для того, у кого 0.1.0, и «Коротко») окну не нужны
 
 export interface ReleaseNote {
@@ -10,7 +10,7 @@ export interface ReleaseNote {
 
 export function parseNotes(markdown: string): ReleaseNote[] {
   const lines = markdown.split(/\r?\n/)
-  const start = lines.findIndex((line) => /^##\s+По версиям\s*$/.test(line))
+  const start = lines.findIndex((line) => /^##\s+(По версиям|By version)\s*$/.test(line))
   if (start === -1) return []
   const notes: ReleaseNote[] = []
   for (const line of lines.slice(start + 1)) {

@@ -5,6 +5,7 @@
 //   { type: 'pins', pins: { <ключ чата>: { on, ts } } }   сборки до 0.20.2 его не замечают
 // На диске: pin/<ключ> { on, ts }
 const { Marks, isChatKey } = require('./marks')
+const { t } = require('./lang')
 
 class Pins extends Marks {
   constructor(messenger) {
@@ -25,7 +26,7 @@ class Pins extends Marks {
 
   // Закрепить (on) или открепить чат
   async set(key, on) {
-    if (!isChatKey(key)) throw new Error('Этот чат нельзя закрепить: собеседник ещё неизвестен')
+    if (!isChatKey(key)) throw new Error(t('Этот чат нельзя закрепить: собеседник ещё неизвестен'))
     const old = this.marks.get(key)
     if (old !== undefined && old.on === on) return
     await this.put(key, { on })

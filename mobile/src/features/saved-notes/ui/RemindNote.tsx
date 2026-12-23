@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { describeRemind, useReached } from '@/features/saved-notes'
 import { finishReminder, snoozeReminder, type RemindCard } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Attachment, AttachmentAction, ErrorText, Text } from '~/shared/ui'
 import { SnoozeSheet } from './SnoozeSheet'
@@ -24,7 +25,7 @@ export function RemindNote({ chatId, pos, card, onEdit, onLongPress }: Props) {
     <View testID="card-remind">
       <Attachment
         icon={done ? 'Check' : 'Bell'}
-        label={done ? 'Выполнено' : 'Напоминание'}
+        label={done ? t('Выполнено') : t('Напоминание')}
         title={
           <Text weight="medium" tone={state === 'due' ? 'warning' : 'normal'} testID="card-title">
             {title}
@@ -37,16 +38,16 @@ export function RemindNote({ chatId, pos, card, onEdit, onLongPress }: Props) {
             <>
               {!done && (
                 <AttachmentAction disabled={busy} testID="remind-done" onPress={() => run(() => finishReminder(chatId, pos))}>
-                  Готово
+                  {t('Готово')}
                 </AttachmentAction>
               )}
               {state === 'due' && (
                 <AttachmentAction disabled={busy} testID="remind-snooze" onPress={() => setSnoozing(true)}>
-                  Отложить
+                  {t('Отложить')}
                 </AttachmentAction>
               )}
               <AttachmentAction testID="card-edit" onPress={onEdit}>
-                Изменить
+                {t('Изменить')}
               </AttachmentAction>
             </>
           )

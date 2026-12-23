@@ -15,6 +15,7 @@
 // Блокировка закрывает окно, а не ядро: сообщения доходят и при закрытом. Пока код не введён после запуска
 // приложения, не работает и ядро: ключ его папки лежит в том же секрете.
 const fs = require('fs')
+const { t } = require('../core/lang')
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
@@ -99,7 +100,7 @@ class Lock {
   // Открыть кодом. Возвращает секрет; неверный код — отказ с объяснением
   async open(passcode) {
     const wait = Math.ceil((this.waitUntil - Date.now()) / 1000)
-    if (wait > 0) throw new Error('Слишком много попыток. Подождите ' + wait + ' с')
+    if (wait > 0) throw new Error(t('Слишком много попыток. Подождите {wait} с', { wait }))
     const { sealed } = parse(await this.store.read(this.file))
     const secret = await this.call('secret.unseal', { sealed, passcode: String(passcode || '') })
     if (secret === null) {
@@ -107,7 +108,7 @@ class Lock {
       if (this.failures >= FREE_TRIES) {
         this.waitUntil = Date.now() + Math.min(LONGEST_PAUSE, FIRST_PAUSE * 2 ** (this.failures - FREE_TRIES))
       }
-      throw new Error('Неверный код-пароль')
+      throw new Error(t('Неверный код-пароль'))
     }
     this.failures = 0
     this.waitUntil = 0
@@ -137,27 +138,27 @@ class Lock {
   }
 
   async set(passcode) {
-    if (this.enabled) throw new Error('Код-пароль уже задан')
+    if (this.enabled) throw new Error(t('Код-пароль уже задан'))
     this.autoLock = DEFAULT_AUTO_LOCK
     await this._seal(await this.store.read(this.file), passcode)
   }
 
   async change(current, passcode) {
-    if (!this.enabled) throw new Error('Код-пароль не задан')
+    if (!this.enabled) throw new Error(t('Код-пароль не задан'))
     await this._seal(await this.open(current), passcode)
   }
 
   async remove(current) {
-    if (!this.enabled) throw new Error('Код-пароль не задан')
-    if (await this.check()) throw new Error('В системе нет связки ключей: без код-пароля ключ личности ничем не защищён')
+    if (!this.enabled) throw new Error(t('Код-пароль не задан'))
+    if (await this.check()) throw new Error(t('В системе нет связки ключей: без код-пароля ключ личности ничем не защищён'))
     await this.save(await this.open(current))
     this.enabled = false
     this.length = null
   }
 
   async setAutoLock(value) {
-    if (!this.enabled) throw new Error('Код-пароль не задан')
-    if (!AUTO_LOCK.includes(value)) throw new Error('Такого срока нет в списке')
+    if (!this.enabled) throw new Error(t('Код-пароль не задан'))
+    if (!AUTO_LOCK.includes(value)) throw new Error(t('Такого срока нет в списке'))
     const { sealed } = parse(await this.store.read(this.file))
     this.autoLock = value
     this.activeAt = Date.now()

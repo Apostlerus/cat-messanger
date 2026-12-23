@@ -66,7 +66,8 @@ async function main() {
   const before = new Set(processesIn(APP_DIR).map((p) => p.pid))
 
   const testnet = usePublic ? null : await createTestnet(3)
-  const netArgs = usePublic ? [] : ['--bootstrap', testnet.bootstrap.map((n) => n.host + ':' + n.port).join(',')]
+  // Язык системы у компьютеров разный, а проверка узнаёт надписи по-русски
+  const netArgs = usePublic ? ['--language', 'ru'] : ['--language', 'ru', '--bootstrap', testnet.bootstrap.map((n) => n.host + ':' + n.port).join(',')]
   report.note(usePublic ? 'сеть: общая DHT Holepunch' : 'сеть: местные узлы DHT, интернет не нужен')
 
   const running = new Set()

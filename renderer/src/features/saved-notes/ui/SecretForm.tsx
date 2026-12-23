@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { type CardDraft, type SecretCard } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Field, HideIcon, IconButton, Input, ShowIcon, TextArea } from '@/shared/ui'
 import { MAX_LOGIN, MAX_NOTE, MAX_PASSWORD, MAX_SITE, MAX_TITLE } from '../config/texts'
@@ -32,7 +33,7 @@ export function SecretForm({ card, secret, onSave, onClose }: Props) {
 
   return (
     <form onSubmit={submit} data-testid="card-form" data-kind="secret" autoComplete="off">
-      <Field label="От чего пароль" htmlFor="secret-title">
+      <Field label={t('От чего пароль')} htmlFor="secret-title">
         <Input
           block
           autoFocus
@@ -40,15 +41,15 @@ export function SecretForm({ card, secret, onSave, onClose }: Props) {
           data-testid="secret-title"
           value={title}
           maxLength={MAX_TITLE}
-          placeholder="Например, Домашний вай-фай"
+          placeholder={t('Например, Домашний вай-фай')}
           autoComplete="off"
           onChange={(evt) => setTitle(evt.target.value)}
         />
       </Field>
-      <Field label="Логин" htmlFor="secret-user">
+      <Field label={t('Логин')} htmlFor="secret-user">
         <Input block id="secret-user" data-testid="secret-user" value={login} maxLength={MAX_LOGIN} autoComplete="off" onChange={(evt) => setLogin(evt.target.value)} />
       </Field>
-      <Field label="Пароль" htmlFor="secret-word">
+      <Field label={t('Пароль')} htmlFor="secret-word">
         <div className={s.password}>
           <Input
             block
@@ -61,15 +62,15 @@ export function SecretForm({ card, secret, onSave, onClose }: Props) {
             spellCheck={false}
             onChange={(evt) => setPassword(evt.target.value)}
           />
-          <IconButton label={visible ? 'Спрятать пароль' : 'Показать пароль'} data-testid="secret-visible" onClick={() => setVisible(!visible)}>
+          <IconButton label={visible ? t('Спрятать пароль') : t('Показать пароль')} data-testid="secret-visible" onClick={() => setVisible(!visible)}>
             {visible ? <HideIcon /> : <ShowIcon />}
           </IconButton>
         </div>
       </Field>
-      <Field label="Сайт" htmlFor="secret-site">
+      <Field label={t('Сайт')} htmlFor="secret-site">
         <Input block id="secret-site" data-testid="secret-site" value={site} maxLength={MAX_SITE} autoComplete="off" onChange={(evt) => setSite(evt.target.value)} />
       </Field>
-      <Field label="Заметка" htmlFor="secret-remark" hint="Пароль и заметку откроет только код-пароль Kot. Название, логин и сайт видны сразу.">
+      <Field label={t('Заметка')} htmlFor="secret-remark" hint={t('Пароль и заметку откроет только код-пароль Kot. Название, логин и сайт видны сразу.')}>
         <TextArea id="secret-remark" data-testid="secret-remark" rows={2} value={note} maxLength={MAX_NOTE} onChange={(evt) => setNote(evt.target.value)} />
       </Field>
       <FormActions busy={busy} error={error} empty={title.trim() === '' || password === ''} onClose={onClose} />

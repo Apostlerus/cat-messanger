@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { t } from '@/shared/lang'
 import { formatSize } from '@/shared/lib'
 import { ImageFrame, ImageFrameNote } from '@/shared/ui'
 import { loadPicture } from '../lib/pictureCache'
@@ -61,14 +62,14 @@ export function MessagePicture({ chatId, entry, flush, onOpen }: Props) {
       data-mime={image.mime}
     >
       {state === 'ready' && url !== null && (
-        <img src={url} alt="Картинка" title="Открыть крупно" onClick={() => onOpen(url)} onError={() => setBroken(true)} />
+        <img src={url} alt={t('Картинка')} title={t('Открыть крупно')} onClick={() => onOpen(url)} onError={() => setBroken(true)} />
       )}
       {state === 'wanted' && (
-        <ImageFrameNote data-testid="picture-note" title="Картинка придёт, когда в сети окажется устройство, у которого она есть">
-          Картинка загружается, {formatSize(image.size)}
+        <ImageFrameNote data-testid="picture-note" title={t('Картинка придёт, когда в сети окажется устройство, у которого она есть')}>
+          {t('Картинка загружается, {size}', { size: formatSize(image.size) })}
         </ImageFrameNote>
       )}
-      {state === 'bad' && <ImageFrameNote data-testid="picture-note">Картинку не удалось прочитать</ImageFrameNote>}
+      {state === 'bad' && <ImageFrameNote data-testid="picture-note">{t('Картинку не удалось прочитать')}</ImageFrameNote>}
     </ImageFrame>
   )
 }

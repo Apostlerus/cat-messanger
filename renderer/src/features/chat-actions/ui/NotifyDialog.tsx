@@ -1,4 +1,5 @@
 import { NOTIFY_HINT, notifyOptions, setChatNotify, type ChatInfo, chatTitle } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { BellIcon, BellOffIcon, CheckIcon, Dialog, ErrorText, MenuItem, Text } from '@/shared/ui'
 
@@ -6,8 +7,8 @@ import { BellIcon, BellOffIcon, CheckIcon, Dialog, ErrorText, MenuItem, Text } f
 export function NotifyDialog({ chat, onClose }: { chat: ChatInfo; onClose: () => void }) {
   const { busy, error, run } = useAction()
   return (
-    <Dialog title={'Уведомления: ' + chatTitle(chat)} onClose={onClose}>
-      <div role="radiogroup" aria-label="О чём уведомлять" data-testid="notify-options">
+    <Dialog title={t('Уведомления: {chatTitle}', { chatTitle: chatTitle(chat) })} onClose={onClose}>
+      <div role="radiogroup" aria-label={t('О чём уведомлять')} data-testid="notify-options">
         {notifyOptions(chat).map(({ level, title, hint }) => (
           <MenuItem
             key={level}

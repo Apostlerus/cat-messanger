@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { updateProfile } from '@/entities/viewer'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, DialogActions, ErrorText, Field, Input, Text } from '@/shared/ui'
 
@@ -26,14 +27,14 @@ export function AboutForm({ about }: { about: string }) {
 
   return (
     <form onSubmit={submit}>
-      <Field label="О себе" htmlFor="about-input" hint={'Одна строка до ' + MAX + ' знаков. Её видят собеседники в вашем профиле. Пустое поле убирает строку.'}>
+      <Field label={t('О себе')} htmlFor="about-input" hint={t('Одна строка до {max} знаков. Её видят собеседники в вашем профиле. Пустое поле убирает строку.', { max: MAX })}>
         <Input
           block
           id="about-input"
           data-testid="about-input"
           value={value}
           maxLength={MAX}
-          placeholder="Например, пишу диплом, отвечаю вечером"
+          placeholder={t('Например, пишу диплом, отвечаю вечером')}
           onChange={(evt) => {
             setSaved(false)
             setValue(evt.target.value)
@@ -44,11 +45,11 @@ export function AboutForm({ about }: { about: string }) {
       <DialogActions>
         {saved && error === null && (
           <Text tone="muted" size="s" data-testid="about-saved">
-            Сохранено
+            {t('Сохранено')}
           </Text>
         )}
         <Button type="submit" data-testid="about-submit" disabled={busy || value.trim() === about}>
-          Сохранить
+          {t('Сохранить')}
         </Button>
       </DialogActions>
     </form>

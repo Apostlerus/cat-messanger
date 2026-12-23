@@ -1,5 +1,6 @@
 import { type ReactNode } from 'react'
 import { type CallSession, type CallSessionState } from '@/features/call'
+import { t } from '@/shared/lang'
 import { AddPersonIcon, CameraIcon, CameraOffIcon, cx, HangUpIcon, IconButton, MicIcon, MicOffIcon, PhoneIcon, ScreenShareIcon, ScreenStopIcon } from '@/shared/ui'
 import s from './CallControls.module.css'
 
@@ -33,14 +34,14 @@ export function CallControls({ state, session, onVideo = false, onAdd, onScreen,
   // Держащий звонок из меню, уходя, кончает его для всех
   const ending = hosting && !group.room
   // Кто не умеет видео: собеседник или, в группе, тот, кто держит звонок
-  const old = group === null ? 'У собеседника старая версия Kot, видео она не умеет' : 'У того, кто держит звонок, старая версия Kot: видео в группе она не умеет'
+  const old = group === null ? t('У собеседника старая версия Kot, видео она не умеет') : t('У того, кто держит звонок, старая версия Kot: видео в группе она не умеет')
   // В группе камера и экран — только в идущем разговоре: до ответа неизвестно, умеет ли держащий видео
   const cameraHere = stage !== null && !incoming && (group === null || stage === 'active')
   return (
     <div className={cx(s.root, className)}>
       {stage === 'active' && (
         <IconButton
-          label={muted ? 'Включить микрофон' : 'Выключить микрофон'}
+          label={muted ? t('Включить микрофон') : t('Выключить микрофон')}
           tone={muted ? 'accent' : idle}
           filled
           size="l"
@@ -53,7 +54,7 @@ export function CallControls({ state, session, onVideo = false, onAdd, onScreen,
       )}
       {cameraHere && (
         <IconButton
-          label={canVideo === false ? old : camera.on ? 'Выключить камеру' : 'Включить камеру'}
+          label={canVideo === false ? old : camera.on ? t('Выключить камеру') : t('Включить камеру')}
           tone={camera.on ? 'accent' : idle}
           filled
           size="l"
@@ -67,7 +68,7 @@ export function CallControls({ state, session, onVideo = false, onAdd, onScreen,
       )}
       {stage === 'active' && (
         <IconButton
-          label={canVideo === false ? old : screen.on ? 'Остановить показ экрана' : 'Показать экран'}
+          label={canVideo === false ? old : screen.on ? t('Остановить показ экрана') : t('Показать экран')}
           tone={screen.on ? 'accent' : idle}
           filled
           size="l"
@@ -81,7 +82,7 @@ export function CallControls({ state, session, onVideo = false, onAdd, onScreen,
       )}
       {call !== null && (hosting || (stage === 'active' && group === null)) && (
         <IconButton
-          label={hosting || call.canGroup ? 'Добавить людей' : 'У собеседника старая версия Kot, групповых звонков она не умеет'}
+          label={hosting || call.canGroup ? t('Добавить людей') : t('У собеседника старая версия Kot, групповых звонков она не умеет')}
           tone={idle}
           filled
           size="l"
@@ -93,12 +94,12 @@ export function CallControls({ state, session, onVideo = false, onAdd, onScreen,
         </IconButton>
       )}
       {children}
-      <IconButton label={incoming ? 'Отклонить' : ending ? 'Завершить для всех' : group !== null ? 'Выйти из звонка' : 'Завершить'} tone="danger" size="l" data-testid="call-end" onClick={session.end}>
+      <IconButton label={incoming ? t('Отклонить') : ending ? t('Завершить для всех') : group !== null ? t('Выйти из звонка') : t('Завершить')} tone="danger" size="l" data-testid="call-end" onClick={session.end}>
         <HangUpIcon />
       </IconButton>
       {incoming && (
         <IconButton
-          label={withVideo ? 'Ответить голосом' : 'Ответить'}
+          label={withVideo ? t('Ответить голосом') : t('Ответить')}
           tone="success"
           size="l"
           data-testid="call-accept"
@@ -110,7 +111,7 @@ export function CallControls({ state, session, onVideo = false, onAdd, onScreen,
       )}
       {incoming && withVideo && (
         <IconButton
-          label="Ответить с видео"
+          label={t('Ответить с видео')}
           tone="success"
           size="l"
           data-testid="call-accept-video"

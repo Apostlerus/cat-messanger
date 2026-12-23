@@ -1,16 +1,17 @@
 // Тема оформления: те же четыре, что на компьютере, или «как в системе». Выбор хранится на этом телефоне
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { StatusBar, useColorScheme } from 'react-native'
+import { t } from '@/shared/lang'
 import { fontSize, THEMES, type Colors, type Theme } from './tokens'
 
 export type ThemeChoice = Theme | 'system'
 
 export const THEME_TITLES: Record<ThemeChoice, string> = {
-  system: 'Как в системе',
-  light: 'Светлая',
-  dark: 'Тёмная',
-  manul: 'Манул',
-  busya: 'Буся'
+  system: t('Как в системе'),
+  light: t('Светлая'),
+  dark: t('Тёмная'),
+  manul: t('Манул'),
+  busya: t('Буся')
 }
 
 const KEY = 'messenger.theme'

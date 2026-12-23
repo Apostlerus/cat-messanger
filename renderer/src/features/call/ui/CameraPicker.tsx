@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { Select } from '@/shared/ui'
 import { type CameraView } from '../lib/callCamera'
 
@@ -14,7 +15,7 @@ export function CameraPicker({ camera, onChoose, className }: Props) {
     <div className={className}>
       <Select
         block
-        aria-label="Камера"
+        aria-label={t('Камера')}
         title={devices.find(({ id }) => id === current)?.name}
         data-testid="call-camera-choice"
         value={current}

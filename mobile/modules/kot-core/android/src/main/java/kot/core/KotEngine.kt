@@ -60,7 +60,7 @@ internal object KotEngine {
   private fun options(): JSONObject {
     val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
     val dir = File(app.filesDir, "kot").apply { mkdirs() }
-    val options = JSONObject().put("dir", dir.path).put("cache", File(app.cacheDir, "out").path).put("version", version).put("deviceName", deviceName()).put("apk", app.applicationInfo.sourceDir)
+    val options = JSONObject().put("dir", dir.path).put("cache", File(app.cacheDir, "out").path).put("version", version).put("deviceName", deviceName()).put("apk", app.applicationInfo.sourceDir).put("language", Words.language(app))
     Testing.options(app)?.let { for (name in it.keys()) options.put(name, it.get(name)) }
     return options
   }
@@ -108,6 +108,8 @@ internal object KotEngine {
 
   fun visible(on: Boolean) = send("{\"visible\":$on}")
 
+  fun language(now: String) = send("{\"language\":\"$now\"}")
+
   private suspend fun listen(link: Ipc) {
     val rest = ByteArrayOutputStream()
     link.data.collect { data ->
@@ -127,7 +129,7 @@ internal object KotEngine {
       rest.write(data, from, data.size - from)
     }
     Log.w(TAG, "движок остановился")
-    waiting.values.forEach { it.complete("{\"ok\":false,\"error\":\"Ядро остановилось. Перезапустите Kot\"}") }
+    waiting.values.forEach { it.complete("{\"ok\":false,\"error\":\"${Words.say("Ядро остановилось. Перезапустите Kot", "The core has stopped. Restart Kot")}\"}") }
     waiting.clear()
   }
 

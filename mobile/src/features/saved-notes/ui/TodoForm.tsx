@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { StyleSheet, View, type TextInputInstance } from 'react-native'
 import { MAX_ITEM, MAX_TITLE, useTodoLines } from '@/features/saved-notes'
 import { type CardDraft, type TodoCard } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Field, IconButton, Input } from '~/shared/ui'
 import { FormActions } from './FormActions'
@@ -27,10 +28,10 @@ export function TodoForm({ card, onSave, onClose }: Props) {
 
   return (
     <>
-      <Field label="Название">
-        <Input testID="todo-title" accessibilityLabel="Название" placeholder="Например, Купить" value={title} maxLength={MAX_TITLE} onChangeText={setTitle} />
+      <Field label={t('Название')}>
+        <Input testID="todo-title" accessibilityLabel={t('Название')} placeholder={t('Например, Купить')} value={title} maxLength={MAX_TITLE} onChangeText={setTitle} />
       </Field>
-      <Field label="Дела" hint="Можно вставить готовый список: каждая строка станет отдельным делом.">
+      <Field label={t('Дела')} hint={t('Можно вставить готовый список: каждая строка станет отдельным делом.')}>
         {lines.map(({ n, text }, index) => (
           <View key={n} style={s.line}>
             <Input
@@ -43,14 +44,14 @@ export function TodoForm({ card, onSave, onClose }: Props) {
               multiline
               style={s.input}
               testID="todo-line"
-              accessibilityLabel={'Дело ' + (index + 1)}
-              placeholder={index === 0 ? 'Первое дело' : 'Ещё дело'}
+              accessibilityLabel={t('Дело {index}', { index: index + 1 })}
+              placeholder={index === 0 ? t('Первое дело') : t('Ещё дело')}
               value={text}
               // Вставленный список длиннее одного дела: обрезают его уже по строкам
               onChangeText={(next) => (next.includes('\n') ? split(index, next) : change(n, next.slice(0, MAX_ITEM)))}
               onKeyPress={({ nativeEvent }) => void (nativeEvent.key === 'Backspace' && erase(index))}
             />
-            {index + 1 < lines.length || text !== '' ? <IconButton name="Close" label="Убрать дело" testID="todo-remove" onPress={() => remove(n)} /> : <View style={s.gap} />}
+            {index + 1 < lines.length || text !== '' ? <IconButton name="Close" label={t('Убрать дело')} testID="todo-remove" onPress={() => remove(n)} /> : <View style={s.gap} />}
           </View>
         ))}
       </Field>

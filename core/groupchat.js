@@ -25,6 +25,7 @@ const { tagsOf, find } = require('./mentions')
 const { Thread, Part } = require('./thread')
 const rules = require('./groupline')
 const { isGif } = require('./cards')
+const { t } = require('./lang')
 
 // Запись входа повторяется не чаще, чем раз в столько миллисекунд
 const JOIN_RETRY = 3000
@@ -355,10 +356,10 @@ class GroupChat extends Thread {
   // Почему отсюда сейчас нельзя писать; null — можно
   get refusal() {
     const state = this.state
-    if (state === 'left') return 'Вы вышли из этой группы'
-    if (state === 'removed') return 'Вас исключили из этой группы'
-    if (this.outdated) return 'Группу ведут в более новой версии Kot. Обновите приложение'
-    return state === 'ready' ? null : 'Вы ещё не вошли в эту группу. Вход завершится, когда кто-нибудь из неё появится в сети'
+    if (state === 'left') return t('Вы вышли из этой группы')
+    if (state === 'removed') return t('Вас исключили из этой группы')
+    if (this.outdated) return t('Группу ведут в более новой версии Kot. Обновите приложение')
+    return state === 'ready' ? null : t('Вы ещё не вошли в эту группу. Вход завершится, когда кто-нибудь из неё появится в сети')
   }
 
   // Ведём ли группу мы
@@ -548,9 +549,9 @@ class GroupChat extends Thread {
 
   // Почему это устройство сейчас не может сменить ключ; null — может
   _cannot() {
-    if (this.messenger.revoked !== null || this.revoked !== null) return 'Это устройство отозвано: вести группу с него нельзя'
-    if (this.moving) return 'Ключ группы уже сменился, а новая переписка ещё не получена. Повторите, когда в сети появится кто-нибудь из группы'
-    if (!this.now.base.writable) return 'Это устройство ещё не вошло в группу'
+    if (this.messenger.revoked !== null || this.revoked !== null) return t('Это устройство отозвано: вести группу с него нельзя')
+    if (this.moving) return t('Ключ группы уже сменился, а новая переписка ещё не получена. Повторите, когда в сети появится кто-нибудь из группы')
+    if (!this.now.base.writable) return t('Это устройство ещё не вошло в группу')
     return null
   }
 
@@ -614,7 +615,7 @@ class GroupChat extends Thread {
       await part.base.append(ops.next(part.base, m.device, start))
       part.origin = await readStart(part.base)
       Object.assign(part, await readGroup(part.base))
-      if (part.admin !== lead) throw new Error('новая база группы не создана')
+      if (part.admin !== lead) throw new Error(t('новая база группы не создана'))
     } catch (err) {
       this.parts.delete(part.key)
       await part.close()
@@ -786,7 +787,7 @@ class GroupChat extends Thread {
     let renewed = false
     for (;;) {
       await this.refresh()
-      if (this.messenger.closed) throw new Error('Kot закрывается')
+      if (this.messenger.closed) throw new Error(t('Kot закрывается'))
       this.messenger.refuse(this)
       if (this.duty !== null && this.duty.rekey && !renewed && this._ahead() === 0 && this._cannot() === null) {
         renewed = true
@@ -795,7 +796,7 @@ class GroupChat extends Thread {
       }
       if (!this.moving && this.now.base.writable) return this.now
       if (Date.now() >= until) {
-        throw new Error('Ключ группы сменился, а новая переписка ещё не получена. Отправить можно будет, когда в сети появится кто-нибудь из группы')
+        throw new Error(t('Ключ группы сменился, а новая переписка ещё не получена. Отправить можно будет, когда в сети появится кто-нибудь из группы'))
       }
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
@@ -813,8 +814,8 @@ class GroupChat extends Thread {
 
   _needLead(helper = false) {
     if (this.leading || (helper && this.helping)) return
-    if (this.heir !== null && this.now.admin === this.messenger.identity) throw new Error('Вы передали эту группу: её ведёт уже другой')
-    throw new Error(helper ? 'Это может только тот, кто ведёт группу, или его помощник' : 'Это может только тот, кто ведёт группу')
+    if (this.heir !== null && this.now.admin === this.messenger.identity) throw new Error(t('Вы передали эту группу: её ведёт уже другой'))
+    throw new Error(helper ? t('Это может только тот, кто ведёт группу, или его помощник') : t('Это может только тот, кто ведёт группу'))
   }
 
   isMember(identity) {
@@ -822,22 +823,22 @@ class GroupChat extends Thread {
   }
 
   _needMember(identity) {
-    if (identity === this.messenger.identity) throw new Error('Это вы сами')
-    if (!this.isMember(identity)) throw new Error('Такого участника в группе нет')
+    if (identity === this.messenger.identity) throw new Error(t('Это вы сами'))
+    if (!this.isMember(identity)) throw new Error(t('Такого участника в группе нет'))
   }
 
   async add(identity) {
     if (this.isMember(identity)) return
     await this._lead((ts) => ops.addMember(identity, ts), () => {}, { helper: true })
-    if (!this.isMember(identity)) throw new Error('В группе уже ' + MAX_PEOPLE + ' человек: больше нельзя')
+    if (!this.isMember(identity)) throw new Error(t('В группе уже {maxPeople} человек: больше нельзя', { maxPeople: MAX_PEOPLE }))
   }
 
   async remove(identity) {
     const check = () => {
       this._needMember(identity)
       if (this.leading) return
-      if (identity === this.now.admin) throw new Error('Того, кто ведёт группу, исключить нельзя')
-      if (this.helpers.has(identity)) throw new Error('Помощника может исключить только тот, кто ведёт группу')
+      if (identity === this.now.admin) throw new Error(t('Того, кто ведёт группу, исключить нельзя'))
+      if (this.helpers.has(identity)) throw new Error(t('Помощника может исключить только тот, кто ведёт группу'))
     }
     await this._lead((ts) => ops.remove(identity, ts), check, { helper: true })
     await this.rekey()
@@ -871,8 +872,8 @@ class GroupChat extends Thread {
     await this._locked(async () => {
       await this._refresh()
       if (this.leading) return
-      if (!this.helping) throw new Error('Вести группу вместо ведущего может только помощник')
-      if (!(await this._vacant())) throw new Error('Тот, кто ведёт группу, недавно был на связи')
+      if (!this.helping) throw new Error(t('Вести группу вместо ведущего может только помощник'))
+      if (!(await this._vacant())) throw new Error(t('Тот, кто ведёт группу, недавно был на связи'))
       const refusal = this._cannot()
       if (refusal !== null) throw new Error(refusal)
       await this._rekey({ take: true })
@@ -893,7 +894,7 @@ class GroupChat extends Thread {
 
   async leave() {
     await this.target()
-    if (this.leading) throw new Error('Вы ведёте эту группу. Сначала передайте её другому участнику')
+    if (this.leading) throw new Error(t('Вы ведёте эту группу. Сначала передайте её другому участнику'))
     await this.now.base.append(ops.leave(this.messenger.now()))
     await this.feed.update()
   }

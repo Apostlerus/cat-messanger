@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { StyleSheet } from 'react-native'
 import { addressesOf, createGroup, GROUP_LIMIT } from '@/entities/chat'
 import { CREATE_HINT, TITLE_EXAMPLE } from '@/features/create-group'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { GroupCandidates } from '~/entities/chat'
 import { useKot } from '~/entities/messenger'
@@ -16,11 +17,11 @@ export function NewGroupPage({ navigation }: ScreenProps<'NewGroup'>) {
   const { busy, error, run } = useAction()
 
   return (
-    <Page title="Новая группа" onBack={navigation.goBack} testID="new-group">
-      <Field label="Название">
+    <Page title={t('Новая группа')} onBack={navigation.goBack} testID="new-group">
+      <Field label={t('Название')}>
         <Input testID="new-group-title" value={title} maxLength={64} placeholder={TITLE_EXAMPLE} onChangeText={setTitle} />
       </Field>
-      <Heading>Кого позвать</Heading>
+      <Heading>{t('Кого позвать')}</Heading>
       <GroupCandidates chats={chats} present={[]} room={GROUP_LIMIT - 1} picked={picked} onChange={setPicked} />
       <Text size="s" tone="muted" style={s.hint}>
         {CREATE_HINT}
@@ -28,7 +29,7 @@ export function NewGroupPage({ navigation }: ScreenProps<'NewGroup'>) {
       {error !== null && <ErrorText testID="dialog-error">{error}</ErrorText>}
       <Row>
         <Button testID="new-group-submit" disabled={busy || title.trim() === ''} onPress={() => run(() => createGroup(title, addressesOf(chats, picked)), ({ id }) => navigation.replace('Chat', { id }))}>
-          Создать группу
+          {t('Создать группу')}
         </Button>
       </Row>
     </Page>

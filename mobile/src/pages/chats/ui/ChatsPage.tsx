@@ -8,6 +8,7 @@ import { fetchLock, lockNow } from '@/entities/identity'
 import { openSaved, type FoundMessage } from '@/entities/message'
 import { formatWhen } from '@/shared/lib'
 import { useChatTab } from '@/widgets/sidebar'
+import { t } from '@/shared/lang'
 import { UpdateNotice } from '~/features/apply-update'
 import { ReminderNotice } from '~/features/saved-notes'
 import { OnlineNotice } from '~/features/stay-online'
@@ -66,13 +67,13 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
   return (
     <View testID="chats" style={[s.fill, { backgroundColor: c.bg }]}>
       {searching ? (
-        <Header left={<IconButton name="Back" label="Закрыть поиск" color={c.text} onPress={stopSearch} />} middle={<Input autoFocus testID="search" style={s.fill} placeholder="Чаты и сообщения" value={query} onChangeText={setQuery} />}>
+        <Header left={<IconButton name="Back" label={t('Закрыть поиск')} color={c.text} onPress={stopSearch} />} middle={<Input autoFocus testID="search" style={s.fill} placeholder={t('Чаты и сообщения')} value={query} onChangeText={setQuery} />}>
           <View style={{ width: 8 }} />
         </Header>
       ) : (
         <Header
           left={
-            <Pressable testID="settings-button" accessibilityRole="button" accessibilityLabel="Настройки" style={s.me} onPress={() => navigation.navigate('Settings')}>
+            <Pressable testID="settings-button" accessibilityRole="button" accessibilityLabel={t('Настройки')} style={s.me} onPress={() => navigation.navigate('Settings')}>
               <Avatar seed={profile === null ? null : profile.address} name={profile === null ? '' : profile.name} size={36} />
             </Pressable>
           }
@@ -82,13 +83,13 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
                 Kot
               </Text>
               <Text size="2xs" tone="muted" testID="peers">
-                {peers > 0 ? 'на связи: ' + peers : 'никого на связи'}
+                {peers > 0 ? t('на связи: {peers}', { peers }) : t('никого на связи')}
               </Text>
             </View>
           }
         >
-          <IconButton name="Search" label="Поиск" testID="search-button" onPress={() => setSearching(true)} />
-          {lockable && <IconButton name="Lock" label="Заблокировать" testID="lock-button" onPress={() => void lockNow().catch((err: Error) => setError(err.message))} />}
+          <IconButton name="Search" label={t('Поиск')} testID="search-button" onPress={() => setSearching(true)} />
+          {lockable && <IconButton name="Lock" label={t('Заблокировать')} testID="lock-button" onPress={() => void lockNow().catch((err: Error) => setError(err.message))} />}
         </Header>
       )}
 
@@ -97,14 +98,14 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
       {error !== null && <ErrorText style={s.error}>{error}</ErrorText>}
       {revoked && (
         <Notice>
-          <Text>Это устройство отозвано: писать с него нельзя, а новые сообщения сюда не приходят.</Text>
+          <Text>{t('Это устройство отозвано: писать с него нельзя, а новые сообщения сюда не приходят.')}</Text>
         </Notice>
       )}
       {waiting && (
         <Notice tone="accent" testID="waiting-account">
-          <Text weight="bold">Ждём ваши чаты</Text>
+          <Text weight="bold">{t('Ждём ваши чаты')}</Text>
           <Text size="s" tone="muted">
-            Они придут с другого вашего устройства. Оставьте его включённым, пока список не появится.
+            {t('Они придут с другого вашего устройства. Оставьте его включённым, пока список не появится.')}
           </Text>
         </Notice>
       )}
@@ -155,12 +156,12 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
           asked.trim() === '' ? (
             waiting ? undefined : (
               <Text tone="muted" style={s.empty}>
-                {chats.length === 0 ? 'Чатов пока нет. Нажмите «+»: там можно пригласить человека в Kot или войти по его приглашению.' : current.custom !== null && current.custom.unread ? 'Здесь всё прочитано.' : 'В этой вкладке пока нет чатов.'}
+                {chats.length === 0 ? t('Чатов пока нет. Нажмите «+»: там можно пригласить человека в Kot или войти по его приглашению.') : current.custom !== null && current.custom.unread ? t('Здесь всё прочитано.') : t('В этой вкладке пока нет чатов.')}
               </Text>
             )
           ) : found.length === 0 && search.fresh ? (
             <Text tone="muted" style={s.empty}>
-              Ничего не найдено
+              {t('Ничего не найдено')}
             </Text>
           ) : undefined
         }
@@ -168,7 +169,7 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
           found.length === 0 ? undefined : (
             <View>
               <Text size="s" tone="muted" style={s.found}>
-                Сообщения
+                {t('Сообщения')}
               </Text>
               {found.map((one) => (
                 <FoundRow key={one.chatId + ':' + one.pos} one={one} chat={chats.find((chat) => chat.id === one.chatId || chat.formerly.includes(one.chatId)) ?? null} onOpen={(chat) => navigation.navigate('Chat', { id: chat.id, pos: one.pos })} />
@@ -180,15 +181,15 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
 
       {!searching && !revoked && (
         <View style={[s.plus, { bottom: insets.bottom + 18 }]}>
-          <IconButton filled size={58} name="Plus" label="Новый чат" testID="add-button" onPress={() => setAdding(true)} />
+          <IconButton filled size={58} name="Plus" label={t('Новый чат')} testID="add-button" onPress={() => setAdding(true)} />
         </View>
       )}
       {adding && (
         <Sheet onClose={() => setAdding(false)} testID="add-menu">
-          <MenuRow icon="NewChat" label="Новый чат" note="По адресу собеседника" testID="new-chat-button" onPress={go('NewChat')} />
-          <MenuRow icon="Group" label="Новая группа" note="Название и кого позвать из своих чатов" testID="new-group-button" onPress={go('NewGroup')} />
-          <MenuRow icon="Invite" label="Войти по приглашению" note="Вам прислали строку, сообщение или QR-код" testID="join-button" onPress={go('JoinChat')} />
-          <MenuRow icon="AddPerson" label="Пригласить в Kot" note="Одно приглашение, хоть сразу нескольким людям" testID="invite-button" onPress={go('InviteToKot')} />
+          <MenuRow icon="NewChat" label={t('Новый чат')} note={t('По адресу собеседника')} testID="new-chat-button" onPress={go('NewChat')} />
+          <MenuRow icon="Group" label={t('Новая группа')} note={t('Название и кого позвать из своих чатов')} testID="new-group-button" onPress={go('NewGroup')} />
+          <MenuRow icon="Invite" label={t('Войти по приглашению')} note={t('Вам прислали строку, сообщение или QR-код')} testID="join-button" onPress={go('JoinChat')} />
+          <MenuRow icon="AddPerson" label={t('Пригласить в Kot')} note={t('Одно приглашение, хоть сразу нескольким людям')} testID="invite-button" onPress={go('InviteToKot')} />
         </Sheet>
       )}
       {menuChat !== null && <ChatMenu chat={menuChat} canWrite={canWriteIn(menuChat, revoked)} onInfo={() => navigation.navigate('ChatInfo', { id: menuChat.id })} onClose={() => setMenu(null)} />}

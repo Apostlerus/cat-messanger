@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { t } from '@/shared/lang'
 import { cx, Text } from '@/shared/ui'
 import { draggedKind, fileFromDrop, type Dragged } from '../lib/prepare'
 import s from './AttachDropZone.module.css'
@@ -12,8 +13,8 @@ interface Props {
 
 // Что сказать, пока файл держат над чатом
 const SAY: Record<Exclude<Dragged, null>, string> = {
-  picture: 'Отпустите, чтобы приложить картинку',
-  file: 'Отпустите, чтобы приложить файл'
+  picture: t('Отпустите, чтобы приложить картинку'),
+  file: t('Отпустите, чтобы приложить файл')
 }
 
 // Картинку или файл можно бросить мышью на любое место чата: на ленту, шапку или поле ввода.

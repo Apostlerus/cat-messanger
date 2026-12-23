@@ -41,6 +41,7 @@ const crypto = require('hypercore-crypto')
 const { hex, unhex, isKey, isName, cleanName, MAX_NAME } = require('./base')
 const { encodeAddress, decodeAddress } = require('./codec')
 const { GroupChat, MAX_PEOPLE } = require('./groupchat')
+const { t } = require('./lang')
 
 // Позже стоит то, что решено окончательнее: пока два устройства не встретились, одно могло ответить,
 // а другое — ещё показывать вопрос
@@ -289,9 +290,9 @@ class Groups {
 
   _title(title) {
     const clean = cleanName(title)
-    if (clean === '') throw new Error('Назовите группу')
-    if (clean.length > MAX_NAME) throw new Error('Название длиннее ' + MAX_NAME + ' знаков')
-    if (!isName(clean)) throw new Error('В названии есть знаки, которые не допускаются')
+    if (clean === '') throw new Error(t('Назовите группу'))
+    if (clean.length > MAX_NAME) throw new Error(t('Название длиннее {maxName} знаков', { maxName: MAX_NAME }))
+    if (!isName(clean)) throw new Error(t('В названии есть знаки, которые не допускаются'))
     return clean
   }
 
@@ -299,15 +300,15 @@ class Groups {
   _people(addresses) {
     const out = [...new Set(addresses.map((address) => hex(decodeAddress(address))))]
     for (const identity of out) {
-      if (identity === this.messenger.identity) throw new Error('Себя звать не нужно: вы уже в группе')
+      if (identity === this.messenger.identity) throw new Error(t('Себя звать не нужно: вы уже в группе'))
       const chat = this._twosome(identity)
-      if (chat === null || !chat.peerJoined) throw new Error('Позвать можно того, с кем у вас уже есть чат на двоих')
+      if (chat === null || !chat.peerJoined) throw new Error(t('Позвать можно того, с кем у вас уже есть чат на двоих'))
     }
     return out
   }
 
   _refuse() {
-    if (this.messenger.revoked !== null) throw new Error('Это устройство отозвано: группы с него не ведут')
+    if (this.messenger.revoked !== null) throw new Error(t('Это устройство отозвано: группы с него не ведут'))
   }
 
   // Группа, которую ведём мы
@@ -315,8 +316,8 @@ class Groups {
     this._refuse()
     const record = this._byId(id)
     const chat = record === null ? null : this.chat(record)
-    if (chat === null) throw new Error('Такой группы нет')
-    if (this.messenger.saved.is(record)) throw new Error('«Сохранённые» — не группа: здесь только вы')
+    if (chat === null) throw new Error(t('Такой группы нет'))
+    if (this.messenger.saved.is(record)) throw new Error(t('«Сохранённые» — не группа: здесь только вы'))
     return { record, chat }
   }
 
@@ -326,7 +327,7 @@ class Groups {
     const clean = this._title(title)
     const people = this._people(addresses)
     this._refuse()
-    if (people.length >= MAX_PEOPLE) throw new Error('В группе может быть не больше ' + MAX_PEOPLE + ' человек вместе с вами')
+    if (people.length >= MAX_PEOPLE) throw new Error(t('В группе может быть не больше {maxPeople} человек вместе с вами', { maxPeople: MAX_PEOPLE }))
     return m._exclusive(async () => {
       const record = { id: hex(crypto.randomBytes(8)), key: null, encryptionKey: hex(crypto.randomBytes(32)), createdAt: Date.now() }
       const chat = new GroupChat(m, record, { fresh: true })
@@ -358,14 +359,14 @@ class Groups {
     const people = this._people(addresses)
     const { record: asking, chat } = this._leading(id)
     // Бывший чат «Сохранённые», в который кого-то позвали со сборки до 0.21.0: в нём могут лежать пароли
-    if (asking.saved === true) throw new Error('В «Сохранённые» никого не зовут')
+    if (asking.saved === true) throw new Error(t('В «Сохранённые» никого не зовут'))
     await chat.refresh()
-    if (!chat.managing) throw new Error('Звать в группу может только тот, кто её ведёт, или его помощник')
+    if (!chat.managing) throw new Error(t('Звать в группу может только тот, кто её ведёт, или его помощник'))
     await this._locked(() => {
       const { record } = this._leading(id)
       const asked = Object.entries(record.invites).filter(([identity, { state }]) => state === 'asked' && !people.includes(identity) && !chat.isMember(identity))
       const fresh = people.filter((identity) => !chat.isMember(identity) && !(record.invites[identity] && record.invites[identity].state === 'asked'))
-      if (chat.now.people.length + asked.length + people.length > MAX_PEOPLE) throw new Error('В группе может быть не больше ' + MAX_PEOPLE + ' человек вместе с приглашёнными')
+      if (chat.now.people.length + asked.length + people.length > MAX_PEOPLE) throw new Error(t('В группе может быть не больше {maxPeople} человек вместе с приглашёнными', { maxPeople: MAX_PEOPLE }))
       if (fresh.length > 0) return this._change(record, { invites: this._invite(record.invites, fresh) })
     })
   }
@@ -386,7 +387,7 @@ class Groups {
     this._refuse()
     await this._locked(() => {
       const record = this._byId(id)
-      if (record === null || record.state !== 'asked') throw new Error('Этого приглашения больше нет')
+      if (record === null || record.state !== 'asked') throw new Error(t('Этого приглашения больше нет'))
       const fields = this._decide(record, yes ? 'yes' : 'no')
       // Ключи придут уже после ответа: кто отозван к этой минуте, тот их не узнает
       if (yes && record.clear === null) fields.clear = this._clear()
@@ -475,7 +476,7 @@ class Groups {
   async erase(id) {
     const { chat } = this._leading(id)
     await chat.refresh()
-    if (chat.state !== 'left' && chat.state !== 'removed') throw new Error('Удалить можно только группу, из которой вы вышли')
+    if (chat.state !== 'left' && chat.state !== 'removed') throw new Error(t('Удалить можно только группу, из которой вы вышли'))
     const { gid } = chat
     await this._locked(() => {
       const { record } = this._leading(id)

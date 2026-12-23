@@ -1,4 +1,5 @@
 import { STICKER_SETS, STICKERS, StickerImage, type Sticker, type StickerSet } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { Dialog, Text, TileButton } from '@/shared/ui'
 import s from './StickerSetDialog.module.css'
 
@@ -16,10 +17,10 @@ export function StickerSetDialog({ set, current, onSticker, onClose }: Props) {
   const title = STICKER_SETS.find((one) => one.id === set)?.title ?? ''
   const stickers = STICKERS.filter((one) => one.set === set)
   return (
-    <Dialog title={'Стикеры «' + title + '»'} size="l" onClose={onClose}>
+    <Dialog title={t('Стикеры «{title}»', { title })} size="l" onClose={onClose}>
       {onSticker !== null && (
         <Text as="div" tone="muted">
-          Нажатие сразу отправляет
+          {t('Нажатие сразу отправляет')}
         </Text>
       )}
       <div className={s.grid} data-testid="sticker-set" data-set={set}>
@@ -31,7 +32,7 @@ export function StickerSetDialog({ set, current, onSticker, onClose }: Props) {
             disabled={onSticker === null}
             data-testid="sticker-set-item"
             data-sticker={sticker.id}
-            title={sticker.title}
+            title={sticker.label}
             onClick={() => onSticker?.(sticker)}
           >
             <StickerImage sticker={sticker} size="tile" />

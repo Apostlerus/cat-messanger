@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { t } from '@/shared/lang'
 import { Button, currentWallpaper, ErrorText, saveWallpaper, saveWallpaperImage, wallpaperImage, WALLPAPERS, WallpaperSwatch, type WallpaperId } from '@/shared/ui'
 import { ACCEPT, shrinkWallpaper } from '../lib/shrink'
 import s from './WallpaperChooser.module.css'
@@ -34,7 +35,7 @@ export function WallpaperChooser() {
 
   return (
     <div>
-      <div className={s.grid} role="radiogroup" aria-label="Фон чата" data-testid="wallpapers" data-choice={choice}>
+      <div className={s.grid} role="radiogroup" aria-label={t('Фон чата')} data-testid="wallpapers" data-choice={choice}>
         {WALLPAPERS.map(({ id, title }) => (
           <WallpaperSwatch key={id} wallpaper={id} title={title} selected={choice === id} data-testid="wallpaper" data-id={id} onClick={() => choose(id)} />
         ))}
@@ -42,7 +43,7 @@ export function WallpaperChooser() {
         <WallpaperSwatch
           wallpaper={image === null ? 'plain' : 'custom'}
           image={image}
-          title={image === null ? 'Своя картинка…' : 'Своя картинка'}
+          title={image === null ? t('Своя картинка…') : t('Своя картинка')}
           selected={choice === 'custom'}
           disabled={busy}
           data-testid="wallpaper"
@@ -51,7 +52,7 @@ export function WallpaperChooser() {
         />
       </div>
       <Button variant="soft" size="s" className={s.pick} disabled={busy} data-testid="wallpaper-pick" onClick={() => picker.current?.click()}>
-        {image === null ? 'Выбрать картинку с компьютера…' : 'Выбрать другую картинку…'}
+        {image === null ? t('Выбрать картинку с компьютера…') : t('Выбрать другую картинку…')}
       </Button>
       <input
         ref={picker}

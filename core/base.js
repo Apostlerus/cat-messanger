@@ -21,6 +21,7 @@ const { ProofEncoding } = require('keet-identity-key/lib/encoding')
 const c = require('compact-encoding')
 const b4a = require('b4a')
 const { VALUE } = require('./strict')
+const { t } = require('./lang')
 
 const hex = (buf) => b4a.toString(buf, 'hex')
 const unhex = (str) => b4a.from(str, 'hex')
@@ -204,7 +205,7 @@ function createApply(handlers = {}, rules = null) {
 //   wakeup   общий на все базы протокол «пробуждения» (protomux-wakeup): по нему другие устройства
 //            узнают, что в базе появился новый журнал, например журнал входящего устройства
 async function openBase(store, { key = null, encryptionKey, ackInterval = 1000, fastForward = false, wakeup, apply } = {}) {
-  if (!encryptionKey) throw new Error('Базу без ключа шифрования открыть нельзя')
+  if (!encryptionKey) throw new Error(t('Базу без ключа шифрования открыть нельзя'))
   const base = new Autobase(store, key, {
     open: openView,
     apply,

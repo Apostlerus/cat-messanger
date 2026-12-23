@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { t } from '@/shared/lang'
 import {
   BrushIcon,
   Button,
@@ -47,11 +48,11 @@ export function DrawDialog({ base, onDone, onClose }: Props) {
 
   if (image === 'loading' || image === 'failed') {
     return (
-      <Dialog title="Дорисовать" onClose={onClose}>
-        {image === 'loading' ? <Text tone="muted">Картинка открывается…</Text> : <ErrorText data-testid="draw-error">Картинку не удалось открыть</ErrorText>}
+      <Dialog title={t('Дорисовать')} onClose={onClose}>
+        {image === 'loading' ? <Text tone="muted">{t('Картинка открывается…')}</Text> : <ErrorText data-testid="draw-error">{t('Картинку не удалось открыть')}</ErrorText>}
         <DialogActions>
           <Button variant="soft" onClick={onClose}>
-            Закрыть
+            {t('Закрыть')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -102,14 +103,14 @@ function Sheet({ base, onDone, onClose }: { base: HTMLImageElement | null; onDon
 
   const brush = d.tool === 'brush'
   return (
-    <Dialog title={base === null ? 'Рисунок' : 'Дорисовать'} size="xxl" onClose={leave} closeLabel="Закрыть рисование">
+    <Dialog title={base === null ? t('Рисунок') : t('Дорисовать')} size="xxl" onClose={leave} closeLabel={t('Закрыть рисование')}>
       <div className={s.tools} data-testid="draw-tools">
-        <div className={s.group} role="group" aria-label="Чем рисовать">
-          <IconButton label="Кисть" tone={brush ? 'accent' : 'neutral'} filled={brush} aria-pressed={brush} data-testid="draw-brush" onClick={() => d.setTool('brush')}>
+        <div className={s.group} role="group" aria-label={t('Чем рисовать')}>
+          <IconButton label={t('Кисть')} tone={brush ? 'accent' : 'neutral'} filled={brush} aria-pressed={brush} data-testid="draw-brush" onClick={() => d.setTool('brush')}>
             <BrushIcon />
           </IconButton>
           <IconButton
-            label="Ластик: стирает только нарисованное"
+            label={t('Ластик: стирает только нарисованное')}
             tone={brush ? 'neutral' : 'accent'}
             filled={!brush}
             aria-pressed={!brush}
@@ -119,7 +120,7 @@ function Sheet({ base, onDone, onClose }: { base: HTMLImageElement | null; onDon
             <EraserIcon />
           </IconButton>
         </div>
-        <div className={s.group} role="radiogroup" aria-label="Толщина">
+        <div className={s.group} role="radiogroup" aria-label={t('Толщина')}>
           {SIZES.map((one) => (
             <TileButton
               key={one.id}
@@ -138,7 +139,7 @@ function Sheet({ base, onDone, onClose }: { base: HTMLImageElement | null; onDon
             </TileButton>
           ))}
         </div>
-        <div className={s.colors} role="radiogroup" aria-label="Цвет">
+        <div className={s.colors} role="radiogroup" aria-label={t('Цвет')}>
           {COLORS.map((one) => (
             <ColorSwatch
               key={one.color}
@@ -150,21 +151,21 @@ function Sheet({ base, onDone, onClose }: { base: HTMLImageElement | null; onDon
               onClick={() => d.pickColor(one.color)}
             />
           ))}
-          <ColorPick color={d.own} label="Свой цвет" selected={d.color === d.own} onPick={d.pickOwn} data-testid="draw-own" />
+          <ColorPick color={d.own} label={t('Свой цвет')} selected={d.color === d.own} onPick={d.pickOwn} data-testid="draw-own" />
         </div>
         <div className={s.group}>
           {base === null && (
-            <IconButton label="Залить лист выбранным цветом" data-testid="draw-fill" onClick={d.fill}>
+            <IconButton label={t('Залить лист выбранным цветом')} data-testid="draw-fill" onClick={d.fill}>
               <FillIcon />
             </IconButton>
           )}
-          <IconButton label="Отменить (Ctrl+Z)" disabled={d.actions.length === 0} data-testid="draw-undo" onClick={undo}>
+          <IconButton label={t('Отменить (Ctrl+Z)')} disabled={d.actions.length === 0} data-testid="draw-undo" onClick={undo}>
             <UndoIcon />
           </IconButton>
-          <IconButton label="Вернуть (Ctrl+Y)" disabled={d.undone.length === 0} data-testid="draw-redo" onClick={redo}>
+          <IconButton label={t('Вернуть (Ctrl+Y)')} disabled={d.undone.length === 0} data-testid="draw-redo" onClick={redo}>
             <RedoIcon />
           </IconButton>
-          <IconButton label="Очистить" disabled={!d.drawn} data-testid="draw-clear" onClick={d.clear}>
+          <IconButton label={t('Очистить')} disabled={!d.drawn} data-testid="draw-clear" onClick={d.clear}>
             <TrashIcon />
           </IconButton>
         </div>
@@ -192,13 +193,13 @@ function Sheet({ base, onDone, onClose }: { base: HTMLImageElement | null; onDon
       {asking ? (
         <Notice tone="warning" className={s.asking} data-testid="draw-asking">
           <Text as="span" className={s.hint}>
-            Выбросить рисунок?
+            {t('Выбросить рисунок?')}
           </Text>
           <Button variant="soft" data-testid="draw-keep" onClick={() => setAsking(false)}>
-            Рисовать дальше
+            {t('Рисовать дальше')}
           </Button>
           <Button variant="danger" data-testid="draw-discard" onClick={onClose}>
-            Выбросить
+            {t('Выбросить')}
           </Button>
         </Notice>
       ) : (
@@ -207,14 +208,14 @@ function Sheet({ base, onDone, onClose }: { base: HTMLImageElement | null; onDon
             <ErrorText className={s.hint}>{error}</ErrorText>
           ) : (
             <Text as="span" tone="muted" size="s" className={s.hint}>
-              {base === null ? 'Рисуйте мышью. Готовый рисунок встанет над полем ввода, его можно подписать.' : 'Ластик стирает только нарисованное, картинку он не трогает.'}
+              {base === null ? t('Рисуйте мышью. Готовый рисунок встанет над полем ввода, его можно подписать.') : t('Ластик стирает только нарисованное, картинку он не трогает.')}
             </Text>
           )}
           <Button variant="soft" data-testid="draw-cancel" onClick={leave}>
-            Отмена
+            {t('Отмена')}
           </Button>
           <Button data-testid="draw-done" disabled={!d.drawn || busy} onClick={() => void done()}>
-            Готово
+            {t('Готово')}
           </Button>
         </DialogActions>
       )}

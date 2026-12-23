@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { t } from '@/shared/lang'
 import { Bar, Button, Text } from '@/shared/ui'
 import s from './GifAddedNotice.module.css'
 
@@ -12,9 +13,9 @@ export function GifAddedNotice({ onOpen, onClose }: { onOpen: () => void; onClos
   }, [onClose])
   return (
     <Bar edge="top" className={s.root} data-testid="gif-added">
-      <Text as="span">Гифка добавлена в ваши</Text>
+      <Text as="span">{t('Гифка добавлена в ваши')}</Text>
       <Button variant="soft" size="s" data-testid="gif-added-open" onClick={onOpen}>
-        Открыть гифки
+        {t('Открыть гифки')}
       </Button>
     </Bar>
   )

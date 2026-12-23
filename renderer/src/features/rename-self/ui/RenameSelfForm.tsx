@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { renameSelf } from '@/entities/viewer'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, DialogActions, ErrorText, Field, Input, Text } from '@/shared/ui'
 
@@ -30,9 +31,9 @@ export function RenameSelfForm({ name }: Props) {
   return (
     <form onSubmit={submit}>
       <Field
-        label="Как вас зовут"
+        label={t('Как вас зовут')}
         htmlFor="my-name-input"
-        hint="Это имя увидят ваши собеседники вместо адреса. Оно ничего не доказывает: назваться так может кто угодно, отличает вас только адрес. Пустое поле убирает имя."
+        hint={t('Это имя увидят ваши собеседники вместо адреса. Оно ничего не доказывает: назваться так может кто угодно, отличает вас только адрес. Пустое поле убирает имя.')}
       >
         <Input
           block
@@ -40,7 +41,7 @@ export function RenameSelfForm({ name }: Props) {
           data-testid="my-name-input"
           value={value}
           maxLength={64}
-          placeholder="Например, Алиса"
+          placeholder={t('Например, Алиса')}
           onChange={(evt) => {
             setSaved(false)
             setValue(evt.target.value)
@@ -51,11 +52,11 @@ export function RenameSelfForm({ name }: Props) {
       <DialogActions>
         {saved && error === null && (
           <Text tone="muted" size="s" data-testid="my-name-saved">
-            Сохранено
+            {t('Сохранено')}
           </Text>
         )}
         <Button type="submit" data-testid="my-name-submit" disabled={busy || value.trim() === name}>
-          Сохранить
+          {t('Сохранить')}
         </Button>
       </DialogActions>
     </form>

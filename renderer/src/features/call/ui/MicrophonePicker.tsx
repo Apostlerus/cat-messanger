@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { t } from '@/shared/lang'
 import { cx, Meter, Select, Text } from '@/shared/ui'
 import { type MicrophoneView } from '../lib/callMicrophone'
 import s from './MicrophonePicker.module.css'
@@ -18,7 +19,7 @@ export function MicrophonePicker({ mic, level, onChoose, className }: Props) {
     <div className={cx(s.root, className)}>
       <Select
         block
-        aria-label="Микрофон"
+        aria-label={t('Микрофон')}
         title={devices.find(({ id }) => id === current)?.name}
         data-testid="call-mic"
         value={current}
@@ -33,7 +34,7 @@ export function MicrophonePicker({ mic, level, onChoose, className }: Props) {
       {on && <Loudness level={level} />}
       {on && silent && (
         <Text as="div" tone="warning" size="s" data-testid="call-mic-silent">
-          Микрофон молчит: вас не слышно. Выберите другой или проверьте кнопку на самом микрофоне
+          {t('Микрофон молчит: вас не слышно. Выберите другой или проверьте кнопку на самом микрофоне')}
         </Text>
       )}
     </div>
@@ -47,5 +48,5 @@ function Loudness({ level }: { level: () => number }) {
     const timer = setInterval(() => setValue(level()), 100)
     return () => clearInterval(timer)
   }, [level])
-  return <Meter label="Громкость микрофона" value={value} data-testid="call-mic-level" />
+  return <Meter label={t('Громкость микрофона')} value={value} data-testid="call-mic-level" />
 }

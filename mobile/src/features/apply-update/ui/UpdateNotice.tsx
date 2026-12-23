@@ -1,4 +1,5 @@
 import { useUpdate } from '@/features/apply-update'
+import { t } from '@/shared/lang'
 import { Button, Notice } from '~/shared/ui'
 import { UpdateStatus } from './UpdateStatus'
 
@@ -12,10 +13,10 @@ export function UpdateNotice() {
     <Notice tone="accent" testID="update-notice">
       <UpdateStatus update={update}>
         <Button variant="soft" testID="update-later" onPress={postpone}>
-          Позже
+          {t('Позже')}
         </Button>
         <Button variant="soft" testID="update-skip" disabled={busy} onPress={skip}>
-          Пропустить
+          {t('Пропустить')}
         </Button>
       </UpdateStatus>
     </Notice>

@@ -1,4 +1,5 @@
 import { chooseScreenSource } from '@/entities/call'
+import { t } from '@/shared/lang'
 
 // Что показать о показе экрана
 export interface ScreenView {
@@ -25,9 +26,9 @@ const PICTURE = { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max:
 
 // Почему показ не начался. Ключ — имя ошибки браузера
 const REFUSALS: Record<string, string> = {
-  NotAllowedError: 'Показать экран не получилось: система не дала его снять',
-  NotReadableError: 'Показать экран не получилось: система не дала его снять',
-  AbortError: 'Это окно показать не получилось: возможно, его уже закрыли'
+  NotAllowedError: t('Показать экран не получилось: система не дала его снять'),
+  NotReadableError: t('Показать экран не получилось: система не дала его снять'),
+  AbortError: t('Это окно показать не получилось: возможно, его уже закрыли')
 }
 
 // Показ экрана на время звонка. Что показать, человек выбирает сам, в окне выбора (ScreenPicker). Картинка
@@ -52,7 +53,7 @@ export class CallScreen {
     try {
       const { name } = await chooseScreenSource(id)
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: PICTURE, audio: false }).catch((err: DOMException) => {
-        throw new Error(REFUSALS[err.name] ?? 'Показать экран не получилось: ' + err.message)
+        throw new Error(REFUSALS[err.name] ?? t('Показать экран не получилось: {message}', { message: err.message }))
       })
       const [track] = stream.getVideoTracks()
       if (turn !== this.turn) {

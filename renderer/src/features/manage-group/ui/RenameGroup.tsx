@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { renameGroup } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Input, Row } from '@/shared/ui'
 import s from './RenameGroup.module.css'
@@ -29,7 +30,7 @@ export function RenameGroup({ id, title }: { id: string; title: string }) {
           setRenaming(true)
         }}
       >
-        Переименовать
+        {t('Переименовать')}
       </Button>
     )
   }
@@ -38,7 +39,7 @@ export function RenameGroup({ id, title }: { id: string; title: string }) {
       <Row as="form" onSubmit={submit}>
         <Input className={s.input} data-testid="group-rename-input" value={value} maxLength={64} autoFocus onChange={(evt) => setValue(evt.target.value)} />
         <Button type="submit" size="s" data-testid="group-rename-submit" disabled={busy || value.trim() === ''}>
-          Сохранить
+          {t('Сохранить')}
         </Button>
       </Row>
       {error !== null && <ErrorText data-testid="group-error">{error}</ErrorText>}

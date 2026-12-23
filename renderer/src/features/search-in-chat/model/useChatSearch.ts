@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { searchChat } from '@/entities/message'
 import { onCoreEvent } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { termsOf } from '../lib/terms'
 
 // Сколько ждать после последней набранной буквы, прежде чем искать
@@ -102,8 +103,8 @@ export function useChatSearch(chatId: string, show: (pos: number) => void, onErr
   const count = useMemo(() => {
     if (!active) return ''
     if (!fresh) return '…'
-    if (found.total === 0) return 'Ничего не нашлось'
-    return at + 1 + ' из ' + found.total
+    if (found.total === 0) return t('Ничего не нашлось')
+    return t('{at} из {total}', { at: at + 1, total: found.total })
   }, [active, fresh, found, at])
 
   return {

@@ -23,6 +23,7 @@ const CorestoreStorage = require('hypercore-storage')
 const sodium = require('sodium-universal')
 const b4a = require('b4a')
 const LocalDB = require('./localdb')
+const { t } = require('./lang')
 
 const VERSION = 1
 const CHECK_TEXT = b4a.from('kot/storage/check')
@@ -81,14 +82,14 @@ function verifyCheck(dir, key) {
   try {
     data = JSON.parse(b4a.toString(fs.readFileSync(path.join(dir, 'key.json'))))
   } catch {}
-  if (data === null || typeof data.check !== 'string') throw new Error('Данные на этом устройстве повреждены: нет проверки ключа')
-  if (data.version !== VERSION) throw new Error('Данные записаны более новой версией приложения: обновите его')
+  if (data === null || typeof data.check !== 'string') throw new Error(t('Данные на этом устройстве повреждены: нет проверки ключа'))
+  if (data.version !== VERSION) throw new Error(t('Данные записаны более новой версией приложения: обновите его'))
   const buffer = b4a.from(data.check, 'hex')
   let same = false
   try {
     same = b4a.equals(sealedValues(key).decode({ start: 0, end: buffer.byteLength, buffer }), CHECK_TEXT)
   } catch {}
-  if (!same) throw new Error('Данные на этом устройстве зашифрованы ключом другой личности')
+  if (!same) throw new Error(t('Данные на этом устройстве зашифрованы ключом другой личности'))
 }
 
 // ------------------------------------------------------------------ файлы
@@ -192,7 +193,7 @@ async function moveOpenData(storage, target, encoding) {
       // Сверяется то, что прочитано с диска заново
       to = await openRaw(name, path.join(target, name), encoding)
       try {
-        if (!(await same(from.db, to.db))) throw new Error('Не удалось зашифровать данные: копия не сошлась с ними. Прежние данные целы')
+        if (!(await same(from.db, to.db))) throw new Error(t('Не удалось зашифровать данные: копия не сошлась с ними. Прежние данные целы'))
       } finally {
         await to.close()
       }

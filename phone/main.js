@@ -20,6 +20,7 @@
 const { releaseKey, reserveKey } = require('../package.json')
 const { Lines } = require('./lines')
 const { Host } = require('./host')
+const { setLanguage, t } = require('../core/lang')
 
 let host = null
 let nextAsk = 1
@@ -55,21 +56,24 @@ async function onMessage(message) {
     else waiting.resolve(message.result)
   } else if (message.start !== undefined) {
     if (host !== null) return
-    const { update = {}, ...start } = message.start
+    const { update = {}, language, ...start } = message.start
+    setLanguage(language)
     // Откуда брать новые версии: адрес журнала выпусков тот же, что у компьютера
     const from = { key: releaseKey, reserve: reserveKey || null, platform: Bare.platform + '-' + Bare.arch, ...update }
     host = new Host({ ...start, update: from, ask, emit: (event) => lines.send('e', event) })
-    await host.start().catch((err) => lines.send('e', { event: 'fatal', data: { text: 'Kot не запустился: ' + err.message } }))
+    await host.start().catch((err) => lines.send('e', { event: 'fatal', data: { text: t('Kot не запустился: {message}', { message: err.message }) } }))
     lines.send('s ready')
+  } else if (message.language !== undefined) {
+    setLanguage(message.language)
   } else if (message.visible !== undefined) {
     if (host !== null) host.visible(message.visible === true)
   } else if (message.stop === true) {
     if (host !== null) await host.close()
     lines.send('s stopped')
   } else if (message.system !== undefined) {
-    lines.send('r ' + message.id, host === null ? { ok: false, error: 'Ядро ещё не запущено' } : await host.system(message.system, message.params))
+    lines.send('r ' + message.id, host === null ? { ok: false, error: t('Ядро ещё не запущено') } : await host.system(message.system, message.params))
   } else if (message.id !== undefined) {
-    const reply = host === null ? { ok: false, error: 'Ядро ещё не запущено' } : await host.window(message.channel, message.method, message.params)
+    const reply = host === null ? { ok: false, error: t('Ядро ещё не запущено') } : await host.window(message.channel, message.method, message.params)
     lines.send('r ' + message.id, reply)
   }
 }

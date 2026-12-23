@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { type GifInfo, type Sticker } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { IconButton, SmileIcon } from '@/shared/ui'
 import { EmojiPanel } from './EmojiPanel'
 import { RemoveGifDialog } from './RemoveGifDialog'
@@ -39,7 +40,7 @@ export function EmojiButton({ open, onOpenChange, onPick, onSticker, onGif, disa
     <div className={s.root} ref={box}>
       {open && !disabled && <EmojiPanel onPick={onPick} onSticker={onSticker} onGif={onGif} onRemoveGif={setRemoving} />}
       <IconButton
-        label="Смайлики, стикеры и гифки"
+        label={t('Смайлики, стикеры и гифки')}
         tone={open ? 'accent' : 'neutral'}
         data-testid="emoji-button"
         aria-expanded={open}

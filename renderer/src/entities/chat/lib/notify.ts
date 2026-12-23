@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { type ChatInfo, type NotifyLevel } from '../model/types'
 import { isGroup } from './saved'
 
@@ -9,14 +10,14 @@ export interface NotifyOption {
   hint: string
 }
 
-const ALL: NotifyOption = { level: 'all', title: 'Обо всех сообщениях', hint: 'Звук, уведомление и число на значке Kot' }
-const MENTIONS: NotifyOption = { level: 'mentions', title: 'Только когда зовут', hint: 'По имени (@Имя), всех (@all) или тех, кто на связи (@here)' }
-const NONE: NotifyOption = { level: 'none', title: 'Ни о чём', hint: 'Сообщения приходят молча, их число в списке серое' }
+const ALL: NotifyOption = { level: 'all', title: t('Обо всех сообщениях'), hint: t('Звук, уведомление и число на значке Kot') }
+const MENTIONS: NotifyOption = { level: 'mentions', title: t('Только когда зовут'), hint: t('По имени (@Имя), всех (@all) или тех, кто на связи (@here)') }
+const NONE: NotifyOption = { level: 'none', title: t('Ни о чём'), hint: t('Сообщения приходят молча, их число в списке серое') }
 
-export const NOTIFY_HINT = 'Выбор действует на всех ваших устройствах. Собеседники о нём не узнают. Звонки звонят в любом случае.'
+export const NOTIFY_HINT = t('Выбор действует на всех ваших устройствах. Собеседники о нём не узнают. Звонки звонят в любом случае.')
 
 // Упоминания бывают только в группе
 export const notifyOptions = (chat: ChatInfo) => (isGroup(chat) ? [ALL, MENTIONS, NONE] : [ALL, NONE])
 
 // Что выбрано, коротко: подсказка у значка в списке чатов
-export const notifyTitle = (chat: ChatInfo) => (chat.notify === 'none' ? 'Без уведомлений' : chat.notify === 'mentions' ? 'Уведомления, только когда зовут' : 'Уведомления обо всём')
+export const notifyTitle = (chat: ChatInfo) => (chat.notify === 'none' ? t('Без уведомлений') : chat.notify === 'mentions' ? t('Уведомления, только когда зовут') : t('Уведомления обо всём'))

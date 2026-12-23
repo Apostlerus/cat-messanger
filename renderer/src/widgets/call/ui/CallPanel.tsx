@@ -1,5 +1,6 @@
 import { CameraPicker, hasVideo, MicrophonePicker, type CallSession, type CallSessionState } from '@/features/call'
 import { ChatAvatar, chatTitle, type ChatInfo } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { Button, Clickable, CloseIcon, cx, ErrorText, ExpandIcon, GroupIcon, IconButton, LiveVideo, Popover, Text } from '@/shared/ui'
 import { shownTitle } from '../lib/member'
 import { callStatus } from '../lib/status'
@@ -52,7 +53,7 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd, onScreen
     <Popover
       className={cx(s.root, grouped && s.group, behind && s.behind)}
       role="region"
-      aria-label="Звонок"
+      aria-label={t('Звонок')}
       data-testid="call-panel"
       data-chat-id={chat === null ? '' : chat.id}
       data-group={grouped}
@@ -63,10 +64,10 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd, onScreen
       {shown !== null && (
         // «Показать крупно» — в углу видео, а не в ряду кнопок: с кнопкой показа экрана шестая в ряд не помещается
         <div className={s.video}>
-          <Clickable className={s.view} title="Показать крупно" data-testid="call-small-video" onClick={session.expand}>
+          <Clickable className={s.view} title={t('Показать крупно')} data-testid="call-small-video" onClick={session.expand}>
             <LiveVideo className={s.picture} stream={shown} mirrored={picture === null} fit={picture !== null && pictureScreen ? 'contain' : 'cover'} data-testid="call-picture" />
           </Clickable>
-          <IconButton className={s.expand} label="Показать крупно" tone="scrim" data-testid="call-expand" onClick={session.expand}>
+          <IconButton className={s.expand} label={t('Показать крупно')} tone="scrim" data-testid="call-expand" onClick={session.expand}>
             <ExpandIcon />
           </IconButton>
         </div>
@@ -76,14 +77,14 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd, onScreen
         {named ? <ChatAvatar chat={chat} size={44} /> : <GroupIcon size={36} />}
         <div className={s.about}>
           <Text as="div" size="l" weight="bold" truncate data-testid="call-title">
-            {named ? chatTitle(chat) : 'Групповой звонок'}
+            {named ? chatTitle(chat) : t('Групповой звонок')}
           </Text>
           <Text as="div" tone="muted" data-testid="call-status">
             {callStatus(state, now)}
           </Text>
         </div>
         {over && (
-          <IconButton label="Закрыть" size="s" data-testid="call-close" onClick={session.dismiss}>
+          <IconButton label={t('Закрыть')} size="s" data-testid="call-close" onClick={session.dismiss}>
             <CloseIcon size={16} />
           </IconButton>
         )}
@@ -97,31 +98,31 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd, onScreen
 
       {stage === 'active' && call !== null && call.video && canVideo === false && (
         <Text as="div" tone="muted" className={s.part} data-testid="call-no-video">
-          У собеседника старая версия Kot: видео она не умеет. Звонок остался голосовым
+          {t('У собеседника старая версия Kot: видео она не умеет. Звонок остался голосовым')}
         </Text>
       )}
 
       {picture !== null && pictureScreen && !over && !grouped && (
         <Text as="div" tone="muted" className={s.part} data-testid="call-screen-note">
-          Собеседник показывает экран
+          {t('Собеседник показывает экран')}
         </Text>
       )}
 
       {grouped && picture !== null && !over && shownTitle(state, chats) !== '' && (
         <Text as="div" tone="muted" truncate className={s.part} data-testid="call-shown">
-          На видео: {shownTitle(state, chats)}
+          {t('На видео: {shownTitle}', { shownTitle: shownTitle(state, chats) })}
         </Text>
       )}
 
       {screen.on && (
         <Text as="div" tone="muted" truncate className={s.part} data-testid="call-sharing">
-          Вы показываете: {screen.name}
+          {t('Вы показываете: {name}', { name: screen.name })}
         </Text>
       )}
 
       {state.videoDropped && stage === 'active' && (
         <Text as="div" tone="muted" className={s.part} data-testid="call-video-dropped">
-          Камеры выключились: у того, кто держит звонок, старая версия Kot, и видео в группе она не умеет
+          {t('Камеры выключились: у того, кто держит звонок, старая версия Kot, и видео в группе она не умеет')}
         </Text>
       )}
 
@@ -137,7 +138,7 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd, onScreen
       {back !== undefined && (
         <div className={s.action}>
           <Button data-testid="call-back" onClick={() => session.join(back)}>
-            {call !== null && call.reason === 'missed' ? 'Войти' : 'Вернуться'}
+            {call !== null && call.reason === 'missed' ? t('Войти') : t('Вернуться')}
           </Button>
         </div>
       )}

@@ -19,6 +19,7 @@ const { imageRef } = require('./chat')
 const attach = require('./attach')
 const notes = require('./notes')
 const cards = require('./cards')
+const { t } = require('./lang')
 
 const TITLE = 'Сохранённые'
 
@@ -93,7 +94,7 @@ class Saved {
       const [chat] = this.all()
       if (chat !== undefined) return { id: chat.id }
       // Запись уже пришла с другого своего устройства, а ключей ещё нет: второй чат заводить рано
-      if ([...this.m.groups.records.values()].some((record) => this.is(record))) throw new Error('«Сохранённые» ещё приходят с другого вашего устройства')
+      if ([...this.m.groups.records.values()].some((record) => this.is(record))) throw new Error(t('«Сохранённые» ещё приходят с другого вашего устройства'))
       return this.m.groups.create(TITLE, [], { saved: true })
     })
   }
@@ -115,10 +116,10 @@ class Saved {
   _change(id, pos, kind, change) {
     return this._locked(async () => {
       const chat = this.m._chat(id)
-      if (!this.holds(chat)) throw new Error('Это есть только в «Сохранённых»')
+      if (!this.holds(chat)) throw new Error(t('Это есть только в «Сохранённых»'))
       this.m.refuse(chat)
       const entry = await this.m._message(chat, pos)
-      if (entry.card === undefined || (kind !== null && entry.card.kind !== kind)) throw new Error('Такой записи здесь нет')
+      if (entry.card === undefined || (kind !== null && entry.card.kind !== kind)) throw new Error(t('Такой записи здесь нет'))
       const next = change(entry.card)
       if (next === null || JSON.stringify(next) === JSON.stringify(entry.card)) return
       const note = notes.recard(entry, next)
@@ -158,9 +159,9 @@ class Saved {
   // Пароль и заметка к нему
   async reveal(id, pos) {
     const chat = this.m._chat(id)
-    if (!this.holds(chat)) throw new Error('Пароли есть только в «Сохранённых»')
+    if (!this.holds(chat)) throw new Error(t('Пароли есть только в «Сохранённых»'))
     const entry = await this.m._message(chat, pos)
-    if (entry.card === undefined || entry.card.kind !== 'secret') throw new Error('Здесь нет пароля')
+    if (entry.card === undefined || entry.card.kind !== 'secret') throw new Error(t('Здесь нет пароля'))
     return { password: entry.card.password, note: entry.card.note }
   }
 
@@ -171,17 +172,17 @@ class Saved {
   async keep(id, pos) {
     const m = this.m
     const chat = m._chat(id)
-    if (chat.group && this.holds(chat)) throw new Error('Это сообщение уже в «Сохранённых»')
+    if (chat.group && this.holds(chat)) throw new Error(t('Это сообщение уже в «Сохранённых»'))
     const entry = await m._message(chat, pos)
     const from = await this._from(chat, entry)
     const part = chat.partOf(entry.base)
-    if (part === undefined) throw new Error('Чат ещё открывается')
+    if (part === undefined) throw new Error(t('Чат ещё открывается'))
     const target = m._chat((await this.open()).id)
     m.refuse(target)
 
     if (entry.image !== undefined) {
       const local = await part.pictures.load(entry.image)
-      if (local.state !== 'ready') throw new Error('Картинка ещё не скачалась')
+      if (local.state !== 'ready') throw new Error(t('Картинка ещё не скачалась'))
       const { mime, width, height } = entry.image
       const note = notes.kept(from, entry.text)
       await target.send(
@@ -189,7 +190,7 @@ class Saved {
         Date.now(),
         async (pictures) => {
           const image = imageRef({ ...(await pictures.put(local.bytes)), mime, width, height })
-          if (image === null) throw new Error('Картинку не удалось записать')
+          if (image === null) throw new Error(t('Картинку не удалось записать'))
           return image
         },
         note.fields
@@ -199,12 +200,12 @@ class Saved {
     }
 
     if (entry.file !== undefined) {
-      if ((await chat.feed.fileState(pos)) !== 'ready' || !(await part.pictures.has(entry.file))) throw new Error('Сначала скачайте этот файл')
+      if ((await chat.feed.fileState(pos)) !== 'ready' || !(await part.pictures.has(entry.file))) throw new Error(t('Сначала скачайте этот файл'))
       const { name, mime, byteLength } = entry.file
       await target.send('', Date.now(), null, async (pictures) => {
         const place = await pictures.putStream(part.pictures.blocks(entry.file))
         const file = place.byteLength === byteLength ? attach.fileRef({ ...place, name, mime }) : null
-        if (file === null) throw new Error('Файл не удалось записать')
+        if (file === null) throw new Error(t('Файл не удалось записать'))
         return notes.attached({ file }, entry.text, null, from)
       })
       await target.syncFiles()
@@ -214,17 +215,17 @@ class Saved {
     if (entry.voice !== undefined) {
       const { mime, duration, wave } = entry.voice
       const local = await part.pictures.load(entry.voice, (bytes) => attach.sniffAudio(bytes) === mime)
-      if (local.state !== 'ready') throw new Error('Голосовое ещё не скачалось')
+      if (local.state !== 'ready') throw new Error(t('Голосовое ещё не скачалось'))
       await target.send('', Date.now(), null, async (pictures) => {
         const voice = attach.voiceRef({ ...(await pictures.put(b4a.from(local.bytes))), mime, duration, wave })
-        if (voice === null) throw new Error('Запись не удалось сохранить')
+        if (voice === null) throw new Error(t('Запись не удалось сохранить'))
         return notes.attached({ voice }, entry.text, null, from)
       })
       await target.syncFiles()
       return
     }
 
-    if (entry.text === '') throw new Error('Сохранять здесь нечего')
+    if (entry.text === '') throw new Error(t('Сохранять здесь нечего'))
     const note = notes.kept(from, entry.text)
     if (entry.preview === undefined) return target.send(note.text, Date.now(), null, note.fields)
     // Превью ссылки сохраняется вместе с сообщением: к сайту второй раз не ходим
@@ -236,7 +237,7 @@ class Saved {
   // Откуда сохранено: имена такие, какими человек видит их сейчас
   async _from(chat, entry) {
     const info = await chat.info()
-    const named = (person) => notes.cut(person.contactName || person.name || person.peerName || 'собеседник', 200)
+    const named = (person) => notes.cut(person.contactName || person.name || person.peerName || t('собеседник'), 200)
     const mine = entry.identity === this.m.identity
     if (!chat.group) {
       const peer = named({ contactName: info.contactName, name: info.peerName })

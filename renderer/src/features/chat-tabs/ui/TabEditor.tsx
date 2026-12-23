@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { ChatAvatar, chatTitle, inTabByFlag, MAX_TAB_NAME, saveTab, twinFinder, type ChatInfo, type CustomTab } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { shortAddress, useAction } from '@/shared/lib'
 import { Button, CheckItem, DialogActions, ErrorText, Field, Input, Text } from '@/shared/ui'
 import { RemoveTabDialog } from './RemoveTabDialog'
@@ -35,7 +36,7 @@ export function TabEditor({ chats, tab, onSaved, onRemoved, onList }: Props) {
   return (
     <>
       <form onSubmit={submit} data-testid="tab-editor" data-tab-id={tab === null ? 'new' : tab.id}>
-        <Field label="Название" htmlFor="tab-name">
+        <Field label={t('Название')} htmlFor="tab-name">
           <Input
             block
             autoFocus
@@ -43,24 +44,24 @@ export function TabEditor({ chats, tab, onSaved, onRemoved, onList }: Props) {
             data-testid="tab-name"
             value={name}
             maxLength={MAX_TAB_NAME}
-            placeholder="Например, Работа"
+            placeholder={t('Например, Работа')}
             onChange={(evt) => setName(evt.target.value)}
           />
         </Field>
-        <Field label="Что во вкладке">
+        <Field label={t('Что во вкладке')}>
           <div className={s.flags}>
-            <CheckItem label="Все чаты на двоих" checked={personal} data-testid="tab-personal" onChange={setPersonal} />
-            <CheckItem label="Все группы" checked={groups} data-testid="tab-groups" onChange={setGroups} />
+            <CheckItem label={t('Все чаты на двоих')} checked={personal} data-testid="tab-personal" onChange={setPersonal} />
+            <CheckItem label={t('Все группы')} checked={groups} data-testid="tab-groups" onChange={setGroups} />
             <CheckItem
-              label="Только непрочитанные"
-              hint="Чат пропадает из вкладки, когда в нём всё прочитано"
+              label={t('Только непрочитанные')}
+              hint={t('Чат пропадает из вкладки, когда в нём всё прочитано')}
               checked={unread}
               data-testid="tab-unread"
               onChange={setUnread}
             />
           </div>
         </Field>
-        <Field label="И эти чаты">
+        <Field label={t('И эти чаты')}>
           <div className={s.chats}>
             {chats.map((chat) => {
               const key = chat.key
@@ -74,7 +75,7 @@ export function TabEditor({ chats, tab, onSaved, onRemoved, onList }: Props) {
                   data-chat-id={chat.id}
                   leading={<ChatAvatar chat={chat} size={32} />}
                   label={chatTitle(chat)}
-                  hint={key === null ? 'Собеседник ещё не вошёл в чат' : byFlag ? 'Уже во вкладке галочкой' : twin(chat) && chat.peer !== null ? shortAddress(chat.peer) : undefined}
+                  hint={key === null ? t('Собеседник ещё не вошёл в чат') : byFlag ? t('Уже во вкладке галочкой') : twin(chat) && chat.peer !== null ? shortAddress(chat.peer) : undefined}
                   checked={checked || (byFlag && key !== null)}
                   disabled={key === null || byFlag}
                   onChange={(value) => key !== null && setPicked(value ? [...picked, key] : picked.filter((one) => one !== key))}
@@ -85,22 +86,22 @@ export function TabEditor({ chats, tab, onSaved, onRemoved, onList }: Props) {
         </Field>
         {nothing && (
           <Text tone="muted" data-testid="tab-nothing">
-            Ничего не выбрано — вкладка будет пустой. Чаты можно добавить потом.
+            {t('Ничего не выбрано — вкладка будет пустой. Чаты можно добавить потом.')}
           </Text>
         )}
-        <Text tone="muted">Вкладка появится на всех ваших устройствах. Собеседники её не видят.</Text>
+        <Text tone="muted">{t('Вкладка появится на всех ваших устройствах. Собеседники её не видят.')}</Text>
         {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
         <DialogActions className={s.actions}>
           {tab !== null && (
             <Button variant="dangerOutline" disabled={busy} data-testid="tab-remove" onClick={() => setRemoving(tab)}>
-              Удалить вкладку…
+              {t('Удалить вкладку…')}
             </Button>
           )}
           <Button variant="soft" data-testid="tab-list" onClick={onList}>
-            Все вкладки…
+            {t('Все вкладки…')}
           </Button>
           <Button type="submit" data-testid="tab-save" disabled={busy || name.trim() === ''}>
-            {tab === null ? 'Создать вкладку' : 'Сохранить'}
+            {tab === null ? t('Создать вкладку') : t('Сохранить')}
           </Button>
         </DialogActions>
       </form>

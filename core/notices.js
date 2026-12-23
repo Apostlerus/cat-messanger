@@ -12,6 +12,8 @@
 // по рукам, и просить могут сразу многие. Пока Kot закрыт код-паролем, уведомление не говорит, кто и что написал.
 // При «Не беспокоить» компьютер молчит: число видно на значке. На телефоне такого значка нет, а состояние одно на все
 // свои устройства, поэтому там уведомление есть, но без звука и плашки (silent).
+const { t } = require('./lang')
+
 const HIDDEN = 'hidden'
 // Имя уведомления о просьбах; оно же вместо чата: по нему окно открывает список, где просьбы и стоят
 const GUESTS = 'guests'
@@ -22,11 +24,17 @@ const nameOf = (person) => person.contactName || person.name || short(person.add
 
 function titleOf(chat) {
   if (chat.group !== null) return chat.group.title
-  return chat.contactName || chat.peerName || (chat.peer === null ? 'Новый чат' : short(chat.peer))
+  return chat.contactName || chat.peerName || (chat.peer === null ? t('Новый чат') : short(chat.peer))
+}
+
+// Стикер приходит текстом «🐱 Стикер: Привет» (renderer/src/entities/message/lib/sticker.ts): название — на своём языке
+function stickerText(text) {
+  const found = /^\u{1F431} Стикер: (.+)$/u.exec(text)
+  return found === null ? text : t('\u{1F431} Стикер: {title}', { title: t(found[1]) })
 }
 
 function textOf({ group, news }) {
-  const body = news.voice ? 'Голосовое сообщение' : news.file !== null ? 'Файл: ' + (news.text || news.file) : news.image ? news.text || 'Картинка' : news.text
+  const body = news.voice ? t('Голосовое сообщение') : news.file !== null ? t('Файл: {text}', { text: news.text || news.file }) : news.image ? news.text || t('Картинка') : stickerText(news.text)
   const author = group === null ? undefined : group.people.find((person) => person.address === news.author)
   return ((author === undefined ? '' : nameOf(author) + ': ') + body).slice(0, LONG)
 }
@@ -101,7 +109,7 @@ class Notices {
     if ((fresh.length === 0 && came.length === 0) || (await this.quiet())) return
     const how = (await this.silent()) ? { silent: true } : {}
     if (this.locked()) {
-      const text = fresh.length === 0 ? 'Вас просят начать чат. Введите код, чтобы посмотреть' : 'Новое сообщение. Введите код, чтобы прочитать'
+      const text = fresh.length === 0 ? t('Вас просят начать чат. Введите код, чтобы посмотреть') : t('Новое сообщение. Введите код, чтобы прочитать')
       await this._show(HIDDEN, { chat: '', title: 'Kot', text, count: 0, ...how })
       return
     }
@@ -112,7 +120,7 @@ class Notices {
       await this._show(chat.id, {
         chat: chat.id,
         title: titleOf(chat),
-        text: invited ? (chat.group.by === null ? 'Вас зовут' : nameOf(chat.group.by) + ' зовёт вас') + ' в группу' : textOf(chat),
+        text: invited ? (chat.group.by === null ? t('Вас зовут в группу') : t('{nameOf} зовёт вас в группу', { nameOf: nameOf(chat.group.by) })) : textOf(chat),
         count: chat.waits,
         ...how
       })
@@ -152,8 +160,8 @@ class Notices {
 // Просьбы о чате: одна — с именем, несколько — числом
 function guestsText(guests) {
   const names = guests.map((guest) => guest.name || short(guest.address))
-  if (names.length === 1) return { title: names[0], text: 'Хочет написать вам' }
-  return { title: 'Просьбы о чате: ' + names.length, text: names.join(', ').slice(0, LONG) }
+  if (names.length === 1) return { title: names[0], text: t('Хочет написать вам') }
+  return { title: t('Просьбы о чате: {count}', { count: names.length }), text: names.join(', ').slice(0, LONG) }
 }
 
 // Когда сюда пришло последнее, чего он ждёт. Переписка со своего другого устройства — не новость

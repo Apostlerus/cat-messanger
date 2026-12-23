@@ -7,6 +7,7 @@
 // этот же компьютер) не загружаются, и после переадресации тоже: иначе чужая страница заставила бы Kot к ним обратиться.
 const net = require('net')
 const { bearable } = require('../core/imagesize')
+const { t } = require('../core/lang')
 
 const MAX_PAGE = 2 * 1024 * 1024
 const MAX_PICTURE = 6 * 1024 * 1024
@@ -74,17 +75,17 @@ class Web {
   async _check(url) {
     const { protocol, hostname, port, username, password } = new URL(url)
     if (this.local && hostname === '127.0.0.1') return
-    if (protocol !== 'https:' || (port !== '' && port !== '443')) throw new Error('загружаются только обычные страницы https')
-    if (username !== '' || password !== '') throw new Error('в адресе имя и пароль')
+    if (protocol !== 'https:' || (port !== '' && port !== '443')) throw new Error(t('загружаются только обычные страницы https'))
+    if (username !== '' || password !== '') throw new Error(t('в адресе имя и пароль'))
     if (net.isIP(hostname.replace(/^\[|\]$/g, '')) !== 0) {
-      if (!isOutside(hostname)) throw new Error('это адрес своей сети')
+      if (!isOutside(hostname)) throw new Error(t('это адрес своей сети'))
       return
     }
-    if (!hostname.includes('.') || /\.(local|localhost|internal|lan|home|arpa)\.?$/i.test(hostname)) throw new Error('это адрес своей сети')
+    if (!hostname.includes('.') || /\.(local|localhost|internal|lan|home|arpa)\.?$/i.test(hostname)) throw new Error(t('это адрес своей сети'))
     // Через прокси имя превращает в адрес он, а не этот компьютер
     if ((await this._session().resolveProxy(url)) !== 'DIRECT') return
     const { endpoints } = await this._session().resolveHost(hostname)
-    if (endpoints.length === 0 || !endpoints.every(({ address }) => isOutside(address))) throw new Error('это адрес своей сети')
+    if (endpoints.length === 0 || !endpoints.every(({ address }) => isOutside(address))) throw new Error(t('это адрес своей сети'))
   }
 
   // Одно обращение: { to } — переадресация, { mime, bytes } — содержимое. enough(кусок) — дальше можно не читать
@@ -97,19 +98,19 @@ class Web {
       }
       request.setHeader('Accept', accept)
       request.on('error', reject)
-      request.on('abort', () => reject(new Error('загрузка прервана')))
+      request.on('abort', () => reject(new Error(t('загрузка прервана'))))
       request.on('redirect', (status, method, to) => stop(resolve, { to }))
       request.on('response', (response) => {
         const header = response.headers['content-type']
         const mime = String(Array.isArray(header) ? header[0] : (header ?? '')).toLowerCase()
-        if (response.statusCode !== 200) return stop(reject, new Error('сайт ответил ' + response.statusCode))
+        if (response.statusCode !== 200) return stop(reject, new Error(t('сайт ответил {statusCode}', { statusCode: response.statusCode })))
         const parts = []
         let size = 0
         const done = () => resolve({ mime, bytes: Buffer.concat(parts) })
         response.on('data', (chunk) => {
           parts.push(chunk)
           size += chunk.byteLength
-          if (size > limit) return stop(reject, new Error('слишком большой ответ'))
+          if (size > limit) return stop(reject, new Error(t('слишком большой ответ')))
           if (enough(mime, chunk)) stop(resolve, { mime, bytes: Buffer.concat(parts) })
         })
         response.on('end', done)
@@ -126,7 +127,7 @@ class Web {
       if (answer.to === undefined) return { url: at, ...answer }
       at = this._safe(new URL(answer.to, at).href)
     }
-    throw new Error('слишком много переадресаций')
+    throw new Error(t('слишком много переадресаций'))
   }
 
   async page(url) {

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { addressesOf, createGroup, GROUP_LIMIT, GroupCandidates, type ChatInfo } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, Dialog, DialogActions, ErrorText, Field, Input, Text } from '@/shared/ui'
 import { CREATE_HINT, TITLE_EXAMPLE } from '../config/texts'
@@ -26,9 +27,9 @@ export function CreateGroupDialog({ chats, onClose, onCreated }: Props) {
   }
 
   return (
-    <Dialog title="Новая группа" onClose={onClose}>
+    <Dialog title={t('Новая группа')} onClose={onClose}>
       <form onSubmit={submit}>
-        <Field label="Название" htmlFor="new-group-title">
+        <Field label={t('Название')} htmlFor="new-group-title">
           <Input
             block
             autoFocus
@@ -40,14 +41,14 @@ export function CreateGroupDialog({ chats, onClose, onCreated }: Props) {
             onChange={(evt) => setTitle(evt.target.value)}
           />
         </Field>
-        <Field label="Кого позвать">
+        <Field label={t('Кого позвать')}>
           <GroupCandidates chats={chats} present={[]} room={GROUP_LIMIT - 1} picked={picked} onChange={setPicked} />
         </Field>
         <Text tone="muted">{CREATE_HINT}</Text>
         {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
         <DialogActions>
           <Button type="submit" data-testid="new-group-submit" disabled={busy || title.trim() === ''}>
-            Создать группу
+            {t('Создать группу')}
           </Button>
         </DialogActions>
       </form>

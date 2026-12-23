@@ -2,6 +2,7 @@
 // приложение, поэтому ленту можно листать: звук не прервётся, когда сообщение уйдёт с экрана
 import { useSyncExternalStore } from 'react'
 import { readVoice, type FeedEntry } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { player, type VoiceEvent } from '~/shared/native'
 
 const NOTHING: VoiceEvent = { key: '', playing: false, at: 0 }
@@ -28,7 +29,7 @@ async function take(chatId: string, entry: FeedEntry) {
   opened = key
   try {
     const voice = await readVoice(chatId, entry.pos)
-    if (voice === null) throw new Error('Голосовое ещё не пришло')
+    if (voice === null) throw new Error(t('Голосовое ещё не пришло'))
     // Пока запись читали, нажали на другую
     if (opened !== key) return
     await player.open(key, voice.data)

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { type CardDraft, type TodoCard } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { CloseIcon, Field, IconButton, Input } from '@/shared/ui'
 import { MAX_ITEM, MAX_TITLE } from '../config/texts'
@@ -40,7 +41,7 @@ export function TodoForm({ card, onSave, onClose }: Props) {
 
   return (
     <form onSubmit={submit} data-testid="card-form" data-kind="todo">
-      <Field label="Название" htmlFor="todo-title">
+      <Field label={t('Название')} htmlFor="todo-title">
         <Input
           block
           autoFocus={card === null}
@@ -48,12 +49,12 @@ export function TodoForm({ card, onSave, onClose }: Props) {
           data-testid="todo-title"
           value={title}
           maxLength={MAX_TITLE}
-          placeholder="Например, Покупки"
+          placeholder={t('Например, Покупки')}
           autoComplete="off"
           onChange={(evt) => setTitle(evt.target.value)}
         />
       </Field>
-      <Field label="Дела" hint="Enter — следующее дело. Список из нескольких строк можно вставить целиком.">
+      <Field label={t('Дела')} hint={t('Enter — следующее дело. Список из нескольких строк можно вставить целиком.')}>
         <div ref={box} className={s.lines}>
           {lines.map((one, index) => (
             <div key={one.n} className={s.line}>
@@ -61,16 +62,16 @@ export function TodoForm({ card, onSave, onClose }: Props) {
                 block
                 data-testid="todo-line"
                 data-line={one.n}
-                aria-label={'Дело ' + (index + 1)}
+                aria-label={t('Дело {index}', { index: index + 1 })}
                 value={one.text}
                 maxLength={MAX_ITEM}
-                placeholder={index + 1 === lines.length ? 'Новое дело' : ''}
+                placeholder={index + 1 === lines.length ? t('Новое дело') : ''}
                 autoComplete="off"
                 onChange={(evt) => change(one.n, evt.target.value)}
                 onKeyDown={(evt) => onKeyDown(evt, index)}
                 onPaste={(evt) => onPaste(evt, index)}
               />
-              <IconButton size="s" label="Убрать дело" data-testid="todo-line-remove" disabled={one.text === '' && index + 1 === lines.length} onClick={() => remove(one.n)}>
+              <IconButton size="s" label={t('Убрать дело')} data-testid="todo-line-remove" disabled={one.text === '' && index + 1 === lines.length} onClick={() => remove(one.n)}>
                 <CloseIcon size={18} />
               </IconButton>
             </div>

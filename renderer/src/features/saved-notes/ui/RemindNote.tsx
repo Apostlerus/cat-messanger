@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { finishReminder, snoozeReminder, type RemindCard } from '@/entities/message'
 import { EmojiText } from '@/shared/emoji'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Attachment, AttachmentAction, BellIcon, BubbleText, CheckIcon, Text } from '@/shared/ui'
 import { describeRemind } from '../lib/describeRemind'
@@ -26,7 +27,7 @@ export function RemindNote({ chatId, pos, card, onEdit }: Props) {
     <div data-testid="card-remind" data-state={state} data-at={card.at} data-repeat={card.repeat}>
       <Attachment
         icon={finished ? <CheckIcon size={24} /> : <BellIcon />}
-        iconLabel={finished ? 'Выполнено' : 'Напоминание'}
+        iconLabel={finished ? t('Выполнено') : t('Напоминание')}
         title={due ? <Text as="span" tone="warning">{title}</Text> : title}
         meta={meta}
         actions={
@@ -34,7 +35,7 @@ export function RemindNote({ chatId, pos, card, onEdit }: Props) {
             <>
               {!finished && (
                 <AttachmentAction disabled={busy} data-testid="remind-done" onClick={() => run(() => finishReminder(chatId, pos))}>
-                  Готово
+                  {t('Готово')}
                 </AttachmentAction>
               )}
               {due && (
@@ -46,11 +47,11 @@ export function RemindNote({ chatId, pos, card, onEdit }: Props) {
                     setMenu({ x: box.left, y: box.bottom })
                   }}
                 >
-                  Отложить
+                  {t('Отложить')}
                 </AttachmentAction>
               )}
               <AttachmentAction data-testid="card-edit" onClick={onEdit}>
-                Изменить
+                {t('Изменить')}
               </AttachmentAction>
             </>
           )

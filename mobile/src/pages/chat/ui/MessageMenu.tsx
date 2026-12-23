@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Image, Pressable, StyleSheet, View } from 'react-native'
 import { editable, keepGif, keepMessage, REACTIONS, type FeedEntry, type RemoveScope } from '@/entities/message'
 import { copyToClipboard } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { formatMoment } from '@/shared/lib'
 import { canKeep, saveAttachment, shareAttachment } from '~/entities/message'
 import { art } from '~/shared/art'
@@ -38,12 +39,12 @@ export function MessageMenu({ chatId, entry, canWrite, group, saved, onReact, on
   if (removing) {
     const own = entry.mine && canWrite
     return (
-      <Sheet title={saved ? 'Удалить безвозвратно?' : 'Удалить сообщение'} onClose={onClose} testID="remove-menu">
-        {own && <MenuRow icon="Trash" tone="danger" label={saved ? 'Удалить на всех моих устройствах' : 'Удалить у всех'} testID="remove-all" onPress={act(() => onRemove('all'))} />}
+      <Sheet title={saved ? t('Удалить безвозвратно?') : t('Удалить сообщение')} onClose={onClose} testID="remove-menu">
+        {own && <MenuRow icon="Trash" tone="danger" label={saved ? t('Удалить на всех моих устройствах') : t('Удалить у всех')} testID="remove-all" onPress={act(() => onRemove('all'))} />}
         {own && !saved && entry.removed === null && (
-          <MenuRow icon="Trash" label={group ? 'Удалить у участников' : 'Удалить у собеседника'} note="У вас останется с пометкой" testID="remove-others" onPress={act(() => onRemove('others'))} />
+          <MenuRow icon="Trash" label={group ? t('Удалить у участников') : t('Удалить у собеседника')} note={t('У вас останется с пометкой')} testID="remove-others" onPress={act(() => onRemove('others'))} />
         )}
-        <MenuRow icon="Trash" label="Удалить у себя" note="Только на этом устройстве" testID="remove-me" onPress={act(() => onRemove('me'))} />
+        <MenuRow icon="Trash" label={t('Удалить у себя')} note={t('Только на этом устройстве')} testID="remove-me" onPress={act(() => onRemove('me'))} />
       </Sheet>
     )
   }
@@ -67,19 +68,19 @@ export function MessageMenu({ chatId, entry, canWrite, group, saved, onReact, on
           ))}
         </View>
       )}
-      {canWrite && <MenuRow icon="Reply" label="Ответить" testID="menu-reply" onPress={act(onReply)} />}
-      {canWrite && entry.mine && (editable(entry) || entry.card !== null) && <MenuRow icon="Pencil" label="Изменить" testID="menu-edit" onPress={act(onEdit)} />}
-      {!saved && <MenuRow icon="Bookmark" label="В сохранённые" testID="menu-keep" onPress={act(() => told(keepMessage(chatId, entry.pos).then(() => toast('Сохранено'))))} />}
+      {canWrite && <MenuRow icon="Reply" label={t('Ответить', { context: 'сообщение' })} testID="menu-reply" onPress={act(onReply)} />}
+      {canWrite && entry.mine && (editable(entry) || entry.card !== null) && <MenuRow icon="Pencil" label={t('Изменить')} testID="menu-edit" onPress={act(onEdit)} />}
+      {!saved && <MenuRow icon="Bookmark" label={t('В сохранённые')} testID="menu-keep" onPress={act(() => told(keepMessage(chatId, entry.pos).then(() => toast(t('Сохранено')))))} />}
       {entry.image !== null && entry.image.mime === 'image/gif' && entry.image.state === 'ready' && (
-        <MenuRow icon="Gif" label="В гифки" testID="menu-keep-gif" onPress={act(() => told(keepGif(chatId, entry.pos).then(() => toast('Гифка добавлена в ваши'))))} />
+        <MenuRow icon="Gif" label={t('В гифки')} testID="menu-keep-gif" onPress={act(() => told(keepGif(chatId, entry.pos).then(() => toast(t('Гифка добавлена в ваши')))))} />
       )}
-      {canKeep(entry) && <MenuRow icon="Download" label={entry.file !== null ? 'Сохранить файл' : 'Сохранить в галерею'} testID="menu-save" onPress={act(() => told(saveAttachment(chatId, entry)))} />}
-      {canKeep(entry) && <MenuRow icon="Share" label="Поделиться" testID="menu-share" onPress={act(() => told(shareAttachment(chatId, entry)))} />}
-      {entry.text !== '' && (editable(entry) || (entry.card !== null && entry.card.kind !== 'secret')) && <MenuRow icon="Copy" label="Копировать текст" testID="menu-copy" onPress={act(() => void copyToClipboard(entry.text))} />}
-      <MenuRow icon="Trash" label="Удалить" testID="menu-remove" onPress={() => setRemoving(true)} />
+      {canKeep(entry) && <MenuRow icon="Download" label={entry.file !== null ? t('Сохранить файл') : t('Сохранить в галерею')} testID="menu-save" onPress={act(() => told(saveAttachment(chatId, entry)))} />}
+      {canKeep(entry) && <MenuRow icon="Share" label={t('Поделиться')} testID="menu-share" onPress={act(() => told(shareAttachment(chatId, entry)))} />}
+      {entry.text !== '' && (editable(entry) || (entry.card !== null && entry.card.kind !== 'secret')) && <MenuRow icon="Copy" label={t('Копировать текст')} testID="menu-copy" onPress={act(() => void copyToClipboard(entry.text))} />}
+      <MenuRow icon="Trash" label={t('Удалить')} testID="menu-remove" onPress={() => setRemoving(true)} />
       {entry.read !== null && (
         <Text size="s" tone="muted" style={s.read}>
-          {group ? 'Прочитали: ' + entry.read.count : entry.read.at === null ? 'Прочитано' : 'Прочитано: ' + formatMoment(entry.read.at)}
+          {group ? t('Прочитали: {count}', { count: entry.read.count }) : entry.read.at === null ? t('Прочитано') : t('Прочитано: {moment}', { moment: formatMoment(entry.read.at) })}
         </Text>
       )}
     </Sheet>

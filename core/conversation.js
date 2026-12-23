@@ -24,6 +24,7 @@ const { readOne, logLength, nameNewer, readChains } = require('./base')
 const { encodeAddress, encodeInvite } = require('./codec')
 const { Thread, Part } = require('./thread')
 const lineage = require('./lineage')
+const { t } = require('./lang')
 
 // Запись входа повторяется не чаще, чем раз в столько миллисекунд
 const JOIN_RETRY = 3000
@@ -344,7 +345,7 @@ class Chat extends Thread {
 
   // Почему отсюда сейчас нельзя писать; null — можно
   get refusal() {
-    return this.accepted ? null : 'Вы ещё не вошли в этот чат. Вход завершится, когда создатель чата появится в сети'
+    return this.accepted ? null : t('Вы ещё не вошли в этот чат. Вход завершится, когда создатель чата появится в сети')
   }
 
   // Состояние устройства в чате, своего или собеседника, с учётом всех баз. К состояниям базы (deviceState
@@ -429,9 +430,9 @@ class Chat extends Thread {
 
   // Почему это устройство сейчас не может сменить ключ; null — может
   _cannot() {
-    if (this.messenger.revoked !== null || this.revoked !== null) return 'Это устройство отозвано: сменить ключ с него нельзя'
-    if (!this.accepted || this.peer === null) return 'Вы ещё не вошли в этот чат. Вход завершится, когда создатель чата появится в сети'
-    if (this.moving) return 'Ключ чата уже сменился, а новая переписка ещё не получена. Повторите, когда собеседник появится в сети'
+    if (this.messenger.revoked !== null || this.revoked !== null) return t('Это устройство отозвано: сменить ключ с него нельзя')
+    if (!this.accepted || this.peer === null) return t('Вы ещё не вошли в этот чат. Вход завершится, когда создатель чата появится в сети')
+    if (this.moving) return t('Ключ чата уже сменился, а новая переписка ещё не получена. Повторите, когда собеседник появится в сети')
     return null
   }
 
@@ -586,7 +587,7 @@ class Chat extends Thread {
       }
       if (!this.moving && this.leaked.size === 0 && this.now.base.writable) return this.now
       if (Date.now() >= until) {
-        throw new Error('Ключ чата сменился, а новая переписка ещё не получена. Отправить можно будет, когда собеседник или другое ваше устройство появится в сети')
+        throw new Error(t('Ключ чата сменился, а новая переписка ещё не получена. Отправить можно будет, когда собеседник или другое ваше устройство появится в сети'))
       }
       await new Promise((resolve) => setTimeout(resolve, 100))
     }

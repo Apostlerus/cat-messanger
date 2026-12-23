@@ -1,9 +1,10 @@
 // Картинка сообщения за пределами Kot: в буфере обмена и файлом на диске. Кладёт её туда главный процесс
 import { filesRequest } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { type FeedEntry } from '../model/types'
 import { loadPicture } from './pictureCache'
 
-const FAILED = 'Картинку не удалось прочитать'
+const FAILED = t('Картинку не удалось прочитать')
 
 // Имени у картинок в Kot нет: файл называется по времени сообщения. Расширение добавит главный процесс, он видит байты
 export function pictureName(ts: number): string {
@@ -24,7 +25,7 @@ export const savePicture = (chatId: string, entry: FeedEntry) =>
 // В буфер обмена картинка идёт как PNG: его понимают все программы. У анимации это первый кадр
 export async function copyPicture(chatId: string, entry: FeedEntry): Promise<void> {
   const url = await loadPicture(chatId, entry)
-  if (url === null) throw new Error('Картинка ещё не загрузилась')
+  if (url === null) throw new Error(t('Картинка ещё не загрузилась'))
   const image = new Image()
   image.src = url
   try {

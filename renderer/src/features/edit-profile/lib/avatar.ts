@@ -4,6 +4,7 @@
 // неподвижную вырезает и пережимает в квадрат 512 точек, а анимацию (GIF, анимированный WebP) оставляет
 // как есть и передаёт вместе с квадратом: перерисовка оставила бы от неё один кадр
 import { type AvatarUpload } from '@/entities/viewer'
+import { t } from '@/shared/lang'
 
 export const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'
 const TYPES = ACCEPT.split(',')
@@ -16,7 +17,7 @@ const MAX_ANIMATION = 2 * 1024 * 1024
 const SIDE = 512
 const QUALITY = 0.9
 
-const FAILED = 'Картинку не удалось обработать'
+const FAILED = t('Картинку не удалось обработать')
 
 // Открытая картинка: из неё выбирают квадрат
 export interface AvatarSource {
@@ -46,13 +47,13 @@ async function animatedWebp(file: File): Promise<boolean> {
 }
 
 export async function openAvatar(file: File): Promise<AvatarSource> {
-  if (!TYPES.includes(file.type)) throw new Error('Это не картинка. Подходят JPEG, PNG, WebP и GIF')
-  if (file.size > MAX_SOURCE) throw new Error('Файл больше 64 МБ: такую картинку аватаркой не поставить')
+  if (!TYPES.includes(file.type)) throw new Error(t('Это не картинка. Подходят JPEG, PNG, WebP и GIF'))
+  if (file.size > MAX_SOURCE) throw new Error(t('Файл больше 64 МБ: такую картинку аватаркой не поставить'))
   let bitmap: ImageBitmap
   try {
     bitmap = await createImageBitmap(file)
   } catch {
-    throw new Error('Файл не открывается как картинка')
+    throw new Error(t('Файл не открывается как картинка'))
   }
   const { width, height } = bitmap
   bitmap.close()
@@ -76,7 +77,7 @@ const toBase64 = (blob: Blob) =>
       const url = String(reader.result)
       resolve(url.slice(url.indexOf(',') + 1))
     }
-    reader.onerror = () => reject(new Error('Файл не удалось прочитать'))
+    reader.onerror = () => reject(new Error(t('Файл не удалось прочитать')))
     reader.readAsDataURL(blob)
   })
 

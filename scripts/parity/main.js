@@ -108,7 +108,7 @@ async function shootCommand() {
   for (const [index, scene] of scenes.entries()) {
     // Прежнее и новое окно одной сцены снимаются одновременно: у каждого своё состояние подставного ядра
     const [before, after] = await Promise.all(
-      ['old', 'new'].map((side) => shoot(scene, side, path.join(plan.builds[side], 'index.html'), path.join(plan.dir, scene.name + '.' + side + '.png')))
+      ['old', 'new'].map((side) => shoot(scene, side, path.join(plan.builds[side], 'index.html'), path.join(plan.dir, scene.name + '.' + side + '.png'), plan.language))
     )
     facts[scene.name] = { old: before, new: after }
     fs.writeFileSync(record, JSON.stringify(facts, null, 2))

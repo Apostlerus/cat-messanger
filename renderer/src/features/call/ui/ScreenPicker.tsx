@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchScreenSources, type ScreenSource } from '@/entities/call'
+import { t } from '@/shared/lang'
 import { Clickable, Dialog, ErrorText, Text } from '@/shared/ui'
 import s from './ScreenPicker.module.css'
 
@@ -34,19 +35,19 @@ export function ScreenPicker({ onPick, onClose }: Props) {
   const windows = sources === null ? [] : sources.filter(({ kind }) => kind === 'window')
 
   return (
-    <Dialog title="Показать экран" size="l" onClose={onClose}>
+    <Dialog title={t('Показать экран')} size="l" onClose={onClose}>
       <Text tone="muted" data-testid="screen-hint">
-        Собеседник увидит то, что вы выберете, вместо картинки с камеры. Звук компьютера не передаётся.
+        {t('Собеседник увидит то, что вы выберете, вместо картинки с камеры. Звук компьютера не передаётся.')}
       </Text>
       {sources === null && error === null && (
         <Text tone="muted" data-testid="screen-loading">
-          Ищем экраны и окна…
+          {t('Ищем экраны и окна…')}
         </Text>
       )}
       {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
-      {screens.length > 0 && <Sources title={screens.length === 1 ? 'Экран' : 'Экраны'} list={screens} onPick={pick} />}
+      {screens.length > 0 && <Sources title={screens.length === 1 ? t('Экран') : t('Экраны')} list={screens} onPick={pick} />}
       {sources !== null && (
-        <Sources title="Окна" list={windows} onPick={pick} empty="Открытых окон, которые можно показать, нет. Свёрнутые окна сюда не попадают" />
+        <Sources title={t('Окна')} list={windows} onPick={pick} empty={t('Открытых окон, которые можно показать, нет. Свёрнутые окна сюда не попадают')} />
       )}
     </Dialog>
   )

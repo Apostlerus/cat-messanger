@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { searchMessages, type FoundPage } from '@/entities/message'
 import { onCoreEvent } from '@/shared/api'
+import { spokenFound } from '@/shared/lang'
 
 // Ищем, когда набрано хотя бы две буквы: по одной нашлось бы почти всё. Так же решает и ядро
 export const searchable = (query: string) => query.replace(/\s+/g, '').length >= 2
@@ -35,7 +36,7 @@ export function useMessageSearch(query: string) {
       const mine = ++latest.current
       try {
         const page = await searchMessages(query)
-        if (mine === latest.current) setFound({ ...page, query })
+        if (mine === latest.current) setFound({ ...page, results: page.results.map(spokenFound), query })
       } catch (err) {
         if (mine !== latest.current) return
         setFound({ total: 0, results: [], query })

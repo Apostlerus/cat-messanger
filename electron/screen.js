@@ -6,6 +6,7 @@
 // В самопроверке настоящий экран не снимается никогда. Вместо экранов и окон — скрытые окна с нарисованной
 // картинкой, у каждого свой цвет: так проверка видит, какой из них дошёл собеседнику
 const { BrowserWindow, desktopCapturer, nativeImage } = require('electron')
+const { t } = require('../core/lang')
 
 // Сколько ждать, пока страница попросит выбранный источник
 const CHOICE_TIME = 10000
@@ -49,7 +50,7 @@ class ScreenShare {
   // Человек выбрал, что показать
   choose(id) {
     const name = this.listed.get(id)
-    if (name === undefined) throw new Error('Этого экрана или окна уже нет. Выберите ещё раз')
+    if (name === undefined) throw new Error(t('Этого экрана или окна уже нет. Выберите ещё раз'))
     this.chosen = { id, name, at: Date.now() }
     return { name }
   }
@@ -86,13 +87,13 @@ class ScreenShare {
     const screens = all.filter(({ id }) => id.startsWith('screen:'))
     const list = []
     screens.forEach((one, i) => {
-      list.push({ id: one.id, name: screens.length === 1 ? 'Весь экран' : 'Экран ' + (i + 1), kind: 'screen', thumbnail: picture(one.thumbnail), icon: '' })
+      list.push({ id: one.id, name: screens.length === 1 ? t('Весь экран') : t('Экран {i}', { i: i + 1 }), kind: 'screen', thumbnail: picture(one.thumbnail), icon: '' })
     })
     for (const one of all) {
       if (!one.id.startsWith('window:') || one.id.split(':')[1] === own) continue
       // Окно, которое нечем показать: свёрнутое или пустое
       if (one.thumbnail.isEmpty()) continue
-      list.push({ id: one.id, name: one.name || 'Окно без названия', kind: 'window', thumbnail: picture(one.thumbnail), icon: one.appIcon && !one.appIcon.isEmpty() ? one.appIcon.resize({ width: 32 }).toDataURL() : '' })
+      list.push({ id: one.id, name: one.name || t('Окно без названия'), kind: 'window', thumbnail: picture(one.thumbnail), icon: one.appIcon && !one.appIcon.isEmpty() ? one.appIcon.resize({ width: 32 }).toDataURL() : '' })
     }
     return list
   }

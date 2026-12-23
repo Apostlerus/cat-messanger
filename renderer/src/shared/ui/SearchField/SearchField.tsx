@@ -1,4 +1,5 @@
 import { type ComponentProps } from 'react'
+import { t } from '@/shared/lang'
 import { CloseIcon, SearchIcon } from '../icons'
 import { IconButton } from '../IconButton/IconButton'
 import { Input } from '../Input/Input'
@@ -15,7 +16,7 @@ interface Props {
 }
 
 // Поле поиска: значок, текст и кнопка очистки, пока в поле что-то есть. Esc очищает поле
-export function SearchField({ value, onChange, placeholder, clearLabel = 'Очистить', inputProps, clearProps }: Props) {
+export function SearchField({ value, onChange, placeholder, clearLabel = t('Очистить'), inputProps, clearProps }: Props) {
   return (
     <label className={s.root}>
       <SearchIcon size={18} />

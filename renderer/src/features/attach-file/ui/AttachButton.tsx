@@ -1,4 +1,5 @@
 import { useRef, type ChangeEvent } from 'react'
+import { t } from '@/shared/lang'
 import { AttachIcon, IconButton } from '@/shared/ui'
 
 interface Props {
@@ -20,7 +21,7 @@ export function AttachButton({ disabled, onPick }: Props) {
 
   return (
     <>
-      <IconButton label="Приложить картинку или файл" data-testid="picture-button" disabled={disabled} onClick={() => file.current !== null && file.current.click()}>
+      <IconButton label={t('Приложить картинку или файл')} data-testid="picture-button" disabled={disabled} onClick={() => file.current !== null && file.current.click()}>
         <AttachIcon />
       </IconButton>
       <input ref={file} type="file" hidden data-testid="picture-input" onChange={onFile} />

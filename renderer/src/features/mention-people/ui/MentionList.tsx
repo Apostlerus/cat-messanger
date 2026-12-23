@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { PersonAvatar } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { Clickable, cx, Popover, Text } from '@/shared/ui'
 import { type MentionOption } from '../lib/suggest'
 import s from './MentionList.module.css'
@@ -22,7 +23,7 @@ export function MentionList({ options, index, onPick }: Props) {
     <div className={s.anchor}>
       {/* Нажатие мышью не забирает курсор из поля */}
       <Popover className={s.root} data-testid="mention-list" onMouseDown={(evt) => evt.preventDefault()}>
-        <div ref={list} role="listbox" aria-label="Кого позвать">
+        <div ref={list} role="listbox" aria-label={t('Кого позвать', { context: 'упоминание' })}>
           {options.map((option, i) => (
             <Clickable
               key={option.tag}

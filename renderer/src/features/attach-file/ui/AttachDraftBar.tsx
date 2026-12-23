@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { formatSize } from '@/shared/lib'
 import { Bar, Button, FileIcon, Text, Thumbnail } from '@/shared/ui'
 import { type AttachDraft } from '../model/useAttachDraft'
@@ -28,20 +29,20 @@ export function AttachDraftBar({ draft, onRemove, onDraw }: Props) {
         <Thumbnail src={picture.url} />
         <div className={s.text}>
           <div>
-            Картинка {picture.width}×{picture.height}, {formatSize(picture.size)}
+            {t('Картинка {width}×{height}, {size}', { width: picture.width, height: picture.height, size: formatSize(picture.size) })}
           </div>
           <Text as="div" tone="muted">
-            {picture.reduced ? 'Уменьшена для отправки. ' : ''}Текст из поля ниже уйдёт подписью.
+            {t('{reduced}Текст из поля ниже уйдёт подписью.', { reduced: picture.reduced ? t('Уменьшена для отправки. ') : '' })}
           </Text>
         </div>
         {/* GIF после рисунка остался бы одним кадром: его не дорисовывают */}
         {onDraw !== undefined && picture.mime !== 'image/gif' && (
           <Button variant="soft" size="s" data-testid="picture-draw" onClick={() => onDraw(picture.url)}>
-            Дорисовать
+            {t('Дорисовать')}
           </Button>
         )}
         <Button variant="soft" size="s" data-testid="picture-remove" onClick={onRemove}>
-          Убрать
+          {t('Убрать')}
         </Button>
       </Bar>
     )
@@ -57,11 +58,11 @@ export function AttachDraftBar({ draft, onRemove, onDraw }: Props) {
           {file.name}
         </div>
         <Text as="div" tone="muted">
-          {formatSize(file.size)}. Текст из поля ниже уйдёт подписью.
+          {t('{size}. Текст из поля ниже уйдёт подписью.', { size: formatSize(file.size) })}
         </Text>
       </div>
       <Button variant="soft" size="s" data-testid="picture-remove" onClick={onRemove}>
-        Убрать
+        {t('Убрать')}
       </Button>
     </Bar>
   )

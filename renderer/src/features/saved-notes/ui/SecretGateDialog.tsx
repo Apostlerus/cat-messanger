@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isWhole, PASSCODE_HINT, PasscodeFields, setPasscode } from '@/entities/identity'
 import { openSecrets } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, Dialog, DialogActions, ErrorText, Field, Input, Text } from '@/shared/ui'
 import { type SecretGate } from '../model/useSecretGate'
@@ -13,17 +14,17 @@ export function SecretGateDialog({ gate }: { gate: SecretGate }) {
   const done = () => gate.answer(true)
   if (gate.asking.enabled) return <EnterPasscode length={gate.asking.length} onClose={close} onDone={done} />
   return (
-    <Dialog title="Сначала код-пароль" onClose={close}>
+    <Dialog title={t('Сначала код-пароль')} onClose={close}>
       <Text data-testid="secret-no-passcode">
-        Сохранённые пароли открывает код-пароль Kot, а он ещё не задан. Придумайте его: Kot будет спрашивать его и при запуске.
+        {t('Сохранённые пароли открывает код-пароль Kot, а он ещё не задан. Придумайте его: Kot будет спрашивать его и при запуске.')}
       </Text>
       <Text>
-        <b>Забытый код восстановить нельзя.</b> Останется только стереть данные с этого устройства.
+        <b>{t('Забытый код восстановить нельзя.')}</b>{t(' Останется только стереть данные с этого устройства.')}
       </Text>
       <PasscodeFields
         askCurrent={false}
         askNew
-        submit="Задать код-пароль"
+        submit={t('Задать код-пароль')}
         hint={PASSCODE_HINT}
         action={async (_current, passcode) => {
           await setPasscode(passcode)
@@ -54,9 +55,9 @@ function EnterPasscode({ length, onClose, onDone }: { length: number | null; onC
     field.current?.focus()
   }, [error])
   return (
-    <Dialog title="Код-пароль" onClose={onClose}>
+    <Dialog title={t('Код-пароль')} onClose={onClose}>
       <form onSubmit={submit}>
-        <Field label="Код-пароль Kot" htmlFor="secret-passcode" hint="Пароли будут открыты 5 минут, потом спрошу снова.">
+        <Field label={t('Код-пароль Kot')} htmlFor="secret-passcode" hint={t('Пароли будут открыты 5 минут, потом спрошу снова.')}>
           <Input
             block
             autoFocus
@@ -76,10 +77,10 @@ function EnterPasscode({ length, onClose, onDone }: { length: number | null; onC
         {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
         <DialogActions>
           <Button variant="soft" onClick={onClose}>
-            Отмена
+            {t('Отмена')}
           </Button>
           <Button type="submit" data-testid="secret-open" disabled={busy || passcode === ''}>
-            Открыть
+            {t('Открыть')}
           </Button>
         </DialogActions>
       </form>

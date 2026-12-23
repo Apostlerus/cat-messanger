@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { uploadAvatar } from '@/entities/viewer'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Dialog, ErrorText, Text } from '@/shared/ui'
 import { bakeAvatar, closeAvatar, openAvatar, type AvatarSource } from '../lib/avatar'
@@ -32,7 +33,7 @@ export function AvatarDialog({ file, onClose }: Props) {
   useEffect(() => () => (source === null ? undefined : closeAvatar(source)), [source])
 
   return (
-    <Dialog title="Аватарка" onClose={onClose}>
+    <Dialog title={t('Аватарка')} onClose={onClose}>
       {source !== null ? (
         <AvatarEditor
           source={source}
@@ -44,7 +45,7 @@ export function AvatarDialog({ file, onClose }: Props) {
       ) : failed !== null ? (
         <ErrorText data-testid="dialog-error">{failed}</ErrorText>
       ) : (
-        <Text tone="muted">Открываю картинку…</Text>
+        <Text tone="muted">{t('Открываю картинку…')}</Text>
       )}
     </Dialog>
   )

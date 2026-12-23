@@ -1,5 +1,6 @@
 import { quoteText } from '@/entities/message'
 import { EmojiText } from '@/shared/emoji'
+import { t } from '@/shared/lang'
 import { Bar, CloseIcon, IconButton, PencilIcon, Quote, ReplyIcon } from '@/shared/ui'
 import { type ComposeTarget } from '../model/useSendMessage'
 import s from './ComposeTargetBar.module.css'
@@ -23,11 +24,11 @@ export function ComposeTargetBar({ target, seed, name, onShow, onCancel }: Props
       <Quote
         className={s.quote}
         seed={seed}
-        title={kind === 'reply' ? 'Ответ: ' + name : 'Изменение сообщения'}
+        title={kind === 'reply' ? t('Ответ: {name}', { name }) : t('Изменение сообщения')}
         text={<EmojiText text={quoteText(entry.text, entry.image !== null)} />}
         onClick={onShow}
       />
-      <IconButton label={kind === 'reply' ? 'Не отвечать' : 'Не изменять'} data-testid="compose-target-cancel" onClick={onCancel}>
+      <IconButton label={kind === 'reply' ? t('Не отвечать') : t('Не изменять')} data-testid="compose-target-cancel" onClick={onCancel}>
         <CloseIcon />
       </IconButton>
     </Bar>

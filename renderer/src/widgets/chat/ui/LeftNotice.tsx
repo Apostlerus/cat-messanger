@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { Bar, Button, Text } from '@/shared/ui'
 import s from './LeftNotice.module.css'
 
@@ -6,10 +7,10 @@ export function LeftNotice({ onErase }: { onErase: () => void }) {
   return (
     <Bar edge="top" className={s.root} data-testid="left-notice">
       <Text as="span" tone="muted" className={s.text}>
-        Новых сообщений не будет
+        {t('Новых сообщений не будет')}
       </Text>
       <Button variant="soft" size="s" data-testid="left-erase" onClick={onErase}>
-        Удалить группу…
+        {t('Удалить группу…')}
       </Button>
     </Bar>
   )

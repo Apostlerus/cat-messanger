@@ -16,6 +16,7 @@
 // Ключи в ответе запечатаны ключом нового устройства: посторонний, увидев ответ, их не прочтёт.
 const z32 = require('z32')
 const b4a = require('b4a')
+const { t } = require('./lang')
 
 const INVITE_VERSION = 1
 const PAIR_REQUEST = 2
@@ -52,10 +53,10 @@ function encodeAddress(identityPublicKey) {
 function decodeAddress(text) {
   const key = decode(text)
   if (key !== null && key.byteLength === INVITE_BYTES) {
-    throw new Error('Это приглашение, а не адрес. Его вставляют в «Войти по приглашению»')
+    throw new Error(t('Это приглашение, а не адрес. Его вставляют в «Войти по приглашению»'))
   }
   if (key === null || key.byteLength !== 32) {
-    throw new Error('Это не адрес. Адрес — строка из 52 знаков, её показывает собеседник у себя')
+    throw new Error(t('Это не адрес. Адрес — строка из 52 знаков, её показывает собеседник у себя'))
   }
   return key
 }
@@ -76,11 +77,11 @@ function decodeInvite(text) {
     raw = inside === null ? null : decode(inside[0])
   }
   if (raw === null) {
-    throw new Error('Это не приглашение. Приглашение — строка из 104 знаков, её выдаёт тот, кто вас зовёт')
+    throw new Error(t('Это не приглашение. Приглашение — строка из 104 знаков, её выдаёт тот, кто вас зовёт'))
   }
   const [first, second] = [raw.subarray(1, 33), raw.subarray(33, INVITE_BYTES)]
   if (raw[0] === OPEN_INVITE) return { open: true, identity: first, secret: second }
-  if (raw[0] !== INVITE_VERSION) throw new Error('Приглашение создано другой версией приложения')
+  if (raw[0] !== INVITE_VERSION) throw new Error(t('Приглашение создано другой версией приложения'))
   return { open: false, key: first, encryptionKey: second }
 }
 
@@ -92,7 +93,7 @@ function encodePairRequest(devicePublicKey) {
 function decodePairRequest(text) {
   const raw = decode(text)
   if (raw === null || raw.byteLength !== 33 || raw[0] !== PAIR_REQUEST) {
-    throw new Error('Это не запрос на подключение. Запрос — строка из 53 знаков, её показывает новое устройство')
+    throw new Error(t('Это не запрос на подключение. Запрос — строка из 53 знаков, её показывает новое устройство'))
   }
   return raw.subarray(1, 33)
 }
@@ -106,7 +107,7 @@ function encodePairResponse({ sealed, proof, renewed = false }) {
 function decodePairResponse(text) {
   const raw = decode(text)
   if (raw === null || raw.byteLength <= 1 + SEALED_BYTES || !PAIR_RESPONSES.includes(raw[0])) {
-    throw new Error('Это не ответ на запрос. Ответ — длинная строка, её выдаёт ваше первое устройство в «Моих устройствах»')
+    throw new Error(t('Это не ответ на запрос. Ответ — длинная строка, её выдаёт ваше первое устройство в «Моих устройствах»'))
   }
   return { sealed: raw.subarray(1, 1 + SEALED_BYTES), proof: raw.subarray(1 + SEALED_BYTES) }
 }

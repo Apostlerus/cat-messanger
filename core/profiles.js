@@ -39,6 +39,7 @@ const crypto = require('hypercore-crypto')
 const b4a = require('b4a')
 const { isKey, hex, NAME_FORBIDDEN, NAME_EDGE } = require('./base')
 const { bearable, checkOwn } = require('./imagesize')
+const { t } = require('./lang')
 
 const STATES = ['online', 'away', 'busy', 'dnd']
 const MAX_ABOUT = 70
@@ -417,11 +418,11 @@ class Profiles {
     const next = {}
     if (about !== undefined) {
       const text = String(about === null ? '' : about).replace(/\s+/gu, ' ').trim()
-      if (!isAbout(text)) throw new Error('О себе — не больше ' + MAX_ABOUT + ' знаков, без невидимых и управляющих')
+      if (!isAbout(text)) throw new Error(t('О себе — не больше {maxAbout} знаков, без невидимых и управляющих', { maxAbout: MAX_ABOUT }))
       next.about = { text, ts: this._ts('about') }
     }
     if (state !== undefined) {
-      if (!STATES.includes(state)) throw new Error('Неизвестное состояние: ' + state)
+      if (!STATES.includes(state)) throw new Error(t('Неизвестное состояние: {state}', { state }))
       next.state = { value: state, ts: this._ts('state') }
     }
     if (showSeen !== undefined) next.seen = { show: showSeen === true, ts: this._ts('seen') }
@@ -434,13 +435,13 @@ class Profiles {
 
   // Новая аватарка. bytes — картинка, как её подготовило окно; crop — квадрат, который показывать (у анимации)
   async setAvatar({ bytes, mime, width, height, crop = null }) {
-    if (!b4a.isBuffer(bytes) || bytes.byteLength === 0) throw new Error('Картинки нет')
-    if (bytes.byteLength > MAX_AVATAR) throw new Error('Аватарка больше 2 МБ: выберите картинку поменьше')
-    if (sniff(bytes) !== mime) throw new Error('Это не картинка JPEG, PNG, GIF или WebP')
+    if (!b4a.isBuffer(bytes) || bytes.byteLength === 0) throw new Error(t('Картинки нет'))
+    if (bytes.byteLength > MAX_AVATAR) throw new Error(t('Аватарка больше 2 МБ: выберите картинку поменьше'))
+    if (sniff(bytes) !== mime) throw new Error(t('Это не картинка JPEG, PNG, GIF или WebP'))
     checkOwn(bytes, mime)
     const hash = hex(crypto.hash(bytes))
     const ref = avatarRef({ hash, mime, size: bytes.byteLength, width, height, crop })
-    if (ref === undefined || ref === null) throw new Error('Неверные размеры картинки или обрезки')
+    if (ref === undefined || ref === null) throw new Error(t('Неверные размеры картинки или обрезки'))
     await this._put('avatar/' + hash, b4a.toString(bytes, 'base64'))
     this.stored.add(hash)
     await this._setMine({ avatar: { ref, ts: this._ts('avatar') } })

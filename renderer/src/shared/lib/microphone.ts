@@ -1,3 +1,5 @@
+import { t } from '@/shared/lang'
+
 // Микрофон: какие есть, какой выбран на этом устройстве, как его включить. Им пользуются звонки и запись голосовых
 // В конце имени браузер дописывает номер устройства USB, человеку он ни к чему: «(17a0:0303)»
 export const cleanName = (label: string) => label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '')
@@ -18,10 +20,10 @@ const KEY = 'messenger.microphone'
 
 // Почему микрофон не включился. Ключ — имя ошибки браузера
 const REFUSALS: Record<string, string> = {
-  NotFoundError: 'Микрофон не найден. Подключите его и попробуйте ещё раз',
-  NotAllowedError: 'Система не даёт доступ к микрофону. В Windows его разрешают так: «Параметры», «Конфиденциальность и защита», «Микрофон»',
-  NotReadableError: 'Микрофон не включается: он занят другой программой или отключён',
-  OverconstrainedError: 'Этот микрофон отключён. Выберите другой'
+  NotFoundError: t('Микрофон не найден. Подключите его и попробуйте ещё раз'),
+  NotAllowedError: t('Система не даёт доступ к микрофону. В Windows его разрешают так: «Параметры», «Конфиденциальность и защита», «Микрофон»'),
+  NotReadableError: t('Микрофон не включается: он занят другой программой или отключён'),
+  OverconstrainedError: t('Этот микрофон отключён. Выберите другой')
 }
 
 // Какие микрофоны есть. Сами они при этом не включаются
@@ -31,10 +33,10 @@ export async function listMicrophones(): Promise<MicrophoneInfo[]> {
   const inputs = all.filter(({ kind, deviceId }) => kind === 'audioinput' && deviceId !== '' && deviceId !== 'communications')
   return inputs.map(({ deviceId: id, groupId, label }) => {
     const source = groupId + ' ' + label
-    if (id !== SYSTEM) return { id, name: cleanName(label) || 'Микрофон без названия', source }
+    if (id !== SYSTEM) return { id, name: cleanName(label) || t('Микрофон без названия'), source }
     // Подпись у него «Default - <имя>»: по ней видно, какой это из остальных
     const same = inputs.find((other) => other.deviceId !== SYSTEM && other.label !== '' && label.endsWith(other.label))
-    return { id, name: same === undefined ? 'Как в системе' : cleanName(same.label) + ' · как в системе', source }
+    return { id, name: same === undefined ? t('Как в системе') : t('{cleanName} · как в системе', { cleanName: cleanName(same.label) }), source }
   })
 }
 
@@ -66,7 +68,7 @@ export async function openMicrophone(id: string): Promise<MediaStream> {
     })
   } catch (err) {
     const { name, message } = err as DOMException
-    throw new Error(REFUSALS[name] ?? 'Микрофон не включился: ' + message)
+    throw new Error(REFUSALS[name] ?? t('Микрофон не включился: {message}', { message }))
   }
 }
 

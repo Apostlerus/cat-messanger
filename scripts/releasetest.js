@@ -222,11 +222,14 @@ async function main() {
     apkKey = APK_KEY
     run = await command(['publish'], [HEIR, 'не тот'], '46.0.0')
     report.check('пароль неверный: сказано до сборки', run.code === 1 && /Неверный пароль ключа APK/.test(run.text) && built() === '' && readPackage().apkCert === '', tail(run))
-    serving = start(['publish', 'Для всех'], [HEIR, APK_PASSWORD], '46.0.0')
+    run = await command(['publish', 'Рус // ' + 'x'.repeat(501)], [HEIR, APK_PASSWORD], '46.0.0')
+    report.check('перевод длиннее 500 знаков: сказано до пароля и сборки', run.code === 1 && /длиннее 500 знаков/.test(run.text) && !/Пароль/.test(run.text) && built() === '', tail(run))
+    serving = start(['publish', 'Для всех // For', 'everyone'], [HEIR, APK_PASSWORD], '46.0.0')
     report.check('выпущено и для телефона', (await says(serving, /Раздаю версию 1\.3\.0/)) && /Файл для первой установки: out.android.Kot-1\.3\.0\.apk/.test(serving.text), tail(serving))
     const cert = readPackage().apkCert
     report.check('пароль дошёл до сборки, на экран не попал, отпечаток ключа записан', built().trim() === APK_PASSWORD && !serving.text.includes(APK_PASSWORD) && /^[0-9a-f]{64}$/.test(cert), cert)
     report.check('телефон собрал новый APK', (await ready(handset, '1.3.0')) && fs.readFileSync(handset.updateFile()).equals(fs.readFileSync(path.join(COPY, 'next.apk'))) && handset.updates.state().notes === 'Для всех', JSON.stringify(handset.updates.state()))
+    report.check('с двумя текстами: у каждого свой язык, напоминания о переводе нет', handset.updates.state().notesEn === 'For everyone' && !/Английского текста нет/.test(serving.text), JSON.stringify(handset.updates.state()))
     await stop(serving)
     writePackage({ version: '1.4.0' })
     apkKey = other
@@ -234,6 +237,8 @@ async function main() {
     report.check('другим ключом APK не выпустить', run.code === 1 && /Это другой ключ/.test(run.text) && readPackage().apkCert === cert, tail(run))
     serving = start(['publish', '--no-phone', 'Только компьютер'], [HEIR], '46.0.0')
     report.check('--no-phone: ключ APK не нужен', (await says(serving, /Раздаю версию 1\.4\.0/)) && /Выпуск без Android/.test(serving.text), tail(serving))
+    report.check('без перевода выпуск идёт, но о нём напоминают', /Английского текста нет/.test(serving.text))
+    report.check('у телефона остались оба текста о его версии', (await ready(handset, '1.3.0')) && handset.updates.state().notesEn === 'For everyone', JSON.stringify(handset.updates.state()))
     report.check('компьютер получил её, телефон остался при своей', (await ready(user, '1.4.0')) && user.updates.state().notes === 'Только компьютер' && (await ready(handset, '1.3.0')) && handset.updates.state().notes === 'Для всех', JSON.stringify(handset.updates.state()))
     await stop(serving)
   } finally {

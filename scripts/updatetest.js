@@ -154,7 +154,7 @@ async function main() {
   }, TIMEOUT)
 
   let app = null
-  const options = { exe: EXE, args: ['--bootstrap', testnet.bootstrap.map((n) => n.host + ':' + n.port).join(',')], env: { [SYSTEM.dataVar]: DATA }, show }
+  const options = { exe: EXE, args: ['--language', 'ru', '--bootstrap', testnet.bootstrap.map((n) => n.host + ':' + n.port).join(',')], env: { [SYSTEM.dataVar]: DATA }, show }
   const start = async () => new Packed('u', await freePort(), options)
   const launch = async () => {
     app = await start()

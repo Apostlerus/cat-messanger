@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { type Card } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { BellIcon, ChecklistIcon, ContextMenu, IconButton, KeyIcon, MenuItem, PlusIcon } from '@/shared/ui'
 
 interface Props {
@@ -18,7 +19,7 @@ export function NewCardButton({ disabled, onPick }: Props) {
   return (
     <>
       <IconButton
-        label="Список дел, напоминание, пароль"
+        label={t('Список дел, напоминание, пароль')}
         tone={menu === null ? 'neutral' : 'accent'}
         data-testid="card-new"
         disabled={disabled}
@@ -31,9 +32,9 @@ export function NewCardButton({ disabled, onPick }: Props) {
       </IconButton>
       {menu !== null && (
         <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} data-testid="card-menu">
-          <MenuItem icon={<ChecklistIcon />} label="Список дел" data-testid="card-new-todo" onClick={pick('todo')} />
-          <MenuItem icon={<BellIcon />} label="Напоминание" data-testid="card-new-remind" onClick={pick('remind')} />
-          <MenuItem icon={<KeyIcon />} label="Пароль" data-testid="card-new-secret" onClick={pick('secret')} />
+          <MenuItem icon={<ChecklistIcon />} label={t('Список дел')} data-testid="card-new-todo" onClick={pick('todo')} />
+          <MenuItem icon={<BellIcon />} label={t('Напоминание')} data-testid="card-new-remind" onClick={pick('remind')} />
+          <MenuItem icon={<KeyIcon />} label={t('Пароль')} data-testid="card-new-secret" onClick={pick('secret')} />
         </ContextMenu>
       )}
     </>

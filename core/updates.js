@@ -29,6 +29,7 @@ const path = require('path')
 const fs = require('fs')
 const b4a = require('b4a')
 const { newer, fits, parseRelease, parseSwitch, Digest, eachChunk, hashFile, blocksOf, FILE_BLOCK, WINDOWS } = require('./releases')
+const { t } = require('./lang')
 
 // Через столько ещё раз пробуем то, что не вышло из-за диска: нет места, файл занят
 const RETRY = 10 * 60 * 1000
@@ -42,7 +43,8 @@ const LOOK = 5000
 // Не чаще этого говорим окну, сколько скачано
 const PROGRESS_STEP = 500
 
-// Сказать окну нечего: новее ничего нет
+// Сказать окну нечего: новее ничего нет. Есть перевод слов о версии — рядом с notes появится notesEn, а какой текст
+// показать, решает окно
 const NOTHING = { state: 'none', version: null, notes: '', shell: false, done: 0, total: 0 }
 
 class Updates {
@@ -229,7 +231,7 @@ class Updates {
 
   _set(state, release = null, progress = null) {
     const next = { ...NOTHING, state }
-    if (state !== 'none' && release !== null) Object.assign(next, { version: release.version, notes: release.notes, shell: release.version === this.version }, progress)
+    if (state !== 'none' && release !== null) Object.assign(next, { version: release.version, notes: release.notes, ...(release.notesEn !== '' && { notesEn: release.notesEn }), shell: release.version === this.version }, progress)
     if (JSON.stringify(next) === JSON.stringify(this.current)) return
     this.current = next
     this.onchange(next)
@@ -332,9 +334,9 @@ class Updates {
   // Блоки файла один за другим; недостающие приходят по сети
   async *_blocks(files, file, count, limit) {
     for (let i = 0; i < count; i++) {
-      if (limit && this.again) throw Object.assign(new Error('Вышла версия новее'), { stale: true })
+      if (limit && this.again) throw Object.assign(new Error(t('Вышла версия новее')), { stale: true })
       const chunk = await files.get(file.at + i)
-      if (chunk === null || chunk.byteLength > FILE_BLOCK) throw new Error('Файл выпуска повреждён: ' + file.path)
+      if (chunk === null || chunk.byteLength > FILE_BLOCK) throw new Error(t('Файл выпуска повреждён: {path}', { path: file.path }))
       yield chunk
     }
   }
@@ -394,7 +396,7 @@ class Updates {
       if (this.closed) return
       if (!works) {
         writeText(this.root, 'shell.bad', shell.version)
-        throw Object.assign(new Error('Electron ' + shell.version + ' на этом компьютере не запустился'), { stale: true })
+        throw Object.assign(new Error(t('Electron {version} на этом компьютере не запустился', { version: shell.version })), { stale: true })
       }
       removeDir(next)
       await this._rename(part, next)
@@ -500,13 +502,13 @@ class Updates {
       if (first === null) first = chunk
       digest.update(chunk)
       size += chunk.byteLength
-      if (size > wanted) throw new Error('Файл выпуска больше обещанного: ' + name)
+      if (size > wanted) throw new Error(t('Файл выпуска больше обещанного: {name}', { name }))
       for (let done = 0; done < chunk.byteLength; ) {
         const { bytesWritten } = await handle.write(chunk, done, chunk.byteLength - done)
         done += bytesWritten
       }
     })
-    if (size !== wanted || digest.final() !== hash) throw new Error('Файл выпуска не сошёлся с отпечатком: ' + name)
+    if (size !== wanted || digest.final() !== hash) throw new Error(t('Файл выпуска не сошёлся с отпечатком: {name}', { name }))
     return first
   }
 

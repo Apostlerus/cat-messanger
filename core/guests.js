@@ -38,6 +38,7 @@ const crypto = require('hypercore-crypto')
 const { Handover } = require('./handover')
 const { encodeAddress, decodeAddress, encodeOpenInvite, decodeInvite } = require('./codec')
 const { hex, unhex, isKey, isName, cleanName } = require('./base')
+const { t } = require('./lang')
 
 const PROTOCOL = 'kot/guests'
 const [, , TOPIC] = crypto.namespace(PROTOCOL, 3) // первые два заняты каналом (core/handover.js)
@@ -145,7 +146,7 @@ class Guests {
 
   // Приглашение в Kot; если включённого нет, заводит новое
   async invite() {
-    if (this.m.revoked !== null) throw new Error('Это устройство отозвано: приглашать с него нельзя')
+    if (this.m.revoked !== null) throw new Error(t('Это устройство отозвано: приглашать с него нельзя'))
     if (this._current() === null) {
       const secret = hex(crypto.randomBytes(32))
       this.invites.set(secret, { at: this.m.now(), off: false })
@@ -183,12 +184,12 @@ class Guests {
   // Попросить хозяина приглашения о чате. Если чат с ним уже есть, отвечает его id
   async ask({ identity, secret }) {
     const host = hex(identity)
-    if (host === this.m.identity) throw new Error('Это ваше собственное приглашение: его отправляют другим')
+    if (host === this.m.identity) throw new Error(t('Это ваше собственное приглашение: его отправляют другим'))
     const chat = this._chat(host)
     if (chat !== null) return { id: chat.id, existing: true }
     const old = this.asks.get(host)
     if (old === undefined || old.secret !== hex(secret)) {
-      if (old === undefined && this.asks.size >= MAX_ASKS) throw new Error('Слишком много просьб ждут ответа: уберите лишние')
+      if (old === undefined && this.asks.size >= MAX_ASKS) throw new Error(t('Слишком много просьб ждут ответа: уберите лишние'))
       const next = { secret: hex(secret), at: this.m.now(), told: false }
       this.asks.set(host, next)
       await this._changed([['guest-ask/' + host, next]])
@@ -235,7 +236,7 @@ class Guests {
   _waiting(address) {
     const identity = hex(decodeAddress(address))
     const mark = this.marks.get(identity)
-    if (mark === undefined || mark.state !== 'new' || !this._isOn(mark.secret)) throw new Error('Этой просьбы больше нет')
+    if (mark === undefined || mark.state !== 'new' || !this._isOn(mark.secret)) throw new Error(t('Этой просьбы больше нет'))
     return identity
   }
 

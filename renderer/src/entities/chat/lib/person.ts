@@ -1,4 +1,5 @@
 import { type GroupEvent } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { shortAddress } from '@/shared/lib'
 import { type ChatInfo, type GroupPerson, type Person } from '../model/types'
 
@@ -21,19 +22,19 @@ export function eventText(event: GroupEvent, author: string | null, people: Grou
   const target = personOf(people, event.who)
   const mine = actor !== null && actor.me
   const toMe = target !== null && target.me
-  const who = actor === null ? 'Участник' : personName(actor)
-  const whom = target === null ? 'участник' : personName(target)
-  const title = '«' + (event.title ?? '') + '»'
-  if (event.kind === 'created') return (mine ? 'Вы создали группу ' : who + ' создаёт группу ') + title
-  if (event.kind === 'renamed') return (mine ? 'Вы назвали группу ' : who + ' меняет название группы: ') + title
-  if (event.kind === 'left') return mine ? 'Вы вышли из группы' : who + ' выходит из группы'
-  if (event.kind === 'heir') return (mine ? 'Вы передали группу: ' : who + ' передаёт группу: ') + (toMe ? 'теперь её ведёте вы' : 'теперь её ведёт ' + whom)
-  if (event.kind === 'helper') return toMe ? who + ' назначает вас помощником' : (mine ? 'Вы назначили помощника: ' : who + ' назначает помощника: ') + whom
-  if (event.kind === 'unhelper') return toMe ? who + ' снимает вас с помощников' : (mine ? 'Вы сняли помощника: ' : who + ' снимает помощника: ') + whom
+  const who = actor === null ? t('Участник') : personName(actor)
+  const whom = target === null ? t('участник') : personName(target)
+  const title = t('«{title}»', { title: event.title ?? '' })
+  if (event.kind === 'created') return (mine ? t('Вы создали группу ') : t('{who} создаёт группу ', { who })) + title
+  if (event.kind === 'renamed') return (mine ? t('Вы назвали группу ') : t('{who} меняет название группы: ', { who })) + title
+  if (event.kind === 'left') return mine ? t('Вы вышли из группы') : t('{who} выходит из группы', { who })
+  if (event.kind === 'heir') return (mine ? t('Вы передали группу: ') : t('{who} передаёт группу: ', { who })) + (toMe ? t('теперь её ведёте вы') : t('теперь её ведёт {whom}', { whom }))
+  if (event.kind === 'helper') return toMe ? t('{who} назначает вас помощником', { who }) : (mine ? t('Вы назначили помощника: ') : t('{who} назначает помощника: ', { who })) + whom
+  if (event.kind === 'unhelper') return toMe ? t('{who} снимает вас с помощников', { who }) : (mine ? t('Вы сняли помощника: ') : t('{who} снимает помощника: ', { who })) + whom
   if (event.kind === 'took') {
-    if (toMe) return 'Вас долго не было в сети: теперь группу ведёт ' + who
-    return (mine ? 'Теперь группу ведёте вы. ' : 'Теперь группу ведёт ' + who + '. ') + 'Давно не в сети: ' + whom
+    if (toMe) return t('Вас долго не было в сети: теперь группу ведёт {who}', { who })
+    return t('{lead}Давно не в сети: {whom}', { lead: mine ? t('Теперь группу ведёте вы. ') : t('Теперь группу ведёт {who}. ', { who }), whom })
   }
-  if (event.kind === 'added') return toMe ? who + ' добавляет вас в группу' : (mine ? 'Вы добавили в группу: ' : who + ' добавляет в группу: ') + whom
-  return toMe ? who + ' исключает вас из группы' : (mine ? 'Вы исключили из группы: ' : who + ' исключает из группы: ') + whom
+  if (event.kind === 'added') return toMe ? t('{who} добавляет вас в группу', { who }) : (mine ? t('Вы добавили в группу: ') : t('{who} добавляет в группу: ', { who })) + whom
+  return toMe ? t('{who} исключает вас из группы', { who }) : (mine ? t('Вы исключили из группы: ') : t('{who} исключает из группы: ', { who })) + whom
 }

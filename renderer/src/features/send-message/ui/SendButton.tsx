@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { IconButton, SendIcon } from '@/shared/ui'
 
 interface Props {
@@ -8,7 +9,7 @@ interface Props {
 // Кнопка «Отправить» справа от поля
 export function SendButton({ disabled, onClick }: Props) {
   return (
-    <IconButton label="Отправить" tone="accent" data-testid="composer-send" disabled={disabled} onClick={onClick}>
+    <IconButton label={t('Отправить')} tone="accent" data-testid="composer-send" disabled={disabled} onClick={onClick}>
       <SendIcon />
     </IconButton>
   )

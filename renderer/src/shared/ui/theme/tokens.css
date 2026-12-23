@@ -78,6 +78,7 @@
 
   /* Обои под лентой: спокойный зелёный перелив и мелкая сетка точек */
   --wallpaper-theme: linear-gradient(135deg, #d3deb4 0%, #bdd6a9 32%, #a8cfb1 66%, #96c7ba 100%);
+  --wallpaper-theme-edge: #a2ccb4;
   --wallpaper-dot: rgb(255 255 255 / 22%);
 
   color-scheme: light;
@@ -214,6 +215,7 @@
   --color-shadow: rgb(0 0 0 / 35%);
 
   --wallpaper-theme: linear-gradient(135deg, #0e1621 0%, #0f1a26 100%);
+  --wallpaper-theme-edge: #0f1925;
   --wallpaper-dot: rgb(255 255 255 / 4%);
 
   color-scheme: dark;
@@ -265,6 +267,7 @@
   --color-shadow: rgb(74 58 38 / 16%);
 
   --wallpaper-theme: linear-gradient(135deg, #ece2cc 0%, #e0d3b6 34%, #d3c4a4 68%, #c7b693 100%);
+  --wallpaper-theme-edge: #cfc09f;
   --wallpaper-dot: rgb(255 255 255 / 24%);
 
   color-scheme: light;
@@ -316,6 +319,7 @@
   --color-shadow: rgb(0 0 0 / 38%);
 
   --wallpaper-theme: linear-gradient(135deg, #1a1d22 0%, #1e2228 50%, #23272e 100%);
+  --wallpaper-theme-edge: #21252b;
   --wallpaper-dot: rgb(255 255 255 / 4%);
 
   color-scheme: dark;
@@ -325,7 +329,10 @@
 
    По умолчанию — фон темы (--wallpaper-theme) с сеткой точек. Готовый фон или своя картинка ставятся признаком
    data-wallpaper у корня страницы (wallpaper.ts) и у образцов в настройках. У каждого готового фона светлый
-   и тёмный вид: light-dark() берёт тот, что подходит к теме окна (color-scheme) */
+   и тёмный вид: light-dark() берёт тот, что подходит к теме окна (color-scheme).
+
+   --wallpaper-edge — средний цвет фона у правого края чата, одним цветом. Им закрашена сама страница (base.css):
+   когда окно тянут за край, рамка на кадр опережает картинку, и Chromium заливает открывшуюся полосу цветом страницы */
 
 :root {
   --wallpaper: var(--wallpaper-theme);
@@ -333,6 +340,7 @@
   --wallpaper-pattern-size: 22px 22px;
   /* Своя картинка в тёмной теме чуть темнее: иначе светлые места спорят с пузырями */
   --wallpaper-dim: light-dark(rgb(0 0 0 / 0%), rgb(0 0 0 / 38%));
+  --wallpaper-edge: var(--wallpaper-theme-edge);
 }
 
 [data-wallpaper='theme'] {
@@ -348,6 +356,7 @@
     light-dark(#a9d4ef, #123047) 45%,
     light-dark(#8cc0e6, #163a57) 100%
   );
+  --wallpaper-edge: light-dark(#9eccec, #14344d);
 }
 
 [data-wallpaper='sunset'] {
@@ -357,6 +366,7 @@
     light-dark(#f8c3b1, #3a2230) 50%,
     light-dark(#e9a9bf, #44253c) 100%
   );
+  --wallpaper-edge: light-dark(#f3bbb7, #3d2334);
 }
 
 [data-wallpaper='lavender'] {
@@ -366,6 +376,7 @@
     light-dark(#d3c7f2, #282239) 50%,
     light-dark(#c1b3ea, #2f2845) 100%
   );
+  --wallpaper-edge: light-dark(#cbbfef, #2b253e);
 }
 
 [data-wallpaper='mint'] {
@@ -375,6 +386,7 @@
     light-dark(#bfe8d6, #162e27) 50%,
     light-dark(#a3dcc6, #1a372f) 100%
   );
+  --wallpaper-edge: light-dark(#b3e3cf, #18322a);
 }
 
 [data-wallpaper='night'] {
@@ -384,6 +396,7 @@
     light-dark(#2c3a5e, #161e31) 55%,
     light-dark(#1c2541, #0c111d) 100%
   );
+  --wallpaper-edge: light-dark(#2c3a5e, #161e31);
   --wallpaper-pattern: radial-gradient(rgb(255 255 255 / 30%) 1px, transparent 1.3px);
   --wallpaper-pattern-size: 37px 41px;
 }
@@ -403,11 +416,17 @@
 
 [data-wallpaper='plain'] {
   --wallpaper: linear-gradient(light-dark(#e4e9ee, #10161d), light-dark(#e4e9ee, #10161d));
+  --wallpaper-edge: light-dark(#e4e9ee, #10161d);
   --wallpaper-pattern: none;
 }
 
 [data-wallpaper='custom'] {
   --wallpaper: var(--wallpaper-image);
+  /* Цвет края своей картинки считает wallpaper.ts; в тёмной теме он темнее вместе с картинкой */
+  --wallpaper-edge: light-dark(
+    var(--wallpaper-image-edge, var(--wallpaper-theme-edge)),
+    color-mix(in srgb, #000 38%, var(--wallpaper-image-edge, var(--wallpaper-theme-edge)))
+  );
   --wallpaper-pattern: linear-gradient(var(--wallpaper-dim), var(--wallpaper-dim));
   --wallpaper-pattern-size: 100% 100%;
 }

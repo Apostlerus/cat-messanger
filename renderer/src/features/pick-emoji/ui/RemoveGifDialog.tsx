@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { loadGif, removeGif, type GifInfo } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, Dialog, DialogActions, ErrorText } from '@/shared/ui'
 import s from './RemoveGifDialog.module.css'
@@ -24,16 +25,16 @@ export function RemoveGifDialog({ gif, onClose }: Props) {
     }
   }, [gif])
   return (
-    <Dialog title="Убрать гифку из ваших гифок?" onClose={onClose}>
+    <Dialog title={t('Убрать гифку из ваших гифок?')} onClose={onClose}>
       {url !== null && <img className={s.picture} src={url} alt="" draggable={false} />}
-      <p data-testid="gif-remove-question">Она пропадёт из панели на всех ваших устройствах. Там, куда вы её отправляли, она останется.</p>
+      <p data-testid="gif-remove-question">{t('Она пропадёт из панели на всех ваших устройствах. Там, куда вы её отправляли, она останется.')}</p>
       {error !== null && <ErrorText data-testid="gif-remove-error">{error}</ErrorText>}
       <DialogActions>
         <Button variant="soft" data-testid="gif-remove-cancel" onClick={onClose}>
-          Отмена
+          {t('Отмена')}
         </Button>
         <Button variant="danger" data-testid="gif-remove-confirm" disabled={busy} onClick={() => run(() => removeGif(gif), onClose)}>
-          Убрать
+          {t('Убрать')}
         </Button>
       </DialogActions>
     </Dialog>

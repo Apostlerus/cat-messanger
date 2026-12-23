@@ -70,6 +70,7 @@ const { verifyProof, proofChain, cleanName, isName, isKey, hex, unhex } = requir
 const { encodeAddress, decodeAddress } = require('./codec')
 const { Group, personTag, MAX_PEOPLE } = require('./group')
 const { Member, stronger } = require('./room')
+const { t } = require('./lang')
 
 const PROTOCOL = 'kot/call'
 const [NS_CHANNEL, NS_HELLO] = crypto.namespace(PROTOCOL, 2)
@@ -320,17 +321,17 @@ class Calls {
     if (chat instanceof Member) {
       const refusal = this._roomRefusal(chat.room)
       if (refusal !== null) return refusal
-      return chat.member ? null : 'Этого человека уже нет в группе'
+      return chat.member ? null : t('Этого человека уже нет в группе')
     }
-    if (this.messenger.revoked !== null || chat.revoked !== null) return 'Это устройство отозвано: звонить с него нельзя'
-    if (!chat.accepted) return 'Вы ещё не вошли в этот чат. Вход завершится, когда создатель чата появится в сети'
-    if (!chat.peerJoined) return 'Собеседник ещё не вошёл в чат: позвонить можно будет после этого'
+    if (this.messenger.revoked !== null || chat.revoked !== null) return t('Это устройство отозвано: звонить с него нельзя')
+    if (!chat.accepted) return t('Вы ещё не вошли в этот чат. Вход завершится, когда создатель чата появится в сети')
+    if (!chat.peerJoined) return t('Собеседник ещё не вошёл в чат: позвонить можно будет после этого')
     return null
   }
 
   // Почему из этой группы сейчас нельзя звонить; null — можно
   _roomRefusal(room) {
-    if (this.messenger.revoked !== null || room.revoked !== null) return 'Это устройство отозвано: звонить с него нельзя'
+    if (this.messenger.revoked !== null || room.revoked !== null) return t('Это устройство отозвано: звонить с него нельзя')
     return room.refusal
   }
 
@@ -852,7 +853,7 @@ class Calls {
 
   _room(id) {
     const chat = this.messenger._chat(id)
-    if (!chat.group) throw new Error('Это чат на двоих, а не группа')
+    if (!chat.group) throw new Error(t('Это чат на двоих, а не группа'))
     return chat
   }
 
@@ -861,9 +862,9 @@ class Calls {
     const me = this.messenger.identity
     const identities = [...new Set(addresses.map((address) => hex(decodeAddress(address))))]
     return identities.map((identity) => {
-      if (identity === me) throw new Error('Это вы сами')
+      if (identity === me) throw new Error(t('Это вы сами'))
       const chat = this.member(room, identity)
-      if (!chat.member) throw new Error('Такого участника в группе нет')
+      if (!chat.member) throw new Error(t('Такого участника в группе нет'))
       return chat
     })
   }
@@ -879,14 +880,14 @@ class Calls {
     }
     if (now !== null) {
       if (now.stage === 'incoming' && now.room === room) return this.accept(now.id)
-      throw new Error('Сначала завершите текущий звонок')
+      throw new Error(t('Сначала завершите текущий звонок'))
     }
     const refusal = this._roomRefusal(room)
     if (refusal !== null) throw new Error(refusal)
     const going = this.going.get(room)
     if (going !== undefined) return this.join(going.id)
     const chats = this._invitees(room, addresses)
-    if (chats.length === 0) throw new Error('Выберите, кого позвать')
+    if (chats.length === 0) throw new Error(t('Выберите, кого позвать'))
     const group = new Group(this, { id: hex(crypto.randomBytes(16)), aloneTime: this.aloneTime, room })
     this.call = group
     try {
@@ -905,7 +906,7 @@ class Calls {
     if (now !== null) {
       // Пока человек нажимал «Позвонить», собеседник позвонил сам
       if (now.stage === 'incoming' && now.chat === chat) return this.accept(now.id)
-      throw new Error('Сначала завершите текущий звонок')
+      throw new Error(t('Сначала завершите текущий звонок'))
     }
     const refusal = this._refusal(chat)
     if (refusal !== null) throw new Error(refusal)
@@ -923,7 +924,7 @@ class Calls {
   // Собрать групповой звонок или добавить людей в тот, что идёт. Разговор вдвоём при этом становится группой
   async gather(chatIds) {
     const chats = [...new Set(chatIds.map((id) => this.messenger._twosome(id)))]
-    if (chats.length === 0) throw new Error('Выберите, кого позвать')
+    if (chats.length === 0) throw new Error(t('Выберите, кого позвать'))
     for (const chat of chats) {
       const refusal = this._refusal(chat)
       if (refusal !== null) throw new Error(refusal)
@@ -939,12 +940,12 @@ class Calls {
       now.add(chats)
       return this._view(now)
     }
-    if (now.people !== null) throw new Error('Добавлять людей может только тот, кто собрал звонок')
-    if (now.stage !== 'active') throw new Error('Сначала завершите текущий звонок')
+    if (now.people !== null) throw new Error(t('Добавлять людей может только тот, кто собрал звонок'))
+    if (now.stage !== 'active') throw new Error(t('Сначала завершите текущий звонок'))
 
     const others = chats.filter((chat) => chat !== now.chat)
-    if (others.length === 0) throw new Error('Этот человек уже в звонке')
-    if (others.length + 2 > MAX_PEOPLE) throw new Error('В групповом звонке может быть не больше ' + MAX_PEOPLE + ' человек вместе с вами')
+    if (others.length === 0) throw new Error(t('Этот человек уже в звонке'))
+    if (others.length + 2 > MAX_PEOPLE) throw new Error(t('В групповом звонке может быть не больше {maxPeople} человек вместе с вами', { maxPeople: MAX_PEOPLE }))
     await this._ask(now)
     const group = new Group(this, { id: now.id, at: now.at, aloneTime: this.aloneTime })
     group.adopt(now)
@@ -966,9 +967,9 @@ class Calls {
   // Спрашивает собеседника, можно ли собрать группу из нашего разговора
   async _ask(call) {
     const link = this._route(call)
-    if (link === null) throw new Error('Сейчас нет связи с собеседником. Попробуйте ещё раз')
-    if (!link.group) throw new Error('У собеседника старая версия Kot: групповых звонков она не умеет')
-    if (this.asking !== null) throw new Error('Группа уже собирается')
+    if (link === null) throw new Error(t('Сейчас нет связи с собеседником. Попробуйте ещё раз'))
+    if (!link.group) throw new Error(t('У собеседника старая версия Kot: групповых звонков она не умеет'))
+    if (this.asking !== null) throw new Error(t('Группа уже собирается'))
     const ok = await new Promise((resolve) => {
       const timer = setTimeout(() => this.asking.done(null), HOST_WAIT)
       const done = (answer) => {
@@ -979,16 +980,16 @@ class Calls {
       this.asking = { call, done }
       link.send({ type: 'host', call: call.id })
     })
-    if (this.call !== call) throw new Error('Звонок уже окончен')
-    if (ok === null) throw new Error('Собеседник не ответил. Попробуйте ещё раз')
-    if (!ok) throw new Error('Собеседник сам собирает группу: людей добавит он')
+    if (this.call !== call) throw new Error(t('Звонок уже окончен'))
+    if (ok === null) throw new Error(t('Собеседник не ответил. Попробуйте ещё раз'))
+    if (!ok) throw new Error(t('Собеседник сам собирает группу: людей добавит он'))
   }
 
   // Войти в групповой звонок, который идёт без нас
   join(id) {
     const found = [...this.going].find(([, going]) => going.id === id)
-    if (found === undefined) throw new Error('Этот звонок уже окончен')
-    if (this.call !== null) throw new Error('Сначала завершите текущий звонок')
+    if (found === undefined) throw new Error(t('Этот звонок уже окончен'))
+    if (this.call !== null) throw new Error(t('Сначала завершите текущий звонок'))
     const [place, going] = found
     const chat = going.chat || place
     const refusal = this._refusal(chat)
@@ -1003,8 +1004,8 @@ class Calls {
 
   accept(id) {
     const call = this.call
-    if (call === null || call.id !== id) throw new Error('Этот звонок уже окончен')
-    if (call.stage !== 'incoming') throw new Error('На этот звонок уже ответили')
+    if (call === null || call.id !== id) throw new Error(t('Этот звонок уже окончен'))
+    if (call.stage !== 'incoming') throw new Error(t('На этот звонок уже ответили'))
     const refusal = this._refusal(call.chat)
     if (refusal !== null) throw new Error(refusal)
     this._clear(call)
@@ -1051,7 +1052,7 @@ class Calls {
     if (call === null || call.id !== id || call.stage !== 'active') return
     const message = { type: 'signal', call: id, data }
     if (data === null || typeof data !== 'object' || JSON.stringify(message).length > MAX_MESSAGE) {
-      throw new Error('Неверное сообщение звонка')
+      throw new Error(t('Неверное сообщение звонка'))
     }
     if (call instanceof Group) return call.signal(member, message, latest)
     this._tell(call, message, latest)

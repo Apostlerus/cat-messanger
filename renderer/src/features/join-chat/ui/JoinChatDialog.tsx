@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { joinChat } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { ScanQrButton } from '@/shared/qr'
 import { Button, Dialog, DialogActions, ErrorText, Field, Text, TextArea } from '@/shared/ui'
@@ -28,14 +29,13 @@ export function JoinChatDialog({ onClose, onJoined }: Props) {
 
   if (asked) {
     return (
-      <Dialog title="Просьба отправлена" onClose={onClose}>
+      <Dialog title={t('Просьба отправлена')} onClose={onClose}>
         <Text as="p" data-testid="join-asked">
-          Это приглашение в Kot. Тот, кто его прислал, увидит вашу просьбу, когда вы оба будете в сети. Примет её — и чат сам
-          появится в списке.
+          {t('Это приглашение в Kot. Тот, кто его прислал, увидит вашу просьбу, когда вы оба будете в сети. Примет её — и чат сам появится в списке.')}
         </Text>
         <DialogActions>
           <Button data-testid="join-asked-done" onClick={onClose}>
-            Понятно
+            {t('Понятно')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -43,12 +43,12 @@ export function JoinChatDialog({ onClose, onJoined }: Props) {
   }
 
   return (
-    <Dialog title="Войти по приглашению" onClose={onClose}>
+    <Dialog title={t('Войти по приглашению')} onClose={onClose}>
       <form onSubmit={submit}>
         <Field
-          label="Приглашение"
+          label={t('Приглашение')}
           htmlFor="join-invite"
-          hint="Войти получится, когда тот, кто вас зовёт, окажется в сети одновременно с вами."
+          hint={t('Войти получится, когда тот, кто вас зовёт, окажется в сети одновременно с вами.')}
         >
           <TextArea
             id="join-invite"
@@ -57,7 +57,7 @@ export function JoinChatDialog({ onClose, onJoined }: Props) {
             autoFocus
             spellCheck={false}
             value={invite}
-            placeholder="Приглашение или всё сообщение, в котором оно пришло"
+            placeholder={t('Приглашение или всё сообщение, в котором оно пришло')}
             onChange={(evt) => setInvite(evt.target.value)}
           />
         </Field>
@@ -67,7 +67,7 @@ export function JoinChatDialog({ onClose, onJoined }: Props) {
         {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
         <DialogActions>
           <Button type="submit" data-testid="join-submit" disabled={busy || invite.trim() === ''}>
-            Войти
+            {t('Войти')}
           </Button>
         </DialogActions>
       </form>

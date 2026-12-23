@@ -33,6 +33,8 @@ const update = require('./update')
 const engine = require('./shell')
 const shortcuts = require('./shortcuts')
 const { Badge } = require('./badge')
+const { Language } = require('./language')
+const { t } = require('../core/lang')
 
 // Рисунок из build: в Windows это .ico со всеми размерами сразу, в Linux — .png
 const picture = (name) => path.join(__dirname, '..', 'build', name + (process.platform === 'win32' ? '.ico' : '.png'))
@@ -134,14 +136,16 @@ const installerRun = squirrelRun()
 //                     (по умолчанию 14 дней; самопроверка ставит секунды)
 // --lead-ms <мс>      сколько не должно быть видно ведущего группы, чтобы её мог вести помощник
 //                     (по умолчанию 30 дней; самопроверка ставит секунды)
+// --language <язык>    считать языком системы этот: ru или en. Самопроверка без него работает по-русски
 function readArgs(argv) {
-  const args = { name: 'a', bootstrap: '', hidden: false, tray: false, selftest: false, weak: false, lateMs: '', silentMs: '', leadMs: '' }
+  const args = { name: 'a', bootstrap: '', hidden: false, tray: false, selftest: false, weak: false, lateMs: '', silentMs: '', leadMs: '', language: '' }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--name') args.name = String(argv[++i] || '')
     else if (argv[i] === '--bootstrap') args.bootstrap = String(argv[++i] || '')
     else if (argv[i] === '--late-ms') args.lateMs = String(argv[++i] || '')
     else if (argv[i] === '--silent-ms') args.silentMs = String(argv[++i] || '')
     else if (argv[i] === '--lead-ms') args.leadMs = String(argv[++i] || '')
+    else if (argv[i] === '--language') args.language = String(argv[++i] || '')
     else if (argv[i] === '--hidden') args.hidden = true
     else if (argv[i] === '--tray') args.tray = true
     else if (argv[i] === '--selftest') args.selftest = true
@@ -198,6 +202,20 @@ function log(line) {
 const deviceName = (args.name === 'a' ? os.hostname() : os.hostname() + ' (' + args.name + ')').slice(0, 64)
 
 let win = null
+// Язык окна, уведомлений и ошибок (electron/language.js). Страница узнаёт его при загрузке, поэтому загружается заново
+const language = new Language({
+  file: path.join(dataDir, 'language.json'),
+  system: () => args.language || (args.selftest ? 'ru' : app.getPreferredSystemLanguages()[0]),
+  used: () => fs.existsSync(path.join(dataDir, 'identity.secret')),
+  busy: () => calling(),
+  onchange(now) {
+    call('language', { language: now }).catch((err) => log('ядро не сменило язык: ' + err.message))
+    showUnread()
+    trayMenu()
+    // Сначала уйдёт ответ окну
+    setImmediate(() => loadPage().catch((err) => log('страница не загрузилась: ' + err.message)))
+  }
+})
 // Файлы сообщений и диск (electron/files.js). В самопроверке файлы не открываются другими программами и не показываются
 // в папке: окно записывает их в свою папку, а что открыли бы и что показали бы, запоминается
 const testFiles = args.selftest && !app.isPackaged
@@ -360,7 +378,7 @@ const toWindow = (message) => {
 // Ядро работает в отдельном процессе того же Kot.exe (utilityProcess), а не в отдельной программе:
 // брандмауэр Windows спрашивает про каждую программу, и так вопрос один, с именем Kot. Подробно — docs/decisions.md
 function startWorker() {
-  const child = utilityProcess.fork(WORKER, [gate.coreDir, args.bootstrap, args.lateMs], { serviceName: 'Kot core', stdio: 'pipe' })
+  const child = utilityProcess.fork(WORKER, [gate.coreDir, args.bootstrap, args.lateMs, language.now], { serviceName: 'Kot core', stdio: 'pipe' })
   worker = child
   // Вывод фонового процесса идёт в общий журнал
   child.stdout.on('data', (data) => process.stdout.write(data))
@@ -399,12 +417,12 @@ function startWorker() {
   child.on('exit', (code) => {
     // Прежний процесс, который уже заменили новым (стирание данных): о нём молчим
     if (worker !== child) return
-    for (const request of pending.values()) request.reject(new Error('Фоновый процесс завершился'))
+    for (const request of pending.values()) request.reject(new Error(t('Фоновый процесс завершился')))
     pending.clear()
     worker = null
     if (quitting || stopping) return
     log('фоновый процесс завершился сам, код ' + code)
-    toWindow({ event: 'fatal', data: { text: 'Фоновый процесс завершился (код ' + code + '). Перезапустите приложение.' } })
+    toWindow({ event: 'fatal', data: { text: t('Фоновый процесс завершился (код {code}). Перезапустите приложение.', { code }) } })
   })
 }
 
@@ -423,7 +441,7 @@ async function stopWorker() {
 
 // Запрос к ядру
 function call(method, params = {}) {
-  if (worker === null) return Promise.reject(new Error('Фоновый процесс не запущен'))
+  if (worker === null) return Promise.reject(new Error(t('Фоновый процесс не запущен')))
   const id = nextId++
   const reply = new Promise((resolve, reject) => pending.set(id, { resolve, reject }))
   worker.postMessage(JSON.stringify({ id, method, params }))
@@ -476,11 +494,11 @@ function allowCallsOnly() {
 
 // Показ экрана. action: sources — что можно показать, choose — человек выбрал. Ответ { ok, result } или { ok: false, error }
 async function screenAction(action, payload) {
-  if (lock.locked) throw new Error('Приложение заблокировано')
-  if (!calling()) throw new Error('Показать экран можно только во время звонка')
+  if (lock.locked) throw new Error(t('Приложение заблокировано'))
+  if (!calling()) throw new Error(t('Показать экран можно только во время звонка'))
   if (action === 'sources') return screenShare.sources()
   if (action === 'choose') return screenShare.choose(String(payload.id || ''))
-  throw new Error('Неизвестная команда: ' + action)
+  throw new Error(t('Неизвестная команда: {action}', { action }))
 }
 ipcMain.handle('screen', (evt, action, payload) =>
   screenAction(String(action), payload || {}).then(
@@ -511,7 +529,7 @@ async function bootWith(secret) {
 // если нет или он под код-паролем, ядро ждёт человека в окне
 async function start() {
   if (!(await secretfile.available())) {
-    throw new Error('Защищённое хранилище системы недоступно: хранить ключ личности негде')
+    throw new Error(t('Защищённое хранилище системы недоступно: хранить ключ личности негде'))
   }
   if (await lock.check()) log('связки ключей в системе нет: без код-пароля не обойтись')
   gate.recover()
@@ -560,7 +578,7 @@ function giveUp() {
 //   check    посмотреть, нет ли новой, прямо сейчас
 async function updateAction(action) {
   if (action === 'state') return lock.locked ? NO_NEWS : news
-  if (lock.locked || gate.stage !== 'ready') throw new Error('Сейчас это действие недоступно')
+  if (lock.locked || gate.stage !== 'ready') throw new Error(t('Сейчас это действие недоступно'))
   if (action === 'check') {
     await call('update.check')
     return news
@@ -575,8 +593,8 @@ async function updateAction(action) {
     await call('update.skip', { version: null })
     return news
   }
-  if (action !== 'restart' || news.state !== 'ready') throw new Error('Сейчас это действие недоступно')
-  if (calling()) throw new Error('Сначала завершите звонок')
+  if (action !== 'restart' || news.state !== 'ready') throw new Error(t('Сейчас это действие недоступно'))
+  if (calling()) throw new Error(t('Сначала завершите звонок'))
   log('перезапуск ради версии ' + news.version)
   app.relaunch()
   app.quit()
@@ -598,6 +616,18 @@ ipcMain.handle('info', () => {
   pageAlive = true
   judgeUpdate()
   return { name: args.name, version: pkg.version }
+})
+
+// Язык: страница спрашивает его до своей первой строки и ждёт ответа, иначе надписи мелькнули бы на другом
+ipcMain.on('language', (evt) => {
+  evt.returnValue = language.state()
+})
+ipcMain.handle('language', (evt, choice) => {
+  try {
+    return { ok: true, result: language.choose(String(choice)) }
+  } catch (err) {
+    return { ok: false, error: err.message }
+  }
 })
 
 // Ответ всегда объект { ok, ... }: так текст ошибки доходит до окна без обёрток Electron
@@ -623,9 +653,9 @@ ipcMain.handle('files-offer', (evt, where) => gate.withCore(() => files.offer(wh
 // Системе отдаётся только адрес страницы: по чужой ссылке другого вида она запустила бы программу
 async function linkAction(action, { url }) {
   if (action === 'preview') return previews.find(String(url))
-  if (action !== 'open') throw new Error('Неизвестная команда: ' + action)
+  if (action !== 'open') throw new Error(t('Неизвестная команда: {action}', { action }))
   const { protocol, href } = new URL(String(url))
-  if (protocol !== 'https:' && protocol !== 'http:') throw new Error('Это не адрес страницы')
+  if (protocol !== 'https:' && protocol !== 'http:') throw new Error(t('Это не адрес страницы'))
   if (testFiles) linksOpened.push(href)
   else await shell.openExternal(href)
   return null
@@ -727,14 +757,19 @@ function createTray() {
   // Непрочитанное могло прийти раньше, чем появился значок: он сразу с кружком
   tray = new Tray(trayFile(trayState.image))
   tray.setToolTip(trayState.tooltip)
+  trayMenu()
+  tray.on('click', showWindow)
+}
+
+function trayMenu() {
+  if (tray === null) return
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Открыть Kot', click: showWindow },
+      { label: t('Открыть Kot'), click: showWindow },
       { type: 'separator' },
-      { label: 'Выйти', click: () => app.quit() }
+      { label: t('Выйти'), click: () => app.quit() }
     ])
   )
-  tray.on('click', showWindow)
 }
 
 function showWindow() {
@@ -752,12 +787,16 @@ function setUnread(count, quiet) {
   if (next === unread && hush === unreadQuiet) return
   unread = next
   unreadQuiet = hush
-  // Что должно быть на значке, помним и без него: значок, созданный позже, возьмёт это отсюда
-  const image = next > 0 ? trayBadge(next, hush) : 'tray'
+  showUnread()
+}
+
+// Что должно быть на значке, помним и без него: значок, созданный позже, возьмёт это отсюда
+function showUnread() {
+  const image = unread > 0 ? trayBadge(unread, unreadQuiet) : 'tray'
   const changed = image !== trayState.image
   trayState.image = image
-  trayState.tooltip = next > 0 ? trayTitle + ' — непрочитанных: ' + next : trayTitle
-  if (badge !== null) badge.set(next > 0 ? image : null, next)
+  trayState.tooltip = unread > 0 ? t('{title} — непрочитанных: {count}', { title: trayTitle, count: unread }) : trayTitle
+  if (badge !== null) badge.set(unread > 0 ? image : null, unread)
   if (tray === null) return
   if (changed) tray.setImage(trayFile(image))
   tray.setToolTip(trayState.tooltip)
@@ -773,8 +812,8 @@ function trayHint() {
   } catch {
     // Отметку не записали: подсказка покажется ещё раз, это не беда
   }
-  const title = 'Kot работает в трее'
-  const content = 'Сообщения и звонки приходят. Открыть — щелчок по манулу, выйти — правой кнопкой, «Выйти».'
+  const title = t('Kot работает в трее')
+  const content = t('Сообщения и звонки приходят. Открыть — щелчок по манулу, выйти — правой кнопкой, «Выйти».')
   if (linux) new Notification({ icon: picture('icon'), title, body: content }).show()
   else tray.displayBalloon({ iconType: 'none', icon: picture('icon'), title, content })
 }
@@ -875,7 +914,7 @@ function listenSelftest() {
         if (!dbg.isAttached()) dbg.attach('1.3')
         const { root } = await dbg.sendCommand('DOM.getDocument', { depth: 0 })
         const { nodeId } = await dbg.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: message.selector })
-        if (!nodeId) throw new Error('Нет поля ' + message.selector)
+        if (!nodeId) throw new Error(t('Нет поля {selector}', { selector: message.selector }))
         await dbg.sendCommand('DOM.setFileInputFiles', { nodeId, files: message.files })
         reply({ ok: true })
       } else if (message.cmd === 'quit') {
@@ -904,6 +943,7 @@ if (installerRun) {
 
   app.whenReady().then(async () => {
     listenSelftest()
+    language.start()
     gate.started = start()
     try {
       await gate.started
@@ -917,7 +957,7 @@ if (installerRun) {
       selftestSend({ event: 'failed', text: err.message })
       // Связку ключей не открыли: новая версия тут ни при чём
       if (err.keyring !== true && giveUp()) return
-      if (!args.hidden) dialog.showErrorBox('Kot не запустился', err.message)
+      if (!args.hidden) dialog.showErrorBox(t('Kot не запустился'), err.message)
       app.quit()
     }
   })

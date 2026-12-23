@@ -21,10 +21,10 @@ internal object Notices {
   private const val RUNG = "kot.rung"
 
   /** Вид уведомления. Номер у каждого свой: у «Kot на связи» (KotService) он первый. */
-  private enum class Kind(val id: Int, val channel: String, val title: String, val category: String) {
-    MESSAGE(2, "messages", "Сообщения", Notification.CATEGORY_MESSAGE),
-    REMINDER(3, "reminders", "Напоминания", Notification.CATEGORY_REMINDER),
-    UPDATE(4, "updates", "Обновления", Notification.CATEGORY_STATUS)
+  private enum class Kind(val id: Int, val channel: String, val title: () -> String, val category: String) {
+    MESSAGE(2, "messages", { Words.say("Сообщения", "Messages") }, Notification.CATEGORY_MESSAGE),
+    REMINDER(3, "reminders", { Words.say("Напоминания", "Reminders") }, Notification.CATEGORY_REMINDER),
+    UPDATE(4, "updates", { Words.say("Обновления", "Updates") }, Notification.CATEGORY_STATUS)
   }
 
   private fun kindOf(notice: JSONObject) = if (notice.getString("kind") == "reminder") Kind.REMINDER else Kind.MESSAGE
@@ -71,7 +71,7 @@ internal object Notices {
     }
     val chat = notice.optString(if (kind == Kind.REMINDER) "id" else "chat").ifEmpty { null }
     val msg = notice.optString("msg").ifEmpty { null }
-    manager(context).createNotificationChannel(NotificationChannel(kind.channel, kind.title, NotificationManager.IMPORTANCE_HIGH))
+    manager(context).createNotificationChannel(NotificationChannel(kind.channel, kind.title(), NotificationManager.IMPORTANCE_HIGH))
     val text = notice.getString("text")
     val builder =
       Notification.Builder(context, kind.channel)
@@ -107,18 +107,28 @@ internal object Notices {
   /** Kot обновился по просьбе человека и потому закрылся: нажмите, чтобы вернуться. */
   fun updated(context: Context, version: String) {
     val kind = Kind.UPDATE
+    Words.language(context)
     // Плашкой поверх экрана, но без звука: человек сам только что нажал «Обновить»
-    manager(context).createNotificationChannel(NotificationChannel(kind.channel, kind.title, NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
+    manager(context).createNotificationChannel(NotificationChannel(kind.channel, kind.title(), NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
     val notice =
       Notification.Builder(context, kind.channel)
         .setSmallIcon(R.drawable.kot_notice)
-        .setContentTitle("Kot обновлён до $version")
-        .setContentText("Нажмите, чтобы открыть")
+        .setContentTitle(Words.say("Kot обновлён до $version", "Kot updated to $version"))
+        .setContentText(Words.say("Нажмите, чтобы открыть", "Tap to open"))
         .setCategory(kind.category)
         .setAutoCancel(true)
         .setContentIntent(open(context, null))
         .build()
     manager(context).notify(kind.id, notice)
+  }
+
+  /** Язык сменился: названия видов уведомлений в настройках Android — тоже. Те, которых ещё не было, не появляются. */
+  fun rename(context: Context) {
+    for (kind in Kind.entries) {
+      val channel = manager(context).getNotificationChannel(kind.channel) ?: continue
+      channel.name = kind.title()
+      manager(context).createNotificationChannel(channel)
+    }
   }
 
   /** Kot открыли: звать обратно незачем. */

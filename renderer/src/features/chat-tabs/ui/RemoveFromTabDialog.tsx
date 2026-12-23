@@ -1,4 +1,5 @@
 import { chatTitle, saveTab, type ChatInfo, type TabParting } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, Dialog, DialogActions, ErrorText } from '@/shared/ui'
 
@@ -14,22 +15,22 @@ export function RemoveFromTabDialog({ chat, parting, onClose }: Props) {
   const { busy, error, run } = useAction()
   const { rest, last, opens } = parting
   return (
-    <Dialog title="Убрать чат из вкладки?" onClose={onClose}>
+    <Dialog title={t('Убрать чат из вкладки?')} onClose={onClose}>
       <div data-testid="tab-part-question">
         {last && (
           <p>
-            «{rest.name}» — последняя из ваших вкладок, где есть чат «{chatTitle(chat)}». Чат никуда не денется: он останется во вкладке «Все».
+            {t('«{name}» — последняя из ваших вкладок, где есть чат «{chatTitle}». Чат никуда не денется: он останется во вкладке «Все».', { name: rest.name, chatTitle: chatTitle(chat) })}
           </p>
         )}
-        {opens && <p>Других чатов для вкладки «{rest.name}» не выбрано, поэтому в ней будут все чаты, где есть новое.</p>}
+        {opens && <p>{t('Других чатов для вкладки «{name}» не выбрано, поэтому в ней будут все чаты, где есть новое.', { name: rest.name })}</p>}
       </div>
       {error !== null && <ErrorText data-testid="tab-part-error">{error}</ErrorText>}
       <DialogActions>
         <Button variant="soft" data-testid="tab-part-cancel" onClick={onClose}>
-          Отмена
+          {t('Отмена')}
         </Button>
         <Button data-testid="tab-part-confirm" disabled={busy} onClick={() => run(() => saveTab(rest), onClose)}>
-          Убрать
+          {t('Убрать')}
         </Button>
       </DialogActions>
     </Dialog>

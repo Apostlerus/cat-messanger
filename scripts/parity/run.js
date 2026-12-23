@@ -17,7 +17,7 @@ const { BUILDS, UsageError, shown, parse, folder, shootPlan } = require('./args'
 
 const USAGE = `Стенд сверки окна. Команды:
   npm run parity:keep [as=имя]
-  npm run parity [часть имени сцены] [only=сцена+сцена] [out=папка] [old=сборка] [new=сборка] [self=old|new]
+  npm run parity [часть имени сцены] [only=сцена+сцена] [out=папка] [old=сборка] [new=сборка] [self=old|new] [language=ru|en]
   node scripts/parity/run.js diff [часть имени сцены] [out=папка]
   node scripts/parity/run.js runs <папка прогона> <папка прогона> <old|new>
   node scripts/parity/run.js crop <сцена> <x0> <y0> <x1> <y1> [увеличение] [out=папка]

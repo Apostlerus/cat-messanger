@@ -2,6 +2,7 @@
 // с системой (phone/files.js)
 import { openFile, pictureName, saveFile, savePicture, type FeedEntry } from '@/entities/message'
 import { filesRequest } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { toast } from '~/shared/native'
 
 // Скачано ли то, что можно сохранить и переслать
@@ -10,10 +11,10 @@ export const canKeep = (entry: FeedEntry) => entry.image?.state === 'ready' || e
 export async function saveAttachment(chatId: string, entry: FeedEntry) {
   if (entry.file !== null) {
     await saveFile(chatId, entry.pos, entry.file.name)
-    toast('Сохранено в «Загрузки», в папку Kot')
+    toast(t('Сохранено в «Загрузки», в папку Kot'))
   } else {
     await savePicture(chatId, entry)
-    toast('Сохранено в галерею, в альбом Kot')
+    toast(t('Сохранено в галерею, в альбом Kot'))
   }
 }
 

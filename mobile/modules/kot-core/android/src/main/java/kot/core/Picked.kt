@@ -51,18 +51,18 @@ internal object Picked {
     val (known, told) = describe(context, uri)
     // Настоящих имён галерея Android 13 и новее не говорит, вместо них номер: «32.mp4»
     val numbered = gallery && known.substringBeforeLast('.').all { it.isDigit() }
-    val name = if (numbered) (if (mime.startsWith("image/")) "Фото " else "Видео ") + SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.US).format(Date()) + "." + known.substringAfterLast('.', "mp4") else known
-    val file = context.contentResolver.openFileDescriptor(uri, "r") ?: throw IllegalStateException("Файл не удалось прочитать")
+    val name = if (numbered) (if (mime.startsWith("image/")) Words.say("Фото ", "Photo ") else Words.say("Видео ", "Video ")) + SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.US).format(Date()) + "." + known.substringAfterLast('.', "mp4") else known
+    val file = context.contentResolver.openFileDescriptor(uri, "r") ?: throw IllegalStateException(Words.say("Файл не удалось прочитать", "The file could not be read"))
     val one = file.use {
       val plain = OsConstants.S_ISREG(Os.fstat(it.fileDescriptor).st_mode)
       val size = if (plain) it.statSize else told
-      check(size <= MAX_BYTES) { "Файл больше 2 ГБ не отправляется" }
+      check(size <= MAX_BYTES) { Words.say("Файл больше 2 ГБ не отправляется", "Files over 2 GB cannot be sent") }
       // Файл из облака приходит потоком: сколько в нём байтов, заранее не узнать, и дважды его не прочесть
       if (plain) One(uri, name, mime, size, null) else copy(context, it).let { copy -> One(Uri.fromFile(copy), name, mime, copy.length(), copy) }
     }
     if (one.size == 0L) {
       one.copy?.delete()
-      throw IllegalStateException("Файл пустой")
+      throw IllegalStateException(Words.say("Файл пустой", "The file is empty"))
     }
     val ticket = UUID.randomUUID().toString()
     files[ticket] = one
@@ -71,9 +71,9 @@ internal object Picked {
 
   private fun describe(context: Context, uri: Uri): Pair<String, Long> {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
-      if (it.moveToFirst()) return (it.getString(0) ?: "файл") to (if (it.isNull(1)) 0L else it.getLong(1))
+      if (it.moveToFirst()) return (it.getString(0) ?: Words.say("файл", "file")) to (if (it.isNull(1)) 0L else it.getLong(1))
     }
-    return (uri.lastPathSegment ?: "файл") to 0L
+    return (uri.lastPathSegment ?: Words.say("файл", "file")) to 0L
   }
 
   private fun copy(context: Context, from: ParcelFileDescriptor): File {
@@ -87,7 +87,7 @@ internal object Picked {
             val count = input.read(buffer)
             if (count < 0) break
             total += count
-            check(total <= MAX_BYTES) { "Файл больше 2 ГБ не отправляется" }
+            check(total <= MAX_BYTES) { Words.say("Файл больше 2 ГБ не отправляется", "Files over 2 GB cannot be sent") }
             output.write(buffer, 0, count)
           }
         }
@@ -101,10 +101,10 @@ internal object Picked {
 
   /** Открыть выбранное для ядра. Номер файла отдаётся ему насовсем: оно его и закроет. */
   fun open(context: Context, ticket: String): JSONObject {
-    val one = files[ticket] ?: throw IllegalStateException("Файл больше не выбран: выберите его ещё раз")
+    val one = files[ticket] ?: throw IllegalStateException(Words.say("Файл больше не выбран: выберите его ещё раз", "The file is no longer selected: choose it again"))
     val file =
       if (one.copy != null) ParcelFileDescriptor.open(one.copy, ParcelFileDescriptor.MODE_READ_ONLY)
-      else context.contentResolver.openFileDescriptor(one.uri, "r") ?: throw IllegalStateException("Файл не удалось прочитать")
+      else context.contentResolver.openFileDescriptor(one.uri, "r") ?: throw IllegalStateException(Words.say("Файл не удалось прочитать", "The file could not be read"))
     return JSONObject().put("size", file.statSize).put("fd", file.detachFd()).put("name", one.name).put("mime", one.mime)
   }
 

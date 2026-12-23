@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { t } from '@/shared/lang'
 import { Button, Dialog, DialogActions, QrIcon, Text } from '@/shared/ui'
 import { QrCode } from './QrCode'
 import s from './Qr.module.css'
@@ -20,7 +21,7 @@ export function ShowQrButton({ text, title, hint, testId }: Props) {
     <>
       <Button variant="soft" className={s.button} data-testid={testId} onClick={() => setOpen(true)}>
         <QrIcon size={18} />
-        QR-код
+        {t('QR-код')}
       </Button>
       {open && (
         <Dialog title={title} onClose={() => setOpen(false)}>
@@ -32,7 +33,7 @@ export function ShowQrButton({ text, title, hint, testId }: Props) {
           </div>
           <DialogActions>
             <Button data-testid="qr-show-done" onClick={() => setOpen(false)}>
-              Готово
+              {t('Готово')}
             </Button>
           </DialogActions>
         </Dialog>

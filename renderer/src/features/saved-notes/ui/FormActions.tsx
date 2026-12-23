@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { Button, DialogActions, ErrorText } from '@/shared/ui'
 
 interface Props {
@@ -15,10 +16,10 @@ export function FormActions({ busy, error, empty, onClose }: Props) {
       {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
       <DialogActions>
         <Button variant="soft" onClick={onClose}>
-          Отмена
+          {t('Отмена')}
         </Button>
         <Button type="submit" data-testid="card-save" disabled={busy || empty}>
-          Сохранить
+          {t('Сохранить')}
         </Button>
       </DialogActions>
     </>

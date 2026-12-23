@@ -1,5 +1,6 @@
 import { type CardEdit } from '@/features/saved-notes'
 import { type Card, type CardDraft } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { Cover } from './Cover'
 import { RemindForm } from './RemindForm'
 import { SecretForm } from './SecretForm'
@@ -13,9 +14,9 @@ interface Props {
 }
 
 const TITLES: Record<Card['kind'], [string, string]> = {
-  todo: ['Новый список дел', 'Список дел'],
-  remind: ['Новое напоминание', 'Напоминание'],
-  secret: ['Новый пароль', 'Пароль']
+  todo: [t('Новый список дел'), t('Список дел')],
+  remind: [t('Новое напоминание'), t('Напоминание')],
+  secret: [t('Новый пароль'), t('Пароль')]
 }
 
 // Экран, в котором заводят и правят список дел, напоминание или пароль

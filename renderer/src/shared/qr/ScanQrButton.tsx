@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { t } from '@/shared/lang'
 import { Button, QrIcon } from '@/shared/ui'
 import { ScanQrDialog } from './ScanQrDialog'
 import s from './Qr.module.css'
@@ -16,7 +17,7 @@ export function ScanQrButton({ onRead, testId }: Props) {
     <>
       <Button variant="soft" className={s.button} data-testid={testId} onClick={() => setOpen(true)}>
         <QrIcon size={18} />
-        Сканировать QR
+        {t('Сканировать QR')}
       </Button>
       {open && <ScanQrDialog onRead={onRead} onClose={() => setOpen(false)} />}
     </>

@@ -23,7 +23,7 @@ export function StickerGrid({ set, width, current, onPick }: Props) {
           key={one.id}
           testID={'sticker-' + one.id}
           accessibilityRole="button"
-          accessibilityLabel={one.title}
+          accessibilityLabel={one.label}
           accessibilityState={{ selected: one.id === current }}
           disabled={onPick === null}
           android_ripple={{ color: c.shadow }}

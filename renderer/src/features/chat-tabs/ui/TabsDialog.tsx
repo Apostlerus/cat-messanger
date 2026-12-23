@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { type ChatInfo, type TabLayout } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { Dialog } from '@/shared/ui'
 import { TabEditor } from './TabEditor'
 import { TabList } from './TabList'
@@ -25,7 +26,7 @@ export function TabsDialog({ chats, layout, start, onClose, onCreated }: Props) 
 
   if (view.view === 'list') {
     return (
-      <Dialog title="Вкладки" onClose={onClose}>
+      <Dialog title={t('Вкладки')} onClose={onClose}>
         <TabList
           layout={layout}
           onEdit={(id) => {
@@ -38,7 +39,7 @@ export function TabsDialog({ chats, layout, start, onClose, onCreated }: Props) 
   }
   const tab = view.id === null || layout === null ? null : (layout.tabs.find((one) => one.id === view.id) ?? null)
   return (
-    <Dialog title={tab === null ? 'Новая вкладка' : 'Вкладка «' + tab.name + '»'} onClose={onClose} size="l">
+    <Dialog title={tab === null ? t('Новая вкладка') : t('Вкладка «{name}»', { name: tab.name })} onClose={onClose} size="l">
       <TabEditor
         key={view.id ?? 'new'}
         chats={chats}

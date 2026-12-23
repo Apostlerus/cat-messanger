@@ -2,6 +2,7 @@ import { AttestDevice } from '@/features/attest-device'
 import { RenameDevice } from '@/features/rename-device'
 import { RevokeDevice } from '@/features/revoke-device'
 import { connectedThrough, currentDevice, DeviceCard, type DeviceList } from '@/entities/device'
+import { t } from '@/shared/lang'
 import { Text } from '@/shared/ui'
 import s from './DevicesSection.module.css'
 
@@ -19,29 +20,25 @@ export function DevicesSection({ list }: Props) {
   return (
     <>
       {list === null ? (
-        <Text tone="muted">Загружаем…</Text>
+        <Text tone="muted">{t('Загружаем…')}</Text>
       ) : (
         <div data-testid="devices" data-count={list.devices.length}>
           <Text tone="muted">
-            Устройства с вашей личностью. У всех один адрес и одни чаты. Порядок сообщений в чате закрепляют все устройства
-            его участников, поэтому заброшенное устройство лучше отозвать.
+            {t('Устройства с вашей личностью. У всех один адрес и одни чаты. Порядок сообщений в чате закрепляют все устройства его участников, поэтому заброшенное устройство лучше отозвать.')}
           </Text>
           {list.quiet && (
             <Text tone="warning" size="s" className={s.note} data-testid="devices-quiet">
-              Это устройство само давно не включали: сведения о других могли устареть. О молчании других оно напомнит,
-              когда побудет в сети.
+              {t('Это устройство само давно не включали: сведения о других могли устареть. О молчании других оно напомнит, когда побудет в сети.')}
             </Text>
           )}
           {!list.accountReady && (
             <Text tone="warning" size="s" className={s.note} data-testid="devices-waiting">
-              Списка устройств здесь пока нет: это устройство ещё не получило его от другого вашего устройства. Он придёт,
-              когда оба окажутся в сети. До этого подключать и отзывать устройства отсюда нельзя.
+              {t('Списка устройств здесь пока нет: это устройство ещё не получило его от другого вашего устройства. Он придёт, когда оба окажутся в сети. До этого подключать и отзывать устройства отсюда нельзя.')}
             </Text>
           )}
           {list.moving && (
             <Text tone="warning" size="s" className={s.note} data-testid="devices-moving">
-              С другого вашего устройства сделали отзыв, и ключ этого списка сменился. Новый список придёт, когда то
-              устройство окажется в сети. До этого здесь показан прежний, и менять в нём ничего нельзя.
+              {t('С другого вашего устройства сделали отзыв, и ключ этого списка сменился. Новый список придёт, когда то устройство окажется в сети. До этого здесь показан прежний, и менять в нём ничего нельзя.')}
             </Text>
           )}
           {list.devices.map((device) => (

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useReminders } from '@/features/saved-notes'
 import { finishReminder, snoozeReminder, type DueReminder } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { formatMoment, useAction } from '@/shared/lib'
 import { useNav } from '~/shared/nav'
 import { AttachmentAction, ErrorText, Notice, Text } from '~/shared/ui'
@@ -23,7 +24,7 @@ export function ReminderNotice() {
       ))}
       {due.length > MANY && (
         <Text size="s" tone="muted" testID="reminders-more">
-          {'И ещё ' + (due.length - MANY)}
+          {t('И ещё {count}', { count: due.length - MANY })}
         </Text>
       )}
     </Notice>
@@ -36,19 +37,19 @@ function Line({ reminder, onOpen }: { reminder: DueReminder; onOpen: () => void 
   return (
     <View testID="reminder">
       <View style={s.line}>
-        <Pressable accessibilityRole="button" accessibilityHint="Показать в «Сохранённых»" testID="reminder-open" onPress={onOpen} style={s.text}>
+        <Pressable accessibilityRole="button" accessibilityHint={t('Показать в «Сохранённых»')} testID="reminder-open" onPress={onOpen} style={s.text}>
           <Text weight="medium" numberOfLines={1} testID="reminder-text">
             {reminder.text}
           </Text>
           <Text size="xs" tone="muted">
-            {(reminder.missed ? 'пропущено: ' : '') + formatMoment(reminder.at)}
+            {(reminder.missed ? t('пропущено: ') : '') + formatMoment(reminder.at)}
           </Text>
         </Pressable>
         <AttachmentAction disabled={busy} testID="reminder-done" onPress={() => run(() => finishReminder(reminder.id, reminder.pos))}>
-          Готово
+          {t('Готово')}
         </AttachmentAction>
         <AttachmentAction disabled={busy} testID="reminder-snooze" onPress={() => setSnoozing(true)}>
-          Отложить
+          {t('Отложить')}
         </AttachmentAction>
       </View>
       {error !== null && <ErrorText>{error}</ErrorText>}

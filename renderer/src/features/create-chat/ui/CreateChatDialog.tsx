@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { createChat, renameContact } from '@/entities/chat'
 import { CopyButton } from '@/shared/clipboard'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { ScanQrButton, ShowQrButton } from '@/shared/qr'
 import { Button, Code, Dialog, DialogActions, ErrorText, Field, Input, Text, TextArea } from '@/shared/ui'
@@ -38,10 +39,10 @@ export function CreateChatDialog({ onClose, onCreated }: Props) {
   }
 
   return (
-    <Dialog title="Новый чат" onClose={onClose}>
+    <Dialog title={t('Новый чат')} onClose={onClose}>
       {invite === null ? (
         <form onSubmit={submit}>
-          <Field label="Адрес собеседника" htmlFor="new-chat-address">
+          <Field label={t('Адрес собеседника')} htmlFor="new-chat-address">
             <TextArea
               id="new-chat-address"
               data-testid="new-chat-address"
@@ -49,43 +50,42 @@ export function CreateChatDialog({ onClose, onCreated }: Props) {
               autoFocus
               spellCheck={false}
               value={address}
-              placeholder="52 знака: собеседник видит свой адрес у себя в меню"
+              placeholder={t('52 знака: собеседник видит свой адрес у себя в меню')}
               onChange={(evt) => setAddress(evt.target.value)}
             />
           </Field>
           <div className={s.scan}>
             <ScanQrButton testId="new-chat-scan" onRead={setAddress} />
           </div>
-          <Field label="Как его подписать" htmlFor="new-chat-name">
+          <Field label={t('Как его подписать')} htmlFor="new-chat-name">
             <Input
               block
               id="new-chat-name"
               data-testid="new-chat-name"
               value={name}
               maxLength={64}
-              placeholder="Необязательно. Подпись видите только вы"
+              placeholder={t('Необязательно. Подпись видите только вы')}
               onChange={(evt) => setName(evt.target.value)}
             />
           </Field>
           {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
           <DialogActions>
             <Button type="submit" data-testid="new-chat-submit" disabled={busy || address.trim() === ''}>
-              Создать чат
+              {t('Создать чат')}
             </Button>
           </DialogActions>
         </form>
       ) : (
         <div>
-          <p>{existing ? 'Чат с этим человеком уже есть. Его приглашение:' : 'Чат создан. Передайте собеседнику приглашение:'}</p>
+          <p>{existing ? t('Чат с этим человеком уже есть. Его приглашение:') : t('Чат создан. Передайте собеседнику приглашение:')}</p>
           <Code data-testid="invite-text">{invite}</Code>
           <Text tone="muted">
-            Собеседник вставит его у себя в «Войти по приглашению». Приглашение — секрет чата: кто его видел, может
-            читать переписку. Писать в чат сможет только владелец адреса, который вы указали.
+            {t('Собеседник вставит его у себя в «Войти по приглашению». Приглашение — секрет чата: кто его видел, может читать переписку. Писать в чат сможет только владелец адреса, который вы указали.')}
           </Text>
           <DialogActions>
-            <CopyButton text={invite} label="Скопировать приглашение" />
-            <ShowQrButton text={invite} title="Приглашение в чат" hint={'На другом устройстве: «Войти по приглашению» → «Сканировать QR». Приглашение — секрет чата: показывайте код только тому, кого приглашаете.'} testId="invite-qr" />
-            <Button onClick={onClose}>Готово</Button>
+            <CopyButton text={invite} label={t('Скопировать приглашение')} />
+            <ShowQrButton text={invite} title={t('Приглашение в чат')} hint={t('На другом устройстве: «Войти по приглашению» → «Сканировать QR». Приглашение — секрет чата: показывайте код только тому, кого приглашаете.')} testId="invite-qr" />
+            <Button onClick={onClose}>{t('Готово')}</Button>
           </DialogActions>
         </div>
       )}

@@ -8,6 +8,7 @@
 //   { type: 'levels', levels: { <ключ чата>: { level, ts } } }   сборки до 0.26.0 его не замечают
 // На диске: level/<ключ> { level, ts }
 const { Marks, isChatKey } = require('./marks')
+const { t } = require('./lang')
 
 // От громкого к тихому
 const LEVELS = ['all', 'mentions', 'none']
@@ -37,9 +38,9 @@ class Levels extends Marks {
   }
 
   async set(key, level) {
-    if (!isChatKey(key)) throw new Error('Собеседник ещё неизвестен: выбрать, о чём уведомлять, пока нельзя')
-    if (!LEVELS.includes(level)) throw new Error('Такого выбора нет')
-    if (level === 'mentions' && key[0] !== 'g') throw new Error('Упоминания бывают только в группе')
+    if (!isChatKey(key)) throw new Error(t('Собеседник ещё неизвестен: выбрать, о чём уведомлять, пока нельзя'))
+    if (!LEVELS.includes(level)) throw new Error(t('Такого выбора нет'))
+    if (level === 'mentions' && key[0] !== 'g') throw new Error(t('Упоминания бывают только в группе'))
     if (this.of(key) !== level) await this.put(key, { level })
   }
 }

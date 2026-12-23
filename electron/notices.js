@@ -5,6 +5,7 @@
 // который человек выбрал. Нажали на уведомление — открывается этот чат.
 // Выключатель лежит в папке данных, а не у страницы: уведомление бывает нужно раньше, чем она загрузится.
 const fs = require('fs')
+const { t } = require('../core/lang')
 
 class Banners {
   // create   (параметры) — новое уведомление: { on, show, close }. Самопроверка подставляет своё
@@ -54,7 +55,7 @@ class Banners {
       this.on = on === true
       fs.writeFileSync(this.file, JSON.stringify({ messages: this.on }))
       if (!this.on) this.clear()
-    } else if (action !== 'state') throw new Error('Неизвестная команда: ' + action)
+    } else if (action !== 'state') throw new Error(t('Неизвестная команда: {action}', { action }))
     return { on: this.on }
   }
 }

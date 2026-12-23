@@ -1,6 +1,7 @@
 import { useState, type MouseEvent } from 'react'
 import { STICKER_SETS, STICKERS, StickerImage, type GifInfo, type Sticker, type StickerSet } from '@/entities/message'
 import { EmojiImage, ICQ_SMILEYS } from '@/shared/emoji'
+import { t } from '@/shared/lang'
 import { Popover, Tab, Tabs, Text, TileButton } from '@/shared/ui'
 import { EMOJI } from '../config/emoji'
 import { place, type PanelSection } from '../model/place'
@@ -11,14 +12,14 @@ import s from './EmojiPanel.module.css'
 const keepFocus = (evt: MouseEvent) => evt.preventDefault()
 
 const SECTIONS: { id: PanelSection; title: string }[] = [
-  { id: 'emoji', title: 'Эмодзи' },
-  { id: 'stickers', title: 'Стикеры' },
-  { id: 'gifs', title: 'Гифки' }
+  { id: 'emoji', title: t('Эмодзи') },
+  { id: 'stickers', title: t('Стикеры') },
+  { id: 'gifs', title: t('Гифки') }
 ]
 
 // Вкладка «аськиных» смайликов стоит после разделов Юникода
 const ICQ = 'icq'
-const ICQ_TITLE = 'Как в аське: «:)» можно набрать и руками — в поле он сразу станет смайликом'
+const ICQ_TITLE = t('Как в аське: «:)» можно набрать и руками — в поле он сразу станет смайликом')
 
 interface Props {
   // spaced — код «:)» отделяется пробелами, иначе он не узнается
@@ -58,7 +59,7 @@ export function EmojiPanel({ onPick, onSticker, onGif, onRemoveGif }: Props) {
       data-group={section === 'emoji' ? groupId : section}
       data-set={section === 'stickers' ? stickerSet.id : undefined}
     >
-      <Tabs label="Разделы панели" className={s.sections}>
+      <Tabs label={t('Разделы панели')} className={s.sections}>
         {SECTIONS.map((item) => (
           <Tab
             key={item.id}
@@ -74,7 +75,7 @@ export function EmojiPanel({ onPick, onSticker, onGif, onRemoveGif }: Props) {
       </Tabs>
       {section === 'emoji' && (
         <>
-          <div className={s.tabs} role="tablist" aria-label="Смайлики">
+          <div className={s.tabs} role="tablist" aria-label={t('Смайлики')}>
             {EMOJI.map((item) => (
               <TileButton
                 key={item.id}
@@ -100,11 +101,11 @@ export function EmojiPanel({ onPick, onSticker, onGif, onRemoveGif }: Props) {
               className={s.tab}
               data-testid="emoji-tab"
               data-group={ICQ}
-              title="Как в аське"
+              title={t('Как в аське')}
               onMouseDown={keepFocus}
               onClick={() => showGroup(ICQ)}
             >
-              <img className={s.icqTab} src={ICQ_SMILEYS[0].url} alt="Как в аське" draggable={false} />
+              <img className={s.icqTab} src={ICQ_SMILEYS[0].url} alt={t('Как в аське')} draggable={false} />
             </TileButton>
           </div>
           <Text as="div" tone="muted" className={s.title}>
@@ -138,7 +139,7 @@ export function EmojiPanel({ onPick, onSticker, onGif, onRemoveGif }: Props) {
       )}
       {section === 'stickers' && (
         <>
-          <div className={s.tabs} role="tablist" aria-label="Наборы стикеров">
+          <div className={s.tabs} role="tablist" aria-label={t('Наборы стикеров')}>
             {STICKER_SETS.map((set) => {
               const first = STICKERS.find((sticker) => sticker.set === set.id)
               const selected = stickerSet.id === set.id
@@ -152,17 +153,17 @@ export function EmojiPanel({ onPick, onSticker, onGif, onRemoveGif }: Props) {
                   className={s.setTab}
                   data-testid="sticker-tab"
                   data-set={set.id}
-                  title={'Стикеры: ' + set.title}
+                  title={t('Стикеры: {title}', { title: set.title })}
                   onMouseDown={keepFocus}
                   onClick={() => showSet(set.id)}
                 >
-                  {first !== undefined && <img className={s.tabImage} src={first.url} alt={'Стикеры: ' + set.title} draggable={false} />}
+                  {first !== undefined && <img className={s.tabImage} src={first.url} alt={t('Стикеры: {title}', { title: set.title })} draggable={false} />}
                 </TileButton>
               )
             })}
           </div>
           <Text as="div" tone="muted" className={s.title}>
-            {'Стикеры, ' + stickerSet.title + ': нажатие сразу отправляет'}
+            {t('Стикеры, {title}: нажатие сразу отправляет', { title: stickerSet.title })}
           </Text>
           <div className={s.stickers}>
             {STICKERS.filter((sticker) => sticker.set === stickerSet.id).map((sticker) => (
@@ -171,7 +172,7 @@ export function EmojiPanel({ onPick, onSticker, onGif, onRemoveGif }: Props) {
                 size="l"
                 data-testid="sticker-item"
                 data-sticker={sticker.id}
-                title={sticker.title}
+                title={sticker.label}
                 onMouseDown={keepFocus}
                 onClick={() => onSticker(sticker)}
               >

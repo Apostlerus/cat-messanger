@@ -2,6 +2,8 @@
 // не доверяем. Нужно и компьютеру (electron/files.js), и телефону (phone/files.js), поэтому здесь нет ничего от Electron.
 
 // Расширение файла картинки по её виду. Других картинок в чатах не бывает (IMAGE_TYPES в core/chat.js)
+const { t } = require('../core/lang')
+
 const PICTURE_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif' }
 
 // Что Kot открывает сам: текст, документы, картинки, звук, видео, архивы, чертежи. Остальное он только показывает
@@ -28,10 +30,10 @@ const openable = (name) => OPENABLE.has(extension(name))
 
 // Имя, под которым файл ляжет на диск: без знаков, запрещённых в Windows, и не из зарезервированных
 function diskName(name) {
-  let clean = String(name || 'файл')
+  let clean = String(name || t('файл'))
     .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_')
     .replace(/[. ]+$/, '')
-  if (clean === '') clean = 'файл'
+  if (clean === '') clean = t('файл')
   if (/^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(clean)) clean = '_' + clean
   return clean
 }

@@ -11,7 +11,8 @@
 //                  у каждого среза index.ts есть; внутри среза пути относительные и за срез не выходят;
 //   4. части     — внутри среза лежат только ui, model, api, lib, config, index.ts и logic.ts. В logic.ts — всё,
 //                  кроме внешнего вида: отсюда срез берёт окно для телефона (mobile), поэтому ui в нём нет;
-//   5. UI kit    — shared/ui ничего не берёт снаружи себя (кроме react): его можно заменить целиком;
+//   5. UI kit    — shared/ui ничего не берёт снаружи себя (кроме react и перевода надписей, shared/lang):
+//                  его можно заменить целиком;
 //   6. оформление — вне shared/ui в стилях нет своих цветов и шрифтов, только токены var(--…);
 //   7. порядок   — файл стилей среза подключается последним: в собранной странице он встаёт после UI kit.
 //   8. команды   — каждая команда ядра, которую окно шлёт через request('…'), есть в списке WINDOW_METHODS
@@ -42,7 +43,7 @@ const SEGMENTS = ['ui', 'model', 'api', 'lib', 'config']
 // Файлы, которые могут лежать прямо в renderer/src
 const ROOT_FILES = ['vite-env.d.ts']
 // Что UI kit берёт извне
-const KIT_EXTERNAL = ['react', 'react/jsx-runtime', ...(PHONE ? ['react-native', 'react-native-svg', 'react-native-safe-area-context'] : [])]
+const KIT_EXTERNAL = ['react', 'react/jsx-runtime', '@/shared/lang', ...(PHONE ? ['react-native', 'react-native-svg', 'react-native-safe-area-context'] : [])]
 // Что телефон берёт из-за пределов mobile/src: модуль на Kotlin — только shared/native, рисунки — только shared/art
 const OUTSIDE = { native: path.join(__dirname, '..', 'mobile', 'modules'), art: path.join(__dirname, '..', 'mobile', 'assets') }
 
@@ -144,7 +145,7 @@ for (const file of code) {
     if (PHONE && spec.startsWith('@/')) {
       const parts = spec.slice(2).split('/')
       const target = path.join(COMPUTER, ...parts)
-      if (inKit) report(file, line, 'UI kit', 'shared/ui не берёт ничего снаружи себя: ' + spec)
+      if (inKit && !KIT_EXTERNAL.includes(spec)) report(file, line, 'UI kit', 'shared/ui не берёт ничего снаружи себя: ' + spec)
       else if (parts.length !== 2) report(file, line, 'вход', 'код компьютера берут через вход среза: «@/' + parts.slice(0, 2).join('/') + '», а не ' + spec)
       else if (!fs.existsSync(target) || (parts[0] !== 'shared' && !fs.existsSync(path.join(target, 'logic.ts')))) report(file, line, 'вход', 'телефону этот срез недоступен, у него нет logic.ts: ' + spec)
       return
@@ -158,7 +159,7 @@ for (const file of code) {
         report(file, line, 'слои', 'импорт из неизвестного слоя: ' + spec)
         return
       }
-      if (inKit) {
+      if (inKit && !KIT_EXTERNAL.includes(spec)) {
         report(file, line, 'UI kit', 'shared/ui не берёт ничего снаружи себя: ' + spec)
         return
       }

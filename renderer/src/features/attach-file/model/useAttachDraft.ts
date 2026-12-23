@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { offerFile } from '@/shared/api'
 import { type FileDraft } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { fileToBase64, isPicture, preparePicture, type PreparedPicture } from '../lib/prepare'
 
 // Что выбрано к отправке: подготовленная картинка или файл
@@ -27,9 +28,9 @@ export function useAttachDraft({ onError, onReady }: Options) {
     const offered = await offerFile(file)
     const mime = file.type
     if (offered !== null) return { kind: 'file', file: { name: offered.name, size: offered.size, mime, ticket: offered.ticket, data: null } }
-    if (file.size === 0) throw new Error('Файл пустой')
-    if (file.size > MAX_PASTED) throw new Error('Такой большой файл вставить из буфера нельзя: перетащите его из папки или выберите скрепкой')
-    return { kind: 'file', file: { name: file.name || 'файл', size: file.size, mime, ticket: null, data: await fileToBase64(file) } }
+    if (file.size === 0) throw new Error(t('Файл пустой'))
+    if (file.size > MAX_PASTED) throw new Error(t('Такой большой файл вставить из буфера нельзя: перетащите его из папки или выберите скрепкой'))
+    return { kind: 'file', file: { name: file.name || t('файл'), size: file.size, mime, ticket: null, data: await fileToBase64(file) } }
   }
 
   // rest — сколько ещё файлов бросили вместе с этим: их Kot не прикладывает, а говорит об этом
@@ -46,7 +47,7 @@ export function useAttachDraft({ onError, onReady }: Options) {
         }
       }
       setDraft(ready ?? (await asFile(file)))
-      if (rest > 0) onError('Kot отправляет файлы по одному: приложен один из брошенных')
+      if (rest > 0) onError(t('Kot отправляет файлы по одному: приложен один из брошенных'))
       onReady()
     } catch (err) {
       onError((err as Error).message)

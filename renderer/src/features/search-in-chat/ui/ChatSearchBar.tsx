@@ -1,4 +1,5 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { t } from '@/shared/lang'
 import { Bar, ChevronDownIcon, ChevronUpIcon, CloseIcon, IconButton, SearchField, Text } from '@/shared/ui'
 import s from './ChatSearchBar.module.css'
 
@@ -41,7 +42,7 @@ export function ChatSearchBar({ query, onQuery, count, canOlder, canNewer, onOld
         <SearchField
           value={query}
           onChange={onQuery}
-          placeholder="Поиск в этом чате"
+          placeholder={t('Поиск в этом чате')}
           inputProps={{ 'data-testid': 'chat-find-input', onKeyDown }}
           clearProps={{ 'data-testid': 'chat-find-clear' }}
         />
@@ -49,13 +50,13 @@ export function ChatSearchBar({ query, onQuery, count, canOlder, canNewer, onOld
       <Text as="span" size="s" tone="muted" className={s.count} data-testid="chat-find-count" aria-live="polite">
         {count}
       </Text>
-      <IconButton label="Раньше (Enter)" data-testid="chat-find-older" disabled={!canOlder} onClick={onOlder}>
+      <IconButton label={t('Раньше (Enter)')} data-testid="chat-find-older" disabled={!canOlder} onClick={onOlder}>
         <ChevronUpIcon />
       </IconButton>
-      <IconButton label="Позже (Shift+Enter)" data-testid="chat-find-newer" disabled={!canNewer} onClick={onNewer}>
+      <IconButton label={t('Позже (Shift+Enter)')} data-testid="chat-find-newer" disabled={!canNewer} onClick={onNewer}>
         <ChevronDownIcon />
       </IconButton>
-      <IconButton label="Закрыть поиск (Esc)" data-testid="chat-find-close" onClick={onClose}>
+      <IconButton label={t('Закрыть поиск (Esc)')} data-testid="chat-find-close" onClick={onClose}>
         <CloseIcon />
       </IconButton>
     </Bar>

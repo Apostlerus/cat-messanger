@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { Button, CloseIcon, IconButton, Notice, Row } from '@/shared/ui'
 import { missedText } from '../lib/missed'
 import s from './MissedCalls.module.css'
@@ -18,9 +19,9 @@ export function MissedCalls({ count, onShow, onClose }: Props) {
       <Row>
         <span className={s.text}>{missedText(count)}</span>
         <Button data-testid="missed-calls-show" onClick={onShow}>
-          Показать
+          {t('Показать')}
         </Button>
-        <IconButton label="Убрать" data-testid="missed-calls-close" onClick={onClose}>
+        <IconButton label={t('Убрать')} data-testid="missed-calls-close" onClick={onClose}>
           <CloseIcon />
         </IconButton>
       </Row>

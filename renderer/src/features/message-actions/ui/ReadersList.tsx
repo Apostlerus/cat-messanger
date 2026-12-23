@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { PersonAvatar, personName, personOf, type GroupPerson } from '@/entities/chat'
 import { fetchReaders, type MessageReader } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { formatMoment, shortAddress } from '@/shared/lib'
 import { Text } from '@/shared/ui'
 import s from './ReadersList.module.css'
@@ -35,7 +36,7 @@ export function ReadersList({ chatId, pos, people }: Props) {
       <div className={s.list} data-testid="readers">
         {readers === null && error === null && (
           <Text tone="muted" size="s">
-            Загружаем…
+            {t('Загружаем…')}
           </Text>
         )}
         {error !== null && (
@@ -53,7 +54,7 @@ export function ReadersList({ chatId, pos, people }: Props) {
                   {person === null ? shortAddress(address) : personName(person)}
                 </Text>
                 <Text as="span" tone="muted" size="s">
-                  {at === null ? 'время неизвестно' : formatMoment(at)}
+                  {at === null ? t('время неизвестно') : formatMoment(at)}
                 </Text>
               </span>
             </div>
@@ -62,7 +63,7 @@ export function ReadersList({ chatId, pos, people }: Props) {
       </div>
       {readers !== null && !everyone && (
         <Text as="div" tone="muted" size="s" className={s.note} data-testid="readers-note">
-          Об остальных Kot узнает, когда вы оба будете в сети.
+          {t('Об остальных Kot узнает, когда вы оба будете в сети.')}
         </Text>
       )}
     </div>

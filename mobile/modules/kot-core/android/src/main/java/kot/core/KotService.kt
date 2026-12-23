@@ -62,13 +62,14 @@ class KotService : Service() {
   }
 
   private fun notice(): Notification {
-    val channel = NotificationChannel(CHANNEL, "На связи", NotificationManager.IMPORTANCE_MIN)
-    channel.description = "Постоянное уведомление: пока оно есть, сообщения приходят и при закрытом Kot"
+    Words.language(this)
+    val channel = NotificationChannel(CHANNEL, Words.say("На связи", "Online"), NotificationManager.IMPORTANCE_MIN)
+    channel.description = Words.say("Постоянное уведомление: пока оно есть, сообщения приходят и при закрытом Kot", "A permanent notification: while it is there, messages arrive even when Kot is closed")
     channel.setShowBadge(false)
     getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     return Notification.Builder(this, CHANNEL)
       .setSmallIcon(R.drawable.kot_notice)
-      .setContentTitle("Kot на связи")
+      .setContentTitle(Words.say("Kot на связи", "Kot is online"))
       .setOngoing(true)
       .setShowWhen(false)
       .setContentIntent(Notices.open(this, null))

@@ -1,17 +1,19 @@
+import { t } from '@/shared/lang'
 import { shortAddress } from '@/shared/lib'
 import { type ChatInfo } from '../model/types'
+import { isSaved, SAVED_TITLE } from './saved'
 
 // Имя собеседника: подпись, которую дал владелец устройства, а без неё — как собеседник называет себя.
-// Пустая строка — имени нет. У группы это её название
+// Пустая строка — имени нет. У группы это её название, а «Сохранённые» названы на языке окна: в базе чата имя русское
 export const chatName = (chat: Pick<ChatInfo, 'group' | 'contactName' | 'peerName'>) =>
-  chat.group !== null ? chat.group.title : chat.contactName || chat.peerName
+  isSaved(chat) ? SAVED_TITLE : chat.group !== null ? chat.group.title : chat.contactName || chat.peerName
 
 // Как чат называется в списке и в шапке: имя, а без имени — короткий адрес
 export function chatTitle(chat: ChatInfo): string {
   const name = chatName(chat)
   if (name !== '') return name
-  if (chat.group !== null) return 'Группа'
-  return chat.peer === null ? 'Новый чат' : shortAddress(chat.peer)
+  if (chat.group !== null) return t('Группа')
+  return chat.peer === null ? t('Новый чат') : shortAddress(chat.peer)
 }
 
 // Имя собеседник даёт себе сам, и двое могут назваться одинаково. Отвечает, есть ли у чата тёзка в списке:

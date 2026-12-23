@@ -2,6 +2,7 @@ import { CreateIdentityChoice } from '@/features/create-identity'
 import { FirstPasscode } from '@/features/manage-passcode'
 import { PairDeviceChoice, PairingForm } from '@/features/pair-device'
 import { type SetupState } from '@/entities/identity'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Card, ErrorText, Wallpaper } from '@/shared/ui'
 import s from './SetupPage.module.css'
@@ -26,7 +27,7 @@ export function SetupPage({ state, onState }: Props) {
 
         {state.stage === 'choose' && (
           <>
-            <p>На этом устройстве ещё нет личности. Личность — это ваш адрес и ключ, которым подписаны ваши сообщения.</p>
+            <p>{t('На этом устройстве ещё нет личности. Личность — это ваш адрес и ключ, которым подписаны ваши сообщения.')}</p>
             <CreateIdentityChoice busy={busy} run={run} onState={onState} />
             <PairDeviceChoice busy={busy} run={run} onState={onState} />
           </>

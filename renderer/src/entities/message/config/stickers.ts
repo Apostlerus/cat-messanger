@@ -6,6 +6,7 @@
 // title — часть этого текста, поэтому названия во всех наборах разные. Переименовать или убрать стикер нельзя:
 // уже отправленные перестанут узнаваться и превратятся в слова. Добавлять новые можно.
 
+import { t } from '@/shared/lang'
 import { STICKER_FILES } from './files'
 
 export type StickerSet = 'manul' | 'busya'
@@ -13,18 +14,20 @@ export type StickerSet = 'manul' | 'busya'
 export interface Sticker {
   id: string
   title: string
+  // Как он назван на языке окна
+  label: string
   url: string
   set: StickerSet
 }
 
 // Наборы в том порядке, в каком их вкладки стоят в панели
 export const STICKER_SETS: { id: StickerSet; title: string }[] = [
-  { id: 'manul', title: 'Манул' },
-  { id: 'busya', title: 'Буся' }
+  { id: 'manul', title: t('Манул') },
+  { id: 'busya', title: t('Буся') }
 ]
 
 const sticker = (id: string, title: string, set: StickerSet = 'manul'): Sticker => ({
-  id, title, url: STICKER_FILES[`./stickers/${id}.webp`], set
+  id, title, label: t(title), url: STICKER_FILES[`./stickers/${id}.webp`], set
 })
 const busya = (id: string, title: string) => sticker('busya-' + id, title, 'busya')
 

@@ -4,6 +4,7 @@ import { MessengerPage } from '@/pages/messenger'
 import { SetupPage } from '@/pages/setup'
 import { fetchSetupState, type SetupState } from '@/entities/identity'
 import { appInfo, type AppInfo } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { Pill, Wallpaper } from '@/shared/ui'
 import s from './App.module.css'
 
@@ -25,7 +26,7 @@ export function App() {
     return (
       <Wallpaper centered data-testid="starting">
         <Pill as="p" weight="normal" size={fatal === null ? 's' : 'm'} className={fatal === null ? undefined : s.fatal}>
-          {fatal ?? 'Запуск…'}
+          {fatal ?? t('Запуск…')}
         </Pill>
       </Wallpaper>
     )

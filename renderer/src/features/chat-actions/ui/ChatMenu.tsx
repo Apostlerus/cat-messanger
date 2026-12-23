@@ -1,4 +1,5 @@
 import { canEraseIn, chatKnown, isGroup, isSaved, leaveTab, markChatRead, notifyTitle, pinChat, saveTab, type ChatInfo, type CustomTab, type TabLayout } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { BellIcon, BellOffIcon, CameraIcon, CloseIcon, ContextMenu, DoubleCheckIcon, ErrorText, InfoIcon, LeaveIcon, MenuItem, PhoneIcon, PinIcon, TabsIcon, TrashIcon, UnpinIcon } from '@/shared/ui'
 import s from './ChatMenu.module.css'
@@ -42,12 +43,12 @@ export function ChatMenu({ chat, tab, layout, x, y, canCall, canWrite, onAction,
 
   return (
     <ContextMenu x={x} y={y} onClose={onClose} data-testid="chat-menu" data-chat-id={chat.id}>
-      {!saved && <MenuItem icon={<PhoneIcon />} label="Позвонить" disabled={!canCall} data-testid="chat-menu-call" onClick={act('call')} />}
-      {!group && !saved && <MenuItem icon={<CameraIcon />} label="Видеозвонок" disabled={!canCall} data-testid="chat-menu-video" onClick={act('video')} />}
+      {!saved && <MenuItem icon={<PhoneIcon />} label={t('Позвонить')} disabled={!canCall} data-testid="chat-menu-call" onClick={act('call')} />}
+      {!group && !saved && <MenuItem icon={<CameraIcon />} label={t('Видеозвонок')} disabled={!canCall} data-testid="chat-menu-video" onClick={act('video')} />}
       {!saved && (
         <MenuItem
           icon={<InfoIcon />}
-          label={group ? 'Сведения о группе' : 'Сведения о собеседнике'}
+          label={group ? t('Сведения о группе') : t('Сведения о собеседнике')}
           disabled={!chatKnown(chat)}
           data-testid="chat-menu-info"
           onClick={act('info')}
@@ -56,21 +57,21 @@ export function ChatMenu({ chat, tab, layout, x, y, canCall, canWrite, onAction,
       {pinnable && (
         <MenuItem
           icon={chat.pinned !== null ? <UnpinIcon /> : <PinIcon />}
-          label={chat.pinned !== null ? 'Открепить' : 'Закрепить вверху'}
-          title="На всех ваших устройствах"
+          label={chat.pinned !== null ? t('Открепить') : t('Закрепить вверху')}
+          title={t('На всех ваших устройствах')}
           disabled={busy}
           data-testid="chat-menu-pin"
           onClick={() => run(() => pinChat(chat.id, chat.pinned === null), onClose)}
         />
       )}
       {chat.key !== null && !saved && (
-        <MenuItem icon={chat.notify === 'all' ? <BellIcon /> : <BellOffIcon />} label="Уведомления…" title={notifyTitle(chat)} data-testid="chat-menu-notify" onClick={act('notify')} />
+        <MenuItem icon={chat.notify === 'all' ? <BellIcon /> : <BellOffIcon />} label={t('Уведомления…')} title={notifyTitle(chat)} data-testid="chat-menu-notify" onClick={act('notify')} />
       )}
-      {chat.key !== null && <MenuItem icon={<TabsIcon />} label="Во вкладку…" title="Свои вкладки над списком чатов" data-testid="chat-menu-tabs" onClick={act('tabs')} />}
+      {chat.key !== null && <MenuItem icon={<TabsIcon />} label={t('Во вкладку…')} title={t('Свои вкладки над списком чатов')} data-testid="chat-menu-tabs" onClick={act('tabs')} />}
       {parting !== null && (
         <MenuItem
           icon={<CloseIcon />}
-          label={warn ? 'Убрать из вкладки…' : 'Убрать из вкладки'}
+          label={warn ? t('Убрать из вкладки…') : t('Убрать из вкладки')}
           title={typeof parting === 'string' ? parting : undefined}
           disabled={busy || typeof parting === 'string'}
           data-testid="chat-menu-untab"
@@ -80,15 +81,15 @@ export function ChatMenu({ chat, tab, layout, x, y, canCall, canWrite, onAction,
       {chat.unread > 0 && (
         <MenuItem
           icon={<DoubleCheckIcon size={24} />}
-          label="Отметить прочитанным"
-          title="Только на этом устройстве"
+          label={t('Отметить прочитанным')}
+          title={t('Только на этом устройстве')}
           disabled={busy}
           data-testid="chat-menu-read"
           onClick={() => run(() => markChatRead(chat.id), onClose)}
         />
       )}
-      {group && canWrite && <MenuItem icon={<LeaveIcon />} tone="danger" label="Выйти из группы…" data-testid="chat-menu-leave" onClick={act('leave')} />}
-      {canEraseIn(chat) && <MenuItem icon={<TrashIcon />} tone="danger" label="Удалить группу…" data-testid="chat-menu-erase" onClick={act('erase')} />}
+      {group && canWrite && <MenuItem icon={<LeaveIcon />} tone="danger" label={t('Выйти из группы…')} data-testid="chat-menu-leave" onClick={act('leave')} />}
+      {canEraseIn(chat) && <MenuItem icon={<TrashIcon />} tone="danger" label={t('Удалить группу…')} data-testid="chat-menu-erase" onClick={act('erase')} />}
       {error !== null && (
         <ErrorText className={s.error} data-testid="chat-menu-error">
           {error}

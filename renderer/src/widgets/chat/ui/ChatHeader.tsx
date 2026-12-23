@@ -1,5 +1,6 @@
 import { CallButton } from '@/features/call'
 import { chatKnown, chatStatus, isSaved, chatTitle, type ChatInfo } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { Bar, Clickable, IconButton, InfoIcon, SearchIcon, Text } from '@/shared/ui'
 import s from './ChatHeader.module.css'
 
@@ -20,7 +21,7 @@ export function ChatHeader({ chat, canCall, onCall, onContact, onSearch }: Props
   // Пока данные чата не получены, собеседник неизвестен и показать о нём нечего
   const saved = isSaved(chat)
   const known = chatKnown(chat) && !saved
-  const info = chat.group !== null ? 'Сведения о группе' : 'Сведения о собеседнике'
+  const info = chat.group !== null ? t('Сведения о группе') : t('Сведения о собеседнике')
   return (
     <Bar as="header" edge="bottom" height="bar" className={s.root}>
       <Clickable
@@ -37,7 +38,7 @@ export function ChatHeader({ chat, canCall, onCall, onContact, onSearch }: Props
           {chatStatus(chat)}
         </Text>
       </Clickable>
-      <IconButton label="Поиск по чату (Ctrl+F)" data-testid="chat-find-open" onClick={onSearch}>
+      <IconButton label={t('Поиск по чату (Ctrl+F)')} data-testid="chat-find-open" onClick={onSearch}>
         <SearchIcon />
       </IconButton>
       {!saved && <CallButton disabled={!canCall} onClick={() => onCall(false)} />}

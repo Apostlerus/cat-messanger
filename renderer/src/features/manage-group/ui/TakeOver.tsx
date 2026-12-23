@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { takeOverGroup } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Row, Text } from '@/shared/ui'
 import { TAKEOVER_QUESTION, VACANT_TEXT } from '../config/texts'
@@ -17,15 +18,15 @@ export function TakeOver({ id }: { id: string }) {
         {ask ? (
           <>
             <Button size="s" data-testid="group-takeover-confirm" disabled={busy} onClick={() => run(() => takeOverGroup(id))}>
-              Вести группу
+              {t('Вести группу')}
             </Button>
             <Button variant="soft" size="s" disabled={busy} onClick={() => setAsk(false)}>
-              Отмена
+              {t('Отмена')}
             </Button>
           </>
         ) : (
           <Button variant="soft" size="s" data-testid="group-takeover" onClick={() => setAsk(true)}>
-            Вести группу
+            {t('Вести группу')}
           </Button>
         )}
       </Row>

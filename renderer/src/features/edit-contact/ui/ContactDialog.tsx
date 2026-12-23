@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { ChatAvatar, chatTitle, presenceText, renameContact, type ChatInfo } from '@/entities/chat'
 import { CopyButton } from '@/shared/clipboard'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, Code, Dialog, DialogActions, ErrorText, Field, Input, Label, Text } from '@/shared/ui'
 import s from './ContactDialog.module.css'
@@ -27,7 +28,7 @@ export function ContactDialog({ chat, canEdit, onClose, children }: Props) {
   }
 
   return (
-    <Dialog title="Собеседник" onClose={onClose}>
+    <Dialog title={t('Собеседник')} onClose={onClose}>
       <div className={s.card}>
         <ChatAvatar chat={chat} size={88} />
         <div className={s.cardText}>
@@ -35,7 +36,7 @@ export function ContactDialog({ chat, canEdit, onClose, children }: Props) {
             {chatTitle(chat)}
           </Text>
           <Text as="div" tone="muted" data-testid="contact-own-name" data-name={chat.peerName}>
-            {chat.peerName === '' ? 'Сам себя пока никак не назвал' : 'Называет себя: «' + chat.peerName + '»'}
+            {chat.peerName === '' ? t('Сам себя пока никак не назвал') : t('Называет себя: «{peerName}»', { peerName: chat.peerName })}
           </Text>
           {chat.peerProfile !== null && (
             <Text as="div" tone="muted" data-testid="contact-presence" data-online={chat.peerProfile.online ? 'yes' : 'no'}>
@@ -47,24 +48,24 @@ export function ContactDialog({ chat, canEdit, onClose, children }: Props) {
 
       {chat.peerProfile !== null && chat.peerProfile.about !== '' && (
         <>
-          <Label>О себе</Label>
+          <Label>{t('О себе')}</Label>
           <Text as="p" className={s.about} data-testid="contact-about">
             {chat.peerProfile.about}
           </Text>
         </>
       )}
 
-      <Label>Адрес</Label>
+      <Label>{t('Адрес')}</Label>
       <Code data-testid="contact-address">{address}</Code>
-      <Text tone="muted">Имя ничего не доказывает: назваться можно как угодно. Отличает человека только адрес, сверяйте его.</Text>
+      <Text tone="muted">{t('Имя ничего не доказывает: назваться можно как угодно. Отличает человека только адрес, сверяйте его.')}</Text>
 
       {children}
 
       <form onSubmit={submit}>
         <Field
-          label="Ваша подпись"
+          label={t('Ваша подпись')}
           htmlFor="contact-name-input"
-          hint="Подпись стоит в списке чатов вместо имени и адреса. Её видят только ваши устройства, собеседник о ней не узнаёт. Пустое поле убирает подпись."
+          hint={t('Подпись стоит в списке чатов вместо имени и адреса. Её видят только ваши устройства, собеседник о ней не узнаёт. Пустое поле убирает подпись.')}
         >
           <Input
             block
@@ -73,15 +74,15 @@ export function ContactDialog({ chat, canEdit, onClose, children }: Props) {
             value={value}
             maxLength={64}
             disabled={!canEdit}
-            placeholder={chat.peerName === '' ? 'Например, Саша' : chat.peerName}
+            placeholder={chat.peerName === '' ? t('Например, Саша') : chat.peerName}
             onChange={(evt) => setValue(evt.target.value)}
           />
         </Field>
         {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
         <DialogActions>
-          <CopyButton text={address} label="Скопировать адрес" />
+          <CopyButton text={address} label={t('Скопировать адрес')} />
           <Button type="submit" data-testid="contact-name-submit" disabled={busy || !canEdit}>
-            Сохранить
+            {t('Сохранить')}
           </Button>
         </DialogActions>
       </form>

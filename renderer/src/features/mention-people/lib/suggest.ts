@@ -1,4 +1,5 @@
 import { personName, type GroupPerson } from '@/entities/chat'
+import { LANG, t } from '@/shared/lang'
 
 // Подсказка имён, пока набирают «@…». Кого в итоге позовёт сообщение, решает ядро по готовому тексту
 // (core/mentions.js): отсюда в поле попадает только сам текст упоминания
@@ -14,8 +15,8 @@ export interface MentionOption {
 }
 
 const EVERYONE = [
-  { tag: '@all', hint: 'позвать всех в группе', words: ['all', 'все', 'всем', 'всех'] },
-  { tag: '@here', hint: 'позвать тех, кто сейчас на связи', words: ['here', 'здесь', 'тут'] }
+  { tag: '@all', hint: t('позвать всех в группе'), words: ['all', 'все', 'всем', 'всех'] },
+  { tag: '@here', hint: t('позвать тех, кто сейчас на связи'), words: ['here', 'здесь', 'тут'] }
 ]
 
 // После чего «@» упоминания не начинает: так пишут почту и адреса страниц. Как GLUED в core/mentions.js
@@ -42,7 +43,7 @@ export function suggestMentions(people: GroupPerson[], query: string): MentionOp
     .filter((person): person is GroupPerson & { tag: string } => person.member && !person.me && person.tag !== null)
     .filter((person) => [person.contactName, person.name, person.tag.slice(1)].some((name) => starts(name.toLowerCase(), wanted)))
     .map((person) => ({ tag: person.tag, title: personName(person), hint: '@' + personName(person) === person.tag ? '' : person.tag, person }))
-    .sort((a, b) => a.title.localeCompare(b.title, 'ru'))
+    .sort((a, b) => a.title.localeCompare(b.title, LANG))
   const everyone = EVERYONE.filter(({ words }) => words.some((word) => word.startsWith(wanted))).map(({ tag, hint }) => ({ tag, title: tag, hint, person: null }))
   const found = [...named, ...everyone]
   return found.length === 1 && found[0].tag.toLowerCase() === '@' + wanted ? [] : found

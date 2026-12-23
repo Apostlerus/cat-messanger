@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { isWhole, unlock, type SetupState } from '@/entities/identity'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Input } from '@/shared/ui'
 import s from './UnlockForm.module.css'
@@ -31,8 +32,8 @@ export function UnlockForm({ length, onState }: { length: number | null; onState
         block
         ref={field}
         type="password"
-        aria-label="Код-пароль"
-        placeholder="Код-пароль"
+        aria-label={t('Код-пароль')}
+        placeholder={t('Код-пароль')}
         data-testid="unlock-input"
         value={passcode}
         autoFocus
@@ -44,7 +45,7 @@ export function UnlockForm({ length, onState }: { length: number | null; onState
         }}
       />
       <Button type="submit" size="l" block data-testid="unlock-submit" disabled={busy || passcode === ''}>
-        {busy ? 'Проверяем…' : 'Разблокировать'}
+        {busy ? t('Проверяем…') : t('Разблокировать')}
       </Button>
       {error !== null && <ErrorText data-testid="unlock-error">{error}</ErrorText>}
     </form>

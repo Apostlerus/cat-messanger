@@ -21,6 +21,7 @@ const fs = require('fs')
 const path = require('path')
 const { ROOT, installed, pause } = require('./update')
 const { linux, others, alive } = require('./linux')
+const { t } = require('../core/lang')
 
 const HOME = path.dirname(process.execPath)
 const at = (name) => path.join(ROOT, name)
@@ -177,7 +178,7 @@ function swap() {
     const guard = watch(plan)
     if (guard === undefined) {
       undo()
-      throw new Error('страж не запустился')
+      throw new Error(t('страж не запустился'))
     }
     write({ ...plan, guard })
     // Этот запуск новой версии кода не в счёт: до окна он и не должен был дойти

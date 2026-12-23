@@ -251,6 +251,8 @@ const savedChat = (more = {}) =>
 function base() {
   return {
     info: { name: 'a', version: '0.1.0' },
+    // Язык окна: его задаёт запуск (language=en), а не сцена
+    language: 'ru',
     setup: { stage: 'ready' },
     hang: false,
     profile: {
@@ -308,7 +310,7 @@ const lookAt = `document.hasFocus = () => true; window.dispatchEvent(new Event('
 // События прокрутки от самого окна стенд до страницы не допускает (см. shoot.js), и страница считает, что лента
 // стоит, где стояла: внизу. Внизу она её и держит, поэтому о прокрутке надо сказать сразу: шаг scrolled
 const scrolled = `t.q('feed').dispatchEvent(new Event('scroll'))`
-const earlier = `Array.from(document.querySelectorAll('button')).find((el) => el.textContent.includes('Показать более ранние')).click()`
+const earlier = `Array.from(document.querySelectorAll('button')).find((el) => /Показать более ранние|Show earlier/.test(el.textContent)).click()`
 // Нажатие мышью в левый нижний угол окна: там нет ни меню, ни диалога, ни панели смайликов
 /** @type {Step} */
 const outside = { mouse: [6, -6] }

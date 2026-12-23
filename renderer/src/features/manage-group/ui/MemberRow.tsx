@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { handGroup, helpInGroup, personName, personPresence, removeFromGroup, type GroupPerson } from '@/entities/chat'
 import { CopyButton } from '@/shared/clipboard'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Badge, Button, Code, ErrorText, Row, Text } from '@/shared/ui'
 import { ADMIN_BADGE, HAND_QUESTION, helpQuestion, HELPER_BADGE, outdatedText, REMOVE_QUESTION } from '../config/texts'
@@ -48,23 +49,23 @@ export function MemberRow({ id, person, canLead, canRemove, outdated }: Props) {
             <Text data-testid="person-about">{person.about}</Text>
           )}
           <Code data-testid="person-address">{person.address}</Code>
-          {person.contactName !== '' && person.name !== '' && <Text tone="muted">Называет себя: «{person.name}»</Text>}
+          {person.contactName !== '' && person.name !== '' && <Text tone="muted">{t('Называет себя: «{name}»', { name: person.name })}</Text>}
           {ask === null && (
             <Row>
-              <CopyButton text={person.address} label="Скопировать адрес" />
+              <CopyButton text={person.address} label={t('Скопировать адрес')} />
               {canLead && (
                 <>
                   <Button variant="soft" size="s" data-testid="person-help" disabled={!person.joined} onClick={() => setAsk('help')}>
-                    {person.helper ? 'Снять помощника' : 'Сделать помощником'}
+                    {person.helper ? t('Снять помощника') : t('Сделать помощником')}
                   </Button>
                   <Button variant="soft" size="s" data-testid="person-hand" disabled={!person.joined} onClick={() => setAsk('hand')}>
-                    Передать группу
+                    {t('Передать группу')}
                   </Button>
                 </>
               )}
               {canRemove && (
                 <Button variant="dangerOutline" size="s" data-testid="person-remove" onClick={() => setAsk('remove')}>
-                  Исключить
+                  {t('Исключить')}
                 </Button>
               )}
             </Row>
@@ -74,10 +75,10 @@ export function MemberRow({ id, person, canLead, canRemove, outdated }: Props) {
               <p>{REMOVE_QUESTION}</p>
               <Row>
                 <Button variant="danger" size="s" data-testid="person-confirm" disabled={busy} onClick={() => run(() => removeFromGroup(id, person.address))}>
-                  Исключить
+                  {t('Исключить')}
                 </Button>
                 <Button variant="soft" size="s" disabled={busy} onClick={() => setAsk(null)}>
-                  Отмена
+                  {t('Отмена')}
                 </Button>
               </Row>
             </>
@@ -97,10 +98,10 @@ export function MemberRow({ id, person, canLead, canRemove, outdated }: Props) {
                   disabled={busy}
                   onClick={() => run(() => helpInGroup(id, person.address, !person.helper), () => setAsk(null))}
                 >
-                  {person.helper ? 'Снять' : 'Сделать помощником'}
+                  {person.helper ? t('Снять') : t('Сделать помощником')}
                 </Button>
                 <Button variant="soft" size="s" disabled={busy} onClick={() => setAsk(null)}>
-                  Отмена
+                  {t('Отмена')}
                 </Button>
               </Row>
             </>
@@ -110,10 +111,10 @@ export function MemberRow({ id, person, canLead, canRemove, outdated }: Props) {
               <p>{HAND_QUESTION}</p>
               <Row>
                 <Button size="s" data-testid="person-confirm" disabled={busy} onClick={() => run(() => handGroup(id, person.address), () => setOpen(false))}>
-                  Передать
+                  {t('Передать')}
                 </Button>
                 <Button variant="soft" size="s" disabled={busy} onClick={() => setAsk(null)}>
-                  Отмена
+                  {t('Отмена')}
                 </Button>
               </Row>
             </>

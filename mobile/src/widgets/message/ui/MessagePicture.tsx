@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Image, Pressable, StyleSheet, View } from 'react-native'
 import { loadPicture, type FeedEntry } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { formatSize } from '@/shared/lib'
 import { Text, useColors } from '~/shared/ui'
 
@@ -39,12 +40,12 @@ export function MessagePicture({ chatId, entry, onOpen, onLongPress }: Props) {
   return (
     <View style={[s.frame, box, { backgroundColor: c.field }]}>
       {url !== null && !bad ? (
-        <Pressable testID="message-picture" accessibilityRole="imagebutton" accessibilityLabel="Картинка" onPress={() => onOpen(url)} onLongPress={onLongPress}>
+        <Pressable testID="message-picture" accessibilityRole="imagebutton" accessibilityLabel={t('Картинка')} onPress={() => onOpen(url)} onLongPress={onLongPress}>
           <Image source={{ uri: url }} style={box} resizeMode="cover" onError={() => setBroken(true)} />
         </Pressable>
       ) : (
         <Text size="xs" tone="muted" style={s.note}>
-          {bad ? 'Картинку не удалось прочитать' : 'Картинка загружается, ' + formatSize(image.size)}
+          {bad ? t('Картинку не удалось прочитать') : t('Картинка загружается, {size}', { size: formatSize(image.size) })}
         </Text>
       )}
     </View>

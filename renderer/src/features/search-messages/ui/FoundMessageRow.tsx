@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react'
 import { ChatAvatar, ChatListTitle, isSaved, personName, personOf, type ChatInfo } from '@/entities/chat'
 import { type FoundMessage } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { formatWhen } from '@/shared/lib'
 import { ListItem, ListItemAccent, ListItemMark } from '@/shared/ui'
 
@@ -35,7 +36,7 @@ function marked(text: string, marks: [number, number][]): ReactNode[] {
 // Найденное сообщение в списке слева: чат, когда, кто написал и отрывок с выделенным найденным
 export function FoundMessageRow({ found, chat, twin, selected, onOpen }: Props) {
   const person = chat.group === null || found.author === null ? null : personOf(chat.group.people, found.author)
-  const author = isSaved(chat) ? null : found.mine ? 'Вы' : person === null ? null : personName(person)
+  const author = isSaved(chat) ? null : found.mine ? t('Вы') : person === null ? null : personName(person)
   return (
     <ListItem
       selected={selected}

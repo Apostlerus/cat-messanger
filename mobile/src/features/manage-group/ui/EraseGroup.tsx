@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { StyleSheet } from 'react-native'
 import { chatTitle, eraseGroup, membersOf, type ChatInfo } from '@/entities/chat'
 import { eraseQuestion } from '@/features/manage-group'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, MenuRow, Row, Sheet, Text } from '~/shared/ui'
 
@@ -24,10 +25,10 @@ export function EraseQuestion({ chat, onErased, onCancel }: QuestionProps) {
       </Text>
       <Row>
         <Button variant="danger" testID="group-erase-confirm" disabled={busy} onPress={() => run(() => eraseGroup(chat.id), onErased)}>
-          Удалить
+          {t('Удалить')}
         </Button>
         <Button variant="soft" testID="group-erase-cancel" disabled={busy} onPress={onCancel}>
-          Отмена
+          {t('Отмена')}
         </Button>
       </Row>
       {error !== null && <ErrorText testID="group-erase-error">{error}</ErrorText>}
@@ -38,7 +39,7 @@ export function EraseQuestion({ chat, onErased, onCancel }: QuestionProps) {
 // Панель с этим вопросом
 export function EraseSheet({ chat, onErased, onClose }: { chat: ChatInfo; onErased: () => void; onClose: () => void }) {
   return (
-    <Sheet title="Удалить группу" onClose={onClose} testID="erase-sheet">
+    <Sheet title={t('Удалить группу')} onClose={onClose} testID="erase-sheet">
       <EraseQuestion chat={chat} onErased={onErased} onCancel={onClose} />
     </Sheet>
   )
@@ -49,7 +50,7 @@ export function EraseGroup({ chat, onErased }: { chat: ChatInfo; onErased: () =>
   const [asking, setAsking] = useState(false)
   return (
     <>
-      <MenuRow icon="Trash" tone="danger" label="Удалить группу" testID="group-erase" onPress={() => setAsking(true)} />
+      <MenuRow icon="Trash" tone="danger" label={t('Удалить группу')} testID="group-erase" onPress={() => setAsking(true)} />
       {asking && <EraseSheet chat={chat} onErased={onErased} onClose={() => setAsking(false)} />}
     </>
   )

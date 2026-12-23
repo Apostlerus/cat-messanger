@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { CameraPicker, MicrophonePicker, type CallSession, type CallSessionState } from '@/features/call'
 import { ChatAvatar, chatTitle, type ChatInfo } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { CollapseIcon, FullscreenExitIcon, FullscreenIcon, GroupIcon, IconButton, LiveVideo, Pill, Popover, SettingsIcon, Stage } from '@/shared/ui'
 import { shownTitle } from '../lib/member'
 import { callStatus } from '../lib/status'
@@ -52,7 +53,7 @@ export function CallStage({ chat, chats, state, session, onAdd, onScreen }: Prop
       ref={root}
       className={s.root}
       role="region"
-      aria-label="Видеозвонок"
+      aria-label={t('Видеозвонок')}
       data-testid="call-stage"
       data-chat-id={chat === null ? '' : chat.id}
       data-group={grouped}
@@ -65,14 +66,14 @@ export function CallStage({ chat, chats, state, session, onAdd, onScreen }: Prop
       ) : (
         <div className={s.hidden}>
           {named ? <ChatAvatar chat={chat!} size={96} /> : <GroupIcon size={72} />}
-          <Pill data-testid="call-picture-off">{grouped ? 'Камеры остальных выключены' : 'Камера собеседника выключена'}</Pill>
+          <Pill data-testid="call-picture-off">{grouped ? t('Камеры остальных выключены') : t('Камера собеседника выключена')}</Pill>
         </div>
       )}
 
       <div className={s.top}>
         <div className={s.about}>
           <Pill size="m" className={s.title} data-testid="call-title">
-            {named ? chatTitle(chat) : 'Групповой звонок'}
+            {named ? chatTitle(chat) : t('Групповой звонок')}
           </Pill>
           <Pill weight="normal" data-testid="call-status">
             {callStatus(state, now)}
@@ -82,10 +83,10 @@ export function CallStage({ chat, chats, state, session, onAdd, onScreen }: Prop
               {error}
             </Pill>
           )}
-          {mic.on && mic.silent && !settings && <Pill weight="normal">Микрофон молчит: вас не слышно</Pill>}
+          {mic.on && mic.silent && !settings && <Pill weight="normal">{t('Микрофон молчит: вас не слышно')}</Pill>}
           {picture !== null && pictureScreen && !grouped && (
             <Pill weight="normal" data-testid="call-screen-note">
-              Собеседник показывает экран
+              {t('Собеседник показывает экран')}
             </Pill>
           )}
           {shown !== '' && (
@@ -95,14 +96,14 @@ export function CallStage({ chat, chats, state, session, onAdd, onScreen }: Prop
           )}
           {screen.on && (
             <Pill weight="normal" data-testid="call-sharing">
-              Вы показываете: {screen.name}
+              {t('Вы показываете: {name}', { name: screen.name })}
             </Pill>
           )}
         </div>
         <div className={s.corner}>
           {picture !== null && (
             <IconButton
-              label={fullscreen.full ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
+              label={fullscreen.full ? t('Выйти из полноэкранного режима') : t('Во весь экран')}
               tone="scrim"
               aria-pressed={fullscreen.full}
               data-testid="call-fullscreen"
@@ -111,7 +112,7 @@ export function CallStage({ chat, chats, state, session, onAdd, onScreen }: Prop
               {fullscreen.full ? <FullscreenExitIcon /> : <FullscreenIcon />}
             </IconButton>
           )}
-          <IconButton label="Свернуть в плашку" tone="scrim" data-testid="call-collapse" onClick={session.collapse}>
+          <IconButton label={t('Свернуть в плашку')} tone="scrim" data-testid="call-collapse" onClick={session.collapse}>
             <CollapseIcon />
           </IconButton>
         </div>
@@ -129,7 +130,7 @@ export function CallStage({ chat, chats, state, session, onAdd, onScreen }: Prop
         {grouped && <CallFaces state={state} chats={chats} />}
         <CallControls state={state} session={session} onVideo onAdd={onAdd} onScreen={onScreen}>
           <IconButton
-            label="Микрофон и камера"
+            label={t('Микрофон и камера')}
             tone={settings ? 'accent' : 'scrim'}
             filled
             size="l"

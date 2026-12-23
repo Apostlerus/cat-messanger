@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { t } from '@/shared/lang'
 import { Button } from '~/shared/ui'
 import { ScanQrScreen } from './ScanQrScreen'
 
@@ -8,7 +9,7 @@ export function ScanQrButton({ onRead, testID }: { onRead: (text: string) => voi
   return (
     <>
       <Button variant="soft" icon="Qr" testID={testID} onPress={() => setOpen(true)}>
-        Сканировать QR
+        {t('Сканировать QR')}
       </Button>
       {open && <ScanQrScreen onRead={onRead} onClose={() => setOpen(false)} />}
     </>

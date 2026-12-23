@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { copySecret, readSecret } from '@/entities/message'
 import { copyToClipboard, onCoreEvent } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { type SecretGate } from './useSecretGate'
 
@@ -44,12 +45,12 @@ export function useSecretNote(chatId: string, pos: number, login: string, ensure
       run(async () => {
         if (!(await ensure('open'))) return
         const { wipe } = await copySecret(chatId, pos)
-        setNote('Пароль скопирован. Через ' + Math.round(wipe / 1000) + ' секунд сотрётся из буфера обмена')
+        setNote(t('Пароль скопирован. Через {wipe} секунд сотрётся из буфера обмена', { wipe: Math.round(wipe / 1000) }))
       }),
     copyLogin: () =>
       run(async () => {
         await copyToClipboard(login)
-        setNote('Логин скопирован')
+        setNote(t('Логин скопирован'))
       })
   }
 }

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { type CardDraft, type RemindCard, type Repeat } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, Field, Input, Row, Select, TextArea } from '@/shared/ui'
 import { MAX_REMIND, REPEATS } from '../config/texts'
@@ -23,7 +24,7 @@ export function RemindForm({ card, onSave, onClose }: Props) {
     evt.preventDefault()
     run(async () => {
       const at = fromField(when)
-      if (at === null) throw new Error('Выберите, когда напомнить')
+      if (at === null) throw new Error(t('Выберите, когда напомнить'))
       // Поле показывает минуты, а отложенное напоминание может стоять и посреди минуты: не тронули — время прежнее
       await onSave({ kind: 'remind', text, at: card !== null && when === toField(card.at) ? card.at : at, repeat })
     }, onClose)
@@ -31,7 +32,7 @@ export function RemindForm({ card, onSave, onClose }: Props) {
 
   return (
     <form onSubmit={submit} data-testid="card-form" data-kind="remind">
-      <Field label="О чём напомнить" htmlFor="remind-text">
+      <Field label={t('О чём напомнить')} htmlFor="remind-text">
         <TextArea
           autoFocus
           id="remind-text"
@@ -39,11 +40,11 @@ export function RemindForm({ card, onSave, onClose }: Props) {
           rows={3}
           value={text}
           maxLength={MAX_REMIND}
-          placeholder="Например, позвонить маме"
+          placeholder={t('Например, позвонить маме')}
           onChange={(evt) => setText(evt.target.value)}
         />
       </Field>
-      <Field label="Когда" htmlFor="remind-at" hint="Напоминание придёт на все ваши устройства, где Kot запущен. Был выключен — покажет при следующем запуске.">
+      <Field label={t('Когда')} htmlFor="remind-at" hint={t('Напоминание придёт на все ваши устройства, где Kot запущен. Был выключен — покажет при следующем запуске.')}>
         <Input block id="remind-at" data-testid="remind-at" type="datetime-local" value={when} onChange={(evt) => setWhen(evt.target.value)} />
       </Field>
       <Row>
@@ -53,7 +54,7 @@ export function RemindForm({ card, onSave, onClose }: Props) {
           </Button>
         ))}
       </Row>
-      <Field label="Повторять" htmlFor="remind-repeat">
+      <Field label={t('Повторять')} htmlFor="remind-repeat">
         <Select block id="remind-repeat" data-testid="remind-repeat" value={repeat} onChange={(evt) => setRepeat(evt.target.value as Repeat)}>
           {REPEATS.map(({ id, choice }) => (
             <option key={id} value={id}>

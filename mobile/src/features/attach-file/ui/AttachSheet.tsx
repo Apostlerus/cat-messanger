@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react'
+import { t } from '@/shared/lang'
 import { type PickKind } from '~/shared/native'
 import { MenuRow, Sheet } from '~/shared/ui'
 
@@ -18,9 +19,9 @@ export function AttachSheet({ onPick, onClose, children }: Props) {
   return (
     <Sheet onClose={onClose} testID="attach-sheet">
       {children}
-      <MenuRow icon="Image" label="Фото или видео" note="Фото уменьшится, место съёмки из него уберётся" testID="attach-gallery" onPress={pick('gallery')} />
-      <MenuRow icon="Photo" label="Снять фото" testID="attach-camera" onPress={pick('camera')} />
-      <MenuRow icon="File" label="Файл" note="Уйдёт как есть, до 2 ГБ" testID="attach-file" onPress={pick('file')} />
+      <MenuRow icon="Image" label={t('Фото или видео')} note={t('Фото уменьшится, место съёмки из него уберётся')} testID="attach-gallery" onPress={pick('gallery')} />
+      <MenuRow icon="Photo" label={t('Снять фото')} testID="attach-camera" onPress={pick('camera')} />
+      <MenuRow icon="File" label={t('Файл')} note={t('Уйдёт как есть, до 2 ГБ')} testID="attach-file" onPress={pick('file')} />
     </Sheet>
   )
 }

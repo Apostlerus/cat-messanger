@@ -5,6 +5,7 @@
 // препинания. Так «http://» и «10:30» остаются текстом.
 // Картинки нарисованы для Kot заново (scripts/smileys.js), с колобков ничего не перерисовано точка в точку; анимация —
 // внутри SVG: общие точки — подложкой, кадры со своими точками сменяют друг друга по кругу
+import { t } from '@/shared/lang'
 
 export interface IcqSmiley {
   id: string
@@ -89,7 +90,7 @@ const TABLE: [id: string, code: string, title: string, pattern: string, width: n
 export const ICQ_SMILEYS: IcqSmiley[] = TABLE.map(([id, code, title, , width, height]) => ({
   id,
   code,
-  title,
+  title: t(title),
   url: FILES['./icq/' + id + '.svg'],
   width,
   height

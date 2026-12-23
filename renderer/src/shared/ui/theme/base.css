@@ -12,6 +12,11 @@ body,
   margin: 0;
 }
 
+/* Этот цвет виден, только пока окно тянут за край: полоса, до которой картинка ещё не дошла (tokens.css) */
+html {
+  background: var(--wallpaper-edge);
+}
+
 body {
   background: var(--color-bg);
   color: var(--color-text);

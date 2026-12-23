@@ -54,7 +54,7 @@ internal object Player {
       next.prepare()
     } catch (err: Exception) {
       next.release()
-      throw IllegalStateException("Запись не удалось прочитать", err)
+      throw IllegalStateException(Words.say("Запись не удалось прочитать", "The recording could not be read"), err)
     }
     next.setOnCompletionListener {
       quiet()
@@ -68,7 +68,7 @@ internal object Player {
   fun play() {
     val now = player ?: return
     if (now.isPlaying) return
-    if (app.getSystemService(AudioManager::class.java).requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) throw IllegalStateException("Сейчас звучит другое: закончите звонок и попробуйте снова")
+    if (app.getSystemService(AudioManager::class.java).requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) throw IllegalStateException(Words.say("Сейчас звучит другое: закончите звонок и попробуйте снова", "Something else is playing: finish the call and try again"))
     app.registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
     now.start()
     now.playbackParams = now.playbackParams.setSpeed(speed)

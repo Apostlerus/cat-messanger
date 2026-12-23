@@ -6,6 +6,8 @@
 //
 // Скопированный пароль лежит в буфере обмена WIPE_TIME, потом стирается, если человек не скопировал что-то ещё.
 // В журнал буфера обмена (Win+V, в Linux — Klipper) и на другие устройства систему просят его не класть.
+const { t } = require('../core/lang')
+
 const OPEN_TIME = 5 * 60 * 1000
 const WIPE_TIME = 30 * 1000
 
@@ -42,8 +44,8 @@ class Secrets {
   }
 
   _need() {
-    if (!this.lock.enabled) throw new Error('Сначала задайте код-пароль: он открывает сохранённые пароли')
-    if (!this._opened()) throw new Error('Введите код-пароль')
+    if (!this.lock.enabled) throw new Error(t('Сначала задайте код-пароль: он открывает сохранённые пароли'))
+    if (!this._opened()) throw new Error(t('Введите код-пароль'))
   }
 
   //   state         открыты ли пароли
@@ -53,7 +55,7 @@ class Secrets {
   async action(action, { passcode, id, pos }) {
     if (action === 'state') return this.state()
     if (action === 'open') {
-      if (!this.lock.enabled) throw new Error('Код-пароль ещё не задан')
+      if (!this.lock.enabled) throw new Error(t('Код-пароль ещё не задан'))
       await this.lock.open(passcode)
       this.until = Date.now() + OPEN_TIME
       if (this.timer !== null) clearTimeout(this.timer)
@@ -62,7 +64,7 @@ class Secrets {
       this.onchange(this.state())
       return this.state()
     }
-    if (action !== 'read' && action !== 'copy') throw new Error('Неизвестная команда: ' + action)
+    if (action !== 'read' && action !== 'copy') throw new Error(t('Неизвестная команда: {action}', { action }))
     this._need()
     const secret = await this.call('saved.reveal', { id, pos })
     // Пока ядро отвечало, время могло выйти
@@ -78,7 +80,7 @@ class Secrets {
     const card = params && params.card
     if (card === null || typeof card !== 'object' || card.kind !== 'secret') return
     if (method === 'saved.edit') this._need()
-    else if (method === 'saved.add' && !this.lock.enabled) throw new Error('Сначала задайте код-пароль: он открывает сохранённые пароли')
+    else if (method === 'saved.add' && !this.lock.enabled) throw new Error(t('Сначала задайте код-пароль: он открывает сохранённые пароли'))
   }
 
   async copy(text) {

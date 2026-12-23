@@ -3,6 +3,7 @@
 //
 // cat — имя, которое уходит по сети (core/notes.js). Его не меняют: уже поставленные реакции
 // перестанут узнаваться. emoji — то же чувство обычным смайликом: так реакцию видят сборки до 0.12.0
+import { t } from '@/shared/lang'
 import { REACTION_FILES } from './files'
 
 export interface ReactionCat {
@@ -15,12 +16,12 @@ export interface ReactionCat {
 const reaction = (cat: string, title: string, emoji: string): ReactionCat => ({ cat, title, emoji, url: REACTION_FILES['./reactions/' + cat + '.svg'] })
 
 export const REACTIONS: ReactionCat[] = [
-  reaction('like', 'Нравится', '👍'),
-  reaction('love', 'Люблю', '❤️'),
-  reaction('laugh', 'Смешно', '😂'),
-  reaction('wow', 'Ого', '😮'),
-  reaction('sad', 'Грустно', '😢'),
-  reaction('pray', 'Спасибо', '🙏')
+  reaction('like', t('Нравится'), '👍'),
+  reaction('love', t('Люблю'), '❤️'),
+  reaction('laugh', t('Смешно'), '😂'),
+  reaction('wow', t('Ого'), '😮'),
+  reaction('sad', t('Грустно'), '😢'),
+  reaction('pray', t('Спасибо'), '🙏')
 ]
 
 const BY_CAT = new Map(REACTIONS.map((one) => [one.cat, one]))

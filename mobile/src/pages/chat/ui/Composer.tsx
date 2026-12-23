@@ -4,6 +4,7 @@ import { useMentions } from '@/features/mention-people'
 import { type useSendMessage } from '@/features/send-message'
 import { type GroupPerson } from '@/entities/chat'
 import { quoteText, STICKER_SETS, type Card, type GifInfo, type Sticker, type StickerSet } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { formatSize } from '@/shared/lib'
 import { AttachDraftBar, AttachSheet, type AttachDraft, type useAttachDraft } from '~/features/attach-file'
 import { MentionList } from '~/features/mention-people'
@@ -62,13 +63,13 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
           <Icon name={target.kind === 'edit' ? 'Pencil' : 'Reply'} color={c.accent} />
           <View style={s.fill}>
             <Text size="s" weight="medium" tone="accent" numberOfLines={1}>
-              {target.kind === 'edit' ? 'Правка сообщения' : 'Ответ: ' + (target.entry.mine ? 'Вы' : target.entry.author === null ? 'собеседнику' : nameOf(target.entry.author))}
+              {target.kind === 'edit' ? t('Правка сообщения') : t('Ответ: {name}', { name: target.entry.mine ? t('Вы') : target.entry.author === null ? t('собеседнику') : nameOf(target.entry.author) })}
             </Text>
             <Text size="s" tone="muted" numberOfLines={1}>
               {quoteText(target.entry.text, target.entry.image !== null)}
             </Text>
           </View>
-          <IconButton name="Close" label="Отменить" testID="target-cancel" onPress={message.cancel} />
+          <IconButton name="Close" label={t('Отменить')} testID="target-cancel" onPress={message.cancel} />
         </View>
       )}
       {!editing && (attach.preparing || attach.draft !== null) && <AttachDraftBar draft={attach.preparing ? null : attach.draft} onRemove={() => attach.setDraft(null)} />}
@@ -77,7 +78,7 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
       {writing !== null && (
         <View style={[s.writing, { borderColor: c.border }]} testID="file-writing">
           <Text size="s" tone="muted">
-            Готовим файл к отправке: {formatSize(writing.done)} из {formatSize(writing.total)}
+            {t('Готовим файл к отправке: {done} из {total}', { done: formatSize(writing.done), total: formatSize(writing.total) })}
           </Text>
           <View style={[s.track, { backgroundColor: c.accentSoft }]}>
             <View style={[s.done, { backgroundColor: c.accent, width: `${(writing.done / writing.total) * 100}%` }]} />
@@ -88,7 +89,7 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
       <View style={[s.line, recording && s.hidden]}>
         <IconButton
           name="Smile"
-          label="Стикеры и гифки"
+          label={t('Стикеры и гифки')}
           testID="stickers-button"
           color={stickers ? c.accent : undefined}
           onPress={() => {
@@ -115,7 +116,7 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
         {!editing && (
           <IconButton
             name={onCard === undefined ? 'Attach' : 'Plus'}
-            label={onCard === undefined ? 'Приложить картинку или файл' : 'Список дел, напоминание, пароль или файл'}
+            label={onCard === undefined ? t('Приложить картинку или файл') : t('Список дел, напоминание, пароль или файл')}
             testID="attach-button"
             disabled={message.busy || attach.preparing}
             onPress={() => {
@@ -125,9 +126,9 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
           />
         )}
         {speak ? (
-          <IconButton name="Mic" label="Записать голосовое" testID="voice-record" color={c.accent} disabled={message.busy} onPress={() => void voice.start()} />
+          <IconButton name="Mic" label={t('Записать голосовое')} testID="voice-record" color={c.accent} disabled={message.busy} onPress={() => void voice.start()} />
         ) : (
-          <IconButton name={editing ? 'Check' : 'Send'} label={editing ? 'Сохранить' : 'Отправить'} testID="send" color={c.accent} disabled={message.empty || message.busy || attach.preparing} onPress={() => void message.send()} />
+          <IconButton name={editing ? 'Check' : 'Send'} label={editing ? t('Сохранить') : t('Отправить')} testID="send" color={c.accent} disabled={message.empty || message.busy || attach.preparing} onPress={() => void message.send()} />
         )}
       </View>
       {attaching && (
@@ -160,7 +161,7 @@ function Stickers({ onPick, onGif, onError }: { onPick: (sticker: Sticker) => vo
     lastShelf = next
     setShelf(next)
   }
-  const shelves: { id: Shelf; title: string }[] = [...STICKER_SETS, { id: 'gifs', title: 'Гифки' }]
+  const shelves: { id: Shelf; title: string }[] = [...STICKER_SETS, { id: 'gifs', title: t('Гифки') }]
   return (
     <View testID="stickers" style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
       <View style={s.sets}>

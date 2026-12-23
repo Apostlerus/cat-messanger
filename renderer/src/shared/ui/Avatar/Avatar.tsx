@@ -1,4 +1,5 @@
 import { type CSSProperties, type ReactNode } from 'react'
+import { t } from '@/shared/lang'
 import { MailIcon } from '../icons'
 import { cx } from '../lib/cx'
 import { hue } from '../lib/hue'
@@ -32,7 +33,7 @@ interface Props {
   icon?: ReactNode
 }
 
-const STATE_TITLES: Record<State, string> = { online: 'в сети', away: 'нет на месте', busy: 'много дел', dnd: 'не беспокоить' }
+const STATE_TITLES: Record<State, string> = { online: t('в сети'), away: t('нет на месте'), busy: t('много дел'), dnd: t('не беспокоить') }
 
 // Буквы в кружке: первые буквы первых двух слов имени, а без имени — два первых знака зерна
 function letters(name: string, seed: string | null): string {
@@ -91,7 +92,7 @@ export function Avatar({ seed, name, size = 48, active = false, photo = null, st
       )}
       {state !== null && <span className={cx(s.dot, s[state])} style={{ width: dot, height: dot }} title={STATE_TITLES[state]} data-testid="avatar-state" />}
       {mail && (
-        <span className={s.mail} style={{ width: badge, height: badge }} title="Новые сообщения" data-testid="avatar-mail">
+        <span className={s.mail} style={{ width: badge, height: badge }} title={t('Новые сообщения')} data-testid="avatar-mail">
           <MailIcon size={Math.round(badge * 0.68)} />
         </span>
       )}

@@ -26,6 +26,7 @@ const zlib = require('zlib')
  *
  * @typedef {object} State
  * @property {AppInfo} info
+ * @property {'ru' | 'en'} language  язык окна
  * @property {SetupState} setup
  * @property {boolean} hang  главный процесс не отвечает: окно остаётся на экране запуска
  * @property {Profile} profile
@@ -344,11 +345,12 @@ const NOTICES = {
   set: (state, { on }) => ((state.banners = on === true), { on: state.banners })
 }
 
-// Запросы без действия: о себе и ярлык выбранного файла
+// Запросы без действия: о себе, ярлык выбранного файла и язык
 /** @satisfies {Answers} */
 const SINGLE = {
   info: (state) => state.info,
-  'files-offer': (state) => state.offered
+  'files-offer': (state) => state.offered,
+  language: (state) => ({ now: state.language, choice: 'system' })
 }
 
 // Каналы, у запросов которых есть действие. rpc — команды ядра

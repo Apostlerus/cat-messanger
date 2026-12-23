@@ -14,6 +14,10 @@ contextBridge.exposeInMainWorld('bridge', {
   secret: (action, payload) => ipcRenderer.invoke('secret', action, payload),
   // Обновление приложения. action: state, restart. Ответ такой же
   update: (action) => ipcRenderer.invoke('update', action),
+  // Язык: на каком говорит Kot сейчас и что выбрал человек. Окно спрашивает его до первой надписи
+  language: ipcRenderer.sendSync('language'),
+  // choice: system, ru, en. Ответ такой же; если язык стал другим, страница загрузится заново
+  chooseLanguage: (choice) => ipcRenderer.invoke('language', choice),
   // Запрос к ядру. Возвращает { ok: true, result } или { ok: false, error }
   request: (method, params) => ipcRenderer.invoke('rpc', method, params),
   // Подписка на события ядра. Возвращает функцию, которая отменяет подписку

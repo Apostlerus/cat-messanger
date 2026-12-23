@@ -12,6 +12,7 @@ const fs = require('fs')
 const path = require('path')
 const b4a = require('b4a')
 const { PICTURE_EXT, diskName, extension } = require('../electron/filenames')
+const { t } = require('../core/lang')
 
 const COPY_TTL = 60 * 60 * 1000
 // Это не открывают, а ставят. Прислать такое может кто угодно, поэтому сам Kot программ не предлагает
@@ -59,7 +60,7 @@ class Files {
 
   async _picture(id, pos) {
     const picture = await this.call('picture.read', { id, pos })
-    if (picture === null) throw new Error('Картинка ещё не загрузилась')
+    if (picture === null) throw new Error(t('Картинка ещё не загрузилась'))
     return { bytes: b4a.from(picture.data, 'base64'), ext: PICTURE_EXT[picture.mime] || '' }
   }
 
@@ -88,7 +89,7 @@ class Files {
     try {
       return await this._do(action, payload)
     } catch (err) {
-      if (err.code === 'ENOSPC') throw new Error('На телефоне не хватает места')
+      if (err.code === 'ENOSPC') throw new Error(t('На телефоне не хватает места'))
       throw err
     }
   }
@@ -104,7 +105,7 @@ class Files {
         return this._save('downloads', name, (out) => this.call('file.export', { id, pos, out }))
       case 'open':
       case 'share': {
-        if (action === 'open' && PROGRAMS.has(extension(name))) throw new Error('Kot сам не ставит программы. Если отправителю доверяете, сохраните файл и откройте его из «Загрузок»')
+        if (action === 'open' && PROGRAMS.has(extension(name))) throw new Error(t('Kot сам не ставит программы. Если отправителю доверяете, сохраните файл и откройте его из «Загрузок»'))
         await show(await this._copy(key, name, (to) => this.call('file.export', { id, pos, to })), action === 'share')
         return { opened: true, shown: false }
       }
@@ -122,7 +123,7 @@ class Files {
         return null
       }
       default:
-        throw new Error('Неизвестная команда: ' + action)
+        throw new Error(t('Неизвестная команда: {action}', { action }))
     }
   }
 

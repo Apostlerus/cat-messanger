@@ -9,6 +9,7 @@ import { answerInvite, canEraseIn, canWriteIn, chatKnown, chatStatus, chatTitle,
 import { layoutFeed, locateMessage, markFeedSeen, removeMessage, type FeedEntry, type FeedRow, type Sticker } from '@/entities/message'
 import { shortAddress, useAction } from '@/shared/lib'
 import { useFeed } from '@/widgets/chat'
+import { t } from '@/shared/lang'
 import { useAttachDraft } from '~/features/attach-file'
 import { useVoiceRecorder } from '~/features/record-voice'
 import { EraseSheet } from '~/features/manage-group'
@@ -29,11 +30,11 @@ import { StickerSetSheet } from './StickerSetSheet'
 
 // Почему сейчас нельзя писать: слова на месте поля ввода
 const CLOSED: Partial<Record<ChatInfo['state'], string>> = {
-  invited: 'Сначала вступите в группу',
-  waiting: 'Вы ещё не вошли в группу',
-  joining: 'Вы ещё не вошли в группу',
-  left: 'Вы вышли из группы',
-  removed: 'Вас исключили из группы'
+  invited: t('Сначала вступите в группу'),
+  waiting: t('Вы ещё не вошли в группу'),
+  joining: t('Вы ещё не вошли в группу'),
+  left: t('Вы вышли из группы'),
+  removed: t('Вас исключили из группы')
 }
 
 // От низа ленты не дальше этого — человек читает последнее
@@ -50,7 +51,7 @@ export function ChatPage({ navigation, route }: ScreenProps<'Chat'>) {
   if (chat === null) {
     return (
       <Page title="" onBack={navigation.goBack}>
-        <Text tone="muted">Этого чата здесь нет</Text>
+        <Text tone="muted">{t('Этого чата здесь нет')}</Text>
       </Page>
     )
   }
@@ -149,9 +150,9 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
 
   const nameOf = useCallback(
     (address: string) => {
-      if (chat.group === null) return address === chat.peer ? chatTitle(chat) : 'Вы'
+      if (chat.group === null) return address === chat.peer ? chatTitle(chat) : t('Вы')
       const person = personOf(chat.group.people, address)
-      return person === null ? shortAddress(address) : person.me ? 'Вы' : personName(person)
+      return person === null ? shortAddress(address) : person.me ? t('Вы') : personName(person)
     },
     [chat]
   )
@@ -164,7 +165,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
   const show = useCallback(
     async (pos: number) => {
       if (await reveal(pos)) setTarget(pos)
-      else setError('Этого сообщения в ленте уже нет')
+      else setError(t('Этого сообщения в ленте уже нет'))
     },
     [reveal]
   )
@@ -186,7 +187,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
     (entry: FeedEntry) => {
       if (entry.reply === null) return
       locateMessage(chat.id, entry.reply.id).then(
-        (pos) => (pos === null ? setError('Этого сообщения в ленте нет: его убрали или оно ещё не пришло') : show(pos)),
+        (pos) => (pos === null ? setError(t('Этого сообщения в ленте нет: его убрали или оно ещё не пришло')) : show(pos)),
         (err: Error) => setError(err.message)
       )
     },
@@ -196,7 +197,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
   const openPicture = useCallback((entry: FeedEntry, url: string) => setPicture({ entry, url }), [])
   const focus = () => setTimeout(() => input.current?.focus(), 50)
 
-  const closed = revoked || chat.state === 'revoked' ? 'Устройство отозвано' : group === null ? 'Писать можно будет после входа в чат' : (CLOSED[chat.state] ?? 'Нужно обновить Kot')
+  const closed = revoked || chat.state === 'revoked' ? t('Устройство отозвано') : group === null ? t('Писать можно будет после входа в чат') : (CLOSED[chat.state] ?? t('Нужно обновить Kot'))
 
   return (
     <View style={s.fill} testID="chat">
@@ -204,7 +205,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
         <Header
           onBack={onBack}
           middle={
-            <Pressable testID="chat-header" accessibilityRole="button" accessibilityHint="Сведения" disabled={saved || !chatKnown(chat)} onPress={onInfo} style={s.who}>
+            <Pressable testID="chat-header" accessibilityRole="button" accessibilityHint={t('Сведения')} disabled={saved || !chatKnown(chat)} onPress={onInfo} style={s.who}>
               <ChatAvatar chat={chat} size={40} />
               <View style={s.fill}>
                 <Text weight="bold" numberOfLines={1}>
@@ -271,12 +272,12 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
             />
             {rows.length === 0 && (
               <View style={s.empty} pointerEvents="none">
-                <Pill>{saved ? 'Пишите сюда заметки самому себе.' : chat.state === 'invited' ? 'Переписка появится, когда вступите.' : 'Сообщений пока нет.'}</Pill>
+                <Pill>{saved ? t('Пишите сюда заметки самому себе.') : chat.state === 'invited' ? t('Переписка появится, когда вступите.') : t('Сообщений пока нет.')}</Pill>
               </View>
             )}
             {away && (
               <View style={[s.down, { backgroundColor: c.bg }]}>
-                <IconButton name="ChevronDown" label="К последним сообщениям" onPress={toBottom} />
+                <IconButton name="ChevronDown" label={t('К последним сообщениям')} onPress={toBottom} />
               </View>
             )}
           </Wallpaper>
@@ -287,7 +288,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
               </Pressable>
             )}
             {canWrite ? (
-              <Composer message={message} attach={attach} voice={voice} input={input} nameOf={nameOf} people={group === null || saved ? null : group.people} placeholder={saved ? 'Заметка себе…' : 'Сообщение'} onCard={saved ? cards.create : undefined} onError={setError} />
+              <Composer message={message} attach={attach} voice={voice} input={input} nameOf={nameOf} people={group === null || saved ? null : group.people} placeholder={saved ? t('Заметка себе…') : t('Сообщение')} onCard={saved ? cards.create : undefined} onError={setError} />
             ) : (
               <View style={s.closed}>
                 <Text tone="muted" style={s.middle}>
@@ -295,7 +296,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
                 </Text>
                 {canEraseIn(chat) && (
                   <Button variant="soft" testID="left-erase" onPress={() => setErasing(true)}>
-                    Удалить группу…
+                    {t('Удалить группу…')}
                   </Button>
                 )}
               </View>
@@ -364,17 +365,17 @@ function GroupInvite({ chat, canAnswer }: { chat: ChatInfo; canAnswer: boolean }
   return (
     <Notice tone="accent" testID="group-invite">
       <Text weight="bold">
-        {group.by === null ? 'Вас зовут' : personName(group.by) + ' зовёт вас'} в группу «{group.title}»
+        {group.by === null ? t('Вас зовут в группу «{title}»', { title: group.title }) : t('{name} зовёт вас в группу «{title}»', { name: personName(group.by), title: group.title })}
       </Text>
       <Text size="s" tone="muted">
-        Если вступите, все участники увидят ваш адрес Kot и имя, а их устройства смогут узнать сетевой адрес вашего. Вы увидите всю переписку группы, и прежнюю тоже. Выйти можно в любую минуту.
+        {t('Если вступите, все участники увидят ваш адрес Kot и имя, а их устройства смогут узнать сетевой адрес вашего. Вы увидите всю переписку группы, и прежнюю тоже. Выйти можно в любую минуту.')}
       </Text>
       <Row>
         <Button testID="group-invite-yes" disabled={busy || !canAnswer} onPress={() => run(() => answerInvite(chat.id, true))}>
-          Вступить
+          {t('Вступить')}
         </Button>
         <Button variant="soft" testID="group-invite-no" disabled={busy || !canAnswer} onPress={() => run(() => answerInvite(chat.id, false))}>
-          Отказаться
+          {t('Отказаться')}
         </Button>
       </Row>
       {error !== null && <ErrorText>{error}</ErrorText>}

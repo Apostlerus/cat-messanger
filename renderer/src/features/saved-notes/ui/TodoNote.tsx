@@ -1,5 +1,6 @@
 import { tickItem, type TodoCard } from '@/entities/message'
 import { EmojiText } from '@/shared/emoji'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { AttachmentAction, CheckLine, Text } from '@/shared/ui'
 import { describeTodo } from '../lib/describeTodo'
@@ -20,7 +21,7 @@ export function TodoNote({ chatId, pos, card, onEdit }: Props) {
   return (
     <div className={s.todo} data-testid="card-todo" data-done={done} data-total={card.items.length}>
       <Text as="div" weight="bold" className={s.title} data-testid="card-title">
-        <EmojiText text={card.title === '' ? 'Список дел' : card.title} />
+        <EmojiText text={card.title === '' ? t('Список дел') : card.title} />
       </Text>
       {card.items.map((item) => (
         <CheckLine
@@ -40,7 +41,7 @@ export function TodoNote({ chatId, pos, card, onEdit }: Props) {
         </span>
         {onEdit !== undefined && (
           <AttachmentAction data-testid="card-edit" onClick={onEdit}>
-            Изменить
+            {t('Изменить')}
           </AttachmentAction>
         )}
       </div>

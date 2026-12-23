@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { t } from '@/shared/lang'
 import { qrModules, qrPath } from './encode'
 import s from './QrCode.module.css'
 
@@ -17,7 +18,7 @@ export function QrCode({ text, size = 280 }: { text: string; size?: number }) {
       viewBox={`0 0 ${side} ${side}`}
       shapeRendering="crispEdges"
       role="img"
-      aria-label="QR-код"
+      aria-label={t('QR-код')}
       data-testid="qr-code"
       data-modules={rows.length}
       data-text={text}

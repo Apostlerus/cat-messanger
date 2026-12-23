@@ -1,5 +1,7 @@
 // Время напоминания: поле выбора времени понимает его строкой «2026-12-18T09:00» по местным часам
 
+import { t } from '@/shared/lang'
+
 const two = (n: number) => String(n).padStart(2, '0')
 
 export function toField(ms: number): string {
@@ -31,9 +33,9 @@ export function firstGuess(now = Date.now()) {
 export function quickTimes(now = Date.now()): { id: string; label: string; at: number }[] {
   const evening = at(now, 0, 19)
   return [
-    { id: 'hour', label: 'Через час', at: Math.ceil((now + 60 * 60 * 1000) / 60000) * 60000 },
-    ...(evening > now ? [{ id: 'evening', label: 'Сегодня в 19:00', at: evening }] : []),
-    { id: 'morning', label: 'Завтра в 9:00', at: at(now, 1, 9) },
-    { id: 'week', label: 'Через неделю в 9:00', at: at(now, 7, 9) }
+    { id: 'hour', label: t('Через час'), at: Math.ceil((now + 60 * 60 * 1000) / 60000) * 60000 },
+    ...(evening > now ? [{ id: 'evening', label: t('Сегодня в 19:00'), at: evening }] : []),
+    { id: 'morning', label: t('Завтра в 9:00'), at: at(now, 1, 9) },
+    { id: 'week', label: t('Через неделю в 9:00'), at: at(now, 7, 9) }
   ]
 }

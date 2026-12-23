@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { copyPicture, savePicture, type FeedEntry } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { ContextMenu, CopyIcon, DownloadIcon, IconButton, Lightbox, MenuItem, Pill } from '@/shared/ui'
 import s from './PictureView.module.css'
 
@@ -23,14 +24,14 @@ export function PictureView({ chatId, entry, url, onClose }: Props) {
   }
   const copy = run(async () => {
     await copyPicture(chatId, entry)
-    return 'Картинка скопирована'
+    return t('Картинка скопирована')
   })
-  const save = run(async () => ((await savePicture(chatId, entry)) === null ? null : 'Картинка сохранена'))
+  const save = run(async () => ((await savePicture(chatId, entry)) === null ? null : t('Картинка сохранена')))
 
   return (
     <Lightbox
       src={url}
-      alt="Картинка"
+      alt={t('Картинка')}
       held={menu !== null}
       onClose={onClose}
       onContextMenu={(evt) => {
@@ -45,10 +46,10 @@ export function PictureView({ chatId, entry, url, onClose }: Props) {
               {note}
             </Pill>
           )}
-          <IconButton tone="scrim" size="l" label="Копировать картинку" data-testid="picture-view-copy" onClick={copy}>
+          <IconButton tone="scrim" size="l" label={t('Копировать картинку')} data-testid="picture-view-copy" onClick={copy}>
             <CopyIcon />
           </IconButton>
-          <IconButton tone="scrim" size="l" label="Сохранить как…" data-testid="picture-view-save" onClick={save}>
+          <IconButton tone="scrim" size="l" label={t('Сохранить как…')} data-testid="picture-view-save" onClick={save}>
             <DownloadIcon />
           </IconButton>
         </>
@@ -56,8 +57,8 @@ export function PictureView({ chatId, entry, url, onClose }: Props) {
     >
       {menu !== null && (
         <ContextMenu key={menu.x + ':' + menu.y} x={menu.x} y={menu.y} onClose={closeMenu} data-testid="picture-menu">
-          <MenuItem icon={<CopyIcon />} label="Копировать картинку" data-testid="picture-menu-copy" onClick={copy} />
-          <MenuItem icon={<DownloadIcon />} label="Сохранить как…" data-testid="picture-menu-save" onClick={save} />
+          <MenuItem icon={<CopyIcon />} label={t('Копировать картинку')} data-testid="picture-menu-copy" onClick={copy} />
+          <MenuItem icon={<DownloadIcon />} label={t('Сохранить как…')} data-testid="picture-menu-save" onClick={save} />
         </ContextMenu>
       )}
     </Lightbox>

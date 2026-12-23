@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { addressesOf, GROUP_LIMIT, GroupCandidates, inviteToGroup, presentIn, type ChatInfo, type GroupInfo } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, Dialog, DialogActions, ErrorText, Text } from '@/shared/ui'
 import { HISTORY_WARNING } from '../config/texts'
@@ -20,7 +21,7 @@ export function InviteDialog({ chat, group, chats, onBack, onClose }: Props) {
   const room = GROUP_LIMIT - present.length
 
   return (
-    <Dialog title="Позвать в группу" onClose={onClose}>
+    <Dialog title={t('Позвать в группу')} onClose={onClose}>
       <Text tone="warning" data-testid="group-history-warning">
         {HISTORY_WARNING}
       </Text>
@@ -29,14 +30,14 @@ export function InviteDialog({ chat, group, chats, onBack, onClose }: Props) {
       <DialogActions>
         {picked.length >= room && (
           <Text as="span" tone="muted">
-            Больше мест нет
+            {t('Больше мест нет')}
           </Text>
         )}
         <Button variant="soft" onClick={onBack}>
-          Назад
+          {t('Назад')}
         </Button>
         <Button data-testid="group-invite-submit" disabled={busy || picked.length === 0} onClick={() => run(() => inviteToGroup(chat.id, addressesOf(chats, picked)), onBack)}>
-          {'Позвать' + (picked.length > 0 ? ' (' + picked.length + ')' : '')}
+          {t('Позвать{count}', { count: picked.length > 0 ? ' (' + picked.length + ')' : '' })}
         </Button>
       </DialogActions>
     </Dialog>

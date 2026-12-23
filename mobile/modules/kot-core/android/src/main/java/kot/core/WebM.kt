@@ -95,7 +95,7 @@ internal object WebM {
     try {
       extractor.setDataSource(Memory(bytes))
       val track = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_OPUS }
-      checkNotNull(track) { "Запись не удалось прочитать" }
+      checkNotNull(track) { Words.say("Запись не удалось прочитать", "The recording could not be read") }
       val channels = extractor.getTrackFormat(track).getInteger(MediaFormat.KEY_CHANNEL_COUNT)
       extractor.selectTrack(track)
       val frames = ArrayList<Frame>()
@@ -107,7 +107,7 @@ internal object WebM {
         buffer.clear()
         extractor.advance()
       }
-      check(frames.isNotEmpty()) { "Запись не удалось прочитать" }
+      check(frames.isNotEmpty()) { Words.say("Запись не удалось прочитать", "The recording could not be read") }
       val last = frames.last()
       return write(head(channels), channels, frames, last.at + lengthOf(last.data) / (RATE / 1000))
     } finally {

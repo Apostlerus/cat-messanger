@@ -54,6 +54,7 @@ const { Updates } = require('./updates')
 const { ApkUpdates } = require('./apkupdates')
 const { openSecret, attestPairing } = require('./identity')
 const { encodeAddress, decodeAddress, encodeInvite, decodeInvite } = require('./codec')
+const { t } = require('./lang')
 
 // Запись входа повторяется не чаще, чем раз в столько миллисекунд
 const JOIN_RETRY = 3000
@@ -109,7 +110,7 @@ class Messenger extends EventEmitter {
     bootstrap = null,
     ackInterval = 1000,
     lateTolerance,
-    deviceName = 'Устройство',
+    deviceName = t('Устройство'),
     silentAfter = SILENT_AFTER,
     now = Date.now,
     call = {},
@@ -133,7 +134,7 @@ class Messenger extends EventEmitter {
     this.ackInterval = ackInterval
     this.lateTolerance = lateTolerance
     this.remindLate = remindLate
-    this.deviceName = String(deviceName).trim().slice(0, account.MAX_NAME) || 'Устройство'
+    this.deviceName = String(deviceName).trim().slice(0, account.MAX_NAME) || t('Устройство')
     this.now = now
 
     this.silentAfter = silentAfter
@@ -802,7 +803,7 @@ class Messenger extends EventEmitter {
       const seen = snap.seen.has(device) ? Math.min(snap.seen.get(device), now) : null
       out.push({
         device,
-        name: snap.names.has(device) ? snap.names.get(device) : 'Без имени',
+        name: snap.names.has(device) ? snap.names.get(device) : t('Без имени'),
         current: device === this.deviceKey,
         seen,
         silent: silent.has(device),
@@ -827,10 +828,10 @@ class Messenger extends EventEmitter {
 
   // Ответ на запрос нового устройства: справка для него и ключи личной базы (core/identity.js)
   attestDevice(request) {
-    if (this.revoked !== null) throw new Error('Это устройство отозвано: подключать с него другие нельзя')
-    if (this.keyring.moving) throw new Error('Ключ списка ваших устройств сменился, а новый список ещё не получен: подключить другое устройство пока нельзя')
+    if (this.revoked !== null) throw new Error(t('Это устройство отозвано: подключать с него другие нельзя'))
+    if (this.keyring.moving) throw new Error(t('Ключ списка ваших устройств сменился, а новый список ещё не получен: подключить другое устройство пока нельзя'))
     // Меняли ли ключ базы, видно только из неё самой, а сказать об этом новому устройству нужно (core/codec.js)
-    if (this.snapshot === null || !this.snapshot.ready) throw new Error('Списка ваших устройств здесь ещё нет: подключить другое устройство пока нельзя')
+    if (this.snapshot === null || !this.snapshot.ready) throw new Error(t('Списка ваших устройств здесь ещё нет: подключить другое устройство пока нельзя'))
     const { key, encryptionKey } = this.keyring.record
     const renewed = this.snapshot.version !== 1
     return attestPairing(this.device, request, { key: unhex(key), encryptionKey: unhex(encryptionKey), renewed })
@@ -845,16 +846,16 @@ class Messenger extends EventEmitter {
   //   own      подтвердил как свои: остаются
   //   others   не подтвердил: отзываются вместе с первым
   async revokeDevice(device, { own = [], others = [] } = {}) {
-    if (this.revoked !== null) throw new Error('Это устройство отозвано: отзывать с него другие нельзя')
-    if (device === this.deviceKey) throw new Error('Устройство, с которого вы работаете, отозвать пока нельзя')
+    if (this.revoked !== null) throw new Error(t('Это устройство отозвано: отзывать с него другие нельзя'))
+    if (device === this.deviceKey) throw new Error(t('Устройство, с которого вы работаете, отозвать пока нельзя'))
     await this.keyring.write(async (acc) => {
       const snap = await account.read(acc)
       const target = snap.own.get(device)
-      if (target === undefined) throw new Error('Такого устройства нет')
+      if (target === undefined) throw new Error(t('Такого устройства нет'))
       if (target.keep !== null) return // уже отозвано
       const asked = this.keyring.dependents(snap, device)
       if (asked.some((key) => !own.includes(key) && !others.includes(key))) {
-        throw new Error('Через это устройство подключены и другие: отметьте среди них свои')
+        throw new Error(t('Через это устройство подключены и другие: отметьте среди них свои'))
       }
       await this.keyring.revoke(snap, [device, ...asked.filter((key) => !own.includes(key))])
     })
@@ -868,8 +869,8 @@ class Messenger extends EventEmitter {
 
   async renameDevice(name) {
     const clean = String(name || '').trim()
-    if (clean.length === 0) throw new Error('Пустое имя')
-    if (clean.length > account.MAX_NAME) throw new Error('Имя длиннее ' + account.MAX_NAME + ' знаков')
+    if (clean.length === 0) throw new Error(t('Пустое имя'))
+    if (clean.length > account.MAX_NAME) throw new Error(t('Имя длиннее {maxName} знаков', { maxName: account.MAX_NAME }))
     await this.keyring.write((acc) => acc.append(account.ops.name(clean)))
     await this.reconcile()
   }
@@ -886,8 +887,8 @@ class Messenger extends EventEmitter {
   // Набранное человеком имя в том виде, в каком оно ляжет в базу. Пустое значит «снять имя»
   _name(name) {
     const clean = cleanName(name)
-    if (clean.length > MAX_NAME) throw new Error('Имя длиннее ' + MAX_NAME + ' знаков')
-    if (clean !== '' && !isName(clean)) throw new Error('В имени есть знаки, которые в именах не допускаются')
+    if (clean.length > MAX_NAME) throw new Error(t('Имя длиннее {maxName} знаков', { maxName: MAX_NAME }))
+    if (clean !== '' && !isName(clean)) throw new Error(t('В имени есть знаки, которые в именах не допускаются'))
     return clean
   }
 
@@ -923,7 +924,7 @@ class Messenger extends EventEmitter {
   // собеседник о ней не узнаёт. Пустая подпись снимает прежнюю
   async renameContact(address, name) {
     const peer = decodeAddress(address)
-    if (b4a.equals(peer, this.identityPublicKey)) throw new Error('Это ваш собственный адрес: своё имя задаётся отдельно')
+    if (b4a.equals(peer, this.identityPublicKey)) throw new Error(t('Это ваш собственный адрес: своё имя задаётся отдельно'))
     const clean = this._name(name)
     const written = await this.keyring.write(async (acc) => {
       const old = await readOne(acc, 'contact/' + hex(peer))
@@ -980,7 +981,7 @@ class Messenger extends EventEmitter {
 
   async _keyOf(id) {
     const info = (await this.listChats()).find((chat) => chat.id === id || (chat.formerly || []).includes(id))
-    if (info === undefined) throw new Error('Такого чата нет')
+    if (info === undefined) throw new Error(t('Такого чата нет'))
     return this._pinKey(info)
   }
 
@@ -1006,8 +1007,8 @@ class Messenger extends EventEmitter {
   createChat(address) {
     return this._exclusive(async () => {
       const peer = decodeAddress(address)
-      if (b4a.equals(peer, this.identityPublicKey)) throw new Error('Это ваш собственный адрес')
-      if (this.revoked !== null) throw new Error('Это устройство отозвано: создавать чаты с него нельзя')
+      if (b4a.equals(peer, this.identityPublicKey)) throw new Error(t('Это ваш собственный адрес'))
+      if (this.revoked !== null) throw new Error(t('Это устройство отозвано: создавать чаты с него нельзя'))
 
       for (const chat of this.chats.values()) {
         if (chat.peer === hex(peer)) return { id: chat.id, invite: chat.invite, existing: true }
@@ -1026,7 +1027,7 @@ class Messenger extends EventEmitter {
   async acceptInvite(invite) {
     const asked = decodeInvite(invite)
     if (!asked.open) return this.enter(asked)
-    if (this.revoked !== null) throw new Error('Это устройство отозвано: входить в чаты с него нельзя')
+    if (this.revoked !== null) throw new Error(t('Это устройство отозвано: входить в чаты с него нельзя'))
     return this.guests.ask(asked)
   }
 
@@ -1034,7 +1035,7 @@ class Messenger extends EventEmitter {
   // когда получит данные чата от создателя
   enter({ key, encryptionKey }) {
     return this._exclusive(async () => {
-      if (this.revoked !== null) throw new Error('Это устройство отозвано: входить в чаты с него нельзя')
+      if (this.revoked !== null) throw new Error(t('Это устройство отозвано: входить в чаты с него нельзя'))
       const existing = this.owners.get(hex(key))
       if (existing !== undefined) return { id: existing.id, existing: true }
 
@@ -1056,7 +1057,7 @@ class Messenger extends EventEmitter {
 
   _chat(id) {
     const chat = this.chats.get(this.united.get(id) || id)
-    if (!chat) throw new Error('Такого чата нет')
+    if (!chat) throw new Error(t('Такого чата нет'))
     return chat
   }
 
@@ -1067,14 +1068,14 @@ class Messenger extends EventEmitter {
   // Чат на двоих: то, чего с группой делать нельзя
   _twosome(id) {
     const chat = this._chat(id)
-    if (chat.group) throw new Error('Это группа, а не чат на двоих')
+    if (chat.group) throw new Error(t('Это группа, а не чат на двоих'))
     return chat
   }
 
   // Принято ли это устройство в чат; если нет — ошибка с объяснением
   refuse(chat) {
     if (this.revoked !== null || chat.revoked !== null) {
-      throw new Error('Это устройство отозвано: писать с него нельзя')
+      throw new Error(t('Это устройство отозвано: писать с него нельзя'))
     }
     if (chat.refusal !== null) throw new Error(chat.refusal)
   }
@@ -1086,8 +1087,8 @@ class Messenger extends EventEmitter {
   async send(id, text, { reply = null, preview = null, calls = true } = {}) {
     const chat = this._chat(id)
     const clean = String(text || '').trim()
-    if (clean.length === 0) throw new Error('Пустое сообщение')
-    if (clean.length > MAX_TEXT) throw new Error('Сообщение длиннее ' + MAX_TEXT + ' знаков')
+    if (clean.length === 0) throw new Error(t('Пустое сообщение'))
+    if (clean.length > MAX_TEXT) throw new Error(t('Сообщение длиннее {maxText} знаков', { maxText: MAX_TEXT }))
     this.refuse(chat)
     const seen = preview === null ? null : previewRef(preview, clean)
     const note = await this._note(chat, clean, reply, seen === null ? null : notes.linked(clean, seen), calls)
@@ -1120,8 +1121,8 @@ class Messenger extends EventEmitter {
   async _message(chat, pos) {
     const raw = Number.isSafeInteger(pos) ? await chat.feed.entry(pos) : null
     const entry = raw === null ? null : await chat.feed.dress(raw, this.identity)
-    if (entry === null || entry.event !== undefined) throw new Error('Такого сообщения в ленте нет')
-    if (entry.pending !== undefined) throw new Error('Это сообщение ещё не загрузилось')
+    if (entry === null || entry.event !== undefined) throw new Error(t('Такого сообщения в ленте нет'))
+    if (entry.pending !== undefined) throw new Error(t('Это сообщение ещё не загрузилось'))
     return entry
   }
 
@@ -1129,12 +1130,12 @@ class Messenger extends EventEmitter {
   async edit(id, pos, text) {
     const chat = this._chat(id)
     const clean = String(text || '').trim()
-    if (clean.length > MAX_TEXT) throw new Error('Сообщение длиннее ' + MAX_TEXT + ' знаков')
+    if (clean.length > MAX_TEXT) throw new Error(t('Сообщение длиннее {maxText} знаков', { maxText: MAX_TEXT }))
     this.refuse(chat)
     const entry = await this._message(chat, pos)
-    if (entry.identity !== this.identity) throw new Error('Исправить можно только своё сообщение')
-    if (entry.card !== undefined) throw new Error('Списки, напоминания и пароли правят в их собственном окошке')
-    if (clean.length === 0 && !notes.hasAttach(entry)) throw new Error('Пустое сообщение')
+    if (entry.identity !== this.identity) throw new Error(t('Исправить можно только своё сообщение'))
+    if (entry.card !== undefined) throw new Error(t('Списки, напоминания и пароли правят в их собственном окошке'))
+    if (clean.length === 0 && !notes.hasAttach(entry)) throw new Error(t('Пустое сообщение'))
     if (clean === entry.text) return
     const note = notes.calling(notes.edit(entry, clean), this._calls(chat, clean))
     await chat.send(note.text, Date.now(), null, note.fields)
@@ -1147,11 +1148,11 @@ class Messenger extends EventEmitter {
   // У кого сборка до 0.12.0, у того сообщение остаётся: вместо него ниже появляется строчка об удалении
   async remove(id, pos, scope) {
     const chat = this._chat(id)
-    if (!['me', 'others', 'all'].includes(scope)) throw new Error('Неизвестно, у кого убирать сообщение')
+    if (!['me', 'others', 'all'].includes(scope)) throw new Error(t('Неизвестно, у кого убирать сообщение'))
     if (scope !== 'me') this.refuse(chat)
     const entry = await this._message(chat, pos)
     if (scope === 'me') return chat.feed.hide(entry.id)
-    if (entry.identity !== this.identity) throw new Error('У других можно убрать только своё сообщение')
+    if (entry.identity !== this.identity) throw new Error(t('У других можно убрать только своё сообщение'))
     if (scope === 'others' && entry.removed === 'others') return
     const note = notes.drop(entry, scope)
     await chat.send(note.text, Date.now(), null, note.fields)
@@ -1161,7 +1162,7 @@ class Messenger extends EventEmitter {
   // cat null — снять все свои. У человека может стоять сразу несколько котов (с 0.16.0)
   async react(id, pos, cat, on = true) {
     const chat = this._chat(id)
-    if (cat !== null && !notes.CATS.includes(cat)) throw new Error('Такой реакции нет')
+    if (cat !== null && !notes.CATS.includes(cat)) throw new Error(t('Такой реакции нет'))
     this.refuse(chat)
     const entry = await this._message(chat, pos)
     const mine = (entry.reactions || []).filter(({ who }) => who.includes(this.identity)).map((one) => one.cat)
@@ -1192,17 +1193,17 @@ class Messenger extends EventEmitter {
     // Сначала — можно ли отсюда писать вообще: отозванному устройству нечего разбирать картинку
     this.refuse(chat)
     const clean = String(text || '').trim()
-    if (clean.length > MAX_TEXT) throw new Error('Подпись длиннее ' + MAX_TEXT + ' знаков')
-    if (!b4a.isBuffer(bytes) || bytes.byteLength === 0) throw new Error('Пустая картинка')
+    if (clean.length > MAX_TEXT) throw new Error(t('Подпись длиннее {maxText} знаков', { maxText: MAX_TEXT }))
+    if (!b4a.isBuffer(bytes) || bytes.byteLength === 0) throw new Error(t('Пустая картинка'))
     if (bytes.byteLength > MAX_IMAGE_BYTES) {
-      throw new Error('Картинка больше ' + MAX_IMAGE_BYTES / (1024 * 1024) + ' МБ')
+      throw new Error(t('Картинка больше {maxImageBytes} МБ', { maxImageBytes: MAX_IMAGE_BYTES / (1024 * 1024) }))
     }
-    if (!IMAGE_TYPES.includes(mime)) throw new Error('Такие картинки не принимаются. Подходят JPEG, PNG и GIF')
-    if (sniff(bytes) !== mime) throw new Error('Содержимое файла не похоже на картинку этого вида')
+    if (!IMAGE_TYPES.includes(mime)) throw new Error(t('Такие картинки не принимаются. Подходят JPEG, PNG и GIF'))
+    if (sniff(bytes) !== mime) throw new Error(t('Содержимое файла не похоже на картинку этого вида'))
     // У собеседника такая и не откроется
     checkOwn(bytes, mime)
     for (const side of [width, height]) {
-      if (!Number.isSafeInteger(side) || side < 1 || side > MAX_IMAGE_SIDE) throw new Error('Неверные размеры картинки')
+      if (!Number.isSafeInteger(side) || side < 1 || side > MAX_IMAGE_SIDE) throw new Error(t('Неверные размеры картинки'))
     }
     const note = await this._note(chat, clean, reply)
 
@@ -1211,7 +1212,7 @@ class Messenger extends EventEmitter {
       Date.now(),
       async (pictures) => {
         const image = imageRef({ ...(await pictures.put(bytes)), mime, width, height })
-        if (image === null) throw new Error('Картинку не удалось записать')
+        if (image === null) throw new Error(t('Картинку не удалось записать'))
         return image
       },
       note === null ? null : note.fields
@@ -1225,7 +1226,7 @@ class Messenger extends EventEmitter {
   async readPicture(id, pos) {
     const chat = this._chat(id)
     const entry = await chat.feed.entry(pos)
-    if (entry === null || entry.image === undefined) throw new Error('В этом сообщении нет картинки')
+    if (entry === null || entry.image === undefined) throw new Error(t('В этом сообщении нет картинки'))
     const local = await chat.partOf(entry.base).pictures.load(entry.image)
     return local.state === 'ready' ? { mime: entry.image.mime, bytes: local.bytes } : null
   }
@@ -1240,18 +1241,18 @@ class Messenger extends EventEmitter {
   async sendFile(id, { chunks, name, mime = '', size, text = '', reply = null, onprogress = null } = {}) {
     const chat = this._chat(id)
     const clean = String(text || '').trim()
-    if (clean.length > MAX_TEXT) throw new Error('Подпись длиннее ' + MAX_TEXT + ' знаков')
-    if (!Number.isSafeInteger(size) || size < 1) throw new Error('Файл пустой')
-    if (size > attach.MAX_FILE_BYTES) throw new Error('Файл больше 2 ГБ')
+    if (clean.length > MAX_TEXT) throw new Error(t('Подпись длиннее {maxText} знаков', { maxText: MAX_TEXT }))
+    if (!Number.isSafeInteger(size) || size < 1) throw new Error(t('Файл пустой'))
+    if (size > attach.MAX_FILE_BYTES) throw new Error(t('Файл больше 2 ГБ'))
     const fileName = attach.cleanName(name)
     const fileMime = attach.isMime(mime) ? mime.toLowerCase() : ''
     this.refuse(chat)
     const to = reply === null ? null : await this._message(chat, reply)
     await chat.send(clean, Date.now(), null, async (pictures) => {
       const place = await pictures.putStream(chunks, onprogress)
-      if (place.byteLength !== size) throw new Error('Файл изменился, пока его читали: отправьте его снова')
+      if (place.byteLength !== size) throw new Error(t('Файл изменился, пока его читали: отправьте его снова'))
       const file = attach.fileRef({ ...place, name: fileName, mime: fileMime })
-      if (file === null) throw new Error('Файл не удалось записать')
+      if (file === null) throw new Error(t('Файл не удалось записать'))
       return notes.calling(notes.attached({ file }, clean, to), this._calls(chat, clean))
     })
     // К возврату файл в ленте и отмечен как лежащий на диске
@@ -1265,15 +1266,15 @@ class Messenger extends EventEmitter {
   //   wave       громкость по долям записи: до WAVE чисел от 0 до 31
   async sendVoice(id, { bytes, mime, duration, wave = [], reply = null } = {}) {
     const chat = this._chat(id)
-    if (!b4a.isBuffer(bytes) || bytes.byteLength === 0) throw new Error('Пустая запись')
-    if (bytes.byteLength > attach.MAX_VOICE_BYTES) throw new Error('Запись слишком большая')
-    if (!attach.VOICE_TYPES.includes(mime) || attach.sniffAudio(bytes) !== mime) throw new Error('Это не запись голоса')
-    if (!Number.isSafeInteger(duration) || duration < 1 || duration > attach.MAX_VOICE_MS + 5000) throw new Error('Голосовое длиннее 15 минут')
+    if (!b4a.isBuffer(bytes) || bytes.byteLength === 0) throw new Error(t('Пустая запись'))
+    if (bytes.byteLength > attach.MAX_VOICE_BYTES) throw new Error(t('Запись слишком большая'))
+    if (!attach.VOICE_TYPES.includes(mime) || attach.sniffAudio(bytes) !== mime) throw new Error(t('Это не запись голоса'))
+    if (!Number.isSafeInteger(duration) || duration < 1 || duration > attach.MAX_VOICE_MS + 5000) throw new Error(t('Голосовое длиннее 15 минут'))
     this.refuse(chat)
     const to = reply === null ? null : await this._message(chat, reply)
     await chat.send('', Date.now(), null, async (pictures) => {
       const voice = attach.voiceRef({ ...(await pictures.put(bytes)), mime, duration, wave })
-      if (voice === null) throw new Error('Запись не удалось сохранить')
+      if (voice === null) throw new Error(t('Запись не удалось сохранить'))
       return notes.attached({ voice }, '', to)
     })
     await chat.syncFiles()
@@ -1283,9 +1284,9 @@ class Messenger extends EventEmitter {
   async _attachOf(id, pos, kind) {
     const chat = this._chat(id)
     const entry = await this._message(chat, pos)
-    if (entry[kind] === undefined) throw new Error(kind === 'file' ? 'В этом сообщении нет файла' : 'В этом сообщении нет голосового')
+    if (entry[kind] === undefined) throw new Error(kind === 'file' ? t('В этом сообщении нет файла') : t('В этом сообщении нет голосового'))
     const part = chat.partOf(entry.base)
-    if (part === undefined) throw new Error('Чат ещё открывается')
+    if (part === undefined) throw new Error(t('Чат ещё открывается'))
     return { chat, entry, part, ref: entry[kind] }
   }
 
@@ -1300,7 +1301,7 @@ class Messenger extends EventEmitter {
   // Файла здесь ещё нет целиком — ошибка
   async fileBlocks(id, pos) {
     const { chat, part, ref } = await this._attachOf(id, pos, 'file')
-    if ((await chat.feed.fileState(pos)) !== 'ready' || !(await part.pictures.has(ref))) throw new Error('Файл ещё не скачан')
+    if ((await chat.feed.fileState(pos)) !== 'ready' || !(await part.pictures.has(ref))) throw new Error(t('Файл ещё не скачан'))
     return { name: ref.name, size: ref.byteLength, blocks: part.pictures.blocks(ref) }
   }
 

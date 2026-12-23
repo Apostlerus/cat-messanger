@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { t } from '@/shared/lang'
 import { usePermits } from '~/features/stay-online'
 import { useKot } from '~/entities/messenger'
 import { askUnrestricted, isOnline, openNotices, setOnline } from '~/shared/native'
@@ -12,33 +13,33 @@ export function BackgroundPage({ navigation }: ScreenProps<'Background'>) {
   const { profile } = useKot()
   const { allowed, free } = usePermits()
   return (
-    <Page title="Уведомления и работа в фоне" onBack={navigation.goBack} testID="background">
+    <Page title={t('Уведомления и работа в фоне')} onBack={navigation.goBack} testID="background">
       {!allowed && (
         <>
-          <Heading>Android не показывает уведомления Kot</Heading>
-          <Text>Сообщения приходят, но сказать о них Kot не может. Включите его уведомления в настройках Android.</Text>
+          <Heading>{t('Android не показывает уведомления Kot')}</Heading>
+          <Text>{t('Сообщения приходят, но сказать о них Kot не может. Включите его уведомления в настройках Android.')}</Text>
           <Row>
             <Button testID="notices-settings" onPress={openNotices}>
-              Открыть настройки
+              {t('Открыть настройки')}
             </Button>
           </Row>
         </>
       )}
       {profile !== null && profile.state === 'dnd' && (
         <>
-          <Heading>У вас «Не беспокоить»</Heading>
-          <Text testID="notices-quiet">Уведомления приходят без звука. Состояние одно на все ваши устройства: включили на компьютере — тише стало и здесь.</Text>
+          <Heading>{t('У вас «Не беспокоить»')}</Heading>
+          <Text testID="notices-quiet">{t('Уведомления приходят без звука. Состояние одно на все ваши устройства: включили на компьютере — тише стало и здесь.')}</Text>
           <Row>
             <Button variant="soft" testID="notices-state" onPress={() => navigation.navigate('Profile')}>
-              Сменить состояние
+              {t('Сменить состояние')}
             </Button>
           </Row>
         </>
       )}
       <SwitchRow
         testID="online-switch"
-        label="Оставаться на связи"
-        note="Сообщения приходят сразу, и когда Kot закрыт. Android показывает при этом постоянное уведомление «Kot на связи». Батарея расходуется быстрее: пока есть сеть, телефон не засыпает полностью."
+        label={t('Оставаться на связи')}
+        note={t('Сообщения приходят сразу, и когда Kot закрыт. Android показывает при этом постоянное уведомление «Kot на связи». Батарея расходуется быстрее: пока есть сеть, телефон не засыпает полностью.')}
         value={on}
         onChange={(next) => {
           setOnline(next)
@@ -46,19 +47,19 @@ export function BackgroundPage({ navigation }: ScreenProps<'Background'>) {
         }}
       />
       <Text size="s" tone="muted">
-        Сервера у Kot нет, и хранить сообщение для вас негде: оно ждёт у собеседника, пока вы оба не окажетесь в сети. Если выключить, сообщения будут приходить, когда вы открываете Kot.
+        {t('Сервера у Kot нет, и хранить сообщение для вас негде: оно ждёт у собеседника, пока вы оба не окажетесь в сети. Если выключить, сообщения будут приходить, когда вы открываете Kot.')}
       </Text>
       {on && (
         <>
-          <Heading>Когда телефон лежит без дела</Heading>
+          <Heading>{t('Когда телефон лежит без дела')}</Heading>
           {free ? (
-            <Text testID="unrestricted">Android не ограничивает Kot: сообщения приходят и ночью, и когда телефон долго лежит.</Text>
+            <Text testID="unrestricted">{t('Android не ограничивает Kot: сообщения приходят и ночью, и когда телефон долго лежит.')}</Text>
           ) : (
             <>
-              <Text>Android бережёт батарею и отключает сеть у всех, кому это не разрешено отдельно. Тогда сообщения придут, только когда вы возьмёте телефон в руки.</Text>
+              <Text>{t('Android бережёт батарею и отключает сеть у всех, кому это не разрешено отдельно. Тогда сообщения придут, только когда вы возьмёте телефон в руки.')}</Text>
               <Row>
                 <Button testID="ask-unrestricted" onPress={askUnrestricted}>
-                  Разрешить
+                  {t('Разрешить')}
                 </Button>
               </Row>
             </>

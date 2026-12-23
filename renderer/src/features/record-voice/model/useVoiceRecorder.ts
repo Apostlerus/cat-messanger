@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { closeMicrophone, openMicrophone, savedMicrophone } from '@/shared/lib'
 import { sendVoice } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { waveOf } from '../lib/wave'
 
 // Дольше голосовое не бывает: на пятнадцатой минуте оно уходит само
@@ -30,7 +31,7 @@ const toBase64 = (blob: Blob) =>
       const url = String(reader.result)
       resolve(url.slice(url.indexOf(',') + 1))
     }
-    reader.onerror = () => reject(new Error('Запись не удалось прочитать'))
+    reader.onerror = () => reject(new Error(t('Запись не удалось прочитать')))
     reader.readAsDataURL(blob)
   })
 
@@ -90,7 +91,7 @@ export function useVoiceRecorder(options: Options) {
       }
       if (duration < MIN_VOICE_MS) {
         setPhase('idle')
-        latest.current.onError('Запись слишком короткая: нажмите на микрофон и говорите')
+        latest.current.onError(t('Запись слишком короткая: нажмите на микрофон и говорите'))
         return
       }
       setPhase('sending')

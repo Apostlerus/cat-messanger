@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
+import { t } from '@/shared/lang'
 import { closeCamera, openCamera, savedCamera } from '@/shared/lib'
 import { Button, cx, Dialog, ErrorText, ImageIcon, LiveVideo, Text } from '@/shared/ui'
 import { frameOf, readQr, readQrFile } from './decode'
@@ -93,10 +94,10 @@ export function ScanQrDialog({ onRead, onClose }: Props) {
       setError(null)
       try {
         const text = await readQrFile(image)
-        if (text === null) setError('На картинке не нашлось QR-кода. Возьмите картинку крупнее или чётче.')
+        if (text === null) setError(t('На картинке не нашлось QR-кода. Возьмите картинку крупнее или чётче.'))
         else finish(text)
       } catch {
-        setError('Эту картинку не открыть. Подходят JPEG, PNG, WebP и GIF.')
+        setError(t('Эту картинку не открыть. Подходят JPEG, PNG, WebP и GIF.'))
       }
     },
     [finish]
@@ -118,12 +119,12 @@ export function ScanQrDialog({ onRead, onClose }: Props) {
     evt.preventDefault()
     setOver(false)
     const image = [...evt.dataTransfer.files].find((file) => file.type.startsWith('image/'))
-    if (image === undefined) setError('Перетащите картинку: JPEG, PNG, WebP или GIF.')
+    if (image === undefined) setError(t('Перетащите картинку: JPEG, PNG, WebP или GIF.'))
     else void fromImage(image)
   }
 
   return (
-    <Dialog title="Сканировать QR" onClose={onClose}>
+    <Dialog title={t('Сканировать QR')} onClose={onClose}>
       <div
         className={cx(s.scan, over && s.over)}
         data-testid="qr-scan"
@@ -139,7 +140,7 @@ export function ScanQrDialog({ onRead, onClose }: Props) {
           {camera.state === 'on' && <LiveVideo stream={camera.stream} mirrored fit="cover" className={s.video} data-testid="qr-video" />}
           {camera.state === 'starting' && (
             <Text tone="muted" className={s.placeholder}>
-              Включаю камеру…
+              {t('Включаю камеру…')}
             </Text>
           )}
           {camera.state === 'off' && (
@@ -150,14 +151,13 @@ export function ScanQrDialog({ onRead, onClose }: Props) {
           {camera.state === 'on' && <span className={s.frame} aria-hidden="true" />}
         </div>
         <Text tone="muted" size="s">
-          Наведите камеру на QR-код. Или возьмите его с картинки: снимок экрана вставьте сюда (Ctrl+V), файл перетащите в это
-          окно или выберите кнопкой.
+          {t('Наведите камеру на QR-код. Или возьмите его с картинки: снимок экрана вставьте сюда (Ctrl+V), файл перетащите в это окно или выберите кнопкой.')}
         </Text>
         {error !== null && <ErrorText data-testid="qr-error">{error}</ErrorText>}
         <div>
           <Button variant="soft" className={s.button} data-testid="qr-file-choose" onClick={() => input.current?.click()}>
             <ImageIcon size={18} />
-            Картинка с компьютера
+            {t('Картинка с компьютера')}
           </Button>
         </div>
         <input

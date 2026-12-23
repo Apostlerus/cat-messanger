@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { isWhole } from '@/entities/identity'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Field, Input, Row } from '~/shared/ui'
 
-const HINT = 'Не меньше 4 знаков: цифры, буквы, что угодно. Чем длиннее, тем надёжнее: четыре цифры можно перебрать меньше чем за сутки.'
+const HINT = t('Не меньше 4 знаков: цифры, буквы, что угодно. Чем длиннее, тем надёжнее: четыре цифры можно перебрать меньше чем за сутки.')
 
 interface Props<Result> {
   // Спросить нынешний код и (или) новый: он набирается дважды
@@ -31,7 +32,7 @@ export function PasscodeForm<Result>({ askNow = false, askNew = false, submit, d
   const code = { secureTextEntry: true, maxLength: 128, autoCapitalize: 'none', autoCorrect: false } as const
   const send = (current = now) =>
     run(async () => {
-      if (askNew && next !== again) throw new Error('Коды не совпали. Наберите новый код ещё раз')
+      if (askNew && next !== again) throw new Error(t('Коды не совпали. Наберите новый код ещё раз'))
       return action(current, next)
     }, onDone)
   const enterNow = (code: string) => {
@@ -46,17 +47,17 @@ export function PasscodeForm<Result>({ askNow = false, askNew = false, submit, d
   return (
     <>
       {askNow && (
-        <Field label="Нынешний код" hint={hint}>
-          <Input {...code} {...(askNew ? {} : enter)} autoFocus testID="passcode-current" accessibilityLabel="Нынешний код" value={now} onChangeText={enterNow} />
+        <Field label={t('Нынешний код')} hint={hint}>
+          <Input {...code} {...(askNew ? {} : enter)} autoFocus testID="passcode-current" accessibilityLabel={t('Нынешний код')} value={now} onChangeText={enterNow} />
         </Field>
       )}
       {askNew && (
         <>
-          <Field label="Новый код">
-            <Input {...code} testID="passcode-new" accessibilityLabel="Новый код" value={next} onChangeText={setNext} />
+          <Field label={t('Новый код')}>
+            <Input {...code} testID="passcode-new" accessibilityLabel={t('Новый код')} value={next} onChangeText={setNext} />
           </Field>
-          <Field label="Ещё раз" hint={HINT}>
-            <Input {...code} {...enter} testID="passcode-repeat" accessibilityLabel="Новый код ещё раз" value={again} onChangeText={setAgain} />
+          <Field label={t('Ещё раз')} hint={HINT}>
+            <Input {...code} {...enter} testID="passcode-repeat" accessibilityLabel={t('Новый код ещё раз')} value={again} onChangeText={setAgain} />
           </Field>
         </>
       )}
@@ -67,7 +68,7 @@ export function PasscodeForm<Result>({ askNow = false, askNew = false, submit, d
         </Button>
         {onCancel !== undefined && (
           <Button variant="soft" disabled={busy} onPress={onCancel}>
-            Отмена
+            {t('Отмена')}
           </Button>
         )}
       </Row>

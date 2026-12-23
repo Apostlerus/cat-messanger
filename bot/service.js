@@ -1,6 +1,8 @@
 // Запрос к службе (GitHub, Jira) и что делать, когда она не отвечает.
 //
 // Прокси Node сам не замечает: чтобы бот ходил через него, задают NODE_USE_ENV_PROXY=1 и HTTPS_PROXY (README).
+const { t } = require('../core/lang')
+
 const MAX_ANSWER = 8 * 1024 * 1024
 const TIMEOUT = 30 * 1000
 
@@ -17,7 +19,7 @@ async function readLimited(response) {
   let size = 0
   for await (const part of response.body || []) {
     size += part.byteLength
-    if (size > MAX_ANSWER) throw new Trouble('ответ больше ' + MAX_ANSWER / 1024 / 1024 + ' МБ')
+    if (size > MAX_ANSWER) throw new Trouble(t('ответ больше {maxAnswer} МБ', { maxAnswer: MAX_ANSWER / 1024 / 1024 }))
     parts.push(part)
   }
   return Buffer.concat(parts).toString('utf8')
@@ -38,10 +40,10 @@ function pause(headers, now) {
 }
 
 const REASONS = {
-  401: 'токен не принят: он неверный или истёк',
-  403: 'доступа нет: у токена не хватает прав',
-  404: 'такого там нет, или у токена нет доступа',
-  429: 'слишком много запросов'
+  401: () => t('токен не принят: он неверный или истёк'),
+  403: () => t('доступа нет: у токена не хватает прав'),
+  404: () => t('такого там нет, или у токена нет доступа'),
+  429: () => t('слишком много запросов')
 }
 
 // Ответ: { status, data, headers, at }. at — время по часам службы: свои часы у бота могут и врать. 304 — нового нет
@@ -54,21 +56,22 @@ async function ask(url, { headers = {}, timeout = TIMEOUT, now = Date.now } = {}
   } catch (err) {
     if (err instanceof Trouble) throw err
     // Настоящая причина у fetch лежит глубже: «fetch failed» ничего не говорит
-    const reason = err.name === 'TimeoutError' ? 'нет ответа ' + timeout / 1000 + ' секунд' : (err.cause && (err.cause.code || err.cause.message)) || err.message
-    throw new Trouble('не отвечает: ' + reason)
+    const reason = err.name === 'TimeoutError' ? t('нет ответа {timeout} секунд', { timeout: timeout / 1000 }) : (err.cause && (err.cause.code || err.cause.message)) || err.message
+    throw new Trouble(t('не отвечает: {reason}', { reason }))
   }
   const date = Date.parse(response.headers.get('date') || '')
   const at = Number.isFinite(date) ? date : now()
   if (response.status === 304) return { status: 304, data: null, headers: response.headers, at }
   if (!response.ok) {
     const wait = [403, 429, 503].includes(response.status) ? pause(response.headers, at) : null
-    const reason = wait !== null ? REASONS[429] : REASONS[response.status] || 'ответ ' + response.status
+    const known = REASONS[wait !== null ? 429 : response.status]
+    const reason = known === undefined ? t('ответ {status}', { status: response.status }) : known()
     throw new Trouble(reason + ' (' + response.status + ')', wait)
   }
   try {
     return { status: response.status, data: JSON.parse(text), headers: response.headers, at }
   } catch {
-    throw new Trouble('ответ — не JSON. Верен ли адрес?')
+    throw new Trouble(t('ответ — не JSON. Верен ли адрес?'))
   }
 }
 

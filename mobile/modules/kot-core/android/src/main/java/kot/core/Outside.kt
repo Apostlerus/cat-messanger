@@ -32,14 +32,14 @@ internal object Outside {
     val resolver = context.contentResolver
     // Занятое имя Android меняет сам. Но Android 10 помнит и файлы, удалённые в обход него, и тогда отказывает:
     // помогает следующее имя — «отчёт (2).pdf»
-    val uri = (1..20).firstNotNullOfOrNull { resolver.insert(place, entry(if (it == 1) name else numbered(name, it), pictures)) } ?: throw IllegalStateException("Файл не удалось создать")
+    val uri = (1..20).firstNotNullOfOrNull { resolver.insert(place, entry(if (it == 1) name else numbered(name, it), pictures)) } ?: throw IllegalStateException(Words.say("Файл не удалось создать", "The file could not be created"))
     val file =
       try {
         resolver.openFileDescriptor(uri, "w")
       } catch (err: Exception) {
         resolver.delete(uri, null, null)
         throw err
-      } ?: throw IllegalStateException("Файл не удалось создать")
+      } ?: throw IllegalStateException(Words.say("Файл не удалось создать", "The file could not be created"))
     return JSONObject().put("uri", uri.toString()).put("fd", file.detachFd())
   }
 
@@ -92,7 +92,7 @@ internal object Outside {
     try {
       context.startActivity(intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
-      throw IllegalStateException("На телефоне нет программы, которая открывает такие файлы. Его можно сохранить")
+      throw IllegalStateException(Words.say("На телефоне нет программы, которая открывает такие файлы. Его можно сохранить", "No app on this phone opens such files. You can save it"))
     }
   }
 }

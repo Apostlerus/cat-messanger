@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { type ChatInfo } from '../model/types'
 import { type CustomTab, type TabLayout } from '../model/tabs'
 import { isGroup } from './saved'
@@ -5,7 +6,7 @@ import { isGroup } from './saved'
 // Вкладки над списком чатов: готовые «Все», «Личные», «Группы» и свои (core/tabs.js)
 
 export const TAB_ALL = 'all'
-export const BUILT_IN_TABS: Record<string, string> = { all: 'Все', personal: 'Личные', groups: 'Группы' }
+export const BUILT_IN_TABS: Record<string, string> = { all: t('Все'), personal: t('Личные'), groups: t('Группы') }
 // Как в core/tabs.js
 export const MAX_TABS = 32
 export const MAX_TAB_NAME = 40
@@ -64,10 +65,10 @@ export const tabUnread = (chats: ChatInfo[], entry: TabEntry) => chatsInTab(chat
 
 // Что пишет пустая вкладка
 export function emptyTabText(entry: TabEntry) {
-  if (entry.id === 'groups') return 'Групп пока нет. Новая группа — в меню слева вверху.'
-  if (entry.id === 'personal') return 'Чатов на двоих пока нет. Новый чат — в меню слева вверху.'
-  if (entry.custom !== null && entry.custom.unread) return 'Здесь всё прочитано.'
-  return 'Во вкладке пока нет чатов. Добавить — правой кнопкой по чату → «Во вкладку…» или по самой вкладке → «Изменить вкладку…».'
+  if (entry.id === 'groups') return t('Групп пока нет. Новая группа — в меню слева вверху.')
+  if (entry.id === 'personal') return t('Чатов на двоих пока нет. Новый чат — в меню слева вверху.')
+  if (entry.custom !== null && entry.custom.unread) return t('Здесь всё прочитано.')
+  return t('Во вкладке пока нет чатов. Добавить — правой кнопкой по чату → «Во вкладку…» или по самой вкладке → «Изменить вкладку…».')
 }
 
 // Что выйдет, если убрать чат из своей вкладки
@@ -82,8 +83,8 @@ export interface TabParting {
 
 // Убрать чат из вкладки. Строка вместо ответа — почему по одному его не убрать
 export function leaveTab(chat: ChatInfo, tab: CustomTab, layout: TabLayout | null): TabParting | string {
-  if (inTabByFlag(chat, tab)) return chat.group === null ? 'Во вкладке все чаты на двоих' : 'Во вкладке все группы'
-  if (!inTabByHand(chat, tab)) return 'Во вкладке все чаты, где есть новое'
+  if (inTabByFlag(chat, tab)) return chat.group === null ? t('Во вкладке все чаты на двоих') : t('Во вкладке все группы')
+  if (!inTabByHand(chat, tab)) return t('Во вкладке все чаты, где есть новое')
   const rest = { ...tab, chats: tab.chats.filter((key) => key !== chat.key) }
   const others = layout === null ? [] : layout.tabs.filter((one) => one.id !== tab.id)
   return { rest, last: !others.some((one) => inTabByHand(chat, one) || inTabByFlag(chat, one)), opens: unpicked(rest) && rest.unread }

@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { CheckIcon, MenuItem, ThemeSwatch, type ThemeChoice } from '@/shared/ui'
 import { CHOICES } from '../config/titles'
 
@@ -9,7 +10,7 @@ interface Props {
 // Список тем с образцами: раздел «Оформление» в настройках. Тема меняется сразу
 export function ThemeChooser({ choice, onChange }: Props) {
   return (
-    <div role="radiogroup" aria-label="Тема" data-testid="settings-themes">
+    <div role="radiogroup" aria-label={t('Тема')} data-testid="settings-themes">
       {CHOICES.map((item) => (
         <MenuItem
           key={item.id}

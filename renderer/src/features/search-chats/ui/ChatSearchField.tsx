@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { SearchField } from '@/shared/ui'
 
 interface Props {
@@ -11,7 +12,7 @@ export function ChatSearchField({ value, onChange }: Props) {
     <SearchField
       value={value}
       onChange={onChange}
-      placeholder="Поиск"
+      placeholder={t('Поиск')}
       inputProps={{ 'data-testid': 'chat-search' }}
       clearProps={{ 'data-testid': 'chat-search-clear' }}
     />

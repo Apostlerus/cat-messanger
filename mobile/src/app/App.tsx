@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { fetchLock, fetchSetupState, type SetupState } from '@/entities/identity'
 import { locateMessage } from '@/entities/message'
 import { onCoreEvent } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { MessengerProvider } from '~/entities/messenger'
 import { ChatPage } from '~/pages/chat'
 import { ChatInfoPage, GroupInvitePage } from '~/pages/chat-info'
@@ -54,7 +55,7 @@ function Root() {
   if (setup === null) {
     return (
       <Wallpaper testID="starting" style={{ justifyContent: 'center' }}>
-        <Pill>{fatal ?? 'Запуск…'}</Pill>
+        <Pill>{fatal ?? t('Запуск…')}</Pill>
       </Wallpaper>
     )
   }

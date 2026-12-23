@@ -73,7 +73,7 @@ internal object Qr {
           if (scale < 1) decoder.setTargetSize(max(1, (width * scale).roundToInt()), max(1, (height * scale).roundToInt()))
         }
       } catch (_: Exception) {
-        throw IllegalStateException("Эту картинку не открыть")
+        throw IllegalStateException(Words.say("Эту картинку не открыть", "This picture cannot be opened"))
       }
     if (!picture.hasAlpha()) return picture
     // Под прозрачным — белый лист: иначе тёмный код на прозрачном превратится в чёрный на чёрном
@@ -93,7 +93,7 @@ internal object Qr {
     val sheet = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
     sheet.eraseColor(Color.WHITE)
     for ((y, row) in rows.withIndex()) for ((x, dot) in row.withIndex()) if (dot == '1') sheet.setPixel(x + margin, y + margin, Color.BLACK)
-    val file = Outside.temp(context, "Приглашение в Kot.png")
+    val file = Outside.temp(context, Words.say("Приглашение в Kot.png", "Invitation to Kot.png"))
     file.outputStream().use { Bitmap.createScaledBitmap(sheet, side * cell, side * cell, false).compress(Bitmap.CompressFormat.PNG, 100, it) }
     return file
   }
@@ -131,7 +131,7 @@ internal class ScannerView(context: Context, appContext: AppContext) : ExpoView(
       try {
         if (shown) start(ready.get())
       } catch (_: Exception) {
-        onFail(mapOf("text" to "Камера не включилась: возможно, она занята другой программой"))
+        onFail(mapOf("text" to Words.say("Камера не включилась: возможно, она занята другой программой", "The camera did not start: another app may be using it")))
       }
     }, ContextCompat.getMainExecutor(context))
   }

@@ -115,6 +115,14 @@ module.exports = async function updatesCheck(report) {
     parses({}) && !parses({ version: '1' }) && !parses({ files: [] }) && !parses({ files: [file, { ...file, path: '../x' }] }) &&
       !parses({ files: [file, { ...file, path: 'Package.json' }] }) && !parses({ files: [{ ...file, path: 'a.js' }] }) && !parses({ kind: 'start' })
   )
+  const wordsOf = (change) => {
+    const { notes, notesEn } = parseRelease(b4a.from(JSON.stringify({ ...entry, notes: 'Стикеры', ...change })))
+    return notes + '|' + notesEn
+  }
+  report.check(
+    'слова о версии на двух языках; без перевода или с негодным переводом выпуск остаётся выпуском',
+    wordsOf({ notesEn: 'Stickers' }) === 'Стикеры|Stickers' && wordsOf({}) === 'Стикеры|' && wordsOf({ notesEn: 5 }) === 'Стикеры|' && wordsOf({ notesEn: 'x'.repeat(501) }) === 'Стикеры|'
+  )
   const part = { path: 'version', size: 6, hash: 'b'.repeat(64), at: 1, blocks: 1, bytes: 9 }
   const shellOf = (shell) => (parseRelease(b4a.from(JSON.stringify({ ...entry, shell }))) || {}).shell
   report.check(
@@ -178,10 +186,10 @@ module.exports = async function updatesCheck(report) {
   report.check('та же версия: ничего не скачивается, окну сказать нечего', stateOf(a).state === 'none' && a.seen.length === 0 && !fs.existsSync(path.join(root, 'app-a', 'kot.next')))
   report.check('раздающий не считается собеседником', a.links.size === 1 && a.peers().count === 0, 'соединений ' + a.links.size + ', на связи ' + a.peers().count)
   writeCode(source, '0.2.0', v2)
-  const second = await publisher.publish({ code: source, electron: ELECTRON, notes: 'Стикеры', keyPair: pair })
+  const second = await publisher.publish({ code: source, electron: ELECTRON, notes: 'Стикеры', notesEn: 'Stickers', keyPair: pair })
   report.check('в журнал добавилось только изменившееся', second.added.files === 3 && second.added.bytes < 1000, JSON.stringify(second.added))
   report.check('работающее приложение узнало о новой версии само и собрало её', await reached(a, 'ready', '0.2.0'), a.seen.join(' → '))
-  report.check('окну сказано, что нового', stateOf(a).notes === 'Стикеры' && a.seen.join() === 'loading,ready')
+  report.check('окну сказано, что нового, на обоих языках', stateOf(a).notes === 'Стикеры' && stateOf(a).notesEn === 'Stickers' && a.seen.join() === 'loading,ready')
   const next = path.join(root, 'app-a', 'kot.next')
   const names = (dir) => filesIn(dir).map((f) => path.relative(dir, f)).sort().join()
   report.check('в собранной папке ровно файлы новой версии, байт в байт', names(next) === names(source) && filesIn(source).every((f) => sameFile(f, path.join(next, path.relative(source, f)))))
@@ -302,6 +310,7 @@ module.exports = async function updatesCheck(report) {
   writeCode(source, '0.9.0', { ...v2, 'electron/main.js': 'main 9' })
   await publisher.publish({ code: source, electron: ELECTRON, notes: 'Голосовые', keyPair: pair })
   report.check('следующая за пропущенной приходит как обычно', (await reached(e, 'ready', '0.9.0')) && versionIn(nextOf) === '0.9.0' && stateOf(e).notes === 'Голосовые', e.seen.join(' → '))
+  report.check('перевода нет — в состоянии о нём ни слова', !('notesEn' in stateOf(e)) && stateOf(e).notes === 'Голосовые', JSON.stringify(stateOf(e)))
 
   await a.close()
   await e.close()

@@ -3,6 +3,7 @@ import { AvatarButton, PresenceButton } from '@/features/edit-profile'
 import { ThemeMenuItem } from '@/features/switch-theme'
 import { ViewerCard, type Profile } from '@/entities/viewer'
 import { CopyButton } from '@/shared/clipboard'
+import { t } from '@/shared/lang'
 import { ShowQrButton } from '@/shared/qr'
 import { AddPersonIcon, Code, Drawer, GroupIcon, InviteIcon, Label, MenuItem, MenuMark, NewChatIcon, PhoneIcon, Row, SettingsIcon, Text, type ThemeChoice } from '@/shared/ui'
 import s from './MainMenu.module.css'
@@ -58,54 +59,54 @@ export function MainMenu({
   onAvatar
 }: Props) {
   return (
-    <Drawer label="Меню" onClose={onClose} data-testid="menu">
+    <Drawer label={t('Меню')} onClose={onClose} data-testid="menu">
       <ViewerCard profile={profile} avatar={profile === null ? undefined : <AvatarButton profile={profile} size={56} onFile={onAvatar} />}>
         {profile !== null && <PresenceButton state={profile.state} />}
       </ViewerCard>
 
       <div className={s.address}>
-        <Label>Мой адрес</Label>
+        <Label>{t('Мой адрес')}</Label>
         <Code data-testid="my-address">{profile === null ? '…' : profile.address}</Code>
         {profile !== null && (
           <Row>
-            <CopyButton text={profile.address} label="Скопировать" testId="my-address-copy" />
+            <CopyButton text={profile.address} label={t('Скопировать')} testId="my-address-copy" />
             <ShowQrButton
               text={profile.address}
-              title="Мой адрес"
-              hint="На другом устройстве: «Новый чат» → «Сканировать QR». Адрес не секрет: по нему вам только напишут."
+              title={t('Мой адрес')}
+              hint={t('На другом устройстве: «Новый чат» → «Сканировать QR». Адрес не секрет: по нему вам только напишут.')}
               testId="my-address-qr"
             />
           </Row>
         )}
         <Text tone="muted" className={s.hint}>
-          Чтобы вам написали, передайте адрес собеседнику.
+          {t('Чтобы вам написали, передайте адрес собеседнику.')}
         </Text>
       </div>
 
       <nav className={s.items}>
-        <MenuItem icon={<NewChatIcon />} label="Новый чат" data-testid="new-chat-button" disabled={revoked} onClick={onNew} />
-        <MenuItem icon={<GroupIcon />} label="Новая группа" data-testid="new-group-button" disabled={revoked} onClick={onNewGroup} />
-        <MenuItem icon={<InviteIcon />} label="Войти по приглашению" data-testid="join-button" disabled={revoked} onClick={onJoin} />
-        <MenuItem icon={<AddPersonIcon />} label="Пригласить в Kot" data-testid="invite-button" disabled={revoked} onClick={onInvite} />
-        <MenuItem icon={<PhoneIcon />} label="Групповой звонок" data-testid="gather-button" disabled={onGather === null} onClick={onGather ?? undefined} />
+        <MenuItem icon={<NewChatIcon />} label={t('Новый чат')} data-testid="new-chat-button" disabled={revoked} onClick={onNew} />
+        <MenuItem icon={<GroupIcon />} label={t('Новая группа')} data-testid="new-group-button" disabled={revoked} onClick={onNewGroup} />
+        <MenuItem icon={<InviteIcon />} label={t('Войти по приглашению')} data-testid="join-button" disabled={revoked} onClick={onJoin} />
+        <MenuItem icon={<AddPersonIcon />} label={t('Пригласить в Kot')} data-testid="invite-button" disabled={revoked} onClick={onInvite} />
+        <MenuItem icon={<PhoneIcon />} label={t('Групповой звонок')} data-testid="gather-button" disabled={onGather === null} onClick={onGather ?? undefined} />
         <MenuItem
           icon={<SettingsIcon />}
-          label="Настройки"
+          label={t('Настройки')}
           data-testid="settings-button"
-          trailing={attention && <MenuMark title="Есть давно молчащие устройства" />}
+          trailing={attention && <MenuMark title={t('Есть давно молчащие устройства')} />}
           onClick={onSettings}
         />
         <ThemeMenuItem choice={theme} onChange={onTheme} />
       </nav>
 
       <div className={s.foot}>
-        <Text as="span" tone="muted" size="xs" data-testid="peers" title="Сколько устройств сейчас на связи: собеседников и ваших">
-          {peers > 0 ? 'на связи: ' + peers : 'никого на связи'}
+        <Text as="span" tone="muted" size="xs" data-testid="peers" title={t('Сколько устройств сейчас на связи: собеседников и ваших')}>
+          {peers > 0 ? t('на связи: {peers}', { peers }) : t('никого на связи')}
         </Text>
         <Text as="span" tone="muted" size="xs" data-testid="version">
-          экземпляр {instance} · версия {version}
-          {update.state === 'loading' && ' · скачивается ' + update.version}
-          {update.state === 'ready' && ' · готова ' + update.version}
+          {t('экземпляр {instance} · версия {version}', { instance, version })}
+          {update.state === 'loading' && t(' · скачивается {version}', { version: update.version })}
+          {update.state === 'ready' && t(' · готова {version}', { version: update.version })}
         </Text>
       </div>
     </Drawer>

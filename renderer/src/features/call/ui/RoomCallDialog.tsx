@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchRoomReach } from '@/entities/call'
 import { membersOf, personName, PersonAvatar, useReach, type ChatInfo, type ReachState } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, CheckItem, Dialog, DialogActions, ErrorText, Text } from '@/shared/ui'
 import s from './RoomCallDialog.module.css'
@@ -9,9 +10,9 @@ import s from './RoomCallDialog.module.css'
 const MAX_PEOPLE = 10
 
 const STATES: Record<ReachState, string> = {
-  online: 'на связи',
-  offline: 'не в сети: увидит звонок, если появится, пока он идёт',
-  outdated: 'нужна новая версия Kot: звонков из группы эта не умеет'
+  online: t('на связи'),
+  offline: t('не в сети: увидит звонок, если появится, пока он идёт'),
+  outdated: t('нужна новая версия Kot: звонков из группы эта не умеет')
 }
 
 interface Props {
@@ -58,11 +59,11 @@ export function RoomCallDialog({ chat, present, adding, onCall, onClose }: Props
   const toggle = (address: string, on: boolean) => setPicked(on ? [...chosen, address] : chosen.filter((one) => one !== address))
 
   return (
-    <Dialog title={adding ? 'Позвать в звонок' : 'Звонок в группе'} onClose={onClose}>
+    <Dialog title={adding ? t('Позвать в звонок') : t('Звонок в группе')} onClose={onClose}>
       <Text tone="muted" data-testid="room-hint">
         {people.length === 0
-          ? 'Звать некого: все участники группы уже в звонке.'
-          : 'До ' + MAX_PEOPLE + ' человек вместе с вами, с камерами и показом экрана. Отмеченным позвоним, остальные увидят в группе, что идёт звонок, и смогут войти сами.'}
+          ? t('Звать некого: все участники группы уже в звонке.')
+          : t('До {maxPeople} человек вместе с вами, с камерами и показом экрана. Отмеченным позвоним, остальные увидят в группе, что идёт звонок, и смогут войти сами.', { maxPeople: MAX_PEOPLE })}
       </Text>
       <div className={s.list}>
         {people.map((person) => {
@@ -88,11 +89,11 @@ export function RoomCallDialog({ chat, present, adding, onCall, onClose }: Props
       <DialogActions>
         {left <= 0 && people.length > chosen.length && (
           <Text as="span" tone="muted" data-testid="room-full">
-            Больше мест нет
+            {t('Больше мест нет')}
           </Text>
         )}
         <Button data-testid="room-submit" disabled={busy || chosen.length === 0} onClick={submit}>
-          {(adding ? 'Позвать' : 'Позвонить') + (chosen.length > 0 ? ' (' + chosen.length + ')' : '')}
+          {(adding ? t('Позвать') : t('Позвонить')) + (chosen.length > 0 ? ' (' + chosen.length + ')' : '')}
         </Button>
       </DialogActions>
     </Dialog>

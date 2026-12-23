@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ForgotPasscode, UnlockForm } from '@/features/unlock'
 import { type Ring, type SetupState } from '@/entities/identity'
 import { onCoreEvent } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { playSound } from '@/shared/sound'
 import { Card, ErrorText, LockIcon, Text, Wallpaper } from '@/shared/ui'
 import s from './LockPage.module.css'
@@ -33,13 +34,13 @@ export function LockPage({ state, onState }: Props) {
     <Wallpaper centered data-testid="lock" data-ring={ring ?? 'none'}>
       <Card variant="elevated" className={s.card}>
         <LockIcon size={44} />
-        <h1>Kot заблокирован</h1>
+        <h1>{t('Kot заблокирован')}</h1>
         {ring === 'ringing' && (
           <Text tone="accent" weight="medium" data-testid="lock-ring">
-            Вам звонят. Введите код, чтобы ответить
+            {t('Вам звонят. Введите код, чтобы ответить')}
           </Text>
         )}
-        {ring === 'missed' && <Text data-testid="lock-ring">Есть пропущенный звонок</Text>}
+        {ring === 'missed' && <Text data-testid="lock-ring">{t('Есть пропущенный звонок')}</Text>}
         {fatal !== null && <ErrorText>{fatal}</ErrorText>}
         <UnlockForm length={state.length ?? null} onState={onState} />
         <ForgotPasscode onState={onState} />

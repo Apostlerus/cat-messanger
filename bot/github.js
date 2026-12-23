@@ -5,6 +5,7 @@
 // Поля и пределы — по документации GitHub REST API, версия 2026-03-10.
 const { ask, Trouble } = require('./service')
 const { line } = require('./format')
+const { t } = require('../core/lang')
 
 const VERSION = '2026-03-10'
 const time = (text) => {
@@ -13,7 +14,7 @@ const time = (text) => {
 }
 const who = (user) => (user && user.login ? ' — ' + line(user.login, 60) : '')
 const list = (data) => {
-  if (!Array.isArray(data)) throw new Trouble('ответ не того вида. Верен ли адрес?')
+  if (!Array.isArray(data)) throw new Trouble(t('ответ не того вида. Верен ли адрес?'))
   return data.filter((one) => one !== null && typeof one === 'object')
 }
 
@@ -23,16 +24,16 @@ function issueEvents(items, what) {
   for (const one of items) {
     const pull = one.pull_request !== undefined && one.pull_request !== null
     if (!what.includes(pull ? 'pulls' : 'issues')) continue
-    const name = one.number + ' «' + line(one.title) + '»'
+    const name = one.number + ' ' + t('«{title}»', { title: line(one.title) })
     const add = (kind, at, text) => {
       if (at !== null) out.push({ key: kind + ':' + one.number + ':' + at, at, text: text + '\n' + line(one.html_url, 500) })
     }
-    add('opened', time(one.created_at), (pull ? '🔀 Новый PR #' : '🆕 Новая задача #') + name + who(one.user))
+    add('opened', time(one.created_at), (pull ? t('🔀 Новый PR #') : t('🆕 Новая задача #')) + name + who(one.user))
     const closed = time(one.closed_at)
     if (closed === null) continue
-    if (!pull) add('closed', closed, '✅ Закрыта задача #' + name + who(one.closed_by))
-    else if (time(one.pull_request.merged_at) !== null) add('closed', closed, '🟣 Принят PR #' + name + who(one.closed_by))
-    else add('closed', closed, '🚫 Закрыт без слияния PR #' + name + who(one.closed_by))
+    if (!pull) add('closed', closed, t('✅ Закрыта задача #{name}{who}', { name, who: who(one.closed_by) }))
+    else if (time(one.pull_request.merged_at) !== null) add('closed', closed, t('🟣 Принят PR #{name}{who}', { name, who: who(one.closed_by) }))
+    else add('closed', closed, t('🚫 Закрыт без слияния PR #{name}{who}', { name, who: who(one.closed_by) }))
   }
   return out
 }
@@ -43,8 +44,8 @@ const releaseEvents = (items) =>
     .map((one) => {
       const tag = line(one.tag_name, 80)
       const name = line(one.name)
-      const title = name === '' || name === tag ? tag : tag + ' «' + name + '»'
-      return { key: 'release:' + one.id, at: time(one.published_at), text: (one.prerelease === true ? '📦 Предварительный выпуск ' : '📦 Выпуск ') + title + '\n' + line(one.html_url, 500) }
+      const title = name === '' || name === tag ? tag : tag + ' ' + t('«{title}»', { title: name })
+      return { key: 'release:' + one.id, at: time(one.published_at), text: (one.prerelease === true ? t('📦 Предварительный выпуск ') : t('📦 Выпуск ')) + title + '\n' + line(one.html_url, 500) }
     })
 
 const runEvents = (items) =>
@@ -53,7 +54,7 @@ const runEvents = (items) =>
     .map((one) => ({
       key: 'run:' + one.id + ':' + (one.run_attempt || 1),
       at: time(one.updated_at),
-      text: '❌ Не прошла сборка «' + line(one.name, 80) + '», ' + line(one.head_branch, 80) + ': ' + line(one.display_title) + '\n' + line(one.html_url, 500)
+      text: t('❌ Не прошла сборка «{name}», {branch}: {title}', { name: line(one.name, 80), branch: line(one.head_branch, 80), title: line(one.display_title) }) + '\n' + line(one.html_url, 500)
     }))
 
 // Чтец источника: read() → { events, at, commit }. Ответ «нового нет» возможен, только если прошлые новости уже

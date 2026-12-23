@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { StyleSheet } from 'react-native'
 import { handGroup, helpInGroup, personName, personPresence, removeFromGroup, type GroupPerson } from '@/entities/chat'
 import { ADMIN_BADGE, HAND_QUESTION, helpQuestion, HELPER_BADGE, NO_KEY_YET, outdatedText, REMOVE_QUESTION } from '@/features/manage-group'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { CopyButton } from '~/shared/clipboard'
 import { Button, Code, ErrorText, MenuRow, Row, Sheet, Text } from '~/shared/ui'
@@ -22,10 +23,10 @@ interface Props {
 // и у помощников — ещё и действия с вопросом «точно?»
 export function MemberRow({ id, person, canLead, canRemove, outdated }: Props) {
   const [open, setOpen] = useState(false)
-  const hint = person.admin ? ADMIN_BADGE : person.helper ? HELPER_BADGE : !person.joined ? NO_KEY_YET : (personPresence(person) ?? 'в группе')
+  const hint = person.admin ? ADMIN_BADGE : person.helper ? HELPER_BADGE : !person.joined ? NO_KEY_YET : (personPresence(person) ?? t('в группе'))
   return (
     <>
-      <PersonLine testID="member" person={person} name={person.me ? 'Вы' : personName(person)} hint={hint} onPress={() => setOpen(true)} />
+      <PersonLine testID="member" person={person} name={person.me ? t('Вы') : personName(person)} hint={hint} onPress={() => setOpen(true)} />
       {open && <MemberSheet id={id} person={person} canLead={canLead} canRemove={canRemove} outdated={outdated} onClose={() => setOpen(false)} />}
     </>
   )
@@ -38,7 +39,7 @@ function MemberSheet({ id, person, canLead, canRemove, outdated, onClose }: Prop
 
   if (ask !== null) {
     const question = ask === 'remove' ? REMOVE_QUESTION : ask === 'help' ? helpQuestion(person.helper) : HAND_QUESTION
-    const yes = ask === 'remove' ? 'Исключить' : ask === 'hand' ? 'Передать' : person.helper ? 'Снять' : 'Сделать помощником'
+    const yes = ask === 'remove' ? t('Исключить') : ask === 'hand' ? t('Передать') : person.helper ? t('Снять') : t('Сделать помощником')
     const act = () => (ask === 'remove' ? removeFromGroup(id, person.address) : ask === 'hand' ? handGroup(id, person.address) : helpInGroup(id, person.address, !person.helper))
     return (
       <Sheet title={personName(person)} onClose={onClose} testID="member-sheet">
@@ -55,7 +56,7 @@ function MemberSheet({ id, person, canLead, canRemove, outdated, onClose }: Prop
             {yes}
           </Button>
           <Button variant="soft" disabled={busy} onPress={() => setAsk(null)}>
-            Отмена
+            {t('Отмена')}
           </Button>
         </Row>
         {error !== null && <ErrorText testID="person-error">{error}</ErrorText>}
@@ -65,7 +66,7 @@ function MemberSheet({ id, person, canLead, canRemove, outdated, onClose }: Prop
 
   return (
     <Sheet onClose={onClose} testID="member-sheet">
-      <PersonHead person={person} name={person.me ? 'Вы' : personName(person)} hint={presence} />
+      <PersonHead person={person} name={person.me ? t('Вы') : personName(person)} hint={presence} />
       {person.about !== undefined && person.about !== '' && (
         <Text style={s.words} testID="person-about">
           {person.about}
@@ -73,20 +74,20 @@ function MemberSheet({ id, person, canLead, canRemove, outdated, onClose }: Prop
       )}
       {person.contactName !== '' && person.name !== '' && (
         <Text tone="muted" style={s.words}>
-          Называет себя: «{person.name}»
+          {t('Называет себя: «{name}»', { name: person.name })}
         </Text>
       )}
       <Code testID="person-address">{person.address}</Code>
       <Row>
-        <CopyButton text={person.address} label="Скопировать адрес" />
+        <CopyButton text={person.address} label={t('Скопировать адрес')} />
       </Row>
       {canLead && (
         <>
-          <MenuRow icon="Person" label={person.helper ? 'Снять помощника' : 'Сделать помощником'} note={person.joined ? undefined : NO_KEY_YET} disabled={!person.joined} testID="person-help" onPress={() => setAsk('help')} />
-          <MenuRow icon="Key" label="Передать группу" note={person.joined ? undefined : NO_KEY_YET} disabled={!person.joined} testID="person-hand" onPress={() => setAsk('hand')} />
+          <MenuRow icon="Person" label={person.helper ? t('Снять помощника') : t('Сделать помощником')} note={person.joined ? undefined : NO_KEY_YET} disabled={!person.joined} testID="person-help" onPress={() => setAsk('help')} />
+          <MenuRow icon="Key" label={t('Передать группу')} note={person.joined ? undefined : NO_KEY_YET} disabled={!person.joined} testID="person-hand" onPress={() => setAsk('hand')} />
         </>
       )}
-      {canRemove && <MenuRow icon="Close" tone="danger" label="Исключить" testID="person-remove" onPress={() => setAsk('remove')} />}
+      {canRemove && <MenuRow icon="Close" tone="danger" label={t('Исключить')} testID="person-remove" onPress={() => setAsk('remove')} />}
     </Sheet>
   )
 }

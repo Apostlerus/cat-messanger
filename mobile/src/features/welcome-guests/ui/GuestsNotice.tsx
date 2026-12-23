@@ -1,5 +1,6 @@
 import { View } from 'react-native'
 import { acceptGuest, askNote, cancelAsk, declineGuest, guestName, guestNote, useGuests, type Ask, type Guest } from '@/entities/guest'
+import { t } from '@/shared/lang'
 import { shortAddress, useAction } from '@/shared/lib'
 import { Button, ErrorText, Notice, Row, Text } from '~/shared/ui'
 
@@ -36,7 +37,7 @@ export function GuestsNotice() {
 const More = ({ count }: { count: number }) =>
   count <= 0 ? null : (
     <Text size="s" tone="muted">
-      {'И ещё ' + count}
+      {t('И ещё {count}', { count })}
     </Text>
   )
 
@@ -45,17 +46,17 @@ function GuestLine({ guest }: { guest: Guest }) {
   return (
     <View testID="guest">
       <Text weight="bold" testID="guest-name">
-        {guestName(guest) + ' хочет написать вам'}
+        {t('{guestName} хочет написать вам', { guestName: guestName(guest) })}
       </Text>
       <Text size="s" tone="muted">
         {guestNote(guest)}
       </Text>
       <Row>
         <Button testID="guest-accept" disabled={busy} onPress={() => run(() => acceptGuest(guest.address))}>
-          Принять
+          {t('Принять')}
         </Button>
         <Button variant="soft" testID="guest-decline" disabled={busy} onPress={() => run(() => declineGuest(guest.address))}>
-          Отклонить
+          {t('Отклонить')}
         </Button>
       </Row>
       {error !== null && <ErrorText testID="guest-error">{error}</ErrorText>}
@@ -67,13 +68,13 @@ function AskLine({ ask }: { ask: Ask }) {
   const { busy, error, run } = useAction()
   return (
     <View testID="ask">
-      <Text weight="medium">{'Ждём ответа: ' + shortAddress(ask.address)}</Text>
+      <Text weight="medium">{t('Ждём ответа: {address}', { address: shortAddress(ask.address) })}</Text>
       <Text size="s" tone="muted" testID="ask-note">
         {askNote(ask)}
       </Text>
       <Row>
         <Button variant="soft" testID="ask-cancel" disabled={busy} onPress={() => run(() => cancelAsk(ask.address))}>
-          Убрать просьбу
+          {t('Убрать просьбу')}
         </Button>
       </Row>
       {error !== null && <ErrorText>{error}</ErrorText>}

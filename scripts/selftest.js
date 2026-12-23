@@ -25,6 +25,7 @@
 // Проход 6, три экземпляра: чат «Сохранённые», см. scripts/selftest-saved.js.
 // Проход 7, три экземпляра: «Пригласить в Kot», см. scripts/selftest-guests.js.
 // Проход 8, два экземпляра: ссылки, их превью и набор стикеров, см. scripts/selftest-links.js.
+// Проход 9, два экземпляра: русский и английский, см. scripts/selftest-language.js.
 //
 // Запуск: npm run selftest
 //   npm run selftest -- group       только групповой звонок;
@@ -32,6 +33,7 @@
 //   npm run selftest -- saved       только «Сохранённые»;
 //   npm run selftest -- guests      только «Пригласить в Kot»;
 //   npm run selftest -- links       только ссылки, превью и набор стикеров;
+//   npm run selftest -- language    только два языка;
 //   по умолчанию экземпляры ищут друг друга через свои, местные узлы DHT: интернет не нужен;
 //   npm run selftest -- --public   через общую сеть Holepunch, как в обычной работе.
 require('../core/guard')
@@ -60,6 +62,7 @@ const roomPass = require('./selftest-room')
 const savedPass = require('./selftest-saved')
 const guestsPass = require('./selftest-guests')
 const linksPass = require('./selftest-links')
+const languagePass = require('./selftest-language')
 
 const ROOT = path.join(__dirname, '..')
 const DATA = path.join(ROOT, '.data')
@@ -79,6 +82,7 @@ const onlyRoom = process.argv.includes('room')
 const onlySaved = process.argv.includes('saved')
 const onlyGuests = process.argv.includes('guests')
 const onlyLinks = process.argv.includes('links')
+const onlyLanguage = process.argv.includes('language')
 
 const q = (testId) => `document.querySelector('[data-testid="${testId}"]')`
 const sel = (selector) => `document.querySelector(${JSON.stringify(selector)})`
@@ -702,7 +706,7 @@ async function main() {
   const report = createReport('Самопроверка приложения: чат на двоих, имена, второе устройство, отзыв')
 
   // Каждый прогон начинается с чистых данных: личности создаются заново
-  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'app-selftest-w', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...savedPass.NAMES, ...roomPass.NAMES, ...guestsPass.NAMES, ...linksPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
+  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'app-selftest-w', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...savedPass.NAMES, ...roomPass.NAMES, ...guestsPass.NAMES, ...linksPass.NAMES, ...languagePass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
     fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
   }
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -760,8 +764,8 @@ async function main() {
     process.exit(report.finish() === 0 ? 0 : 1)
   }
 
-  if (onlyGroup || onlyGroupChat || onlyRoom || onlySaved || onlyGuests || onlyLinks) {
-    await runGroup(onlyLinks ? linksPass : onlyGuests ? guestsPass : onlySaved ? savedPass : onlyRoom ? roomPass : onlyGroup ? groupPass : groupChatPass).catch(fail)
+  if (onlyGroup || onlyGroupChat || onlyRoom || onlySaved || onlyGuests || onlyLinks || onlyLanguage) {
+    await runGroup(onlyLanguage ? languagePass : onlyLinks ? linksPass : onlyGuests ? guestsPass : onlySaved ? savedPass : onlyRoom ? roomPass : onlyGroup ? groupPass : groupChatPass).catch(fail)
     return finish()
   }
 
@@ -2961,6 +2965,10 @@ async function main() {
         seaBackground !== themeBackground && /gradient/.test(seaBackground) && (await a.eval(`localStorage.getItem('kot.wallpaper')`)) === 'sea',
         seaBackground.slice(0, 80)
       )
+      // Чем закрашена сама страница: эту полосу видно справа, пока окно тянут за край (tokens.css)
+      const pageColor = async () => ((await a.eval(`getComputedStyle(document.documentElement).backgroundColor`)).match(/[\d.]+/g) || []).map(Number)
+      const seaEdge = await pageColor()
+      report.check('страница закрашена под край фона «Море»', seaEdge.slice(0, 3).join() === '20,52,77', seaEdge.join())
       await a.shot('2-a-settings-look-sea')
       // Своя картинка: не картинку окно не берёт, большую уменьшает
       const pickWallpaper = (make) =>
@@ -3001,6 +3009,10 @@ async function main() {
         custom.mime === 'data:image/jpeg' && custom.width === 1920 && custom.height === 1152 && custom.picture && /0\.38/.test(custom.dim) && (await a.has('wallpaper-error')) === false,
         JSON.stringify(custom)
       )
+      // color-mix отдаёт доли единицы, а не 0–255. Ждём правый край перелива, затемнённый на 38 %
+      const customEdge = (await a.waitFor(`document.documentElement.style.getPropertyValue('--wallpaper-image-edge')`, 'цвет края', 10000).catch(() => '')) && (await pageColor()).slice(0, 3)
+      const edge = customEdge === '' ? [] : customEdge.map((value) => (Math.max(...customEdge) <= 1 ? value * 255 : value))
+      report.check('и под край своей картинки', edge.length === 3 && [73, 81, 133].every((value, i) => Math.abs(value - edge[i]) < 12), edge.map(Math.round).join())
       await a.shot('2-a-settings-look-custom')
 
       // Звуки
@@ -4195,8 +4207,9 @@ async function main() {
     fs.renameSync(secretFile, path.join(DATA, 'app-selftest-a', 'identity.erased'))
     a = launch('a')
     await a.ready
+    // Язык стирание не трогает: личного в нём нет
     const finished = fs.readdirSync(path.join(DATA, 'app-selftest-a')).join(', ')
-    report.check('оборванное стирание доводит до конца следующий запуск', a.stage === 'choose' && finished === 'electron', a.stage + ': ' + finished)
+    report.check('оборванное стирание доводит до конца следующий запуск', a.stage === 'choose' && finished === 'electron, language.json', a.stage + ': ' + finished)
     await stop(a)
 
     // ---------------------------------------------------------------
@@ -4814,6 +4827,7 @@ async function main() {
     await runGroup(savedPass)
     await runGroup(guestsPass)
     await runGroup(linksPass)
+    await runGroup(languagePass)
     report.note('снимки окон: ' + SHOTS)
   } catch (err) {
     fail(err)

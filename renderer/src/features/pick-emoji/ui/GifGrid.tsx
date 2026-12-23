@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { addGif, loadGif, useGifs, type GifInfo } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { CloseIcon, ErrorText, PlusIcon, Text } from '@/shared/ui'
 import { readGif } from '../lib/readGif'
@@ -29,7 +30,7 @@ export function GifGrid({ onGif, onRemove }: Props) {
   return (
     <>
       <Text as="div" tone="muted" className={s.title} data-testid="gif-title">
-        {empty ? 'Гифок пока нет. Добавьте файл GIF или нажмите на гифку в переписке правой кнопкой: «В гифки»' : 'Ваши гифки: нажатие сразу отправляет'}
+        {empty ? t('Гифок пока нет. Добавьте файл GIF или нажмите на гифку в переписке правой кнопкой: «В гифки»') : t('Ваши гифки: нажатие сразу отправляет')}
       </Text>
       {(failed ?? error) !== null && (
         <ErrorText className={s.error} data-testid="gif-error">
@@ -37,9 +38,9 @@ export function GifGrid({ onGif, onRemove }: Props) {
         </ErrorText>
       )}
       <div className={s.grid} data-testid="gif-grid">
-        <button type="button" className={s.add} data-testid="gif-add" disabled={busy} title="Добавить гифку из файла" onMouseDown={keepFocus} onClick={() => file.current?.click()}>
+        <button type="button" className={s.add} data-testid="gif-add" disabled={busy} title={t('Добавить гифку из файла')} onMouseDown={keepFocus} onClick={() => file.current?.click()}>
           <PlusIcon />
-          <span>{busy ? 'Добавляем…' : 'Из файла'}</span>
+          <span>{busy ? t('Добавляем…') : t('Из файла')}</span>
         </button>
         {(gifs ?? []).map((gif) => (
           <GifTile key={gif.chat + ':' + gif.id} gif={gif} onPick={() => onGif(gif)} onRemove={() => onRemove(gif)} />
@@ -87,8 +88,8 @@ function GifTile({ gif, onPick, onRemove }: { gif: GifInfo; onPick: () => void; 
       <button
         type="button"
         className={s.send}
-        title="Отправить"
-        aria-label="Отправить гифку"
+        title={t('Отправить')}
+        aria-label={t('Отправить гифку')}
         data-testid="gif-item"
         data-gif={gif.id}
         data-ready={url !== null ? 'yes' : undefined}
@@ -97,7 +98,7 @@ function GifTile({ gif, onPick, onRemove }: { gif: GifInfo; onPick: () => void; 
       >
         {url !== null && <img className={s.picture} src={url} alt="" draggable={false} />}
       </button>
-      <button type="button" className={s.remove} title="Убрать из гифок" aria-label="Убрать из гифок" data-testid="gif-remove" onMouseDown={keepFocus} onClick={onRemove}>
+      <button type="button" className={s.remove} title={t('Убрать из гифок')} aria-label={t('Убрать из гифок')} data-testid="gif-remove" onMouseDown={keepFocus} onClick={onRemove}>
         <CloseIcon size={16} />
       </button>
     </div>

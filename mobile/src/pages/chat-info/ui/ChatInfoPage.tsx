@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { canEraseIn, canWriteIn, changeChatKey, chatKeyState, chatStatus, chatTitle, membersOf, personName, personOf, renameContact, type ChatInfo, type GroupInfo } from '@/entities/chat'
 import { groupRights, heirText } from '@/features/manage-group'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { ChatAvatar } from '~/entities/chat'
 import { useChat, useKot } from '~/entities/messenger'
@@ -14,9 +15,9 @@ import { Button, Code, ErrorText, Field, Heading, Input, MenuRow, Page, Row, Tex
 export function ChatInfoPage({ navigation, route }: ScreenProps<'ChatInfo'>) {
   const chat = useChat(route.params.id)
   return (
-    <Page title={chat !== null && chat.group !== null ? 'Группа' : 'Собеседник'} onBack={navigation.goBack} testID="chat-info">
+    <Page title={chat !== null && chat.group !== null ? t('Группа') : t('Собеседник')} onBack={navigation.goBack} testID="chat-info">
       {chat === null ? (
-        <Text tone="muted">Этого чата здесь нет</Text>
+        <Text tone="muted">{t('Этого чата здесь нет')}</Text>
       ) : chat.group === null ? (
         <Peer chat={chat} />
       ) : (
@@ -51,18 +52,18 @@ function Peer({ chat }: { chat: ChatInfo }) {
       {about !== '' && <Text style={s.middle}>{about}</Text>}
       {chat.peer !== null && (
         <>
-          <Field label="Ваша подпись" hint={chat.peerName === '' ? 'Подпись видите только вы' : 'Подпись видите только вы. Сам человек называет себя «' + chat.peerName + '»'}>
-            <Input testID="contact-name" value={name} maxLength={64} placeholder={chat.peerName || 'Как его подписать'} onChangeText={setName} />
+          <Field label={t('Ваша подпись')} hint={chat.peerName === '' ? t('Подпись видите только вы') : t('Подпись видите только вы. Сам человек называет себя «{peerName}»', { peerName: chat.peerName })}>
+            <Input testID="contact-name" value={name} maxLength={64} placeholder={chat.peerName || t('Как его подписать')} onChangeText={setName} />
           </Field>
           <Row>
             <Button testID="contact-save" disabled={busy || name.trim() === chat.contactName} onPress={() => run(() => renameContact(chat.peer!, name))}>
-              Сохранить
+              {t('Сохранить')}
             </Button>
           </Row>
-          <Heading>Адрес</Heading>
+          <Heading>{t('Адрес')}</Heading>
           <Code testID="peer-address">{chat.peer}</Code>
           <Row>
-            <CopyButton text={chat.peer} label="Скопировать" />
+            <CopyButton text={chat.peer} label={t('Скопировать')} />
           </Row>
         </>
       )}
@@ -99,15 +100,15 @@ function Group({ chat, group, onInvite, onLeft, onErased }: GroupProps) {
       )}
       {group.vacant && canWrite && <TakeOver id={chat.id} />}
 
-      <Heading>Участники</Heading>
-      {managing && <MenuRow icon="AddPerson" label="Позвать людей" testID="group-invite-open" onPress={onInvite} />}
+      <Heading>{t('Участники')}</Heading>
+      {managing && <MenuRow icon="AddPerson" label={t('Позвать людей')} testID="group-invite-open" onPress={onInvite} />}
       {members.map((person) => (
         <MemberRow key={person.address} id={chat.id} person={person} canLead={canLead(person)} canRemove={canRemove(person)} outdated={outdated} />
       ))}
 
       {managing && group.invites.length > 0 && (
         <>
-          <Heading>Приглашения</Heading>
+          <Heading>{t('Приглашения')}</Heading>
           {group.invites.map((invite) => (
             <InvitedRow key={invite.address} id={chat.id} invite={invite} />
           ))}
@@ -127,14 +128,14 @@ function Key({ chat }: { chat: ChatInfo }) {
   const { busy, error, run } = useAction()
   return (
     <>
-      <Heading>{chat.group === null ? 'Ключ чата' : 'Ключ группы'}</Heading>
+      <Heading>{chat.group === null ? t('Ключ чата') : t('Ключ группы')}</Heading>
       <Text size="s" tone="muted">
         {chatKeyState(chat)}
       </Text>
       {chat.group === null && chat.state === 'ready' && chat.peerJoined && !chat.moving && (
         <Row>
           <Button variant="soft" disabled={busy} onPress={() => run(() => changeChatKey(chat.id))}>
-            Сменить ключ
+            {t('Сменить ключ')}
           </Button>
         </Row>
       )}

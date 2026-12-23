@@ -15,6 +15,7 @@ const { ACTIONS, Toasts } = require('../electron/toasts')
 const { Files } = require('./files')
 const { Notices } = require('../core/notices')
 const { createStore } = require('./secretfile')
+const { t } = require('../core/lang')
 
 // Что ядро знает о новой версии Kot (core/apkupdates.js). У телефона к этому добавляется:
 //   allow     Android просит сначала разрешить Kot ставить приложения
@@ -25,7 +26,7 @@ const BUTTONS = ACTIONS.slice(0, 3)
 // Система запускает Kot ради напоминания, и пока он поднимается, проходят секунды. Пропущенным оно от этого не становится
 const REMIND_LATE = 60 * 1000
 // Напоминанию пора, а Kot после запуска ещё не открывали кодом: о чём оно, прочесть нечем
-const COVERED = { kind: 'reminder', tag: 'covered', title: 'Напоминание', text: 'Откройте Kot, чтобы прочитать' }
+const covered = () => ({ kind: 'reminder', tag: 'covered', title: t('Напоминание'), text: t('Откройте Kot, чтобы прочитать') })
 
 class Host {
   // dir         папка данных приложения
@@ -134,7 +135,7 @@ class Host {
         const tag = about === null ? 'many' : about.id + ':' + about.msg
         // at — время напоминания: по нему система узнаёт, что об этом уже звонили (Notices.kt)
         const at = Math.max(...this.due.map((one) => one.at))
-        const notice = { kind: 'reminder', tag, title, text: body, actions: BUTTONS.slice(0, actions.length).map(({ text }) => text), at, ...about }
+        const notice = { kind: 'reminder', tag, title, text: body, actions: BUTTONS.slice(0, actions.length).map(({ text }) => text()), at, ...about }
         return {
           on: () => {},
           show: () => {
@@ -198,7 +199,7 @@ class Host {
 
   async call(method, params) {
     const { api } = this.core
-    if (!Object.hasOwn(api, method)) throw new Error('Неизвестная команда: ' + method)
+    if (!Object.hasOwn(api, method)) throw new Error(t('Неизвестная команда: {method}', { method }))
     const result = await api[method](params)
     return result === undefined ? null : result
   }
@@ -269,17 +270,17 @@ class Host {
     else if (open && action === 'allow' && state === 'ready') {
       await this.ask('update.allow', {})
       this.allowing = true
-    } else throw new Error('Сейчас это действие недоступно')
+    } else throw new Error(t('Сейчас это действие недоступно'))
     return this.news
   }
 
   async install() {
-    if (this.calling()) throw new Error('Сначала завершите звонок')
+    if (this.calling()) throw new Error(t('Сначала завершите звонок'))
     const { version } = this.news
     const path = await this.call('update.file', {})
     if (path === null) {
       await this.call('update.redo', {})
-      throw new Error('Файл обновления пропал. Kot соберёт его ещё раз')
+      throw new Error(t('Файл обновления пропал. Kot соберёт его ещё раз'))
     }
     if (!(await this.ask('update.allowed', {}))) return this.tellNews({ allow: true })
     this.tellNews()
@@ -302,14 +303,14 @@ class Host {
     if (reason === 'aborted') return this.tellNews()
     this.log('обновление не встало: ' + reason + ' ' + message)
     if (reason === 'invalid') await this.call('update.redo', {})
-    const why = { storage: 'не хватает места', invalid: 'файл обновления испорчен, Kot собрал его ещё раз', blocked: 'установку запретила защита телефона' }[reason] || message || 'причину он не назвал'
-    this.tellNews({ trouble: 'Android не поставил обновление: ' + why })
+    const why = { storage: t('не хватает места'), invalid: t('файл обновления испорчен, Kot собрал его ещё раз'), blocked: t('установку запретила защита телефона') }[reason] || message || t('причину он не назвал')
+    this.tellNews({ trouble: t('Android не поставил обновление: {why}', { why }) })
   }
 
   // allow и trouble живут до следующего нажатия или до следующей вести от ядра
   tellNews({ allow, trouble } = {}) {
-    const { state, version, notes, shell, done, total } = this.news
-    this.news = { state, version, notes, shell, done, total, ...(allow && { allow }), ...(trouble && { trouble }) }
+    const { state, version, notes, notesEn, shell, done, total } = this.news
+    this.news = { state, version, notes, ...(notesEn && { notesEn }), shell, done, total, ...(allow && { allow }), ...(trouble && { trouble }) }
     this.toWindow({ event: 'update', data: this.news })
   }
 
@@ -320,16 +321,16 @@ class Host {
     await gate.started
     if (method === 'button') return gate.withCore(() => this.press(params))
     if (method === 'install') return gate.turn(() => this.installFailed(params))
-    if (method !== 'alarm') return { ok: false, error: 'Неизвестная команда: ' + method }
+    if (method !== 'alarm') return { ok: false, error: t('Неизвестная команда: {method}', { method }) }
     if (gate.stage === 'ready') await this.call('saved.reminders')
-    else if (gate.stage === 'locked') await this.ask('notice.show', COVERED)
+    else if (gate.stage === 'locked') await this.ask('notice.show', covered())
     return { ok: true, result: null }
   }
 
   async press({ id, msg, button }) {
     const action = BUTTONS[button]
     const pos = await this.call('feed.locate', { id, msg })
-    if (action === undefined || pos === null) throw new Error('Этого напоминания уже нет')
+    if (action === undefined || pos === null) throw new Error(t('Этого напоминания уже нет'))
     await this.call(action.method, { id, pos, until: action.until })
     return null
   }
@@ -355,11 +356,11 @@ class Host {
       // Открывает ссылку само окно: для этого ядро не нужно
       case 'links':
         return gate.withCore(() => {
-          if (method !== 'preview') throw new Error('Неизвестная команда: ' + method)
+          if (method !== 'preview') throw new Error(t('Неизвестная команда: {method}', { method }))
           return this.previews.find(String(params.url))
         })
       default:
-        return { ok: false, error: 'Неизвестная команда: ' + channel }
+        return { ok: false, error: t('Неизвестная команда: {channel}', { channel }) }
     }
   }
 }

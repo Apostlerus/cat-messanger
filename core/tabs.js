@@ -33,6 +33,7 @@
 const crypto = require('hypercore-crypto')
 const b4a = require('b4a')
 const { isPinKey } = require('./pins')
+const { t } = require('./lang')
 
 // Готовые вкладки, которые можно спрятать и переставить. «Все» сюда не входит
 const BUILT_IN = ['personal', 'groups']
@@ -116,19 +117,19 @@ class Tabs {
 
   // Новая вкладка (без id) или правка своей. Возвращает id
   async save(input) {
-    if (input === null || typeof input !== 'object') throw new Error('Нет вкладки')
+    if (input === null || typeof input !== 'object') throw new Error(t('Нет вкладки'))
     const name = tabName(input.name)
-    if (name === null) throw new Error('Назовите вкладку: от 1 до ' + MAX_NAME + ' знаков')
+    if (name === null) throw new Error(t('Назовите вкладку: от 1 до {maxName} знаков', { maxName: MAX_NAME }))
     const chats = Array.isArray(input.chats) ? input.chats : []
-    if (chats.length > MAX_CHATS || !chats.every(isPinKey)) throw new Error('Во вкладку можно добавить только известные чаты')
+    if (chats.length > MAX_CHATS || !chats.every(isPinKey)) throw new Error(t('Во вкладку можно добавить только известные чаты'))
     let id = input.id
     if (id === undefined || id === null) {
-      if (this.list().tabs.length >= MAX_TABS) throw new Error('Своих вкладок может быть не больше ' + MAX_TABS)
-      if (this.records.size >= MAX_RECORDS) throw new Error('Слишком много вкладок')
+      if (this.list().tabs.length >= MAX_TABS) throw new Error(t('Своих вкладок может быть не больше {maxTabs}', { maxTabs: MAX_TABS }))
+      if (this.records.size >= MAX_RECORDS) throw new Error(t('Слишком много вкладок'))
       id = 't' + b4a.toString(crypto.randomBytes(8), 'hex')
     } else {
       const old = isTabId(id) ? this.records.get(id) : undefined
-      if (old === undefined || old.gone) throw new Error('Такой вкладки нет')
+      if (old === undefined || old.gone) throw new Error(t('Такой вкладки нет'))
     }
     const tab = cleanTab({ name, chats, personal: input.personal === true, groups: input.groups === true, unread: input.unread === true, ts: this._stamp(this.records.get(id)) })
     this.records.set(id, tab)
@@ -147,7 +148,7 @@ class Tabs {
   // Удалить свою вкладку. Чаты из неё никуда не деваются
   async remove(id) {
     const old = isTabId(id) ? this.records.get(id) : undefined
-    if (old === undefined || old.gone) throw new Error('Такой вкладки нет')
+    if (old === undefined || old.gone) throw new Error(t('Такой вкладки нет'))
     const mark = { gone: true, ts: this._stamp(old) }
     this.records.set(id, mark)
     const changes = [['tab/' + id, mark]]
@@ -157,9 +158,9 @@ class Tabs {
 
   // Новый порядок и какие готовые спрятаны. order — все вкладки, кроме «Все»; неизвестные пропускаются
   async arrange({ order, hidden } = {}) {
-    if (!Array.isArray(order) || !Array.isArray(hidden)) throw new Error('Нет порядка вкладок')
+    if (!Array.isArray(order) || !Array.isArray(hidden)) throw new Error(t('Нет порядка вкладок'))
     const layout = cleanLayout({ order, hidden, ts: this._stamp(this.layout) })
-    if (layout === null) throw new Error('Такого порядка вкладок не бывает')
+    if (layout === null) throw new Error(t('Такого порядка вкладок не бывает'))
     this.layout = layout
     const changes = [['tabs-layout', layout]]
     this._changed(changes)

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { addCard, editCard, readSecret, type Card, type CardDraft, type FeedEntry } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { useSecretGate } from './useSecretGate'
 
 // Что правят: вид и карточка, а у пароля — ещё сам пароль и заметка. card: null — заводят новую
@@ -41,7 +42,7 @@ export function useCardEditor(chatId: string, onError: (text: string) => void) {
       if (card === null) return
       if (card.pos === null) return void (await addCard(draft))
       // Пока правили пароль, пять минут могли выйти: код спросим ещё раз, набранное останется
-      if (draft.kind === 'secret' && !(await ensure('open'))) throw new Error('Без код-пароля не записать')
+      if (draft.kind === 'secret' && !(await ensure('open'))) throw new Error(t('Без код-пароля не записать'))
       await editCard(chatId, card.pos, draft)
     }
   }

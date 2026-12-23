@@ -17,6 +17,7 @@ import { ComposeTargetBar, LinkPreviewBar, MessageField, SendButton, useSendMess
 import { canCallIn, canEraseIn, canWriteIn, chatKnown, chatTitle, isSaved, personName, personOf, type ChatInfo } from '@/entities/chat'
 import { editable, keepGif, keepMessage, loadPicture, locateMessage, removeMessage, type FeedEntry, type Sticker } from '@/entities/message'
 import { type EmojiFieldHandle } from '@/shared/emoji'
+import { t } from '@/shared/lang'
 import { formatSize, shortAddress } from '@/shared/lib'
 import { Bar, Meter, Text } from '@/shared/ui'
 import { useFeed } from '../model/useFeed'
@@ -55,19 +56,19 @@ interface Props {
 
 // Почему в группу сейчас нельзя писать: слова для поля ввода
 const CLOSED: Partial<Record<ChatInfo['state'], string>> = {
-  invited: 'Сначала вступите в группу',
-  waiting: 'Вы ещё не вошли в группу',
-  joining: 'Вы ещё не вошли в группу',
-  left: 'Вы вышли из группы',
-  removed: 'Вас исключили из группы'
+  invited: t('Сначала вступите в группу'),
+  waiting: t('Вы ещё не вошли в группу'),
+  joining: t('Вы ещё не вошли в группу'),
+  left: t('Вы вышли из группы'),
+  removed: t('Вас исключили из группы')
 }
 
 // Что сказать в пустой ленте
-const EMPTY = 'Сообщений пока нет.'
-const EMPTY_SAVED = 'Пишите сюда заметки самому себе. Список дел, напоминание и пароль — кнопкой «+». Сообщение из другого чата — правой кнопкой по нему.'
+const EMPTY = t('Сообщений пока нет.')
+const EMPTY_SAVED = t('Пишите сюда заметки самому себе. Список дел, напоминание и пароль — кнопкой «+». Сообщение из другого чата — правой кнопкой по нему.')
 const NOT_YET: Partial<Record<ChatInfo['state'], string>> = {
-  invited: 'Переписка появится, когда вступите.',
-  waiting: 'Переписка появится вместе с ключом группы.'
+  invited: t('Переписка появится, когда вступите.'),
+  waiting: t('Переписка появится вместе с ключом группы.')
 }
 
 // Открытый чат: шапка, поиск по чату, лента и строка ввода. Здесь же сходится всё, что делают с сообщением:
@@ -144,10 +145,10 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const people = chat.group === null ? [] : chat.group.people
   const nameOf = useCallback(
     (address: string) => {
-      if (chat.group === null) return address === chat.peer ? chatTitle(chat) : 'Вы'
+      if (chat.group === null) return address === chat.peer ? chatTitle(chat) : t('Вы')
       const person = personOf(people, address)
       if (person === null) return shortAddress(address)
-      return person.me ? 'Вы' : personName(person)
+      return person.me ? t('Вы') : personName(person)
     },
     [chat, people]
   )
@@ -155,7 +156,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   // Показать сообщение: прокрутить к нему ленту, подгрузив раннее, и подсветить
   const show = async (pos: number) => {
     if (!(await feed.reveal(pos))) {
-      setError('Этого сообщения в ленте уже нет')
+      setError(t('Этого сообщения в ленте уже нет'))
       return
     }
     scroll.stick.current = false
@@ -208,7 +209,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
     if (entry.reply === null) return
     try {
       const pos = await locateMessage(chat.id, entry.reply.id)
-      if (pos === null) setError('Этого сообщения в ленте нет: его убрали или оно ещё не пришло')
+      if (pos === null) setError(t('Этого сообщения в ленте нет: его убрали или оно ещё не пришло'))
       else await show(pos)
     } catch (err) {
       setError((err as Error).message)
@@ -298,34 +299,34 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const editing = message.target?.kind === 'edit' ? message.target.entry : null
   const placeholder = canWrite
     ? attach.draft?.kind === 'picture' || (editing !== null && editing.image !== null)
-      ? 'Подпись к картинке'
+      ? t('Подпись к картинке')
       : attach.draft?.kind === 'file' || (editing !== null && editing.file !== null)
-        ? 'Подпись к файлу'
+        ? t('Подпись к файлу')
         : saved
-          ? 'Заметка себе…'
-          : 'Написать сообщение…'
+          ? t('Заметка себе…')
+          : t('Написать сообщение…')
     : revoked || chat.state === 'revoked'
-      ? 'Устройство отозвано'
+      ? t('Устройство отозвано')
       : group === null
-        ? 'Писать можно будет после входа в чат'
-        : (CLOSED[chat.state] ?? 'Нужно обновить Kot')
+        ? t('Писать можно будет после входа в чат')
+        : (CLOSED[chat.state] ?? t('Нужно обновить Kot'))
   // Почему сейчас ничего не бросить на чат; null — можно. Те же запреты, что у скрепки
   const recording = voice.phase !== 'idle'
   // Дорисовать на картинке из ленты: её байты уже на этом устройстве, окно берёт их у ядра
   const drawOn = (entry: FeedEntry) => {
     loadPicture(chat.id, entry).then(
-      (url) => (url === null ? setError('Картинки ещё нет на этом устройстве') : setDrawing({ base: url })),
+      (url) => (url === null ? setError(t('Картинки ещё нет на этом устройстве')) : setDrawing({ base: url })),
       (err: Error) => setError(err.message)
     )
   }
   const dropBlocked = !canWrite
     ? placeholder
     : message.target?.kind === 'edit'
-      ? 'Пока правите сообщение, ничего не приложить'
+      ? t('Пока правите сообщение, ничего не приложить')
       : attach.preparing
-        ? 'Предыдущий файл ещё готовится'
+        ? t('Предыдущий файл ещё готовится')
         : recording
-          ? 'Сначала закончите голосовое'
+          ? t('Сначала закончите голосовое')
           : null
   // На месте «Отправить» — микрофон: отправлять нечего, ничего не выбрано и сообщение не правится
   const showMic = message.empty && attach.draft === null && message.target?.kind !== 'edit' && !message.busy
@@ -414,7 +415,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         <ComposeTargetBar
           target={message.target}
           seed={message.target.entry.author}
-          name={message.target.entry.mine ? 'Вы' : message.target.entry.author !== null ? nameOf(message.target.entry.author) : chatTitle(chat)}
+          name={message.target.entry.mine ? t('Вы') : message.target.entry.author !== null ? nameOf(message.target.entry.author) : chatTitle(chat)}
           onShow={() => message.target !== null && show(message.target.entry.pos)}
           onCancel={message.cancel}
         />
@@ -426,9 +427,9 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       {message.writing !== null && (
         <Bar edge="top" className={s.writing} data-testid="file-writing">
           <Text as="span" tone="muted" size="s">
-            Файл готовится к отправке: {formatSize(message.writing.done)} из {formatSize(message.writing.total)}
+            {t('Файл готовится к отправке: {done} из {total}', { done: formatSize(message.writing.done), total: formatSize(message.writing.total) })}
           </Text>
-          <Meter label="Файл готовится к отправке" value={message.writing.done / Math.max(1, message.writing.total)} className={s.writingMeter} />
+          <Meter label={t('Файл готовится к отправке')} value={message.writing.done / Math.max(1, message.writing.total)} className={s.writingMeter} />
         </Bar>
       )}
 

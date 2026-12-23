@@ -83,6 +83,14 @@ ipcMain.handle('files-offer', (evt, where) => {
   const window = note(evt, 'files-offer ' + path.basename(String(where)))
   return { ok: true, result: window ? SINGLE['files-offer'](window.state) : null }
 })
+// Язык страница спрашивает до своей первой строки и ждёт ответа. Прежние сборки окна о нём не знают, поэтому в записи его нет
+ipcMain.on('language', (evt) => {
+  evt.returnValue = SINGLE.language(windows.get(evt.sender.id).state)
+})
+ipcMain.handle('language', (evt, choice) => {
+  const window = note(evt, 'language ' + brief(choice))
+  return { ok: true, result: window ? SINGLE.language(window.state) : null }
+})
 ipcMain.handle('copy', (evt, text) => void note(evt, 'copy ' + brief(text)))
 ipcMain.on('unread', (evt, count, quiet) => note(evt, 'unread ' + brief([count, quiet])))
 
@@ -174,8 +182,9 @@ const FACTS = `(() => {
 
 // Снимает сцену в окне со сборкой index (путь к её index.html) и кладёт снимок в файл target.
 // side — old или new: какое это из двух окон сцены. Возвращает запись о сцене для facts.json
-async function shoot(scene, side, index, target) {
+async function shoot(scene, side, index, target, language) {
   const state = base()
+  state.language = language
   if (scene.state) scene.state(state)
   const calls = []
   const problems = []

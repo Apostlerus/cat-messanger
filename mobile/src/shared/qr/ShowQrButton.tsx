@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { StyleSheet, useWindowDimensions, View } from 'react-native'
 import Svg, { Path, Rect } from 'react-native-svg'
+import { t } from '@/shared/lang'
 import { qrModules, qrPath } from '@/shared/qr'
 import { Button, Sheet, Text } from '~/shared/ui'
 
@@ -23,7 +24,7 @@ export function ShowQrButton({ text, title, hint, testID }: Props) {
   return (
     <>
       <Button variant="soft" icon="Qr" testID={testID} onPress={() => setOpen(true)}>
-        QR-код
+        {t('QR-код')}
       </Button>
       {open && (
         <Sheet onClose={() => setOpen(false)} testID="qr-show">
@@ -50,7 +51,7 @@ function QrCode({ text }: { text: string }) {
   // Сторона кода — целое число точек на клетку: дробные края камера читает хуже
   const size = Math.max(side, Math.floor(Math.min(width - 64, height * 0.55, 360) / side) * side)
   return (
-    <View testID="qr-code" accessible accessibilityLabel="QR-код" style={s.paper}>
+    <View testID="qr-code" accessible accessibilityLabel={t('QR-код')} style={s.paper}>
       <Svg width={size} height={size} viewBox={`0 0 ${side} ${side}`}>
         <Rect width={side} height={side} fill="#ffffff" />
         <Path d={qrPath(rows, MARGIN)} fill="#000000" />

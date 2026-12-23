@@ -1,4 +1,5 @@
 import { chatTitle, eraseGroup, membersOf, type ChatInfo } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, Dialog, DialogActions, ErrorText } from '@/shared/ui'
 import { eraseQuestion } from '../config/texts'
@@ -16,15 +17,15 @@ export function EraseDialog({ chat, onBack, onClose }: Props) {
   const others = membersOf(chat).some(({ me }) => !me)
 
   return (
-    <Dialog title="Удалить группу?" onClose={onClose}>
+    <Dialog title={t('Удалить группу?')} onClose={onClose}>
       <p data-testid="group-erase-question">{eraseQuestion(chatTitle(chat), others)}</p>
       {error !== null && <ErrorText data-testid="group-erase-error">{error}</ErrorText>}
       <DialogActions>
         <Button variant="soft" data-testid="group-erase-cancel" onClick={onBack}>
-          Отмена
+          {t('Отмена')}
         </Button>
         <Button variant="danger" data-testid="group-erase-confirm" disabled={busy} onClick={() => run(() => eraseGroup(chat.id), onClose)}>
-          Удалить
+          {t('Удалить')}
         </Button>
       </DialogActions>
     </Dialog>

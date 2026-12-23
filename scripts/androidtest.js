@@ -466,8 +466,12 @@ function fresh(bootstrap) {
   shell('dumpsys deviceidle whitelist -' + APP)
   if (Number(shell('getprop ro.build.version.sdk')) >= 33) shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`)
   // Порог опоздания как у людей, а сеть своя
-  shell(`run-as ${APP} sh -c 'mkdir -p files && cat > files/test.json'`, { input: JSON.stringify({ bootstrap, tone: 440 }) })
+  configure({ bootstrap, tone: 440 })
 }
+
+// Настройки для проверок, их читает только отладочная сборка (Testing.kt). Система в эмуляторе английская, а надписи
+// проверка узнаёт по-русски: язык системы для Kot — русский, пока не сказано другое
+const configure = (options) => shell(`run-as ${APP} sh -c 'mkdir -p files && cat > files/test.json'`, { input: JSON.stringify({ systemLanguage: 'ru', ...options }) })
 
 async function main() {
   const android = pickDevice()
@@ -964,7 +968,7 @@ async function main() {
 
         // Помощник ведёт группу, если ведущего долго нет. Ждать месяц проверке незачем: ведущего ждут 30 секунд
         const restart = async (more) => {
-          shell(`run-as ${APP} sh -c 'cat > files/test.json'`, { input: JSON.stringify({ bootstrap, tone: 440, ...more }) })
+          configure({ bootstrap, tone: 440, ...more })
           shell('am force-stop ' + APP)
           open()
           await need('chats', 60000)
@@ -1990,6 +1994,80 @@ async function main() {
       console.log('       после пробуждения: ' + ((Date.now() - woke) / 1000).toFixed(1) + ' с')
     })
 
+    await part(21, 'Язык', async () => {
+      // Русские надписи на экране, кроме чужих слов: имени, букв в его кружке, сообщений и названия языка
+      const russian = () => screen().filter((one) => visible(one) && !/^[А-ЯЁ]{1,2}$/.test(one.text) && /[а-яё]/i.test(one.text + one.desc) && !/Барсик|Русский|как в системе|Мяу|Манул, он же|Привет|Перед сном|Пока ты спал/i.test(one.text + one.desc) && !/message|chat-row|chat-item/.test(one.id)).map((one) => one.text || one.desc)
+      const choose = async (id) => {
+        for (let i = 0; i < 4 && (await see('settings-button', 1500)) === null; i++) await back()
+        await tap('settings-button')
+        await pick('open-look')
+        await pick(id)
+      }
+      await choose('language-en')
+      // Окно загрузилось заново: снова список чатов, а Kot под ним не перезапускался
+      check('язык сменили — окно загрузилось заново, чаты на месте', (await see('settings-button', 40000)) !== null && (await see({ exact: 'Барсик' }, 20000)) !== null)
+      await h.sleep(1500)
+      shot('60-английский-чаты')
+      const left = russian()
+      await tap('settings-button')
+      await h.sleep(800)
+      left.push(...russian())
+      shot('60-английский-настройки')
+      for (const id of ['open-profile', 'open-background', 'open-look']) {
+        await pick(id)
+        await h.sleep(800)
+        left.push(...russian())
+        shot('60-английский-' + id)
+        await back()
+      }
+      check('русских надписей в списке и в настройках нет', left.length === 0, [...new Set(left)].slice(0, 6).join(' | '))
+      await back()
+      await tap('add-button')
+      await tap('join-button')
+      await type('join-invite', 'nonsense')
+      await tap('join-submit')
+      const error = await see('dialog-error', 10000)
+      check('ядро отказывает по-английски', error !== null && !/[а-яё]/i.test(error.text) && russian().length === 0, JSON.stringify(error) + ' ' + russian().join(' | '))
+      for (let i = 0; i < 4 && (await see('settings-button', 1500)) === null; i++) await back()
+
+      key('HOME')
+      await h.sleep(1500)
+      await stranger('🐱 Стикер: Привет')
+      const told = await h.until(() => notices().some((one) => /Sticker: /.test(one.text)), 60000)
+      check('уведомления по-английски: и о стикере, и постоянное', told && notices().every((one) => !/[а-яё]/i.test(one.text + one.buttons.join(''))), JSON.stringify(notices()))
+      shell('am force-stop ' + APP)
+      open()
+      await need('settings-button', 60000)
+      await tap('settings-button')
+      await h.sleep(800)
+      check('после перезапуска Kot по-прежнему английский', russian().length === 0, russian().join(' | '))
+      await back()
+      await choose('language-system')
+      check('«как в системе» вернул русский', (await see('settings-button', 40000)) !== null && (await h.until(() => screen().some((one) => /[а-яё]/i.test(one.desc)), 15000)))
+      await tap({ exact: 'Барсик' })
+      await pc('msg.send', { id: chat.id, text: 'Язык тот же' })
+      check('переписка после двух смен языка идёт', (await see({ text: 'Язык тот же' }, 40000)) !== null)
+      await back()
+      // Никто ничего не выбирал, а система и правда английская
+      const restart = async (options) => {
+        configure({ bootstrap, tone: 440, ...options })
+        shell('am force-stop ' + APP)
+        open()
+        await need('settings-button', 60000)
+      }
+      await restart({ systemLanguage: undefined })
+      await tap('settings-button')
+      await h.sleep(800)
+      check('в английской системе Kot английский сам', russian().length === 0, russian().join(' | '))
+      // Так выглядит телефон, обновившийся с версии, где языка ещё не выбирали: записи о нём нет, а личность есть
+      shell('am force-stop ' + APP)
+      shell(`run-as ${APP} sed -i '/name="language"/d' shared_prefs/kot.xml`)
+      await restart({ systemLanguage: undefined })
+      await tap('settings-button')
+      check('кто пользовался Kot раньше, остаётся с русским и в английской системе', (await see({ text: 'Мой адрес' }, 20000)) !== null, russian().length + ' надписей')
+      await restart()
+    })
+
     // Долгое: идёт, только если его назвать
     if (only !== null && only.includes(14)) await part(14, 'Большой файл и настоящая запись', async () => {
       const last = async () => (await feed(chat.id)).at(-1)
@@ -2017,7 +2095,7 @@ async function main() {
       check('байт в байт', createHash('sha256').update(fs.readFileSync(to)).digest('hex') === wanted)
 
       // Без тона: путь через настоящую запись Android. Эмулятор запускают с -no-audio, и слышит он тишину
-      shell(`run-as ${APP} sh -c 'cat > files/test.json'`, { input: JSON.stringify({ bootstrap }) })
+      configure({ bootstrap })
       const mic = middle(await need('voice-record'))
       shell('input tap ' + mic.join(' '))
       await allow()
@@ -2064,7 +2142,7 @@ async function main() {
 
         // Мобильная сеть: Kot сам не качает
         shell('svc wifi disable')
-        shell(`run-as ${APP} sh -c 'cat > files/test.json'`, { input: JSON.stringify({ bootstrap, tone: 440, update: { key: publisher.key, reserve: null } }) })
+        configure({ bootstrap, tone: 440, update: { key: publisher.key, reserve: null } })
         shell('am force-stop ' + APP)
         await h.sleep(4000)
         open()

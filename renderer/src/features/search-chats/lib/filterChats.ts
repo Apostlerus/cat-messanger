@@ -1,9 +1,10 @@
-import { type ChatInfo } from '@/entities/chat'
+import { chatName, type ChatInfo } from '@/entities/chat'
 import { shortAddress } from '@/shared/lib'
 
-// Подходит ли чат под набранное в поиске: ищем в имени, в подписи и в адресе, у группы — в названии
+// Подходит ли чат под набранное в поиске: ищем в имени, в подписи и в адресе, у группы — в названии.
+// «Сохранённые» находятся и по-русски, и на языке окна
 function matches(chat: ChatInfo, needle: string): boolean {
-  const fields = [chat.group === null ? '' : chat.group.title, chat.contactName, chat.peerName, chat.peer ?? '', chat.peer === null ? '' : shortAddress(chat.peer)]
+  const fields = [chat.group === null ? '' : chat.group.title, chatName(chat), chat.contactName, chat.peerName, chat.peer ?? '', chat.peer === null ? '' : shortAddress(chat.peer)]
   return fields.some((field) => field.toLowerCase().includes(needle))
 }
 

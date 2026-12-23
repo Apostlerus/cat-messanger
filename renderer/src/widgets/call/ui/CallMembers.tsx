@@ -1,5 +1,6 @@
 import { type CallSession, type CallSessionState } from '@/features/call'
 import { type ChatInfo } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { CloseIcon, cx, IconButton, MicOffIcon, PhoneIcon, Text } from '@/shared/ui'
 import { memberLooks, memberStatus } from '../lib/member'
 import { MemberAvatar } from './MemberAvatar'
@@ -61,13 +62,13 @@ export function CallMembers({ state, session, chats, className }: Props) {
             </div>
             {muted && <MicOffIcon size={18} />}
             {host && running && !member.me && member.stage === 'ended' && member.reason !== 'outdated' && (member.address ?? member.chatId) !== null && (
-              <IconButton label="Позвать ещё раз" size="s" data-testid="call-member-again" onClick={() => session.callAgain(member)}>
+              <IconButton label={t('Позвать ещё раз')} size="s" data-testid="call-member-again" onClick={() => session.callAgain(member)}>
                 <PhoneIcon size={18} />
               </IconButton>
             )}
             {host && running && !member.me && (
               <IconButton
-                label={here ? 'Убрать из звонка' : member.stage === 'ended' ? 'Убрать из списка' : 'Не звать'}
+                label={here ? t('Убрать из звонка') : member.stage === 'ended' ? t('Убрать из списка') : t('Не звать')}
                 size="s"
                 data-testid="call-member-remove"
                 onClick={() => session.remove(member.n)}

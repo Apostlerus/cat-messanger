@@ -1,6 +1,7 @@
 import { type ReactNode, type RefObject } from 'react'
 import { eventText, personName, personOf, type GroupPerson, type Person } from '@/entities/chat'
 import { layoutFeed, MessageBubble, type FeedEntry, type Sticker } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { Button, cx, IconButton, Pill, SmileIcon } from '@/shared/ui'
 import s from './Feed.module.css'
 
@@ -52,7 +53,7 @@ export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, sc
         <div>
           {hasEarlier && (
             <Button variant="soft" className={s.earlier} onClick={onEarlier}>
-              Показать более ранние
+              {t('Показать более ранние')}
             </Button>
           )}
           {entries.length === 0 && (
@@ -90,7 +91,7 @@ export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, sc
                   action={
                     <IconButton
                       size="s"
-                      label="Реакция, ответ и другое"
+                      label={t('Реакция, ответ и другое')}
                       data-testid="message-action"
                       onClick={(evt) => {
                         const box = evt.currentTarget.getBoundingClientRect()

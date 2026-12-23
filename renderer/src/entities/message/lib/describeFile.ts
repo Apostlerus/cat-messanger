@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { formatSize } from '@/shared/lib'
 import { type FileInfo } from '../model/types'
 
@@ -15,9 +16,9 @@ export function describeFile(file: FileInfo, done: number | null): { meta: strin
   const loading = file.state === 'auto' || file.state === 'asked'
   let meta: string
   if (file.state === 'ready') meta = size + (kind === '' ? '' : ' · ' + kind)
-  else if (file.state === 'bad') meta = 'Файл пришёл испорченным'
-  else if (file.state === 'idle') meta = size + ' · сам не скачивается'
-  else if (done === null || done === 0) meta = size + ' · ждёт, когда в сети будет устройство, у которого он есть'
-  else meta = formatSize(done) + ' из ' + size
+  else if (file.state === 'bad') meta = t('Файл пришёл испорченным')
+  else if (file.state === 'idle') meta = t('{size} · сам не скачивается', { size })
+  else if (done === null || done === 0) meta = t('{size} · ждёт, когда в сети будет устройство, у которого он есть', { size })
+  else meta = t('{done} из {total}', { done: formatSize(done), total: size })
   return { meta, loading, progress: loading ? (done ?? 0) / Math.max(1, file.size) : null }
 }

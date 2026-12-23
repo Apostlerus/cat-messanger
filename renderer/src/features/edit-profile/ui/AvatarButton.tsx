@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { type Profile } from '@/entities/viewer'
 import { usePhoto } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { Avatar, CameraIcon } from '@/shared/ui'
 import { ACCEPT } from '../lib/avatar'
 import s from './AvatarButton.module.css'
@@ -28,8 +29,8 @@ export function AvatarButton({ profile, size, onFile, presence = true, disabled 
         type="button"
         className={s.root}
         style={{ width: size, height: size }}
-        title="Сменить аватарку"
-        aria-label="Сменить аватарку"
+        title={t('Сменить аватарку')}
+        aria-label={t('Сменить аватарку')}
         data-testid={testId}
         disabled={disabled}
         onClick={() => input.current?.click()}

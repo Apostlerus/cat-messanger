@@ -6,11 +6,13 @@
 //
 // Уведомление не уходит с экрана само: человек просил напомнить. Нажали на него — откроется окно с этим напоминанием.
 // Пока Kot закрыт код-паролем, о чём напоминание, уведомление не говорит.
+const { t } = require('../core/lang')
+
 const ACTIONS = [
-  { text: 'Готово', method: 'saved.done' },
-  { text: 'Через 10 минут', method: 'saved.snooze', until: '10m' },
-  { text: 'Через час', method: 'saved.snooze', until: '1h' },
-  { text: 'Завтра утром', method: 'saved.snooze', until: 'tomorrow' }
+  { text: () => t('Готово'), method: 'saved.done' },
+  { text: () => t('Через 10 минут'), method: 'saved.snooze', until: '10m' },
+  { text: () => t('Через час'), method: 'saved.snooze', until: '1h' },
+  { text: () => t('Завтра утром'), method: 'saved.snooze', until: 'tomorrow' }
 ]
 // Больше напоминаний разом (Kot долго был выключен) не показываем по одному
 const MANY = 3
@@ -41,7 +43,7 @@ class Toasts {
     const fresh = [...now].filter(([key]) => !this.shown.has(key))
     if (fresh.length === 0) return
     if (fresh.length > MANY) {
-      const toast = this._show({ title: 'Пропущено напоминаний: ' + fresh.length, body: 'Откройте Kot, чтобы посмотреть' }, null, () => this.open(null))
+      const toast = this._show({ title: t('Пропущено напоминаний: {count}', { count: fresh.length }), body: t('Откройте Kot, чтобы посмотреть') }, null, () => this.open(null))
       for (const [key] of fresh) this.shown.set(key, toast)
       return
     }
@@ -49,10 +51,10 @@ class Toasts {
       const hidden = this.locked()
       const toast = this._show(
         {
-          title: one.missed ? 'Пропущенное напоминание' : 'Напоминание',
-          body: hidden ? 'Откройте Kot, чтобы прочитать' : one.text,
+          title: one.missed ? t('Пропущенное напоминание') : t('Напоминание'),
+          body: hidden ? t('Откройте Kot, чтобы прочитать') : one.text,
           // Кнопки только там, где видно, о чём речь
-          actions: hidden ? [] : ACTIONS.map(({ text }) => ({ type: 'button', text }))
+          actions: hidden ? [] : ACTIONS.map(({ text }) => ({ type: 'button', text: text() }))
         },
         { id: one.id, msg: one.msg, at: one.at },
         () => this.open({ id: one.id, pos: one.pos }),

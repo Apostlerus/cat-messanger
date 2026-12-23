@@ -20,6 +20,7 @@ const { sniff } = require('./pictures')
 const { checkOwn } = require('./imagesize')
 const { isGif } = require('./cards')
 const notes = require('./notes')
+const { t } = require('./lang')
 
 // Больше не держим: каждая лежит на всех своих устройствах, а пролистать сотни гифок в панели трудно
 const MAX_GIFS = 200
@@ -60,21 +61,21 @@ class Gifs {
   async keep(id, pos) {
     const chat = this.m._chat(id)
     const entry = await this.m._message(chat, pos)
-    if (entry.image === undefined || entry.image.mime !== MIME) throw new Error('Это не гифка')
+    if (entry.image === undefined || entry.image.mime !== MIME) throw new Error(t('Это не гифка'))
     const part = chat.partOf(entry.base)
-    if (part === undefined) throw new Error('Чат ещё открывается')
+    if (part === undefined) throw new Error(t('Чат ещё открывается'))
     const local = await part.pictures.load(entry.image)
-    if (local.state !== 'ready') throw new Error('Гифка ещё не скачалась')
+    if (local.state !== 'ready') throw new Error(t('Гифка ещё не скачалась'))
     await this._put(b4a.from(local.bytes), entry.image.width, entry.image.height)
   }
 
   // Гифка из файла. width и height — размеры, как их узнало окно; ядро сверяет только заголовок
   async add({ bytes, width, height } = {}) {
-    if (!b4a.isBuffer(bytes) || bytes.byteLength === 0) throw new Error('Пустой файл')
-    if (bytes.byteLength > MAX_IMAGE_BYTES) throw new Error('Гифка больше ' + MAX_IMAGE_BYTES / (1024 * 1024) + ' МБ')
-    if (sniff(bytes) !== MIME) throw new Error('Это не гифка')
+    if (!b4a.isBuffer(bytes) || bytes.byteLength === 0) throw new Error(t('Пустой файл'))
+    if (bytes.byteLength > MAX_IMAGE_BYTES) throw new Error(t('Гифка больше {maxImageBytes} МБ', { maxImageBytes: MAX_IMAGE_BYTES / (1024 * 1024) }))
+    if (sniff(bytes) !== MIME) throw new Error(t('Это не гифка'))
     for (const side of [width, height]) {
-      if (!Number.isSafeInteger(side) || side < 1 || side > MAX_IMAGE_SIDE) throw new Error('Неверные размеры гифки')
+      if (!Number.isSafeInteger(side) || side < 1 || side > MAX_IMAGE_SIDE) throw new Error(t('Неверные размеры гифки'))
     }
     await this._put(bytes, width, height)
   }
@@ -85,8 +86,8 @@ class Gifs {
     return this._locked(async () => {
       const hash = hex(crypto.hash(bytes))
       const all = await this._all()
-      if (all.some(({ entry }) => entry.card.hash === hash)) throw new Error('Эта гифка уже есть в ваших гифках')
-      if (all.length >= MAX_GIFS) throw new Error('Гифок уже ' + MAX_GIFS + ': уберите те, что не нужны')
+      if (all.some(({ entry }) => entry.card.hash === hash)) throw new Error(t('Эта гифка уже есть в ваших гифках'))
+      if (all.length >= MAX_GIFS) throw new Error(t('Гифок уже {maxGifs}: уберите те, что не нужны', { maxGifs: MAX_GIFS }))
       const chat = this.m._chat((await this.m.saved.open()).id)
       this.m.refuse(chat)
       const note = notes.carding({ kind: 'gif', hash })
@@ -95,7 +96,7 @@ class Gifs {
         Date.now(),
         async (pictures) => {
           const image = imageRef({ ...(await pictures.put(bytes)), mime: MIME, width, height })
-          if (image === null) throw new Error('Гифку не удалось записать')
+          if (image === null) throw new Error(t('Гифку не удалось записать'))
           return image
         },
         note.fields
@@ -107,9 +108,9 @@ class Gifs {
   // Гифка коллекции на месте pos чата from — её запись, если она там есть
   async _gif(from, pos) {
     const chat = this.m._chat(from)
-    if (!chat.group || !this.m.saved.holds(chat)) throw new Error('Такой гифки нет')
+    if (!chat.group || !this.m.saved.holds(chat)) throw new Error(t('Такой гифки нет'))
     const entry = await this.m._message(chat, pos).catch(() => null)
-    if (entry === null || !isGif(entry) || entry.image === undefined || entry.image.mime !== MIME) throw new Error('Такой гифки нет')
+    if (entry === null || !isGif(entry) || entry.image === undefined || entry.image.mime !== MIME) throw new Error(t('Такой гифки нет'))
     return { chat, entry }
   }
 
@@ -118,7 +119,7 @@ class Gifs {
     const { chat, entry } = await this._gif(from, pos)
     const part = chat.partOf(entry.base)
     const local = part === undefined ? null : await part.pictures.load(entry.image)
-    if (local === null || local.state !== 'ready') throw new Error('Гифка ещё не скачалась на это устройство')
+    if (local === null || local.state !== 'ready') throw new Error(t('Гифка ещё не скачалась на это устройство'))
     const { width, height } = entry.image
     await this.m.sendPicture(id, { bytes: b4a.from(local.bytes), mime: MIME, width, height, reply })
   }

@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import Svg, { Circle, Path } from 'react-native-svg'
+import { t } from '@/shared/lang'
 import { Icon } from './icons/Icon'
 import { type IconName } from './icons/drawings'
 import { Text } from './Text'
@@ -104,7 +105,7 @@ export function Waveform({ bars, value, onSeek, onLongPress, testID }: WaveformP
     <Pressable
       testID={testID}
       accessibilityRole="adjustable"
-      accessibilityLabel="Место в записи"
+      accessibilityLabel={t('Место в записи')}
       accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
       disabled={onSeek === undefined}
       hitSlop={{ top: 6, bottom: 2 }}

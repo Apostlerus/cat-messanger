@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { linkSpans } from '@/shared/lib'
 import { type FeedEntry } from '../model/types'
 
@@ -34,4 +35,4 @@ export function textParts({ text, mentions, call }: Pick<FeedEntry, 'text' | 'me
 
 // Подсказка у упоминания: кого оно зовёт. Имя — то, каким человек подписан здесь
 export const mentionTitle = (who: string, nameOf: (address: string) => string) =>
-  who === 'all' ? 'Зовёт всех в группе' : who === 'here' ? 'Зовёт тех, кто был на связи' : nameOf(who)
+  who === 'all' ? t('Зовёт всех в группе') : who === 'here' ? t('Зовёт тех, кто был на связи') : nameOf(who)

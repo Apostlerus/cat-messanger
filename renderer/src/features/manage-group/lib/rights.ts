@@ -1,4 +1,5 @@
 import { personName, type GroupInfo, type GroupPerson } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { shortAddress } from '@/shared/lib'
 import { NO_KEY_YET } from '../config/texts'
 
@@ -23,7 +24,7 @@ export function groupRights(group: GroupInfo, canWrite: boolean) {
 export function memberHint(person: GroupPerson) {
   // У человека без имени адрес уже стоит вместо имени
   const named = person.contactName !== '' || person.name !== ''
-  return [person.me ? 'это вы' : '', named ? shortAddress(person.address) : '', person.joined ? '' : NO_KEY_YET].filter((part) => part !== '').join(' · ')
+  return [person.me ? t('это вы') : '', named ? shortAddress(person.address) : '', person.joined ? '' : NO_KEY_YET].filter((part) => part !== '').join(' · ')
 }
 
 interface Leave {
@@ -41,13 +42,13 @@ interface Leave {
 export function leavePlan({ leading, alone, successor }: Leave) {
   const handing = leading && !alone
   const first = !handing
-    ? 'Выйти из группы?'
+    ? t('Выйти из группы?')
     : successor !== null
-      ? `Выйти из группы? Вести её дальше будет ${personName(successor)}: ${successor.helper ? 'это ваш помощник' : 'сейчас в сети'}.`
-      : 'Выйти из группы? Сейчас никого из участников нет в сети. Группу примет тот, кто появится первым, и тогда вы выйдете.'
-  const after = alone ? 'Вернуться в эту группу будет нельзя: звать в неё больше некому.' : 'Вернуться можно, если вас позовут снова.'
+      ? t('Выйти из группы? Вести её дальше будет {name}: {why}.', { name: personName(successor), why: successor.helper ? t('это ваш помощник') : t('сейчас в сети') })
+      : t('Выйти из группы? Сейчас никого из участников нет в сети. Группу примет тот, кто появится первым, и тогда вы выйдете.')
+  const after = alone ? t('Вернуться в эту группу будет нельзя: звать в неё больше некому.') : t('Вернуться можно, если вас позовут снова.')
   return {
-    question: first + ' Новых сообщений вы больше не увидите, прежняя переписка останется у вас. ' + after,
+    question: t('{first} Новых сообщений вы больше не увидите, прежняя переписка останется у вас. {after}', { first, after }),
     heir: handing && successor !== null ? successor.address : null,
     waits: handing && successor === null
   }

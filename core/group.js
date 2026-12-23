@@ -20,6 +20,7 @@
 const crypto = require('hypercore-crypto')
 const { hex, unhex } = require('./base')
 const { encodeAddress } = require('./codec')
+const { t } = require('./lang')
 
 const [NS_PERSON] = crypto.namespace('kot/group-call', 1)
 
@@ -118,7 +119,7 @@ class Group {
   add(chats) {
     const fresh = chats.filter((chat) => this.legOf(chat) === null || !live(this.legOf(chat)))
     if (1 + this.legs.filter(live).length + fresh.length > MAX_PEOPLE) {
-      throw new Error('В групповом звонке может быть не больше ' + MAX_PEOPLE + ' человек вместе с вами')
+      throw new Error(t('В групповом звонке может быть не больше {maxPeople} человек вместе с вами', { maxPeople: MAX_PEOPLE }))
     }
     for (const chat of fresh) {
       const leg = this.legOf(chat) || this._leg(chat)

@@ -1,4 +1,5 @@
 import { startPairing, type SetupState } from '@/entities/identity'
+import { t } from '@/shared/lang'
 import { type RunAction } from '@/shared/lib'
 import { Choice } from '@/shared/ui'
 
@@ -16,10 +17,10 @@ export function PairDeviceChoice({ busy, run, onState }: Props) {
       variant="soft"
       data-testid="setup-pair"
       disabled={busy}
-      hint="Если приложение уже работает у вас на другом устройстве. Адрес, чаты и переписка будут те же. То устройство понадобится один раз, сейчас."
+      hint={t('Если приложение уже работает у вас на другом устройстве. Адрес, чаты и переписка будут те же. То устройство понадобится один раз, сейчас.')}
       onClick={() => run(startPairing, onState)}
     >
-      Это моё второе устройство
+      {t('Это моё второе устройство')}
     </Choice>
   )
 }

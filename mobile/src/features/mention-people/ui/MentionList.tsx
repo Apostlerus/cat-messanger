@@ -1,5 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { type MentionOption } from '@/features/mention-people'
+import { t } from '@/shared/lang'
 import { PersonAvatar } from '~/entities/chat'
 import { Text, useColors } from '~/shared/ui'
 
@@ -10,7 +11,7 @@ export function MentionList({ options, onPick }: { options: MentionOption[]; onP
   return (
     <ScrollView testID="mention-list" keyboardShouldPersistTaps="always" style={[s.list, { borderColor: c.border }]}>
       {options.map((option) => (
-        <Pressable key={option.tag} testID={'mention-' + option.tag.slice(1)} accessibilityRole="button" accessibilityLabel={'Позвать: ' + option.title} android_ripple={{ color: c.shadow }} onPress={() => onPick(option)} style={s.option}>
+        <Pressable key={option.tag} testID={'mention-' + option.tag.slice(1)} accessibilityRole="button" accessibilityLabel={t('Позвать: {title}', { title: option.title })} android_ripple={{ color: c.shadow }} onPress={() => onPick(option)} style={s.option}>
           {option.person === null ? (
             <View style={[s.sign, { backgroundColor: c.accentSoft }]}>
               <Text weight="bold" tone="accent">

@@ -35,6 +35,7 @@ const crypto = require('hypercore-crypto')
 const account = require('./account')
 const { Handover } = require('./handover')
 const { hex, unhex, isKey, readOne, proofChain, logsOf } = require('./base')
+const { t } = require('./lang')
 
 // Запись входа повторяется не чаще, чем раз в столько миллисекунд
 const JOIN_RETRY = 3000
@@ -181,11 +182,11 @@ class Keyring {
   async write(fn) {
     await this._moved(MOVE_WAIT)
     return this.locked(() => {
-      if (this.messenger.revoked !== null) throw new Error('Это устройство отозвано')
+      if (this.messenger.revoked !== null) throw new Error(t('Это устройство отозвано'))
       if (this.moving) {
-        throw new Error('Ключ списка ваших устройств сменился, а новый список ещё не получен. Откройте Kot на другом своём устройстве и повторите')
+        throw new Error(t('Ключ списка ваших устройств сменился, а новый список ещё не получен. Откройте Kot на другом своём устройстве и повторите'))
       }
-      if (!this.base.writable) throw new Error('Это устройство ещё не вошло в список ваших устройств')
+      if (!this.base.writable) throw new Error(t('Это устройство ещё не вошло в список ваших устройств'))
       return fn(this.base)
     })
   }

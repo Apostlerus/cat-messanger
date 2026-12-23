@@ -1,11 +1,12 @@
+import { t } from '@/shared/lang'
 import { type DeviceInfo, type DeviceList, type DeviceState } from '../model/types'
 
 // Как состояние отозванного устройства в списке устройств или в чате называется для человека
 export function revokeLabel(state: DeviceState): string {
-  if (state === 'revoked') return 'отозвано'
-  if (state === 'revoking') return 'ждёт смены ключа: новые сообщения устройство ещё может прочесть'
-  if (state === 'absent') return 'устройство сюда не входило'
-  return 'отзыв ещё не записан'
+  if (state === 'revoked') return t('отозвано')
+  if (state === 'revoking') return t('ждёт смены ключа: новые сообщения устройство ещё может прочесть')
+  if (state === 'absent') return t('устройство сюда не входило')
+  return t('отзыв ещё не записан')
 }
 
 // Сделано ли здесь всё, что нужно для отзыва: ключ сменён у всех или устройства здесь и не было.

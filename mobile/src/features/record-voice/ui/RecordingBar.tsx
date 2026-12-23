@@ -1,4 +1,5 @@
 import { StyleSheet, View } from 'react-native'
+import { t } from '@/shared/lang'
 import { formatDuration } from '@/shared/lib'
 import { IconButton, Text, useColors } from '~/shared/ui'
 import { MAX_VOICE_MS, type useVoiceRecorder } from '../model/useVoiceRecorder'
@@ -11,7 +12,7 @@ export function RecordingBar({ voice }: { voice: ReturnType<typeof useVoiceRecor
   const left = MAX_VOICE_MS - elapsed
   return (
     <View style={s.line} testID="voice-recording">
-      <IconButton name="Trash" label="Отменить запись" testID="voice-cancel" disabled={phase !== 'recording'} onPress={voice.cancel} />
+      <IconButton name="Trash" label={t('Отменить запись')} testID="voice-cancel" disabled={phase !== 'recording'} onPress={voice.cancel} />
       <View style={[s.dot, { backgroundColor: held || sending ? c.textMuted : c.danger }]} />
       <Text weight="medium" style={s.time} testID="voice-time">
         {formatDuration(elapsed)}
@@ -19,7 +20,7 @@ export function RecordingBar({ voice }: { voice: ReturnType<typeof useVoiceRecor
       <View style={s.middle}>
         {held || sending || left < 60000 ? (
           <Text size="s" tone="muted" numberOfLines={2}>
-            {sending ? 'Отправляется…' : held ? 'Запись остановлена' : 'Осталось ' + formatDuration(left)}
+            {sending ? t('Отправляется…') : held ? t('Запись остановлена') : t('Осталось {duration}', { duration: formatDuration(left) })}
           </Text>
         ) : (
           <View style={[s.meter, { backgroundColor: c.accentSoft }]}>
@@ -27,7 +28,7 @@ export function RecordingBar({ voice }: { voice: ReturnType<typeof useVoiceRecor
           </View>
         )}
       </View>
-      <IconButton name="Send" label="Отправить голосовое" testID="voice-send" color={c.accent} disabled={phase !== 'recording'} onPress={voice.send} />
+      <IconButton name="Send" label={t('Отправить голосовое')} testID="voice-send" color={c.accent} disabled={phase !== 'recording'} onPress={voice.send} />
     </View>
   )
 }

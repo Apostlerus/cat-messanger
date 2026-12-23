@@ -15,6 +15,7 @@ const fs = require('fs')
 const path = require('path')
 const b4a = require('b4a')
 const { WINDOW_METHODS } = require('./methods')
+const { t } = require('../core/lang')
 
 class Session {
   // dir       папка данных: в ней секрет, заготовка подключения и папка ядра core
@@ -110,7 +111,7 @@ class Session {
       this.secrets.check(method, params || {})
       const result = await send(method, params || {})
       // Закрыли, пока ядро отвечало
-      if (this.lock.locked) throw new Error('Приложение заблокировано')
+      if (this.lock.locked) throw new Error(t('Приложение заблокировано'))
       if (method === 'call.state' && result === null && this.missedCall !== null) {
         const missed = this.missedCall
         this.missedCall = null
@@ -123,10 +124,10 @@ class Session {
   // То, для чего нужно открытое окно и работающее ядро
   async withCore(fn, method = null) {
     try {
-      if (method !== null && !WINDOW_METHODS.has(method)) throw new Error('Неизвестная команда: ' + method)
+      if (method !== null && !WINDOW_METHODS.has(method)) throw new Error(t('Неизвестная команда: {method}', { method }))
       await this.started
-      if (this.lock.locked) throw new Error('Приложение заблокировано')
-      if (this.stage !== 'ready') throw new Error('На этом устройстве ещё нет личности')
+      if (this.lock.locked) throw new Error(t('Приложение заблокировано'))
+      if (this.stage !== 'ready') throw new Error(t('На этом устройстве ещё нет личности'))
       return { ok: true, result: await fn() }
     } catch (err) {
       return { ok: false, error: err.message }
@@ -134,7 +135,7 @@ class Session {
   }
 
   _open() {
-    if (this.stage !== 'ready' || this.lock.locked) throw new Error('Приложение заблокировано')
+    if (this.stage !== 'ready' || this.lock.locked) throw new Error(t('Приложение заблокировано'))
   }
 
   // Звонок при закрытом окне. Отвечает, что теперь показать, или undefined, если окно открыто
@@ -184,14 +185,14 @@ class Session {
     await this.started
     if (action === 'state') return this.state()
     const { stage, lock } = this
-    if (stage === 'ready' || stage === 'locked') throw new Error('Личность на этом устройстве уже есть')
+    if (stage === 'ready' || stage === 'locked') throw new Error(t('Личность на этом устройстве уже есть'))
 
     if (action === 'passcode' && stage === 'choose' && lock.required) {
       // Годится ли код, решает ядро: пробуем запереть им что-нибудь
       await this.call('secret.seal', { secret: 'Kot', passcode: String(payload.passcode || '') })
       this.firstPasscode = String(payload.passcode)
     } else if (stage === 'choose' && lock.required && this.firstPasscode === null) {
-      throw new Error('Сначала задайте код-пароль')
+      throw new Error(t('Сначала задайте код-пароль'))
     } else if (action === 'create' && stage === 'choose') {
       const secret = await this.call('secret.create')
       await this._keepSecret(secret)
@@ -211,7 +212,7 @@ class Session {
       this._dropPairing()
       this.stage = 'choose'
     } else {
-      throw new Error('Сейчас это действие недоступно')
+      throw new Error(t('Сейчас это действие недоступно'))
     }
     return this.state()
   }
@@ -221,7 +222,7 @@ class Session {
   // Закрыть окно: всё, что оно показывало и помнило, с него уходит (onlock)
   async lockNow() {
     if (!this.lock.enabled || this.lock.locked || this.stage !== 'ready') return
-    if (this.busy()) throw new Error('Сначала завершите звонок')
+    if (this.busy()) throw new Error(t('Сначала завершите звонок'))
     this.lock.locked = true
     this.secrets.close()
     this.ring = null
@@ -243,7 +244,7 @@ class Session {
   // Код забыт: стереть с этого устройства личность и переписку. Сначала убирается секрет — без него
   // данные уже не прочесть, — потом сами данные. Оборвётся посередине — закончит следующий запуск
   async _erase() {
-    if (!this.lock.locked) throw new Error('Стереть данные можно, только когда приложение заблокировано')
+    if (!this.lock.locked) throw new Error(t('Стереть данные можно, только когда приложение заблокировано'))
     await this.stop()
     fs.renameSync(this.secretFile, this.erasedFile)
     this._finishErase()
@@ -288,7 +289,7 @@ class Session {
       this.secrets.close()
     } else if (action === 'autolock') await lock.setAutoLock(payload.autoLock)
     else if (action === 'lock') await this.lockNow()
-    else if (action !== 'state') throw new Error('Сейчас это действие недоступно')
+    else if (action !== 'state') throw new Error(t('Сейчас это действие недоступно'))
     return lock.settings()
   }
 }

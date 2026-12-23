@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { leaveGroup, stayInGroup, type GroupPerson } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Row, Text } from '@/shared/ui'
 import { LEAVING_TEXT } from '../config/texts'
@@ -32,7 +33,7 @@ export function LeaveGroup({ id, leading, alone, leaving, successor, ask = false
         <Text tone="warning">{LEAVING_TEXT}</Text>
         <Row>
           <Button variant="soft" size="s" data-testid="group-stay" disabled={busy} onClick={() => run(() => stayInGroup(id))}>
-            Не выходить
+            {t('Не выходить')}
           </Button>
         </Row>
         {error !== null && <ErrorText data-testid="group-leave-error">{error}</ErrorText>}
@@ -48,17 +49,17 @@ export function LeaveGroup({ id, leading, alone, leaving, successor, ask = false
     <section className={s.root}>
       {!confirm ? (
         <Button variant="dangerOutline" size="s" data-testid="group-leave" onClick={() => setConfirm(true)}>
-          Выйти из группы
+          {t('Выйти из группы')}
         </Button>
       ) : (
         <>
           <p data-testid="group-leave-question">{plan.question}</p>
           <Row>
             <Button variant="danger" size="s" data-testid="group-leave-confirm" disabled={busy} onClick={leave}>
-              Выйти
+              {t('Выйти')}
             </Button>
             <Button variant="soft" size="s" disabled={busy} onClick={() => setConfirm(false)}>
-              Отмена
+              {t('Отмена')}
             </Button>
           </Row>
         </>

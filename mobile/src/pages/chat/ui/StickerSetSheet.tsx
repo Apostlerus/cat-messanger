@@ -1,5 +1,6 @@
 import { useWindowDimensions } from 'react-native'
 import { STICKER_SETS, type Sticker } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { Sheet } from '~/shared/ui'
 import { StickerGrid } from './StickerGrid'
 
@@ -17,7 +18,7 @@ export function StickerSetSheet({ sticker, onPick, onClose }: Props) {
   const width = Math.min(useWindowDimensions().width, 560) - 32
   const title = STICKER_SETS.find((one) => one.id === sticker.set)?.title ?? ''
   return (
-    <Sheet title={'Стикеры «' + title + '»' + (onPick === null ? '' : ': нажатие сразу отправляет')} testID="sticker-set" onClose={onClose}>
+    <Sheet title={onPick === null ? t('Стикеры «{title}»', { title }) : t('Стикеры «{title}»: нажатие сразу отправляет', { title })} testID="sticker-set" onClose={onClose}>
       <StickerGrid set={sticker.set} width={width} current={sticker.id} onPick={onPick} />
     </Sheet>
   )

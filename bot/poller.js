@@ -6,6 +6,7 @@
 //
 // Новости за один раз идут одним сообщением: после долгого перерыва их бывает много.
 const { Refusal } = require('./hooks')
+const { t } = require('../core/lang')
 
 const MINUTE = 60 * 1000
 // Новость бывает видна у службы не сразу, поэтому смотрим и немного назад. Рассказанное дважды отсеет seen
@@ -91,8 +92,8 @@ class Poller {
   }
 
   _answered() {
-    if (this.failures > 0) this.log(this._name() + ': снова отвечает')
-    if (this.alarmed) this.alarm(this._name() + ' снова отвечает.')
+    if (this.failures > 0) this.log(t('{name}: снова отвечает', { name: this._name() }))
+    if (this.alarmed) this.alarm(t('{name} снова отвечает.', { name: this._name() }))
     this.failures = 0
     this.failedAt = null
     this.alarmed = false
@@ -112,20 +113,20 @@ class Poller {
     this.told = err.message
     if (!this.alarmed && this.now() - this.failedAt >= ALARM) {
       this.alarmed = true
-      this.alarm(this._name() + ' уже час не даёт новостей: ' + err.message + '. Пробую дальше.')
+      this.alarm(t('{name} уже час не даёт новостей: {message}. Пробую дальше.', { name: this._name(), message: err.message }))
     }
     const wait = Math.min(MAX_WAIT, this.every * 2 ** Math.min(this.failures, 10))
     return Math.max(this.every, wait, Math.min(MAX_ASKED, err.wait || 0))
   }
 
   _name() {
-    return 'Источник «' + this.source.name + '»'
+    return t('Источник «{name}»', { name: this.source.name })
   }
 }
 
 function digest(title, news) {
   const last = news.slice(-AT_ONCE)
-  const head = [title, news.length > last.length ? 'Новостей ' + news.length + ', вот последние ' + last.length : null].filter(Boolean)
+  const head = [title, news.length > last.length ? t('Новостей {count}, вот последние {shown}', { count: news.length, shown: last.length }) : null].filter(Boolean)
   return [...(head.length > 0 ? [head.join('\n')] : []), ...last.map((event) => event.text)].join('\n\n')
 }
 

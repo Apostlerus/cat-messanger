@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { UpdateSettings, type Update } from '@/features/apply-update'
 import { CallDevicesSettings } from '@/features/call'
+import { LanguageChooser } from '@/features/choose-language'
 import { WallpaperChooser } from '@/features/choose-wallpaper'
 import { AboutForm, AvatarPicker, PresenceChooser, ReadsSwitch, SeenSwitch } from '@/features/edit-profile'
 import { PasscodePanel } from '@/features/manage-passcode'
@@ -11,6 +12,7 @@ import { BannerSwitch, SoundSettings } from '@/features/tune-sounds'
 import { type DeviceList } from '@/entities/device'
 import { type LockSettings } from '@/entities/identity'
 import { type Profile } from '@/entities/viewer'
+import { t } from '@/shared/lang'
 import {
   CameraIcon,
   DevicesIcon,
@@ -50,13 +52,13 @@ interface Props {
 }
 
 const SECTIONS: { id: SettingsSection; title: string; icon: ReactNode }[] = [
-  { id: 'profile', title: 'Профиль', icon: <PersonIcon size={20} /> },
-  { id: 'devices', title: 'Мои устройства', icon: <DevicesIcon size={20} /> },
-  { id: 'passcode', title: 'Код-пароль', icon: <LockIcon size={20} /> },
-  { id: 'look', title: 'Оформление', icon: <PaletteIcon size={20} /> },
-  { id: 'calls', title: 'Камера и микрофон', icon: <CameraIcon size={20} /> },
-  { id: 'sounds', title: 'Звуки и уведомления', icon: <SoundIcon size={20} /> },
-  { id: 'update', title: 'Обновление', icon: <DownloadIcon size={20} /> }
+  { id: 'profile', title: t('Профиль'), icon: <PersonIcon size={20} /> },
+  { id: 'devices', title: t('Мои устройства'), icon: <DevicesIcon size={20} /> },
+  { id: 'passcode', title: t('Код-пароль'), icon: <LockIcon size={20} /> },
+  { id: 'look', title: t('Оформление'), icon: <PaletteIcon size={20} /> },
+  { id: 'calls', title: t('Камера и микрофон'), icon: <CameraIcon size={20} /> },
+  { id: 'sounds', title: t('Звуки и уведомления'), icon: <SoundIcon size={20} /> },
+  { id: 'update', title: t('Обновление'), icon: <DownloadIcon size={20} /> }
 ]
 
 // Настройки: всё о себе и об этом устройстве, по разделам слева.
@@ -65,9 +67,9 @@ export function SettingsDialog({ section: first, profile, devices, attention, lo
   const [section, setSection] = useState<SettingsSection>(first)
 
   return (
-    <Dialog title="Настройки" size="xl" onClose={onClose}>
+    <Dialog title={t('Настройки')} size="xl" onClose={onClose}>
       <Sections
-        label="Разделы настроек"
+        label={t('Разделы настроек')}
         nav={SECTIONS.map(({ id, title, icon }) => (
           <SectionTab
             key={id}
@@ -75,8 +77,8 @@ export function SettingsDialog({ section: first, profile, devices, attention, lo
             label={title}
             selected={section === id}
             trailing={
-              (id === 'devices' && attention && <MenuMark title="Есть давно молчащие устройства" />) ||
-              (id === 'update' && update.info.state === 'ready' && <MenuMark title="Готова новая версия" />)
+              (id === 'devices' && attention && <MenuMark title={t('Есть давно молчащие устройства')} />) ||
+              (id === 'update' && update.info.state === 'ready' && <MenuMark title={t('Готова новая версия')} />)
             }
             data-testid="settings-tab"
             data-section={id}
@@ -87,38 +89,40 @@ export function SettingsDialog({ section: first, profile, devices, attention, lo
         <div data-testid="settings" data-section={section}>
           {section === 'profile' &&
             (profile === null ? (
-              <Text tone="muted">Загружаем…</Text>
+              <Text tone="muted">{t('Загружаем…')}</Text>
             ) : (
               <>
                 <AvatarPicker profile={profile} />
                 <RenameSelfForm name={profile.name} />
                 <AboutForm about={profile.about} />
-                <SectionHeading>Состояние</SectionHeading>
+                <SectionHeading>{t('Состояние')}</SectionHeading>
                 <PresenceChooser state={profile.state} />
-                <SectionHeading>Время в сети</SectionHeading>
+                <SectionHeading>{t('Время в сети')}</SectionHeading>
                 <SeenSwitch showSeen={profile.showSeen} />
-                <SectionHeading>Прочитанное</SectionHeading>
+                <SectionHeading>{t('Прочитанное')}</SectionHeading>
                 <ReadsSwitch showReads={profile.showReads} />
               </>
             ))}
           {section === 'devices' && <DevicesSection list={devices} />}
-          {section === 'passcode' && (lock === null ? <Text tone="muted">Загружаем…</Text> : <PasscodePanel settings={lock} onSettings={onLock} />)}
+          {section === 'passcode' && (lock === null ? <Text tone="muted">{t('Загружаем…')}</Text> : <PasscodePanel settings={lock} onSettings={onLock} />)}
           {section === 'look' && (
             <>
-              <SectionHeading>Тема</SectionHeading>
+              <SectionHeading>{t('Тема')}</SectionHeading>
               <ThemeChooser choice={theme} onChange={onTheme} />
-              <SectionHeading>Фон чата</SectionHeading>
+              <SectionHeading>{t('Фон чата')}</SectionHeading>
               <WallpaperChooser />
-              <SectionHeading>Ссылки</SectionHeading>
+              <SectionHeading>{t('Язык')}</SectionHeading>
+              <LanguageChooser />
+              <SectionHeading>{t('Ссылки')}</SectionHeading>
               <LinkPreviewSwitch />
             </>
           )}
           {section === 'calls' && <CallDevicesSettings />}
           {section === 'sounds' && (
             <>
-              <SectionHeading>Уведомления</SectionHeading>
+              <SectionHeading>{t('Уведомления')}</SectionHeading>
               <BannerSwitch />
-              <SectionHeading>Звуки</SectionHeading>
+              <SectionHeading>{t('Звуки')}</SectionHeading>
               <SoundSettings />
             </>
           )}

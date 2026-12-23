@@ -72,6 +72,8 @@ module.exports = async function botCheck(report) {
     report.check('по http токен не уходит, кроме этого компьютера и разрешённого нарочно', /без https/.test(await source({ type: 'jira', url: 'http://jira.local', jql: 'x', token: 'env:T' })) && (await source({ type: 'jira', url: 'http://jira.local', http: true, jql: 'x', token: 'env:T' })) === '' && (await source({ type: 'jira', url: 'http://127.0.0.1:1', jql: 'x', token: 'env:T' })) === '')
     report.check('чаще раза в минуту не спрашивает, двух одинаковых имён нет', /every/.test(await source({ type: 'github', repo: 'a/b', every: 5 })) && /два/.test(await wrong({ sources: [{ name: 'x', type: 'github', repo: 'a/b', group: 'Г' }, { name: 'x', type: 'github', repo: 'a/c', group: 'Г' }] })))
 
+    report.check('язык: сказан — тот, не сказан — русский, незнакомый — отказ', checkConfig({ ...base, language: 'en' }).language === 'en' && checkConfig(base).language === 'ru' && /ru или en/.test(await wrong({ language: 'de' })))
+
     const dir = path.join(w.root, 'bot')
     const home = new Home(dir)
     const key = 'key-build'

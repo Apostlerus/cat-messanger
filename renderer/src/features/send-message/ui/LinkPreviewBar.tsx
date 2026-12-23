@@ -1,4 +1,5 @@
 import { type PreviewDraft } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { Bar, CloseIcon, IconButton, Text, Thumbnail } from '@/shared/ui'
 import s from './LinkPreviewBar.module.css'
 
@@ -14,13 +15,13 @@ export function LinkPreviewBar({ preview, onRefuse }: Props) {
       {preview.image !== null && <Thumbnail src={'data:image/jpeg;base64,' + preview.image.data} size={44} />}
       <div className={s.words}>
         <Text as="div" size="s" weight="medium" truncate>
-          {preview.title === '' ? 'Картинка' : preview.title}
+          {preview.title === '' ? t('Картинка') : preview.title}
         </Text>
         <Text as="div" tone="muted" size="s" truncate>
           {preview.text === '' ? preview.url : preview.text}
         </Text>
       </div>
-      <IconButton label="Отправить без превью" data-testid="link-preview-refuse" onClick={onRefuse}>
+      <IconButton label={t('Отправить без превью')} data-testid="link-preview-refuse" onClick={onRefuse}>
         <CloseIcon />
       </IconButton>
     </Bar>

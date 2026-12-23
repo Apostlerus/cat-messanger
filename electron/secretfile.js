@@ -7,6 +7,7 @@
 // никогда: сначала человек задаёт код-пароль (electron/lock.js), и в файл идёт уже запертое им.
 const { safeStorage } = require('electron')
 const fs = require('fs')
+const { t } = require('../core/lang')
 
 const available = () => safeStorage.isAsyncEncryptionAvailable()
 
@@ -18,7 +19,7 @@ const strong = async () => !isWeak(await safeStorage.encryptStringAsync('Kot'))
 // sealed — текст уже заперт код-паролем: его можно записать и там, где связки ключей нет
 async function write(file, text, { sealed = false } = {}) {
   const data = await safeStorage.encryptStringAsync(text)
-  if (!sealed && isWeak(data)) throw new Error('В системе нет связки ключей: без код-пароля хранить ключ личности негде')
+  if (!sealed && isWeak(data)) throw new Error(t('В системе нет связки ключей: без код-пароля хранить ключ личности негде'))
   // Сначала во временный файл, и только когда он целиком на диске — на место прежнего: если запись
   // оборвётся, испорченного секрета не останется. Вместе с ним пропали бы все данные: они зашифрованы им
   const tmp = file + '.tmp'
@@ -40,7 +41,7 @@ async function read(file) {
   } catch (err) {
     // Файл зашифрован связкой, а её сейчас нет или её не открыли. Сам файл цел
     if (process.platform !== 'linux') throw err
-    const text = 'Связка ключей системы не открылась, а ключ вашей личности зашифрован ею. Откройте связку паролем и запустите Kot ещё раз. Данные целы'
+    const text = t('Связка ключей системы не открылась, а ключ вашей личности зашифрован ею. Откройте связку паролем и запустите Kot ещё раз. Данные целы')
     throw Object.assign(new Error(text), { keyring: true })
   }
   // Система сменила свой ключ: файл пора перешифровать новым

@@ -1,4 +1,5 @@
 import { arrangeTabs, MAX_TABS, TAB_ALL, type TabEntry, type TabLayout } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { ContextMenu, ErrorText, HideIcon, MenuItem, PencilIcon, PlusIcon, TabsIcon, TrashIcon } from '@/shared/ui'
 import s from './TabMenu.module.css'
@@ -29,22 +30,22 @@ export function TabMenu({ entry, layout, x, y, onEdit, onList, onRemove, onClose
 
   return (
     <ContextMenu x={x} y={y} onClose={onClose} data-testid="tab-menu" data-tab={entry.id}>
-      {entry.custom !== null && <MenuItem icon={<PencilIcon />} label="Изменить вкладку…" data-testid="tab-menu-edit" onClick={open(() => onEdit(entry.id))} />}
+      {entry.custom !== null && <MenuItem icon={<PencilIcon />} label={t('Изменить вкладку…')} data-testid="tab-menu-edit" onClick={open(() => onEdit(entry.id))} />}
       {entry.custom === null && entry.id !== TAB_ALL && (
         <MenuItem
           icon={<HideIcon />}
-          label="Спрятать вкладку"
-          title="Вернуть — в «Настроить вкладки»"
+          label={t('Спрятать вкладку')}
+          title={t('Вернуть — в «Настроить вкладки»')}
           disabled={busy}
           data-testid="tab-menu-hide"
           onClick={() => run(() => arrangeTabs(order, [...hidden, entry.id]), onClose)}
         />
       )}
       {entry.custom !== null && (
-        <MenuItem icon={<TrashIcon />} tone="danger" label="Удалить вкладку…" data-testid="tab-menu-remove" onClick={open(onRemove)} />
+        <MenuItem icon={<TrashIcon />} tone="danger" label={t('Удалить вкладку…')} data-testid="tab-menu-remove" onClick={open(onRemove)} />
       )}
-      <MenuItem icon={<PlusIcon />} label="Новая вкладка…" disabled={own >= MAX_TABS} data-testid="tab-menu-new" onClick={open(() => onEdit(null))} />
-      <MenuItem icon={<TabsIcon />} label="Настроить вкладки…" data-testid="tab-menu-list" onClick={open(onList)} />
+      <MenuItem icon={<PlusIcon />} label={t('Новая вкладка…')} disabled={own >= MAX_TABS} data-testid="tab-menu-new" onClick={open(() => onEdit(null))} />
+      <MenuItem icon={<TabsIcon />} label={t('Настроить вкладки…')} data-testid="tab-menu-list" onClick={open(onList)} />
       {error !== null && (
         <ErrorText className={s.error} data-testid="tab-menu-error">
           {error}

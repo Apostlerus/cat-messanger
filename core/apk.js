@@ -10,6 +10,7 @@
 // решать не надо: каждый кусок сверяется с отпечатком из подписанной записи, и чужой или испорченный не подойдёт.
 const fs = require('fs')
 const b4a = require('b4a')
+const { t } = require('./lang')
 
 // Файлы меньше этого своего куска не получают
 const BIG = 64 * 1024
@@ -21,7 +22,7 @@ async function read(handle, at, size) {
   const out = b4a.allocUnsafeSlow(size)
   for (let done = 0; done < size; ) {
     const { bytesRead } = await handle.read(out, done, size - done, at + done)
-    if (bytesRead === 0) throw new Error('Файл короче, чем ждали')
+    if (bytesRead === 0) throw new Error(t('Файл короче, чем ждали'))
     done += bytesRead
   }
   return out
@@ -35,20 +36,20 @@ async function cutApk(file) {
   const handle = await fs.promises.open(file, 'r')
   try {
     const { size } = await handle.stat()
-    if (size < 22) throw new Error('Это не APK')
+    if (size < 22) throw new Error(t('Это не APK'))
     const tail = await read(handle, Math.max(0, size - TAIL), Math.min(size, TAIL))
     let end = tail.byteLength - 22
     while (end >= 0 && u32(tail, end) !== 0x06054b50) end--
-    if (end < 0) throw new Error('Это не APK')
+    if (end < 0) throw new Error(t('Это не APK'))
     const count = u16(tail, end + 10)
     const length = u32(tail, end + 12)
     const from = u32(tail, end + 16)
-    if (count > MAX_FILES || from + length > size) throw new Error('APK повреждён')
+    if (count > MAX_FILES || from + length > size) throw new Error(t('APK повреждён'))
 
     const list = await read(handle, from, length)
     const edges = new Set([0, size])
     for (let i = 0, at = 0; i < count; i++) {
-      if (at + 46 > length || u32(list, at) !== 0x02014b50) throw new Error('APK повреждён')
+      if (at + 46 > length || u32(list, at) !== 0x02014b50) throw new Error(t('APK повреждён'))
       const packed = u32(list, at + 20)
       const header = u32(list, at + 42)
       at += 46 + u16(list, at + 28) + u16(list, at + 30) + u16(list, at + 32)
@@ -56,7 +57,7 @@ async function cutApk(file) {
       // Длина имени и выравнивания в самом файле своя: в списке файлов она другая
       const local = await read(handle, header, 30)
       const start = header + 30 + u16(local, 26) + u16(local, 28)
-      if (u32(local, 0) !== 0x04034b50 || start + packed > from) throw new Error('APK повреждён')
+      if (u32(local, 0) !== 0x04034b50 || start + packed > from) throw new Error(t('APK повреждён'))
       edges.add(start)
       edges.add(start + packed)
     }

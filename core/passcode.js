@@ -7,6 +7,7 @@
 // Запечатанный секрет — строка JSON. Хранит её, как и открытый секрет, тот, кто запустил ядро.
 const sodium = require('sodium-universal')
 const b4a = require('b4a')
+const { t } = require('./lang')
 
 const VERSION = 1
 const MIN_PASSCODE = 4
@@ -35,8 +36,8 @@ async function stretch(passcode, { salt, ops, memory }) {
 
 function checkPasscode(passcode) {
   const length = [...clean(passcode)].length
-  if (length < MIN_PASSCODE) throw new Error('Код-пароль слишком короткий: нужно не меньше ' + MIN_PASSCODE + ' знаков')
-  if (length > MAX_PASSCODE) throw new Error('Код-пароль слишком длинный: не больше ' + MAX_PASSCODE + ' знаков')
+  if (length < MIN_PASSCODE) throw new Error(t('Код-пароль слишком короткий: нужно не меньше {minPasscode} знаков', { minPasscode: MIN_PASSCODE }))
+  if (length > MAX_PASSCODE) throw new Error(t('Код-пароль слишком длинный: не больше {maxPasscode} знаков', { maxPasscode: MAX_PASSCODE }))
 }
 
 // Запечатать секрет кодом
@@ -61,8 +62,8 @@ function parse(sealed) {
   } catch {}
   const isBytes = (value, size) => typeof value === 'string' && HEX.test(value) && (size === undefined || value.length === size * 2)
   const isCount = (value, max) => Number.isInteger(value) && value > 0 && value <= max
-  if (data === null || typeof data !== 'object') throw new Error('Запечатанный секрет повреждён')
-  if (data.version !== VERSION || data.kdf !== 'argon2id13') throw new Error('Секрет запечатан более новой версией приложения: обновите его')
+  if (data === null || typeof data !== 'object') throw new Error(t('Запечатанный секрет повреждён'))
+  if (data.version !== VERSION || data.kdf !== 'argon2id13') throw new Error(t('Секрет запечатан более новой версией приложения: обновите его'))
   if (
     !isCount(data.ops, MAX_OPS) ||
     !isCount(data.memory, MAX_MEMORY) ||
@@ -71,7 +72,7 @@ function parse(sealed) {
     !isBytes(data.box) ||
     data.box.length < TAG * 2
   ) {
-    throw new Error('Запечатанный секрет повреждён')
+    throw new Error(t('Запечатанный секрет повреждён'))
   }
   return data
 }

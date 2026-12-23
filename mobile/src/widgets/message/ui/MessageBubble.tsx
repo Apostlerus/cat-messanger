@@ -5,6 +5,7 @@ import { type SecretGate } from '@/features/saved-notes'
 import { personName, type Person } from '@/entities/chat'
 import { quoteText, reactionOf, stickerOf, textParts, type FeedEntry, type Sticker } from '@/entities/message'
 import { openLink } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { emojiOnly, formatMoment, formatTime, formatWritten } from '@/shared/lib'
 import { SavedCard } from '~/features/saved-notes'
 import { PersonAvatar } from '~/entities/chat'
@@ -75,7 +76,7 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
   const over = plain || bare
   const back = mine ? c.bubbleOut : c.bubbleIn
   const meta = over ? c.onDark : mine ? c.bubbleMetaOut : c.bubbleMetaIn
-  const time = (entry.edited === null ? '' : 'изменено ') + formatTime(entry.ts)
+  const time = (entry.edited === null ? '' : t('изменено ')) + formatTime(entry.ts)
   const ticks = mine && ticked
   // Время стоит в последней строке текста. Место под него занимает оно же, но невидимое: одной неразрывной
   // частью, чтобы не влезшее целиком ушло на новую строку. За ним — пробелы шириной с галочки
@@ -85,7 +86,7 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
     return known === null ? [] : [{ ...one, ...known }]
   })
   const menu = () => onMenu(entry)
-  const label = (mine ? 'Вы' : author !== null ? personName(author) : '') + ' ' + (sticker !== null ? 'Стикер: ' + sticker.title : image !== null ? 'Картинка ' + entry.text : entry.text) + ', ' + time
+  const label = (mine ? t('Вы') : author !== null ? personName(author) : '') + ' ' + (sticker !== null ? t('Стикер: {label}', { label: sticker.label }) : image !== null ? t('Картинка {text}', { text: entry.text }) : entry.text) + ', ' + time
 
   const foot = (
     <View style={[s.meta, over && [s.over, { backgroundColor: c.scrim }], bare && s.onPicture]}>
@@ -102,7 +103,7 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
       <View style={[s.column, { alignItems: mine ? 'flex-end' : 'flex-start' }]}>
         <Pressable
           accessibilityLabel={label}
-          accessibilityHint="Долгое нажатие открывает меню сообщения"
+          accessibilityHint={t('Долгое нажатие открывает меню сообщения')}
           onLongPress={menu}
           delayLongPress={280}
           style={plain ? s.plain : [s.bubble, { backgroundColor: back }, entry.late && { borderLeftWidth: 3, borderLeftColor: c.warning }, tail && (mine ? s.tailOut : s.tailIn)]}
@@ -114,17 +115,17 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
           )}
           {entry.removed === 'others' && (
             <Text size="xs" tone="muted">
-              {entry.author !== null ? 'Убрано у участников группы' : 'Убрано у собеседника'}
+              {entry.author !== null ? t('Убрано у участников группы') : t('Убрано у собеседника')}
             </Text>
           )}
           {entry.late && (
             <Text size="xs" tone="warning">
-              написано {formatWritten(entry.ts, entry.at)}, пришло позже
+              {t('написано {written}, пришло позже', { written: formatWritten(entry.ts, entry.at) })}
             </Text>
           )}
           {entry.from !== null && (
             <Text size="s" tone="accent">
-              {(entry.from.mine ? 'Вы' : entry.from.who) + ' · ' + formatMoment(entry.from.ts)}
+              {(entry.from.mine ? t('Вы') : entry.from.who) + ' · ' + formatMoment(entry.from.ts)}
             </Text>
           )}
           {reply !== null && (
@@ -142,7 +143,7 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
           {voice !== null && <MessageVoice chatId={chatId} entry={entry} voice={voice} onLongPress={menu} />}
           {card !== null && <SavedCard chatId={chatId} pos={entry.pos} card={card} ensure={ensure} onEdit={onCard === undefined ? undefined : () => onCard(entry)} onLongPress={menu} />}
           {sticker !== null ? (
-            <Pressable testID="message-sticker" accessibilityRole="imagebutton" accessibilityLabel={'Стикер «' + sticker.title + '»'} accessibilityHint="Показать весь набор" onPress={() => onSticker(sticker)} onLongPress={menu}>
+            <Pressable testID="message-sticker" accessibilityRole="imagebutton" accessibilityLabel={t('Стикер «{label}»', { label: sticker.label })} accessibilityHint={t('Показать весь набор')} onPress={() => onSticker(sticker)} onLongPress={menu}>
               <Image source={art(sticker.url)} style={s.sticker} />
             </Pressable>
           ) : (

@@ -110,6 +110,7 @@ export {
   GifIcon,
   ChecklistIcon,
   BellIcon,
+  GlobeIcon,
   KeyIcon,
   ShowIcon,
   ChevronDownIcon,

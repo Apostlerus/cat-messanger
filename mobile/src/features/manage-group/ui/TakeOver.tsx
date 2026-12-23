@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { takeOverGroup } from '@/entities/chat'
 import { TAKEOVER_QUESTION, VACANT_TEXT } from '@/features/manage-group'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Row, Sheet, Text } from '~/shared/ui'
 
@@ -14,7 +15,7 @@ export function TakeOver({ id }: { id: string }) {
       <Text tone="warning">{VACANT_TEXT}</Text>
       <Row>
         <Button variant="soft" testID="group-takeover" onPress={() => setAsk(true)}>
-          Вести группу
+          {t('Вести группу')}
         </Button>
       </Row>
       {ask && (
@@ -22,10 +23,10 @@ export function TakeOver({ id }: { id: string }) {
           <Text style={s.words}>{TAKEOVER_QUESTION}</Text>
           <Row>
             <Button testID="group-takeover-confirm" disabled={busy} onPress={() => run(() => takeOverGroup(id), () => setAsk(false))}>
-              Вести группу
+              {t('Вести группу')}
             </Button>
             <Button variant="soft" disabled={busy} onPress={() => setAsk(false)}>
-              Отмена
+              {t('Отмена')}
             </Button>
           </Row>
           {error !== null && <ErrorText testID="group-takeover-error">{error}</ErrorText>}

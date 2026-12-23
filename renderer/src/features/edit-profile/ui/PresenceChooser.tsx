@@ -1,5 +1,6 @@
 import { updateProfile } from '@/entities/viewer'
 import { type PresenceState } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { CheckIcon, ErrorText, MenuItem, PresenceDot, SwitchItem, Text } from '@/shared/ui'
 import { STATES } from '../config/states'
@@ -9,7 +10,7 @@ export function PresenceChooser({ state }: { state: PresenceState }) {
   const { error, run } = useAction()
   return (
     <>
-      <div role="radiogroup" aria-label="Состояние" data-testid="presence-options">
+      <div role="radiogroup" aria-label={t('Состояние')} data-testid="presence-options">
         {STATES.map((item) => (
           <MenuItem
             key={item.id}
@@ -25,7 +26,7 @@ export function PresenceChooser({ state }: { state: PresenceState }) {
         ))}
       </div>
       <Text tone="muted" size="s">
-        Состояние видят собеседники, пока вы в сети. «Не беспокоить» к тому же выключает у вас звук сообщений; звонки звонят как обычно.
+        {t('Состояние видят собеседники, пока вы в сети. «Не беспокоить» к тому же выключает у вас звук сообщений; звонки звонят как обычно.')}
       </Text>
       {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
     </>
@@ -38,8 +39,8 @@ export function ReadsSwitch({ showReads }: { showReads: boolean }) {
   return (
     <>
       <SwitchItem
-        label="Сообщать, что вы прочитали сообщение"
-        hint="Если выключить, собеседники не узнают, прочитали ли вы их сообщения. Кто прочитал ваши, вы тогда тоже не увидите."
+        label={t('Сообщать, что вы прочитали сообщение')}
+        hint={t('Если выключить, собеседники не узнают, прочитали ли вы их сообщения. Кто прочитал ваши, вы тогда тоже не увидите.')}
         checked={showReads}
         disabled={busy}
         data-testid="reads-switch"
@@ -56,8 +57,8 @@ export function SeenSwitch({ showSeen }: { showSeen: boolean }) {
   return (
     <>
       <SwitchItem
-        label="Показывать время, когда вы были в сети"
-        hint="Если выключить, собеседники увидят только «недавно» или «на этой неделе». Точное время других вы тогда тоже не увидите."
+        label={t('Показывать время, когда вы были в сети')}
+        hint={t('Если выключить, собеседники увидят только «недавно» или «на этой неделе». Точное время других вы тогда тоже не увидите.')}
         checked={showSeen}
         disabled={busy}
         data-testid="seen-switch"

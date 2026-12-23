@@ -1,4 +1,5 @@
 import { acceptGuest, askNote, cancelAsk, declineGuest, guestName, guestNote, useGuests, type Ask, type Guest } from '@/entities/guest'
+import { t } from '@/shared/lang'
 import { shortAddress, useAction } from '@/shared/lib'
 import { Button, ErrorText, Notice, Row, Text } from '@/shared/ui'
 import s from './GuestsNotice.module.css'
@@ -25,7 +26,7 @@ export function GuestsNotice({ onAccepted }: Props) {
           ))}
           {guests.length > MANY && (
             <Text tone="muted" size="s" data-testid="guests-more">
-              И ещё {guests.length - MANY}
+              {t('И ещё {count}', { count: guests.length - MANY })}
             </Text>
           )}
         </Notice>
@@ -37,7 +38,7 @@ export function GuestsNotice({ onAccepted }: Props) {
           ))}
           {asks.length > MANY && (
             <Text tone="muted" size="s">
-              И ещё {asks.length - MANY}
+              {t('И ещё {count}', { count: asks.length - MANY })}
             </Text>
           )}
         </Notice>
@@ -51,17 +52,17 @@ function GuestLine({ guest, onAccepted }: { guest: Guest; onAccepted: (id: strin
   return (
     <div className={s.one} data-testid="guest" data-address={guest.address}>
       <Text weight="bold" data-testid="guest-name">
-        {guestName(guest)} хочет написать вам
+        {t('{guestName} хочет написать вам', { guestName: guestName(guest) })}
       </Text>
       <Text tone="muted" size="s">
         {guestNote(guest)}
       </Text>
       <Row>
         <Button size="s" data-testid="guest-accept" disabled={busy} onClick={() => run(() => acceptGuest(guest.address), ({ id }) => onAccepted(id))}>
-          Принять
+          {t('Принять')}
         </Button>
         <Button size="s" variant="soft" data-testid="guest-decline" disabled={busy} onClick={() => run(() => declineGuest(guest.address))}>
-          Отклонить
+          {t('Отклонить')}
         </Button>
       </Row>
       {error !== null && <ErrorText data-testid="guest-error">{error}</ErrorText>}
@@ -73,13 +74,13 @@ function AskLine({ ask }: { ask: Ask }) {
   const { busy, error, run } = useAction()
   return (
     <div className={s.one} data-testid="ask" data-told={ask.told}>
-      <Text weight="medium">Ждём ответа: {shortAddress(ask.address)}</Text>
+      <Text weight="medium">{t('Ждём ответа: {address}', { address: shortAddress(ask.address) })}</Text>
       <Text tone="muted" size="s" data-testid="ask-note">
         {askNote(ask)}
       </Text>
       <Row>
         <Button size="s" variant="soft" data-testid="ask-cancel" disabled={busy} onClick={() => run(() => cancelAsk(ask.address))}>
-          Убрать просьбу
+          {t('Убрать просьбу')}
         </Button>
       </Row>
       {error !== null && <ErrorText>{error}</ErrorText>}

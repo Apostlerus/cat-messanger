@@ -9,6 +9,7 @@
 // минут», а точное время смотрит уже в ответе: там оно с поясом.
 const { ask, Trouble } = require('./service')
 const { line } = require('./format')
+const { t } = require('../core/lang')
 
 const FIELDS = 'summary,status,issuetype,reporter,created,updated'
 // Запас к промежутку: индекс Jira отстаёт, а минуты в запросе целые
@@ -27,7 +28,7 @@ function issueEvents(issues, url) {
   for (const one of issues) {
     if (one === null || typeof one !== 'object' || typeof one.key !== 'string') continue
     const fields = one.fields || {}
-    const name = line(one.key, 60) + ' «' + line(fields.summary) + '»'
+    const name = line(one.key, 60) + ' ' + t('«{title}»', { title: line(fields.summary) })
     const place = '\n' + url + '/browse/' + encodeURIComponent(one.key)
     const created = time(fields.created)
     if (created !== null) {
@@ -71,7 +72,7 @@ function createJira({ source, token }) {
     const secret = token()
     const headers = { Accept: 'application/json', Authorization: cloud ? 'Basic ' + Buffer.from(source.email + ':' + secret).toString('base64') : 'Bearer ' + secret }
     const answer = await ask(source.url + (cloud ? '/rest/api/3/search/jql?' : '/rest/api/2/search?') + query, { headers })
-    if (answer.data === null || !Array.isArray(answer.data.issues)) throw new Trouble('ответ не того вида. Верен ли адрес?')
+    if (answer.data === null || !Array.isArray(answer.data.issues)) throw new Trouble(t('ответ не того вида. Верен ли адрес?'))
     return { title: null, events: issueEvents(answer.data.issues, source.url), at: answer.at, commit: () => {} }
   }
 }

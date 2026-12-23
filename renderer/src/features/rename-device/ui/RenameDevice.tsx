@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { renameDevice, type DeviceInfo } from '@/entities/device'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Input, Row } from '@/shared/ui'
 import s from './RenameDevice.module.css'
@@ -19,7 +20,7 @@ export function RenameDevice({ device }: { device: DeviceInfo }) {
     <>
       {!renaming ? (
         <Button variant="soft" size="s" data-testid="device-rename" onClick={() => setRenaming(true)}>
-          Переименовать
+          {t('Переименовать')}
         </Button>
       ) : (
         <Row as="form" onSubmit={submit}>
@@ -32,7 +33,7 @@ export function RenameDevice({ device }: { device: DeviceInfo }) {
             onChange={(evt) => setName(evt.target.value)}
           />
           <Button type="submit" size="s" className={s.submit} data-testid="device-rename-submit" disabled={busy || name.trim() === ''}>
-            Сохранить
+            {t('Сохранить')}
           </Button>
         </Row>
       )}

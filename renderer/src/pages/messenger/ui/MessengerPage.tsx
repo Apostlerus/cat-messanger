@@ -19,6 +19,7 @@ import { openSaved } from '@/entities/message'
 import { silentDevices } from '@/entities/device'
 import { RevokedNotice } from '@/entities/viewer'
 import { onCoreEvent, type AppInfo } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { Banner, cx, Notice, Pill, Wallpaper } from '@/shared/ui'
 import { useLock } from '../model/useLock'
 import { useMessageSound } from '../model/useMessageSound'
@@ -215,10 +216,9 @@ export function MessengerPage({ info }: { info: AppInfo }) {
             />
           ) : (
             <div className={s.empty} data-testid="empty">
-              <Pill as="p">Выберите чат, чтобы начать переписку</Pill>
+              <Pill as="p">{t('Выберите чат, чтобы начать переписку')}</Pill>
               <Pill as="p" weight="normal" className={s.hint}>
-                Чтобы вам написали, передайте собеседнику свой адрес: он в меню слева вверху. Чтобы написать самому, возьмите
-                адрес у него.
+                {t('Чтобы вам написали, передайте собеседнику свой адрес: он в меню слева вверху. Чтобы написать самому, возьмите адрес у него.')}
               </Pill>
             </div>
           )}

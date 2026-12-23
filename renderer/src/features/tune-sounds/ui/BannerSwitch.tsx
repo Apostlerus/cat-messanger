@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { noticesRequest } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { ErrorText, SwitchItem } from '@/shared/ui'
 
@@ -14,8 +15,8 @@ export function BannerSwitch() {
   return (
     <>
       <SwitchItem
-        label="Показывать уведомления о сообщениях"
-        hint="Всплывают в углу экрана, пока вы не смотрите в окно Kot. При «Не беспокоить» их нет, а под замком в них не видно, кто и что написал. О чём уведомлять в отдельном чате — правой кнопкой по нему в списке."
+        label={t('Показывать уведомления о сообщениях')}
+        hint={t('Всплывают в углу экрана, пока вы не смотрите в окно Kot. При «Не беспокоить» их нет, а под замком в них не видно, кто и что написал. О чём уведомлять в отдельном чате — правой кнопкой по нему в списке.')}
         checked={on !== false}
         disabled={busy || on === null}
         data-testid="banners-switch"

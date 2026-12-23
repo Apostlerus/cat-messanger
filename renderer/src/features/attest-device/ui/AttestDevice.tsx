@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { attestDevice } from '@/entities/device'
 import { CopyButton } from '@/shared/clipboard'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { ScanQrButton, ShowQrButton } from '@/shared/qr'
 import { Button, Code, ErrorText, Row, Text, TextArea } from '@/shared/ui'
@@ -21,19 +22,18 @@ export function AttestDevice() {
   if (!open) {
     return (
       <Button data-testid="device-add" onClick={() => setOpen(true)}>
-        Подключить ещё одно устройство
+        {t('Подключить ещё одно устройство')}
       </Button>
     )
   }
 
   return (
     <div className={s.root}>
-      <h3>Подключить ещё одно устройство</h3>
+      <h3>{t('Подключить ещё одно устройство')}</h3>
       {response === null ? (
         <form onSubmit={submit}>
           <p>
-            Запустите приложение на новом устройстве и выберите «Это моё второе устройство». Оно покажет запрос. Вставьте
-            его сюда:
+            {t('Запустите приложение на новом устройстве и выберите «Это моё второе устройство». Оно покажет запрос. Вставьте его сюда:')}
           </p>
           <TextArea
             data-testid="attest-request"
@@ -41,35 +41,34 @@ export function AttestDevice() {
             autoFocus
             spellCheck={false}
             value={request}
-            placeholder="53 знака"
+            placeholder={t('53 знака')}
             onChange={(evt) => setRequest(evt.target.value)}
           />
           <Row>
             <ScanQrButton testId="attest-scan" onRead={setRequest} />
           </Row>
           <Text tone="warning" size="s" className={s.warning} data-testid="attest-warning">
-            Вставляйте только запрос, который сами видите на экране своего нового устройства. Запрос, который вам прислали,
-            вставлять нельзя: устройство, показавшее запрос, получит все ваши чаты и сможет писать от вашего имени.
+            {t('Вставляйте только запрос, который сами видите на экране своего нового устройства. Запрос, который вам прислали, вставлять нельзя: устройство, показавшее запрос, получит все ваши чаты и сможет писать от вашего имени.')}
           </Text>
           {error !== null && <ErrorText data-testid="attest-error">{error}</ErrorText>}
           <Button type="submit" className={s.submit} data-testid="attest-submit" disabled={busy || request.trim() === ''}>
-            Выдать ответ
+            {t('Выдать ответ')}
           </Button>
         </form>
       ) : (
         <div>
-          <p>Ответ готов. Вставьте его на новом устройстве и не закрывайте это, пока новое не появится в списке выше:</p>
+          <p>{t('Ответ готов. Вставьте его на новом устройстве и не закрывайте это, пока новое не появится в списке выше:')}</p>
           <Code data-testid="attest-response">{response}</Code>
           <Row>
-            <CopyButton text={response} label="Скопировать ответ" />
+            <CopyButton text={response} label={t('Скопировать ответ')} />
             <ShowQrButton
               text={response}
-              title="Ответ на подключение"
-              hint="На новом устройстве: под полем для ответа — «Сканировать QR». Открыть ответ может только устройство, показавшее запрос."
+              title={t('Ответ на подключение')}
+              hint={t('На новом устройстве: под полем для ответа — «Сканировать QR». Открыть ответ может только устройство, показавшее запрос.')}
               testId="attest-response-qr"
             />
             <Text as="span" tone="muted">
-              Открыть ответ может только устройство, показавшее этот запрос.
+              {t('Открыть ответ может только устройство, показавшее этот запрос.')}
             </Text>
           </Row>
         </div>

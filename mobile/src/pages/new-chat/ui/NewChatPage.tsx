@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { createChat, renameContact } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { CopyButton, ShareButton } from '~/shared/clipboard'
 import { pasteText } from '~/shared/native'
@@ -23,41 +24,41 @@ export function NewChatPage({ navigation }: ScreenProps<'NewChat'>) {
     }, setMade)
 
   return (
-    <Page title="Новый чат" onBack={navigation.goBack} testID="new-chat">
+    <Page title={t('Новый чат')} onBack={navigation.goBack} testID="new-chat">
       {made === null ? (
         <>
-          <Field label="Адрес собеседника">
-            <Input code multiline testID="new-chat-address" value={address} placeholder="52 знака: собеседник видит свой адрес у себя в меню" onChangeText={setAddress} />
+          <Field label={t('Адрес собеседника')}>
+            <Input code multiline testID="new-chat-address" value={address} placeholder={t('52 знака: собеседник видит свой адрес у себя в меню')} onChangeText={setAddress} />
           </Field>
           <Row>
             <ScanQrButton testID="new-chat-scan" onRead={setAddress} />
             <Button variant="soft" onPress={() => void pasteText().then(setAddress)}>
-              Вставить
+              {t('Вставить')}
             </Button>
           </Row>
-          <Field label="Как его подписать">
-            <Input testID="new-chat-name" value={name} maxLength={64} placeholder="Необязательно. Подпись видите только вы" onChangeText={setName} />
+          <Field label={t('Как его подписать')}>
+            <Input testID="new-chat-name" value={name} maxLength={64} placeholder={t('Необязательно. Подпись видите только вы')} onChangeText={setName} />
           </Field>
           {error !== null && <ErrorText testID="dialog-error">{error}</ErrorText>}
           <Row>
             <Button testID="new-chat-submit" disabled={busy || address.trim() === ''} onPress={submit}>
-              Создать чат
+              {t('Создать чат')}
             </Button>
           </Row>
         </>
       ) : (
         <>
-          <Text style={{ marginBottom: 8 }}>{made.existing ? 'Чат с этим человеком уже есть. Его приглашение:' : 'Чат создан. Передайте собеседнику приглашение:'}</Text>
+          <Text style={{ marginBottom: 8 }}>{made.existing ? t('Чат с этим человеком уже есть. Его приглашение:') : t('Чат создан. Передайте собеседнику приглашение:')}</Text>
           <Code testID="invite-text">{made.invite}</Code>
           <Text size="s" tone="muted" style={{ marginTop: 8 }}>
-            Собеседник вставит его у себя в «Войти по приглашению». Приглашение — секрет чата: кто его видел, может читать переписку. Писать в чат сможет только владелец адреса, который вы указали.
+            {t('Собеседник вставит его у себя в «Войти по приглашению». Приглашение — секрет чата: кто его видел, может читать переписку. Писать в чат сможет только владелец адреса, который вы указали.')}
           </Text>
           <Row>
-            <ShareButton text={made.invite} variant="soft" label="Отправить" testID="invite-share" />
-            <CopyButton text={made.invite} label="Скопировать приглашение" testID="invite-copy" />
-            <ShowQrButton text={made.invite} title="Приглашение в чат" hint="На другом устройстве: «Войти по приглашению» → «Сканировать QR». Приглашение — секрет чата: показывайте код только тому, кого приглашаете." testID="invite-qr" />
+            <ShareButton text={made.invite} variant="soft" label={t('Отправить')} testID="invite-share" />
+            <CopyButton text={made.invite} label={t('Скопировать приглашение')} testID="invite-copy" />
+            <ShowQrButton text={made.invite} title={t('Приглашение в чат')} hint={t('На другом устройстве: «Войти по приглашению» → «Сканировать QR». Приглашение — секрет чата: показывайте код только тому, кого приглашаете.')} testID="invite-qr" />
             <Button testID="new-chat-open" onPress={() => navigation.replace('Chat', { id: made.id })}>
-              Открыть чат
+              {t('Открыть чат')}
             </Button>
           </Row>
         </>

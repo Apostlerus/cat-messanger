@@ -18,13 +18,14 @@ const { Hooks, Refusal } = require('./hooks')
 const { Poller } = require('./poller')
 const github = require('./github')
 const jira = require('./jira')
+const { setLanguage, t } = require('../core/lang')
 
 const READERS = {
   github: { create: github.createGithub, pace: github.pace, id: ({ api, repo }) => 'github ' + api + ' ' + repo.toLowerCase() },
   jira: { create: jira.createJira, pace: jira.pace, id: ({ url, jql }) => 'jira ' + url + ' ' + jql }
 }
-const ABOUT = 'Бот. Приносит сообщения служб, видит всю переписку группы'
-const HELLO = 'Я бот. Позовите меня в группу, куда носить сообщения: нажмите на название группы → «Позвать людей».\n\nПомните: в группе я вижу всю переписку, как любой участник.'
+const about = () => t('Бот. Приносит сообщения служб, видит всю переписку группы')
+const hello = () => t('Я бот. Позовите меня в группу, куда носить сообщения: нажмите на название группы → «Позвать людей».\n\nПомните: в группе я вижу всю переписку, как любой участник.')
 // Дела с людьми сверяем и по часам: событие могло прийти раньше, чем дело стало возможным
 const REVIEW = 60 * 1000
 
@@ -53,9 +54,10 @@ class Bot {
 
   async start() {
     this.config = this.home.readConfig()
+    setLanguage(this.config.language)
     this.state = this.home.readState()
-    const app = new Messenger({ storage: this.home.core, secret: this.home.readSecret(), deviceName: 'Бот', ...this.options })
-    app.on('warning', (text) => this.log('ядро: ' + text))
+    const app = new Messenger({ storage: this.home.core, secret: this.home.readSecret(), deviceName: t('Бот'), ...this.options })
+    app.on('warning', (text) => this.log(t('ядро: {text}', { text })))
     try {
       await app.ready()
       this.app = app
@@ -64,7 +66,7 @@ class Bot {
     } catch (err) {
       await app.close().catch(() => {})
       // Так хранилище говорит, что папку уже держит другая программа
-      if (/could not be locked/.test(err.message)) throw new Error('Этот бот уже запущен: папку ' + this.home.dir + ' держит другая программа')
+      if (/could not be locked/.test(err.message)) throw new Error(t('Этот бот уже запущен: папку {dir} держит другая программа', { dir: this.home.dir }))
       throw err
     }
     app.on('guests', () => this.review())
@@ -98,22 +100,23 @@ class Bot {
     try {
       next = this.home.readConfig()
     } catch (err) {
-      this.log('Новые настройки не приняты, работаю по прежним. ' + err.message)
+      this.log(t('Новые настройки не приняты, работаю по прежним. {message}', { message: err.message }))
       return
     }
     const { host, port } = this.config.listen
-    if (next.listen.host !== host || next.listen.port !== port) this.log('Адрес приёма сменится после перезапуска')
+    if (next.listen.host !== host || next.listen.port !== port) this.log(t('Адрес приёма сменится после перезапуска'))
     this.config = next
+    setLanguage(next.language)
     await this._introduce()
     this._arrange()
-    this.log('Настройки перечитаны, источников: ' + next.sources.length)
+    this.log(t('Настройки перечитаны, источников: {count}', { count: next.sources.length }))
     await this.review()
   }
 
   async _introduce() {
-    const { name, about } = this.app.profile()
-    if (name !== this.config.name) await this.app.setName(this.config.name)
-    if (about !== ABOUT) await this.app.profiles.setMine({ about: ABOUT })
+    const profile = this.app.profile()
+    if (profile.name !== this.config.name) await this.app.setName(this.config.name)
+    if (profile.about !== about()) await this.app.profiles.setMine({ about: about() })
   }
 
   // ------------------------------------------------------------------ источники
@@ -167,11 +170,11 @@ class Bot {
     const bound = this.state.groups[name]
     if (bound !== undefined && bound.title === group) {
       const chat = joined.find((one) => one.group.key === bound.key)
-      return chat === undefined ? { chat: null, trouble: 'Бота нет в группе «' + group + '»: позовите его снова' } : { chat, trouble: null }
+      return chat === undefined ? { chat: null, trouble: t('Бота нет в группе «{group}»: позовите его снова', { group }) } : { chat, trouble: null }
     }
     const same = joined.filter((chat) => chat.group.title === group)
-    if (same.length === 0) return { chat: null, trouble: 'Бот не состоит в группе «' + group + '»' }
-    if (same.length > 1) return { chat: null, trouble: 'Групп «' + group + '» у бота ' + same.length + ': переименуйте лишнюю' }
+    if (same.length === 0) return { chat: null, trouble: t('Бот не состоит в группе «{group}»', { group }) }
+    if (same.length > 1) return { chat: null, trouble: t('Групп «{group}» у бота {count}: переименуйте лишнюю', { group, count: same.length }) }
     this.state.groups[name] = { title: group, key: same[0].group.key }
     this._save()
     return { chat: same[0], trouble: null }
@@ -183,7 +186,7 @@ class Bot {
     const { chat, trouble } = await this._find(source)
     if (chat === null) throw new Refusal(503, trouble)
     await this.app.send(chat.id, clip(text), { calls: source.type === 'hook' && source.calls })
-    this.log('«' + source.name + '» → «' + chat.group.title + '», знаков: ' + text.length)
+    this.log(t('«{name}» → «{title}», знаков: {count}', { name: source.name, title: chat.group.title, count: text.length }))
   }
 
   // В группе ли бот. Пока нет, служб он не спрашивает — и говорит об этом в журнале, но один раз
@@ -191,7 +194,7 @@ class Bot {
     const { chat, trouble } = await this._find(source)
     const key = 'absent ' + source.name
     if (chat !== null) this.said.delete(key)
-    else this._once(key, 'Источник «' + source.name + '» ждёт. ' + trouble)
+    else this._once(key, t('Источник «{name}» ждёт. {trouble}', { name: source.name, trouble }))
     return chat !== null
   }
 
@@ -199,7 +202,7 @@ class Bot {
     for (const owner of this.config.owners) {
       this._chatWith(owner)
         .then((chat) => (chat === null ? null : this.app.send(chat.id, text)))
-        .catch((err) => this.log('хозяину не написать: ' + err.message))
+        .catch((err) => this.log(t('хозяину не написать: {message}', { message: err.message })))
     }
   }
 
@@ -243,12 +246,12 @@ class Bot {
   async _guests() {
     for (const { address } of this.app.guests.state().guests) {
       if (!this.config.owners.includes(address)) {
-        this._once('guest ' + address, 'Просится не хозяин, не отвечаю: ' + address)
+        this._once('guest ' + address, t('Просится не хозяин, не отвечаю: {address}', { address }))
         continue
       }
       const { id } = await this.app.guests.accept(address)
-      this.log('Хозяин на связи, чат с ним заведён')
-      await this.app.send(id, HELLO)
+      this.log(t('Хозяин на связи, чат с ним заведён'))
+      await this.app.send(id, hello())
     }
   }
 
@@ -256,11 +259,11 @@ class Bot {
     for (const { id, state, group } of await this.app.listChats()) {
       if (state !== 'invited') continue
       if (group.by === null || !this.config.owners.includes(group.by.address)) {
-        this._once('group ' + group.key, 'В группу «' + group.title + '» зовёт не хозяин, не отвечаю')
+        this._once('group ' + group.key, t('В группу «{title}» зовёт не хозяин, не отвечаю', { title: group.title }))
         continue
       }
       await this.app.groups.answer(id, true)
-      this.log('Вступаю в группу «' + group.title + '»')
+      this.log(t('Вступаю в группу «{title}»', { title: group.title }))
     }
   }
 
@@ -272,7 +275,7 @@ class Bot {
       const heir = others.find((address) => this.config.owners.includes(address)) || others.find((address) => address === group.successor) || others[0]
       if (heir === undefined) continue
       await this.app.groups.hand(id, heir)
-      this.log('Группа «' + group.title + '» досталась боту, передаю её человеку')
+      this.log(t('Группа «{title}» досталась боту, передаю её человеку', { title: group.title }))
     }
   }
 
@@ -282,7 +285,7 @@ class Bot {
     const missing = this.config.owners.filter((owner) => !chats.some((chat) => chat.group === null && chat.peer === owner && chat.peerJoined))
     if (missing.length > 0) {
       const invite = await this.app.guests.invite()
-      this._once('invite ' + invite + missing.join(), 'Жду хозяина. В Kot откройте меню → «Войти по приглашению» и вставьте строку:\n\n' + invite + '\n')
+      this._once('invite ' + invite + missing.join(), t('Жду хозяина. В Kot откройте меню → «Войти по приглашению» и вставьте строку:\n\n{invite}\n', { invite }))
     } else if (this.app.guests.state().invite !== null) await this.app.guests.stop()
   }
 }

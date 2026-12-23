@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet } from 'react-native'
 import { addGif, loadGif, removeGif, useGifs, type GifInfo } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { pickAttachment } from '~/shared/native'
 import { Icon, MenuRow, Sheet, Text, useColors } from '~/shared/ui'
 
@@ -33,8 +34,8 @@ export function GifGrid({ width, onPick, onError }: Props) {
     try {
       const picked = await pickAttachment('picture')
       if (picked === null) return
-      if (picked.kind === 'file' && picked.file.mime === 'image/gif') throw new Error('Гифка больше 8 МБ: такие не добавляются')
-      if (picked.kind !== 'picture' || picked.picture.mime !== 'image/gif') throw new Error('Это не гифка: подходят только файлы GIF')
+      if (picked.kind === 'file' && picked.file.mime === 'image/gif') throw new Error(t('Гифка больше 8 МБ: такие не добавляются'))
+      if (picked.kind !== 'picture' || picked.picture.mime !== 'image/gif') throw new Error(t('Это не гифка: подходят только файлы GIF'))
       await addGif(picked.picture.data, picked.picture.width, picked.picture.height)
       reload()
     } catch (err) {
@@ -49,7 +50,7 @@ export function GifGrid({ width, onPick, onError }: Props) {
     <>
       {gifs !== null && gifs.length === 0 && (
         <Text size="s" tone="muted" style={s.empty} testID="gif-empty">
-          Гифок пока нет. Добавьте из галереи или долгим нажатием на гифку в переписке: «В гифки»
+          {t('Гифок пока нет. Добавьте из галереи или долгим нажатием на гифку в переписке: «В гифки»')}
         </Text>
       )}
       <FlatList
@@ -64,7 +65,7 @@ export function GifGrid({ width, onPick, onError }: Props) {
             <Pressable
               testID="gif-add"
               accessibilityRole="button"
-              accessibilityLabel="Добавить гифку из галереи"
+              accessibilityLabel={t('Добавить гифку из галереи')}
               disabled={adding}
               android_ripple={{ color: c.shadow }}
               onPress={() => void add()}
@@ -72,7 +73,7 @@ export function GifGrid({ width, onPick, onError }: Props) {
             >
               {adding ? <ActivityIndicator color={c.accent} /> : <Icon name="Plus" color={c.textMuted} />}
               <Text size="s" tone="muted">
-                Из галереи
+                {t('Из галереи')}
               </Text>
             </Pressable>
           ) : (
@@ -81,12 +82,12 @@ export function GifGrid({ width, onPick, onError }: Props) {
         }
       />
       {removing !== null && (
-        <Sheet title="Убрать гифку из ваших гифок?" onClose={() => setRemoving(null)} testID="gif-remove-menu">
+        <Sheet title={t('Убрать гифку из ваших гифок?')} onClose={() => setRemoving(null)} testID="gif-remove-menu">
           <MenuRow
             icon="Trash"
             tone="danger"
-            label="Убрать на всех моих устройствах"
-            note="Там, куда вы её отправляли, она останется"
+            label={t('Убрать на всех моих устройствах')}
+            note={t('Там, куда вы её отправляли, она останется')}
             testID="gif-remove-confirm"
             onPress={() => {
               const gif = removing
@@ -117,8 +118,8 @@ function GifTile({ gif, side, onPress, onLongPress }: { gif: GifInfo; side: numb
     <Pressable
       testID={'gif-' + gif.id}
       accessibilityRole="button"
-      accessibilityLabel="Отправить гифку"
-      accessibilityHint="Долгое нажатие — убрать из гифок"
+      accessibilityLabel={t('Отправить гифку')}
+      accessibilityHint={t('Долгое нажатие — убрать из гифок')}
       onPress={onPress}
       onLongPress={onLongPress}
       style={[s.tile, { width: side - 6, height: side - 6, backgroundColor: c.accentSoft }]}

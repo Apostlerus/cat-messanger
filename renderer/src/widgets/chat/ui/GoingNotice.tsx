@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { Button, Notice, Row } from '@/shared/ui'
 import s from './GoingNotice.module.css'
 
@@ -7,9 +8,9 @@ export function GoingNotice({ group, onJoin }: { group: boolean; onJoin: () => v
   return (
     <Notice tone="accent" className={s.root} data-testid="going-notice">
       <Row>
-        <span className={s.text}>{group ? 'Идёт звонок' : 'Идёт групповой звонок'}</span>
+        <span className={s.text}>{group ? t('Идёт звонок') : t('Идёт групповой звонок')}</span>
         <Button data-testid="going-join" onClick={onJoin}>
-          Войти
+          {t('Войти')}
         </Button>
       </Row>
     </Notice>

@@ -3,6 +3,7 @@ import { Dimensions, ScrollView, StyleSheet, useWindowDimensions, View, type Vie
 import Svg, { Circle, Defs, LinearGradient, Pattern, Rect, Stop } from 'react-native-svg'
 import { KeyboardAvoidingView } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { t } from '@/shared/lang'
 import { IconButton } from './Button'
 import { Text } from './Text'
 import { useColors } from './theme/theme'
@@ -57,7 +58,7 @@ export function Header({ title, onBack, left, children, middle }: { title?: stri
   return (
     <View style={{ paddingTop: insets.top, backgroundColor: c.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
       <View style={s.bar}>
-        {onBack !== undefined && <IconButton name="Back" label="Назад" testID="back" color={c.text} onPress={onBack} />}
+        {onBack !== undefined && <IconButton name="Back" label={t('Назад')} testID="back" color={c.text} onPress={onBack} />}
         {left}
         {middle ?? (
           <Text size="2xl" weight="bold" numberOfLines={1} style={s.title} accessibilityRole="header">

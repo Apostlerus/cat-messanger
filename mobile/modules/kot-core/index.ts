@@ -46,6 +46,9 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
   // Настройки этого телефона
   pref(name: string): string | null
   setPref(name: string, value: string | null): void
+  // Язык Kot: на каком он говорит (now) и что выбрал человек (choice): system, ru, en. true — язык стал другим
+  language(): { now: 'ru' | 'en'; choice: 'system' | 'ru' | 'en' }
+  chooseLanguage(choice: string): Promise<boolean>
   // Что просит открыть нажатое уведомление: чат и сообщение в нём
   opened(): { id: string; msg: string | null } | null
   // Поменять день (date) или час (time) у времени at в миллисекундах; null — передумали

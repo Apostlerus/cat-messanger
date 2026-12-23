@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { t } from '@/shared/lang'
 import { Bar, Button, Text } from '@/shared/ui'
 import s from './KeptNotice.module.css'
 
@@ -12,9 +13,9 @@ export function KeptNotice({ onOpen, onClose }: { onOpen: () => void; onClose: (
   }, [onClose])
   return (
     <Bar edge="top" className={s.root} data-testid="kept-notice">
-      <Text as="span">Сохранено</Text>
+      <Text as="span">{t('Сохранено')}</Text>
       <Button variant="soft" size="s" data-testid="kept-open" onClick={onOpen}>
-        Открыть «Сохранённые»
+        {t('Открыть «Сохранённые»')}
       </Button>
     </Bar>
   )

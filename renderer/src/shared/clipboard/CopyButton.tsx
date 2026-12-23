@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { copyToClipboard } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { Button } from '@/shared/ui'
 
 interface Props {
@@ -22,7 +23,7 @@ export function CopyButton({ text, label, testId }: Props) {
         setTimeout(() => setDone(false), 1500)
       }}
     >
-      {done ? 'Скопировано' : label}
+      {done ? t('Скопировано') : label}
     </Button>
   )
 }

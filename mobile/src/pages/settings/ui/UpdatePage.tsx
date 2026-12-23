@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useUpdate } from '@/features/apply-update'
 import { appInfo } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { formatTime } from '@/shared/lib'
 import { UpdateStatus } from '~/features/apply-update'
 import { type ScreenProps } from '~/shared/nav'
@@ -14,39 +15,39 @@ export function UpdatePage({ navigation }: ScreenProps<'Update'>) {
   useEffect(() => void appInfo().then((app) => setVersion(app.version)), [])
   const skippable = info.state === 'ready' || info.state === 'waiting' || info.state === 'manual' || info.state === 'blocked'
   return (
-    <Page title="Обновление" onBack={navigation.goBack} testID="update">
-      <Text testID="update-current">{'Сейчас стоит Kot ' + version}</Text>
+    <Page title={t('Обновление')} onBack={navigation.goBack} testID="update">
+      <Text testID="update-current">{t('Сейчас стоит Kot {version}', { version })}</Text>
       {info.state === 'none' ? (
         <>
           <Text size="s" tone="muted" testID="update-none">
-            {'Новее версии нет. Kot проверяет сам, при запуске и раз в 10–12 минут.' + (checked === null ? '' : ' Проверено в ' + formatTime(checked) + '.')}
+            {t('Новее версии нет. Kot проверяет сам, при запуске и раз в 10–12 минут.{checked}', { checked: checked === null ? '' : t(' Проверено в {time}.', { time: formatTime(checked) }) })}
           </Text>
           {error !== null && <ErrorText testID="update-error">{error}</ErrorText>}
           <Row>
             <Button variant="soft" testID="update-check" disabled={busy} onPress={check}>
-              Проверить сейчас
+              {t('Проверить сейчас')}
             </Button>
           </Row>
         </>
       ) : (
         <>
-          <Heading>Новая версия</Heading>
+          <Heading>{t('Новая версия')}</Heading>
           <UpdateStatus update={update}>
             {skippable && (
               <Button variant="soft" testID="update-skip" disabled={busy} onPress={skip}>
-                Пропустить
+                {t('Пропустить')}
               </Button>
             )}
           </UpdateStatus>
         </>
       )}
-      <Heading>Откуда берётся</Heading>
+      <Heading>{t('Откуда берётся')}</Heading>
       <Text size="s" tone="muted">
-        Новую версию Kot получает по своей сети, от других Kot, и принимает только подписанную выпускающим. Скачивается то, что изменилось. По мобильной сети Kot сам не качает, а ставит версию, только когда вы нажмёте «Обновить».
+        {t('Новую версию Kot получает по своей сети, от других Kot, и принимает только подписанную выпускающим. Скачивается то, что изменилось. По мобильной сети Kot сам не качает, а ставит версию, только когда вы нажмёте «Обновить».')}
       </Text>
-      <Heading>Если спросит Play Защита</Heading>
+      <Heading>{t('Если спросит Play Защита')}</Heading>
       <Text size="s" tone="muted">
-        Google не знает Kot, поэтому на телефоне с его сервисами может появиться «Рекомендуется проверка приложения». «Проверить» отправит в Google файл программы, вашей переписки в нём нет. Поставить без отправки: «Подробнее» → «Установить без проверки».
+        {t('Google не знает Kot, поэтому на телефоне с его сервисами может появиться «Рекомендуется проверка приложения». «Проверить» отправит в Google файл программы, вашей переписки в нём нет. Поставить без отправки: «Подробнее» → «Установить без проверки».')}
       </Text>
     </Page>
   )

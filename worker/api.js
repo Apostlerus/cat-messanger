@@ -9,11 +9,12 @@ const b4a = require('b4a')
 const Messenger = require('../core/messenger')
 const { createSecret, createPairing, pairingRequest, finishPairing } = require('../core/identity')
 const { sealSecret, unsealSecret } = require('../core/passcode')
+const { t } = require('../core/lang')
 
 // Файл с диска кусками по 64 КБ
 async function openFile(file) {
   const stat = await fs.promises.stat(file)
-  if (!stat.isFile()) throw new Error('Это не файл')
+  if (!stat.isFile()) throw new Error(t('Это не файл'))
   return { chunks: fs.createReadStream(file, { highWaterMark: 64 * 1024 }), size: stat.size }
 }
 
@@ -57,7 +58,7 @@ function createApi({ storage, bootstrap = null, lateTolerance, remindLate, emit,
   let closing = null
 
   function core() {
-    if (app === null) throw new Error('Ядро ещё не запущено')
+    if (app === null) throw new Error(t('Ядро ещё не запущено'))
     return app
   }
 
@@ -99,7 +100,7 @@ function createApi({ storage, bootstrap = null, lateTolerance, remindLate, emit,
     // leadAfter — сколько помощник ждёт ведущего группы, тоже в миллисекундах;
     // update — откуда и куда брать обновления приложения (core/updates.js)
     async boot({ secret, deviceName, silentAfter, leadAfter, update }) {
-      if (app !== null) throw new Error('Ядро уже запущено')
+      if (app !== null) throw new Error(t('Ядро уже запущено'))
       const messenger = new Messenger({
         storage,
         secret,

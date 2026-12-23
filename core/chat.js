@@ -5,6 +5,7 @@
 //
 // Файл не зависит ни от Electron, ни от Node: он работает и в Node 22, и в Bare.
 const base = require('./base')
+const { t } = require('./lang')
 
 const { hex, unhex, isKey, putName, verifyProof, proofChain } = base
 
@@ -106,7 +107,7 @@ async function readOrigin(chat, opts) {
   const op = await base.readFirst(chat, hex(chat.key), opts)
   if (op === null) return null
   const who = op && op.type === 'init' ? verifyProof(op.proof, chat.key) : null
-  if (who === null) throw new Error('база чата начинается не с записи о создателе')
+  if (who === null) throw new Error(t('база чата начинается не с записи о создателе'))
   const list = (value) => (Array.isArray(value) ? value : [])
   return {
     ...who,

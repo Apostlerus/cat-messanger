@@ -1,8 +1,9 @@
 // Как показывать время и адреса
+import { LANG, LOCALE, plural, t } from '@/shared/lang'
 
-const time = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' })
-const day = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' })
-const dayWithYear = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
+const time = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' })
+const day = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long' })
+const dayWithYear = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' })
 
 const sameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
@@ -14,8 +15,8 @@ export const formatTime = (ms: number) => time.format(new Date(ms))
 export function formatDay(ms: number, now = Date.now()): string {
   const date = new Date(ms)
   const today = new Date(now)
-  if (sameDay(date, today)) return 'сегодня'
-  if (sameDay(date, new Date(now - 24 * 60 * 60 * 1000))) return 'вчера'
+  if (sameDay(date, today)) return t('сегодня')
+  if (sameDay(date, new Date(now - 24 * 60 * 60 * 1000))) return t('вчера')
   return date.getFullYear() === today.getFullYear() ? day.format(date) : dayWithYear.format(date)
 }
 
@@ -23,13 +24,13 @@ export function formatDay(ms: number, now = Date.now()): string {
 export function formatMoment(ms: number, now = Date.now()): string {
   const tomorrow = new Date(now)
   tomorrow.setDate(tomorrow.getDate() + 1)
-  return (sameDay(new Date(ms), tomorrow) ? 'завтра' : formatDay(ms, now)) + ', ' + formatTime(ms)
+  return (sameDay(new Date(ms), tomorrow) ? t('завтра') : formatDay(ms, now)) + ', ' + formatTime(ms)
 }
 
 // Когда: время, если сегодня, иначе день. Так подписаны чаты и найденные сообщения в списке слева
 export function formatWhen(ms: number, now = Date.now()): string {
   const shown = formatDay(ms, now)
-  return shown === 'сегодня' ? formatTime(ms) : shown
+  return shown === t('сегодня') ? formatTime(ms) : shown
 }
 
 // Время написания опоздавшего сообщения: с днём, если оно написано не в день прихода
@@ -40,36 +41,25 @@ export function formatWritten(ts: number, at: number): string {
 
 // Промежуток времени грубо, в родительном падеже — для слов «дольше …»: «14 дней», «1 часа», «12 секунд»
 export function formatSpan(ms: number): string {
-  const units: [number, string, string][] = [
-    [24 * 60 * 60 * 1000, 'дня', 'дней'],
-    [60 * 60 * 1000, 'часа', 'часов'],
-    [60 * 1000, 'минуты', 'минут'],
-    [1000, 'секунды', 'секунд']
+  const units: [number, string][] = [
+    [24 * 60 * 60 * 1000, t('{n} дня|{n} дней|{n} дней')],
+    [60 * 60 * 1000, t('{n} часа|{n} часов|{n} часов')],
+    [60 * 1000, t('{n} минуты|{n} минут|{n} минут')],
+    [1000, t('{n} секунды|{n} секунд|{n} секунд')]
   ]
-  for (const [size, one, many] of units) {
-    if (ms < size) continue
-    const count = Math.floor(ms / size)
-    return count + ' ' + (count % 10 === 1 && count % 100 !== 11 ? one : many)
-  }
-  return 'секунды'
-}
-
-// Число со словом в нужной форме: 1 — one, 3 — few, 12 — many
-function counted(count: number, one: string, few: string, many: string): string {
-  const tens = count % 100
-  const ones = count % 10
-  return count + ' ' + (ones === 1 && tens !== 11 ? one : ones >= 2 && ones <= 4 && (tens < 12 || tens > 14) ? few : many)
+  for (const [size, forms] of units) if (ms >= size) return plural(Math.floor(ms / size), forms)
+  return t('секунды')
 }
 
 // «1 устройство», «3 устройства», «12 устройств»
-export const formatDevices = (count: number) => counted(count, 'устройство', 'устройства', 'устройств')
+export const formatDevices = (count: number) => plural(count, '{n} устройство|{n} устройства|{n} устройств')
 
 // «1 участник», «3 участника», «12 участников»
-export const formatPeople = (count: number) => counted(count, 'участник', 'участника', 'участников')
+export const formatPeople = (count: number) => plural(count, '{n} участник|{n} участника|{n} участников')
 
 // Когда устройство отмечалось в сети. Отметка ставится не чаще раза в сутки, поэтому только день
 export function formatSeen(ms: number | null): string {
-  return ms === null ? 'в сети ещё не отмечалось' : 'отмечалось в сети: ' + formatDay(ms)
+  return ms === null ? t('в сети ещё не отмечалось') : t('отмечалось в сети: {day}', { day: formatDay(ms) })
 }
 
 // Сколько идёт разговор: «0:05», «12:34», «1:02:03»
@@ -83,11 +73,11 @@ export function formatDuration(ms: number): string {
 
 // Размер файла: «840 байт», «240 КБ», «1,2 МБ», «1,5 ГБ»
 export function formatSize(bytes: number): string {
-  if (bytes < 1024) return bytes + ' байт'
-  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' КБ'
-  const short = (value: number) => value.toFixed(1).replace('.', ',').replace(/,0$/, '')
-  if (bytes < 1024 * 1024 * 1024) return short(bytes / (1024 * 1024)) + ' МБ'
-  return short(bytes / (1024 * 1024 * 1024)) + ' ГБ'
+  if (bytes < 1024) return t('{bytes} байт', { bytes })
+  if (bytes < 1024 * 1024) return t('{size} КБ', { size: Math.round(bytes / 1024) })
+  const short = (value: number) => value.toFixed(1).replace(/\.0$/, '').replace('.', LANG === 'ru' ? ',' : '.')
+  if (bytes < 1024 * 1024 * 1024) return t('{size} МБ', { size: short(bytes / (1024 * 1024)) })
+  return t('{size} ГБ', { size: short(bytes / (1024 * 1024 * 1024)) })
 }
 
 // Адрес длинный, в списках показываем начало и конец

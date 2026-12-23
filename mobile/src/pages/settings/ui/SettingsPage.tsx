@@ -4,6 +4,7 @@ import { useUpdate } from '@/features/apply-update'
 import { fetchLock } from '@/entities/identity'
 import { silentDevices } from '@/entities/device'
 import { appInfo } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { updateTitle } from '~/features/apply-update'
 import { useKot } from '~/entities/messenger'
 import { CopyButton } from '~/shared/clipboard'
@@ -37,19 +38,19 @@ export function SettingsPage({ navigation }: ScreenProps<'Settings'>) {
   const silent = silentDevices(devices).length
   // Почему уведомлений может не быть: сначала то, что мешает сильнее
   const calls = !heard
-    ? 'Android не показывает уведомления Kot'
+    ? t('Android не показывает уведомления Kot')
     : profile !== null && profile.state === 'dnd'
-      ? '«Не беспокоить»: уведомления без звука'
+      ? t('«Не беспокоить»: уведомления без звука')
       : online
-        ? 'Сообщения приходят сразу'
-        : 'Сообщения могут приходить с опозданием'
+        ? t('Сообщения приходят сразу')
+        : t('Сообщения могут приходить с опозданием')
   return (
-    <Page title="Настройки" onBack={navigation.goBack} testID="settings">
+    <Page title={t('Настройки')} onBack={navigation.goBack} testID="settings">
       <View style={s.me}>
         <Avatar seed={profile === null ? null : profile.address} name={profile === null ? '' : profile.name} size={72} />
         <View style={s.fill}>
           <Text size="xl" weight="bold" numberOfLines={1}>
-            {profile === null ? '…' : profile.name || 'Без имени'}
+            {profile === null ? '…' : profile.name || t('Без имени')}
           </Text>
           <Text size="s" tone="muted" numberOfLines={1}>
             {profile === null ? '' : profile.deviceName}
@@ -57,29 +58,29 @@ export function SettingsPage({ navigation }: ScreenProps<'Settings'>) {
         </View>
       </View>
 
-      <Heading>Мой адрес</Heading>
+      <Heading>{t('Мой адрес')}</Heading>
       <Code testID="my-address">{profile === null ? '…' : profile.address}</Code>
       <Text size="s" tone="muted" style={{ marginTop: 6 }}>
-        Чтобы вам написали, передайте адрес собеседнику.
+        {t('Чтобы вам написали, передайте адрес собеседнику.')}
       </Text>
       {profile !== null && (
         <Row>
-          <CopyButton text={profile.address} label="Скопировать" testID="my-address-copy" />
-          <ShowQrButton text={profile.address} title="Мой адрес" hint="На другом устройстве: «Новый чат» → «Сканировать QR». Адрес не секрет: по нему вам только напишут." testID="my-address-qr" />
+          <CopyButton text={profile.address} label={t('Скопировать')} testID="my-address-copy" />
+          <ShowQrButton text={profile.address} title={t('Мой адрес')} hint={t('На другом устройстве: «Новый чат» → «Сканировать QR». Адрес не секрет: по нему вам только напишут.')} testID="my-address-qr" />
         </Row>
       )}
 
       <View style={s.list}>
-        <MenuRow icon="Person" label="Профиль" note="Имя, о себе, состояние" testID="open-profile" onPress={() => navigation.navigate('Profile')} />
-        <MenuRow icon="Devices" label="Мои устройства" note={silent > 0 ? 'Давно молчат: ' + silent : devices === null ? undefined : 'Всего: ' + devices.devices.filter((one) => one.revoke === null).length} testID="open-devices" onPress={() => navigation.navigate('Devices')} />
-        <MenuRow icon="Lock" label="Код-пароль" note={locked === null ? undefined : locked ? 'Включён' : 'Выключен'} testID="open-passcode" onPress={() => navigation.navigate('Passcode')} />
-        <MenuRow icon="Bell" label="Уведомления и работа в фоне" note={calls} testID="open-background" onPress={() => navigation.navigate('Background')} />
-        <MenuRow icon="Palette" label="Оформление" note={THEME_TITLES[choice]} testID="open-look" onPress={() => navigation.navigate('Look')} />
-        <MenuRow icon="Download" label="Обновление" note={updateTitle(info) ?? 'Новее версии нет'} testID="open-update" onPress={() => navigation.navigate('Update')} />
+        <MenuRow icon="Person" label={t('Профиль')} note={t('Имя, о себе, состояние')} testID="open-profile" onPress={() => navigation.navigate('Profile')} />
+        <MenuRow icon="Devices" label={t('Мои устройства')} note={silent > 0 ? t('Давно молчат: {silent}', { silent }) : devices === null ? undefined : t('Всего: {count}', { count: devices.devices.filter((one) => one.revoke === null).length })} testID="open-devices" onPress={() => navigation.navigate('Devices')} />
+        <MenuRow icon="Lock" label={t('Код-пароль')} note={locked === null ? undefined : locked ? t('Включён') : t('Выключен')} testID="open-passcode" onPress={() => navigation.navigate('Passcode')} />
+        <MenuRow icon="Bell" label={t('Уведомления и работа в фоне')} note={calls} testID="open-background" onPress={() => navigation.navigate('Background')} />
+        <MenuRow icon="Palette" label={t('Оформление')} note={THEME_TITLES[choice]} testID="open-look" onPress={() => navigation.navigate('Look')} />
+        <MenuRow icon="Download" label={t('Обновление')} note={updateTitle(info) ?? t('Новее версии нет')} testID="open-update" onPress={() => navigation.navigate('Update')} />
       </View>
 
       <Text size="xs" tone="muted" style={s.version} testID="version">
-        версия {version}
+        {t('версия {version}', { version })}
       </Text>
     </Page>
   )

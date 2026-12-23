@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { renameGroup } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Field, Input, MenuRow, Row } from '~/shared/ui'
 
@@ -13,7 +14,7 @@ export function RenameGroup({ id, title }: { id: string; title: string }) {
     return (
       <MenuRow
         icon="Pencil"
-        label="Переименовать"
+        label={t('Переименовать')}
         testID="group-rename"
         onPress={() => {
           setValue(title)
@@ -25,15 +26,15 @@ export function RenameGroup({ id, title }: { id: string; title: string }) {
   const save = () => run(() => renameGroup(id, value), () => setRenaming(false))
   return (
     <>
-      <Field label="Название группы">
+      <Field label={t('Название группы')}>
         <Input autoFocus testID="group-rename-input" value={value} maxLength={64} returnKeyType="done" onChangeText={setValue} onSubmitEditing={() => value.trim() !== '' && save()} />
       </Field>
       <Row>
         <Button testID="group-rename-submit" disabled={busy || value.trim() === ''} onPress={save}>
-          Сохранить
+          {t('Сохранить')}
         </Button>
         <Button variant="soft" disabled={busy} onPress={() => setRenaming(false)}>
-          Отмена
+          {t('Отмена')}
         </Button>
       </Row>
       {error !== null && <ErrorText testID="group-error">{error}</ErrorText>}

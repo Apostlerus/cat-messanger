@@ -1,4 +1,5 @@
 import { type Card, type CardDraft } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { Dialog } from '@/shared/ui'
 import { type CardEdit } from '../model/useCardEditor'
 import { RemindForm } from './RemindForm'
@@ -13,9 +14,9 @@ interface Props {
 }
 
 const TITLES: Record<Card['kind'], [string, string]> = {
-  todo: ['Новый список дел', 'Список дел'],
-  remind: ['Новое напоминание', 'Напоминание'],
-  secret: ['Новый пароль', 'Пароль']
+  todo: [t('Новый список дел'), t('Список дел')],
+  remind: [t('Новое напоминание'), t('Напоминание')],
+  secret: [t('Новый пароль'), t('Пароль')]
 }
 
 // Окошко, в котором заводят и правят список дел, напоминание или пароль

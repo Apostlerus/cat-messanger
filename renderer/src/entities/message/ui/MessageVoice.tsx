@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { t } from '@/shared/lang'
 import { formatDuration } from '@/shared/lib'
 import { Attachment, AttachmentAction, PauseIcon, PlayIcon, Waveform } from '@/shared/ui'
 import { SPEEDS, speedText } from '../config/voice'
@@ -31,7 +32,7 @@ export function MessageVoice({ chatId, entry, voice }: Props) {
   const prepare = async () => {
     if (audio.current !== null) return audio.current
     const url = await voiceUrl(chatId, entry.id, entry.pos)
-    if (url === null) throw new Error('Голосовое ещё не пришло')
+    if (url === null) throw new Error(t('Голосовое ещё не пришло'))
     const el = new Audio(url)
     el.ontimeupdate = () => setAt(el.currentTime * 1000)
     el.onplay = () => setPlaying(true)
@@ -82,13 +83,13 @@ export function MessageVoice({ chatId, entry, voice }: Props) {
       data-playing={playing}
       data-duration={voice.duration}
       icon={playing ? <PauseIcon /> : <PlayIcon />}
-      iconLabel={playing ? 'Пауза' : 'Слушать'}
+      iconLabel={playing ? t('Пауза') : t('Слушать')}
       onAct={ready ? toggle : undefined}
-      title={<Waveform bars={voice.wave} value={at / Math.max(1, voice.duration)} label="Голосовое сообщение" onSeek={ready ? seek : undefined} data-testid="voice-wave" />}
-      meta={note ?? (ready ? time : 'Голосовое загружается, ' + formatDuration(voice.duration))}
+      title={<Waveform bars={voice.wave} value={at / Math.max(1, voice.duration)} label={t('Голосовое сообщение')} onSeek={ready ? seek : undefined} data-testid="voice-wave" />}
+      meta={note ?? (ready ? time : t('Голосовое загружается, {duration}', { duration: formatDuration(voice.duration) }))}
       actions={
         ready ? (
-          <AttachmentAction data-testid="voice-speed" title="Скорость" onClick={nextSpeed}>
+          <AttachmentAction data-testid="voice-speed" title={t('Скорость')} onClick={nextSpeed}>
             {speedText(speed)}
           </AttachmentAction>
         ) : undefined

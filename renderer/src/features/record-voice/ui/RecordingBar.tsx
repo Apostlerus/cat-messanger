@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { formatDuration } from '@/shared/lib'
 import { Button, IconButton, Meter, SendIcon, Text } from '@/shared/ui'
 import { MAX_VOICE_MS, type RecorderPhase } from '../model/useVoiceRecorder'
@@ -21,14 +22,14 @@ export function RecordingBar({ phase, elapsed, level, onCancel, onSend }: Props)
       <Text as="span" weight="medium" className={s.time} data-testid="voice-time">
         {formatDuration(elapsed)}
       </Text>
-      <Meter label="Громкость микрофона" value={sending ? 0 : level} className={s.meter} />
+      <Meter label={t('Громкость микрофона')} value={sending ? 0 : level} className={s.meter} />
       <Text as="span" tone="muted" size="s" className={s.hint}>
-        {sending ? 'Отправляется…' : left < 60000 ? 'Осталось ' + formatDuration(left) : 'Esc — отменить'}
+        {sending ? t('Отправляется…') : left < 60000 ? t('Осталось {duration}', { duration: formatDuration(left) }) : t('Esc — отменить')}
       </Text>
       <Button variant="soft" size="s" data-testid="voice-cancel" disabled={sending} onClick={onCancel}>
-        Отмена
+        {t('Отмена')}
       </Button>
-      <IconButton label="Отправить голосовое" tone="accent" data-testid="voice-send" disabled={sending} onClick={onSend}>
+      <IconButton label={t('Отправить голосовое')} tone="accent" data-testid="voice-send" disabled={sending} onClick={onSend}>
         <SendIcon />
       </IconButton>
     </div>

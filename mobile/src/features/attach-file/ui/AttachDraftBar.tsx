@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { ActivityIndicator, Image, StyleSheet, View } from 'react-native'
+import { t } from '@/shared/lang'
 import { formatSize } from '@/shared/lib'
 import { Icon, IconButton, Text, useColors } from '~/shared/ui'
 import { type AttachDraft } from '../model/useAttachDraft'
@@ -28,15 +29,15 @@ export function AttachDraftBar({ draft, onRemove }: Props) {
       )}
       <View style={s.text}>
         <Text size="s" weight="medium" numberOfLines={1}>
-          {draft === null ? 'Готовим к отправке…' : draft.kind === 'picture' ? `Картинка ${draft.picture.width}×${draft.picture.height}` : draft.file.name}
+          {draft === null ? t('Готовим к отправке…') : draft.kind === 'picture' ? t('Картинка {width}×{height}', { width: draft.picture.width, height: draft.picture.height }) : draft.file.name}
         </Text>
         {draft !== null && (
           <Text size="s" tone="muted" numberOfLines={2}>
-            {formatSize(draft.kind === 'picture' ? draft.picture.size : draft.file.size) + (draft.kind === 'picture' && draft.picture.reduced ? ', уменьшена' : '') + '. Текст уйдёт подписью'}
+            {t('{size}{reduced}. Текст уйдёт подписью', { size: formatSize(draft.kind === 'picture' ? draft.picture.size : draft.file.size), reduced: draft.kind === 'picture' && draft.picture.reduced ? t(', уменьшена') : '' })}
           </Text>
         )}
       </View>
-      {draft !== null && <IconButton name="Close" label="Убрать вложение" testID="attach-remove" onPress={onRemove} />}
+      {draft !== null && <IconButton name="Close" label={t('Убрать вложение')} testID="attach-remove" onPress={onRemove} />}
     </View>
   )
 }

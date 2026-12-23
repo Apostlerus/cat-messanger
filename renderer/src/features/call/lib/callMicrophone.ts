@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { Loudness } from './loudness'
 import { closeMicrophone, listMicrophones, openMicrophone, saveMicrophone, savedMicrophone, SYSTEM, type MicrophoneInfo } from '@/shared/lib'
 
@@ -94,7 +95,7 @@ export class CallMicrophone {
         if (turn !== this.turn) return
         this.show({ current: before })
         // Прежний мог уже пропасть: тогда оставаться не с чем
-        throw new Error((this.lost ? '' : 'Остался прежний микрофон. ') + (err as Error).message)
+        throw new Error((this.lost ? '' : t('Остался прежний микрофон. ')) + (err as Error).message)
       }
     })
   }

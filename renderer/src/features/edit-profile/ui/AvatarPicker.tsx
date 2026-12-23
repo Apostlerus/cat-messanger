@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { clearAvatar, uploadAvatar, type Profile } from '@/entities/viewer'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Text, TrashIcon } from '@/shared/ui'
 import { bakeAvatar, closeAvatar, openAvatar, type AvatarSource } from '../lib/avatar'
@@ -40,14 +41,13 @@ export function AvatarPicker({ profile }: { profile: Profile }) {
       />
       <div className={s.side}>
         <Text tone="muted" size="s">
-          Щёлкните по кружку, чтобы сменить аватарку. Её видят все ваши собеседники и участники ваших групп. Подходят JPEG, PNG,
-          WebP и GIF; анимация до 2 МБ остаётся анимацией.
+          {t('Щёлкните по кружку, чтобы сменить аватарку. Её видят все ваши собеседники и участники ваших групп. Подходят JPEG, PNG, WebP и GIF; анимация до 2 МБ остаётся анимацией.')}
         </Text>
         {profile.avatar !== null && (
           <div className={s.buttons}>
             <Button variant="dangerOutline" data-testid="avatar-clear" disabled={busy} onClick={() => run(clearAvatar)}>
               <TrashIcon size={18} />
-              Убрать аватарку
+              {t('Убрать аватарку')}
             </Button>
           </div>
         )}

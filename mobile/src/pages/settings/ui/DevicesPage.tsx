@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { attestDevice, isAccepted, type DeviceInfo } from '@/entities/device'
+import { t } from '@/shared/lang'
 import { formatSeen, useAction } from '@/shared/lib'
 import { useKot } from '~/entities/messenger'
 import { CopyButton } from '~/shared/clipboard'
@@ -13,18 +14,18 @@ import { Button, Code, ErrorText, Heading, Input, Page, Row, Text, useColors } f
 export function DevicesPage({ navigation }: ScreenProps<'Devices'>) {
   const { devices } = useKot()
   return (
-    <Page title="Мои устройства" onBack={navigation.goBack} testID="devices">
+    <Page title={t('Мои устройства')} onBack={navigation.goBack} testID="devices">
       {devices === null ? (
-        <Text tone="muted">Загружаем…</Text>
+        <Text tone="muted">{t('Загружаем…')}</Text>
       ) : (
         <>
           {devices.devices.map((device) => (
             <Device key={device.device} device={device} />
           ))}
           <Attest />
-          <Heading>Отозвать устройство</Heading>
+          <Heading>{t('Отозвать устройство')}</Heading>
           <Text size="s" tone="muted">
-            Потерянное или проданное устройство отзывают в Kot на компьютере: «Настройки» → «Мои устройства».
+            {t('Потерянное или проданное устройство отзывают в Kot на компьютере: «Настройки» → «Мои устройства».')}
           </Text>
         </>
       )}
@@ -34,15 +35,15 @@ export function DevicesPage({ navigation }: ScreenProps<'Devices'>) {
 
 function Device({ device }: { device: DeviceInfo }) {
   const c = useColors()
-  const note = device.revoke === 'done' ? 'отозвано' : device.revoke === 'pending' ? 'отзыв ещё не во всех чатах' : !isAccepted(device) ? 'подключается' : device.current ? 'в сети сейчас' : formatSeen(device.seen)
+  const note = device.revoke === 'done' ? t('отозвано') : device.revoke === 'pending' ? t('отзыв ещё не во всех чатах') : !isAccepted(device) ? t('подключается') : device.current ? t('в сети сейчас') : formatSeen(device.seen)
   return (
     <View testID="device" style={[s.device, { borderColor: c.border }]}>
       <Text weight="medium">
         {device.name}
-        {device.current && <Text tone="accent"> · это устройство</Text>}
+        {device.current && <Text tone="accent">{t(' · это устройство')}</Text>}
       </Text>
       <Text size="s" tone={device.silent ? 'warning' : 'muted'}>
-        {note} · ключ {device.device.slice(0, 8)}
+        {t('{note} · ключ {key}', { note, key: device.device.slice(0, 8) })}
       </Text>
     </View>
   )
@@ -58,7 +59,7 @@ function Attest() {
     return (
       <Row>
         <Button testID="device-add" onPress={() => setOpen(true)}>
-          Подключить ещё одно устройство
+          {t('Подключить ещё одно устройство')}
         </Button>
       </Row>
     )
@@ -66,32 +67,32 @@ function Attest() {
   if (response !== null) {
     return (
       <>
-        <Heading>Ответ готов</Heading>
-        <Text>Вставьте его на новом устройстве и не закрывайте Kot здесь, пока новое не появится в списке выше:</Text>
+        <Heading>{t('Ответ готов')}</Heading>
+        <Text>{t('Вставьте его на новом устройстве и не закрывайте Kot здесь, пока новое не появится в списке выше:')}</Text>
         <Code testID="attest-response">{response}</Code>
         <Row>
-          <CopyButton text={response} label="Скопировать ответ" />
-          <ShowQrButton text={response} title="Ответ новому устройству" hint="На новом устройстве, во втором шаге подключения: «Сканировать QR». Код крупный: поднесите камеру поближе." testID="attest-response-qr" />
+          <CopyButton text={response} label={t('Скопировать ответ')} />
+          <ShowQrButton text={response} title={t('Ответ новому устройству')} hint={t('На новом устройстве, во втором шаге подключения: «Сканировать QR». Код крупный: поднесите камеру поближе.')} testID="attest-response-qr" />
         </Row>
       </>
     )
   }
   return (
     <>
-      <Heading>Подключить ещё одно устройство</Heading>
-      <Text>Запустите Kot на новом устройстве и выберите «Это моё второе устройство». Оно покажет запрос. Вставьте его сюда:</Text>
-      <Input code multiline testID="attest-request" value={request} placeholder="53 знака" onChangeText={setRequest} style={{ marginTop: 8 }} />
+      <Heading>{t('Подключить ещё одно устройство')}</Heading>
+      <Text>{t('Запустите Kot на новом устройстве и выберите «Это моё второе устройство». Оно покажет запрос. Вставьте его сюда:')}</Text>
+      <Input code multiline testID="attest-request" value={request} placeholder={t('53 знака')} onChangeText={setRequest} style={{ marginTop: 8 }} />
       <Text size="s" tone="warning" style={{ marginTop: 8 }}>
-        Берите только запрос, который сами видите на экране своего нового устройства. Запрос, который вам прислали, брать нельзя: устройство, показавшее запрос, получит все ваши чаты и сможет писать от вашего имени.
+        {t('Берите только запрос, который сами видите на экране своего нового устройства. Запрос, который вам прислали, брать нельзя: устройство, показавшее запрос, получит все ваши чаты и сможет писать от вашего имени.')}
       </Text>
       {error !== null && <ErrorText testID="attest-error">{error}</ErrorText>}
       <Row>
         <Button testID="attest-submit" disabled={busy || request.trim() === ''} onPress={() => run(() => attestDevice(request), setResponse)}>
-          Выдать ответ
+          {t('Выдать ответ')}
         </Button>
         <ScanQrButton testID="attest-scan" onRead={setRequest} />
         <Button variant="soft" onPress={() => void pasteText().then(setRequest)}>
-          Вставить
+          {t('Вставить')}
         </Button>
       </Row>
     </>

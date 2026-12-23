@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { canEraseIn, ChatAvatar, chatKeyState, chatStatus, chatTitle, membersOf, personName, personOf, type ChatInfo, type GroupInfo } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { Button, Dialog, Label, Text } from '@/shared/ui'
 import { heirText } from '../config/texts'
 import { groupRights } from '../lib/rights'
@@ -37,7 +38,7 @@ export function GroupDialog({ chat, group, chats, canWrite, ask = null, onClose 
   if (erasing && canEraseIn(chat)) return <EraseDialog chat={chat} onBack={ask === 'erase' ? onClose : () => setErasing(false)} onClose={onClose} />
 
   return (
-    <Dialog title="Группа" onClose={onClose}>
+    <Dialog title={t('Группа')} onClose={onClose}>
       <div className={s.card}>
         <ChatAvatar chat={chat} size={64} />
         <div className={s.cardText}>
@@ -60,7 +61,7 @@ export function GroupDialog({ chat, group, chats, canWrite, ask = null, onClose 
       {group.vacant && canWrite && <TakeOver id={chat.id} />}
 
       <section className={s.section}>
-        <Label>Участники</Label>
+        <Label>{t('Участники')}</Label>
         <div className={s.list}>
           {members.map((person) => (
             <MemberRow
@@ -75,14 +76,14 @@ export function GroupDialog({ chat, group, chats, canWrite, ask = null, onClose 
         </div>
         {managing && (
           <Button variant="soft" size="s" data-testid="group-invite-open" onClick={() => setInviting(true)}>
-            Позвать людей
+            {t('Позвать людей')}
           </Button>
         )}
       </section>
 
       {managing && group.invites.length > 0 && (
         <section className={s.section}>
-          <Label>Приглашения</Label>
+          <Label>{t('Приглашения')}</Label>
           <div className={s.list}>
             {group.invites.map((invite) => (
               <InvitedRow key={invite.address} id={chat.id} invite={invite} />
@@ -92,7 +93,7 @@ export function GroupDialog({ chat, group, chats, canWrite, ask = null, onClose 
       )}
 
       <section className={s.section}>
-        <Label>Ключ группы</Label>
+        <Label>{t('Ключ группы')}</Label>
         <p data-testid="group-key-state">{chatKeyState(chat)}</p>
       </section>
 
@@ -110,7 +111,7 @@ export function GroupDialog({ chat, group, chats, canWrite, ask = null, onClose 
       {canEraseIn(chat) && (
         <section className={s.section}>
           <Button variant="dangerOutline" size="s" data-testid="group-erase" onClick={() => setErasing(true)}>
-            Удалить группу
+            {t('Удалить группу')}
           </Button>
         </section>
       )}

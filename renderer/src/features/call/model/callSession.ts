@@ -17,6 +17,7 @@ import {
   type Voices
 } from '@/entities/call'
 import { onCoreEvent } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { playSound, type SoundKind } from '@/shared/sound'
 import { CallCamera, type CameraView } from '../lib/callCamera'
 import { CallScreen, type ScreenView } from '../lib/callScreen'
@@ -96,9 +97,9 @@ const IDLE: Omit<CallSessionState, 'mic' | 'camera' | 'screen' | 'going' | 'offe
 
 // Сколько ждать звука после ответа. Прямой путь либо находится за секунды, либо не находится вовсе
 const CONNECT_TIME = 30000
-const LOST_MIC = 'Микрофон отключился: вас не слышно'
-const LOST_CAMERA = 'Камера отключилась: собеседник вас не видит'
-const SCREEN_ENDED = 'Показ экрана закончился: этого окна или экрана больше нет'
+const LOST_MIC = t('Микрофон отключился: вас не слышно')
+const LOST_CAMERA = t('Камера отключилась: собеседник вас не видит')
+const SCREEN_ENDED = t('Показ экрана закончился: этого окна или экрана больше нет')
 // Звук с держащим звонка из группы пропал: браузер замечает это секунд через пять тишины и потом долго ищет путь
 // заново. Держащий мог пропасть совсем, и тогда звонок возьмёт на себя другой; ждём ещё немного и спрашиваем ядро
 const ADRIFT_TIME = 3000

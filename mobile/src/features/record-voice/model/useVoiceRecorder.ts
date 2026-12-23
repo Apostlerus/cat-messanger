@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { sendVoice } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { recorder, type RecordState } from '~/shared/native'
 
 // Дольше голосовое не бывает: на пятнадцатой минуте оно уходит само
@@ -61,7 +62,7 @@ export function useVoiceRecorder(options: Options) {
     setPhase('sending')
     try {
       const voice = await recorder.finish()
-      if (voice.duration < MIN_VOICE_MS) throw new Error('Запись слишком короткая: нажмите на микрофон и говорите')
+      if (voice.duration < MIN_VOICE_MS) throw new Error(t('Запись слишком короткая: нажмите на микрофон и говорите'))
       const { chatId, replyTo, onSent } = latest.current
       await sendVoice(chatId, voice, replyTo())
       await onSent()

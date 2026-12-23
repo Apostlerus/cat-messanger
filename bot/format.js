@@ -7,6 +7,8 @@
 //   payload={ "text": "…" }                    то же формой, старый способ Slack
 // В JSON понимается и разметка Slack: <!here> и <!channel> зовут, как @here и @all, <адрес|слова> — ссылка.
 
+const { t } = require('../core/lang')
+
 const MAX_LENGTH = 8000
 const MAX_LINE = 200
 
@@ -23,7 +25,7 @@ const line = (text, max = MAX_LINE) => cut(plain(text === null || text === undef
 
 const clip = (text) => {
   const clean = plain(text).trim()
-  return clean.length <= MAX_LENGTH ? clean : cut(clean.slice(0, MAX_LENGTH), MAX_LENGTH - 20) + '\n(дальше обрезано)'
+  return clean.length <= MAX_LENGTH ? clean : cut(clean.slice(0, MAX_LENGTH), MAX_LENGTH - 20) + '\n' + t('(дальше обрезано)')
 }
 
 const SIGNS = { '&lt;': '<', '&gt;': '>', '&amp;': '&' }
@@ -67,7 +69,7 @@ function textOf(type, body) {
     try {
       return fromJson(JSON.parse(text))
     } catch {
-      throw new Error('Это не JSON')
+      throw new Error(t('Это не JSON'))
     }
   }
   if (kind === 'application/json') return clip(parse(body))

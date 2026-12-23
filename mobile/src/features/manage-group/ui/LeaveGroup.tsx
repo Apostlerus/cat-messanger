@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { leaveGroup, membersOf, personOf, stayInGroup, type ChatInfo } from '@/entities/chat'
 import { LEAVING_TEXT, leavePlan } from '@/features/manage-group'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, MenuRow, Row, Sheet, Text } from '~/shared/ui'
 
@@ -27,10 +28,10 @@ export function LeaveQuestion({ chat, onLeft, onCancel }: QuestionProps) {
       </Text>
       <Row>
         <Button variant="danger" testID="group-leave-confirm" disabled={busy} onPress={() => run(() => leaveGroup(chat.id, plan.heir), plan.waits ? onCancel : onLeft)}>
-          Выйти
+          {t('Выйти')}
         </Button>
         <Button variant="soft" disabled={busy} onPress={onCancel}>
-          Отмена
+          {t('Отмена')}
         </Button>
       </Row>
       {error !== null && <ErrorText testID="group-leave-error">{error}</ErrorText>}
@@ -46,7 +47,7 @@ function Leaving({ id }: { id: string }) {
       <Text tone="warning">{LEAVING_TEXT}</Text>
       <Row>
         <Button variant="soft" testID="group-stay" disabled={busy} onPress={() => run(() => stayInGroup(id))}>
-          Не выходить
+          {t('Не выходить')}
         </Button>
       </Row>
       {error !== null && <ErrorText testID="group-leave-error">{error}</ErrorText>}
@@ -60,9 +61,9 @@ export function LeaveGroup({ chat, onLeft }: { chat: ChatInfo; onLeft: () => voi
   if (chat.group!.leaving) return <Leaving id={chat.id} />
   return (
     <>
-      <MenuRow icon="Leave" tone="danger" label="Выйти из группы" testID="group-leave" onPress={() => setAsking(true)} />
+      <MenuRow icon="Leave" tone="danger" label={t('Выйти из группы')} testID="group-leave" onPress={() => setAsking(true)} />
       {asking && (
-        <Sheet title="Выйти из группы" onClose={() => setAsking(false)} testID="leave-sheet">
+        <Sheet title={t('Выйти из группы')} onClose={() => setAsking(false)} testID="leave-sheet">
           <LeaveQuestion chat={chat} onLeft={onLeft} onCancel={() => setAsking(false)} />
         </Sheet>
       )}

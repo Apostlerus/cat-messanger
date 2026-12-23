@@ -1,6 +1,7 @@
 // То, что умеет только телефон: связь с ядром, служба в фоне, буфер обмена
 import './bridge'
 import { PermissionsAndroid, Platform, ToastAndroid } from 'react-native'
+import { t } from '@/shared/lang'
 import KotCore, { ScannerView, type RecordState, type VoiceEvent } from '../../../modules/kot-core'
 
 export { ScannerView, type RecordState, type VoiceEvent }
@@ -24,7 +25,7 @@ export async function pickAttachment(kind: PickKind): Promise<Picked | null> {
 }
 
 // Камера: для снимка и для QR-кода
-export const NO_CAMERA = 'Kot не может снимать: разрешите ему камеру в настройках телефона, в разделе приложений'
+export const NO_CAMERA = t('Kot не может снимать: разрешите ему камеру в настройках телефона, в разделе приложений')
 export const allowCamera = () => allowed('android.permission.CAMERA')
 
 // QR-код с картинки из галереи: null — человек передумал, пустая строка — кода на ней не нашлось
@@ -43,7 +44,7 @@ export interface Recorded {
 }
 export const recorder = {
   async start() {
-    if (!(await allowed('android.permission.RECORD_AUDIO'))) throw new Error('Kot не может записывать: разрешите ему микрофон в настройках телефона, в разделе приложений')
+    if (!(await allowed('android.permission.RECORD_AUDIO'))) throw new Error(t('Kot не может записывать: разрешите ему микрофон в настройках телефона, в разделе приложений'))
     await KotCore.recordStart()
     await KotCore.keepScreen(true)
   },

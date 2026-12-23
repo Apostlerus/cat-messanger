@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { cancelInvite, inviteToGroup, personName, type GroupInvite } from '@/entities/chat'
 import { INVITE_REFUSED, INVITE_WAITING } from '@/features/manage-group'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { ErrorText, MenuRow, Sheet } from '~/shared/ui'
 import { PersonHead, PersonLine } from './PersonLine'
@@ -19,8 +20,8 @@ export function InvitedRow({ id, invite }: { id: string; invite: GroupInvite }) 
       {open && (
         <Sheet onClose={close} testID="invited-sheet">
           <PersonHead person={invite} name={personName(invite)} hint={hint} />
-          {refused && <MenuRow icon="AddPerson" label="Позвать снова" disabled={busy} testID="invited-again" onPress={() => run(() => inviteToGroup(id, [invite.address]), close)} />}
-          <MenuRow icon="Close" tone="danger" label={refused ? 'Убрать из списка' : 'Отозвать приглашение'} disabled={busy} testID="invited-cancel" onPress={() => run(() => cancelInvite(id, invite.address), close)} />
+          {refused && <MenuRow icon="AddPerson" label={t('Позвать снова')} disabled={busy} testID="invited-again" onPress={() => run(() => inviteToGroup(id, [invite.address]), close)} />}
+          <MenuRow icon="Close" tone="danger" label={refused ? t('Убрать из списка') : t('Отозвать приглашение')} disabled={busy} testID="invited-cancel" onPress={() => run(() => cancelInvite(id, invite.address), close)} />
           {error !== null && <ErrorText testID="person-error">{error}</ErrorText>}
         </Sheet>
       )}

@@ -193,13 +193,15 @@ class Publisher {
   //   electron  под какой Electron собрано
   //   base      самый ранний Electron, в котором этот код работает; он же, если не сказано другое
   //   shell     папка собранного приложения: из неё берётся Electron для тех, у кого он прежний
+  //   notes     что нового, по-русски; notesEn — то же по-английски, может быть пустым
   //   others    сборки той же версии для других систем: { 'linux-x64': { code, electron, base, shell } }
   //   apks      она же для телефонов: { 'android-arm64': файл }. Нет — в записи остаётся прежний APK: его ещё не все
   //             забрали
-  async publish({ code, electron, base = electron, shell = null, others = {}, apks = {}, notes = '', keyPair, date = Date.now() }) {
+  async publish({ code, electron, base = electron, shell = null, others = {}, apks = {}, notes = '', notesEn = '', keyPair, date = Date.now() }) {
     if (this.log.length === 0) throw new Error('Журнал выпусков пуст: хранилище потеряно или не начато')
     const { version } = JSON.parse(fs.readFileSync(path.join(code, 'package.json'), 'utf8'))
-    if (notes.length > MAX_NOTES) throw new Error('«Что нового» длиннее ' + MAX_NOTES + ' знаков')
+    if (notes.length > MAX_NOTES || notesEn.length > MAX_NOTES) throw new Error('«Что нового» длиннее ' + MAX_NOTES + ' знаков')
+    const words = { notes, ...(notesEn !== '' && { notesEn }) }
     const last = await this.last()
     if (last !== null && !newer(version, last.version)) {
       throw new Error('Уже выпущена версия ' + last.version + ', а здесь ' + version + '. Увеличьте версию в package.json')
@@ -219,7 +221,7 @@ class Publisher {
     const added = { files: 0, bytes: 0 }
     const files = await this._addCode(code, known, added)
     const { own, bytes } = await this._shellOf({ electron, base, shell }, hadShell(WINDOWS))
-    const entry = { kind: 'release', version, electron: base, notes, date, store, files, ...(own === null ? {} : { shell: own }) }
+    const entry = { kind: 'release', version, electron: base, ...words, date, store, files, ...(own === null ? {} : { shell: own }) }
     const shells = { [WINDOWS]: own === null ? null : { version: own.version, bytes } }
 
     for (const [platform, other] of Object.entries(others)) {
@@ -238,10 +240,10 @@ class Publisher {
     const phone = { files: 0, bytes: 0 }
     for (const platform of had) {
       if (!before.has(platform)) continue
-      const { version, notes, date, files } = before.get(platform)
-      phones[platform] = { version, notes, date, files }
+      const { version, notes, notesEn, date, files } = before.get(platform)
+      phones[platform] = { version, notes, ...(notesEn !== '' && { notesEn }), date, files }
     }
-    for (const [platform, file] of Object.entries(apks)) phones[platform] = { version, notes, date, files: await this._addApk(file, known, phone) }
+    for (const [platform, file] of Object.entries(apks)) phones[platform] = { version, ...words, date, files: await this._addApk(file, known, phone) }
     if (Object.keys(phones).length > 0) entry.others = { ...entry.others, ...phones }
 
     const block = b4a.from(JSON.stringify(entry))

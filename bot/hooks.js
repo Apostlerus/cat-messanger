@@ -14,6 +14,7 @@
 const http = require('http')
 const { decode, textOf } = require('./format')
 const { hashOf } = require('./config')
+const { t } = require('../core/lang')
 
 const MAX_BODY = 256 * 1024
 // Столько сообщений в минуту от одного источника: скрипт, который зациклился, не должен завалить группу навсегда —
@@ -35,12 +36,12 @@ function readBody(req) {
     let size = 0
     req.on('data', (part) => {
       size += part.byteLength
-      if (size > MAX_BODY) return reject(new Refusal(413, 'Слишком длинно: не больше ' + MAX_BODY / 1024 + ' КБ', { Connection: 'close' }))
+      if (size > MAX_BODY) return reject(new Refusal(413, t('Слишком длинно: не больше {maxBody} КБ', { maxBody: MAX_BODY / 1024 }), { Connection: 'close' }))
       parts.push(part)
     })
     req.on('end', () => resolve(Buffer.concat(parts)))
     req.on('error', reject)
-    req.on('close', () => reject(new Refusal(400, 'Соединение оборвалось')))
+    req.on('close', () => reject(new Refusal(400, t('Соединение оборвалось'))))
   })
 }
 
@@ -56,11 +57,11 @@ class Hooks {
   listen({ host, port }) {
     return new Promise((resolve, reject) => {
       this.server.once('error', (err) => {
-        reject(err.code === 'EADDRINUSE' ? new Error('Порт ' + port + ' занят другой программой. Поменяйте listen в bot.json') : err)
+        reject(err.code === 'EADDRINUSE' ? new Error(t('Порт {port} занят другой программой. Поменяйте listen в bot.json', { port })) : err)
       })
       this.server.listen({ host, port }, () => {
         this.server.removeAllListeners('error')
-        this.server.on('error', (err) => this.log('приём сообщений: ' + err.message))
+        this.server.on('error', (err) => this.log(t('приём сообщений: {message}', { message: err.message })))
         resolve(this.server.address().port)
       })
     })
@@ -84,8 +85,8 @@ class Hooks {
       await this._take(req)
       say(200, 'ok')
     } catch (err) {
-      if (err.status === undefined) this.log('приём сообщений: ' + err.message)
-      say(err.status || 500, err.status === undefined ? 'Не вышло, подробности в журнале бота' : err.message, err.headers)
+      if (err.status === undefined) this.log(t('приём сообщений: {message}', { message: err.message }))
+      say(err.status || 500, err.status === undefined ? t('Не вышло, подробности в журнале бота') : err.message, err.headers)
     }
   }
 
@@ -96,8 +97,8 @@ class Hooks {
     const key = inPath !== null ? inPath[1] : pathname === '/hook' && bearer !== null ? bearer[1] : null
     // Нет ключа и чужой ключ — один ответ: по нему не понять, есть ли здесь что-нибудь
     const source = key === null ? undefined : this.sources().find((one) => one.type === 'hook' && one.key === hashOf(key))
-    if (source === undefined) throw new Refusal(404, 'Здесь ничего нет')
-    if (req.method !== 'POST') throw new Refusal(405, 'Сообщения присылают методом POST', { Allow: 'POST' })
+    if (source === undefined) throw new Refusal(404, t('Здесь ничего нет'))
+    if (req.method !== 'POST') throw new Refusal(405, t('Сообщения присылают методом POST'), { Allow: 'POST' })
     const body = await readBody(req)
     let text
     try {
@@ -106,7 +107,7 @@ class Hooks {
     } catch (err) {
       throw new Refusal(400, err.message)
     }
-    if (text === '') throw new Refusal(400, 'Нет текста: пришлите его как есть или как {"text": "…"}')
+    if (text === '') throw new Refusal(400, t('Нет текста: пришлите его как есть или как {"text": "…"}'))
     this._pace(source.name)
     await this.deliver(source, text)
   }
@@ -116,7 +117,7 @@ class Hooks {
     const times = (this.times.get(name) || []).filter((at) => now - at < MINUTE)
     this.times.set(name, times)
     if (times.length >= PER_MINUTE) {
-      throw new Refusal(429, 'Слишком часто: не больше ' + PER_MINUTE + ' сообщений в минуту', { 'Retry-After': String(Math.ceil((times[0] + MINUTE - now) / 1000)) })
+      throw new Refusal(429, t('Слишком часто: не больше {perMinute} сообщений в минуту', { perMinute: PER_MINUTE }), { 'Retry-After': String(Math.ceil((times[0] + MINUTE - now) / 1000)) })
     }
     times.push(now)
   }

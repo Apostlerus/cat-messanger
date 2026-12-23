@@ -10,6 +10,8 @@
 // Файл не зависит ни от Electron, ни от Node: он работает и в Node 22, и в Bare.
 
 // 4096 × 4096. Своё окно картинку уменьшает до 2048 по длинной стороне, а GIF такого размера не бывает
+const { t } = require('./lang')
+
 const MAX_PIXELS = 4096 * 4096
 
 const u16be = (b, i) => (b[i] << 8) | b[i + 1]
@@ -118,8 +120,8 @@ function bearable(bytes, mime) {
 // Своя картинка перед отправкой: ошибка с объяснением, если её нельзя посылать
 function checkOwn(bytes, mime) {
   const size = sizeOf(bytes, mime)
-  if (size === null) throw new Error('Не получается прочесть размеры картинки: файл испорчен или это не картинка')
-  if (size.width * size.height > MAX_PIXELS) throw new Error('В картинке слишком много точек: больше 4096 × 4096. Уменьшите её')
+  if (size === null) throw new Error(t('Не получается прочесть размеры картинки: файл испорчен или это не картинка'))
+  if (size.width * size.height > MAX_PIXELS) throw new Error(t('В картинке слишком много точек: больше 4096 × 4096. Уменьшите её'))
 }
 
 module.exports = { sizeOf, bearable, checkOwn, MAX_PIXELS }

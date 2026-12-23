@@ -1,4 +1,5 @@
 import { type HTMLAttributes, type ReactNode } from 'react'
+import { t } from '@/shared/lang'
 import { CloseIcon } from '../icons'
 import { IconButton } from '../IconButton/IconButton'
 import { cx } from '../lib/cx'
@@ -16,7 +17,7 @@ interface DialogProps {
 
 // Окно поверх приложения. Закрывается крестиком, нажатием мимо него и клавишей Esc.
 // Окно можно открыть поверх другого окна: Esc закрывает только верхнее
-export function Dialog({ title, onClose, children, size = 'm', closeLabel = 'Закрыть' }: DialogProps) {
+export function Dialog({ title, onClose, children, size = 'm', closeLabel = t('Закрыть') }: DialogProps) {
   useEscape(onClose)
 
   return (

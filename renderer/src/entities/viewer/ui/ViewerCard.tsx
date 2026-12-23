@@ -1,5 +1,6 @@
 import { type ReactNode } from 'react'
 import { usePhoto } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { Avatar, Text } from '@/shared/ui'
 import { type Profile } from '../model/types'
 import s from './ViewerCard.module.css'
@@ -22,9 +23,9 @@ export function ViewerCard({ profile, avatar, children }: Props) {
       {avatar ?? <Avatar seed={profile === null ? null : profile.address} name={name} size={56} photo={photo} state={profile === null ? null : profile.state} />}
       <div className={s.text}>
         <Text as="div" size="xl" tone={unset ? 'muted' : 'default'} weight={unset ? 'normal' : 'bold'} data-testid="my-name" data-name={name}>
-          {unset ? 'Имя не задано' : name}
+          {unset ? t('Имя не задано') : name}
         </Text>
-        <Text as="div" tone="muted" data-testid="my-device" title="Имя этого устройства">
+        <Text as="div" tone="muted" data-testid="my-device" title={t('Имя этого устройства')}>
           {profile === null ? '' : profile.deviceName}
         </Text>
         {children}

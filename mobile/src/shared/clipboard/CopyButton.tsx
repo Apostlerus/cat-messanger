@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { copyToClipboard } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { Button } from '~/shared/ui'
 
 const SAID = 1500
@@ -14,7 +15,7 @@ export function CopyButton({ text, label, testID }: { text: string; label: strin
   }, [done])
   return (
     <Button variant="soft" icon={done ? 'Check' : 'Copy'} testID={testID} onPress={() => void copyToClipboard(text).then(() => setDone(true), () => {})}>
-      {done ? 'Скопировано' : label}
+      {done ? t('Скопировано') : label}
     </Button>
   )
 }

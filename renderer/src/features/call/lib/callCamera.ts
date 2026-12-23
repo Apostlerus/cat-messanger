@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { closeCamera, listCameras, openCamera, saveCamera, savedCamera, type CameraInfo } from '@/shared/lib'
 
 // Что показать о камере
@@ -66,7 +67,7 @@ export class CallCamera {
       if (await this.turnOn(id)) saveCamera(id)
     } catch (err) {
       this.show({ current: before })
-      throw new Error('Осталась прежняя камера. ' + (err as Error).message)
+      throw new Error(t('Осталась прежняя камера. {message}', { message: (err as Error).message }))
     }
   }
 

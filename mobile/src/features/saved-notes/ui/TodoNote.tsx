@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native'
 import { describeTodo } from '@/features/saved-notes'
 import { tickItem, type TodoCard } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { AttachmentAction, CheckLine, ErrorText, Text } from '~/shared/ui'
 
@@ -18,7 +19,7 @@ export function TodoNote({ chatId, pos, card, onEdit, onLongPress }: Props) {
   return (
     <View testID="card-todo" style={s.root}>
       <Text weight="bold" testID="card-title">
-        {card.title === '' ? 'Список дел' : card.title}
+        {card.title === '' ? t('Список дел') : card.title}
       </Text>
       {card.items.map((item) => (
         <CheckLine key={item.id} checked={item.done} disabled={onEdit === undefined} testID="todo-item" onChange={(on) => run(() => tickItem(chatId, pos, item.id, on))} onLongPress={onLongPress}>
@@ -31,7 +32,7 @@ export function TodoNote({ chatId, pos, card, onEdit, onLongPress }: Props) {
         </Text>
         {onEdit !== undefined && (
           <AttachmentAction testID="card-edit" onPress={onEdit}>
-            Изменить
+            {t('Изменить')}
           </AttachmentAction>
         )}
       </View>

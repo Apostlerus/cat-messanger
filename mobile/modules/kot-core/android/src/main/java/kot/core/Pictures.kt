@@ -33,7 +33,7 @@ internal object Pictures {
 
   fun prepare(context: Context, uri: Uri): JSONObject {
     val size = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0
-    check(size <= MAX_SOURCE) { "Картинка больше 64 МБ" }
+    check(size <= MAX_SOURCE) { Words.say("Картинка больше 64 МБ", "The picture is over 64 MB") }
     var kind = ""
     var width = 0
     var height = 0
@@ -50,14 +50,14 @@ internal object Pictures {
     try {
       if (kind == "image/gif") {
         val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-        check(bytes.size <= MAX_BYTES) { "GIF больше 8 МБ" }
+        check(bytes.size <= MAX_BYTES) { Words.say("GIF больше 8 МБ", "The GIF is over 8 MB") }
         return draft(bytes, kind, width, height, false)
       }
       val reduced = bitmap.width < width
       val png = if (kind == "image/png") encode(bitmap, Bitmap.CompressFormat.PNG).takeIf { it.size <= PNG_LIMIT } else null
       if (png != null) return draft(png, "image/png", bitmap.width, bitmap.height, reduced)
       val jpeg = jpeg(bitmap)
-      check(jpeg.size <= MAX_BYTES) { "Картинка и после сжатия больше 8 МБ" }
+      check(jpeg.size <= MAX_BYTES) { Words.say("Картинка и после сжатия больше 8 МБ", "The picture is over 8 MB even when compressed") }
       return draft(jpeg, "image/jpeg", bitmap.width, bitmap.height, reduced)
     } finally {
       bitmap.recycle()
@@ -68,7 +68,7 @@ internal object Pictures {
   fun jpeg(bitmap: Bitmap, quality: Int = QUALITY) = encode(if (bitmap.hasAlpha()) onWhite(bitmap) else bitmap, Bitmap.CompressFormat.JPEG, quality)
 
   private fun encode(bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int = QUALITY) =
-    ByteArrayOutputStream().also { check(bitmap.compress(format, quality, it)) { "Картинку не удалось обработать" } }.toByteArray()
+    ByteArrayOutputStream().also { check(bitmap.compress(format, quality, it)) { Words.say("Картинку не удалось обработать", "The picture could not be processed") } }.toByteArray()
 
   /** У JPEG прозрачности нет: под прозрачные места кладётся белый лист. */
   private fun onWhite(bitmap: Bitmap): Bitmap {

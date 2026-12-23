@@ -1,18 +1,19 @@
 import { type Repeat, type Snooze } from '@/entities/message'
+import { t } from '@/shared/lang'
 
 // Повтор напоминания: в списке выбора и на карточке
 export const REPEATS: { id: Repeat; choice: string; text: string }[] = [
-  { id: 'none', choice: 'Не повторять', text: '' },
-  { id: 'day', choice: 'Каждый день', text: 'каждый день' },
-  { id: 'week', choice: 'Каждую неделю', text: 'каждую неделю' },
-  { id: 'month', choice: 'Каждый месяц', text: 'каждый месяц' },
-  { id: 'year', choice: 'Каждый год', text: 'каждый год' }
+  { id: 'none', choice: t('Не повторять'), text: '' },
+  { id: 'day', choice: t('Каждый день'), text: t('каждый день') },
+  { id: 'week', choice: t('Каждую неделю'), text: t('каждую неделю') },
+  { id: 'month', choice: t('Каждый месяц'), text: t('каждый месяц') },
+  { id: 'year', choice: t('Каждый год'), text: t('каждый год') }
 ]
 
 export const SNOOZES: { id: Snooze; label: string }[] = [
-  { id: '10m', label: 'На 10 минут' },
-  { id: '1h', label: 'На час' },
-  { id: 'tomorrow', label: 'До завтрашнего утра' }
+  { id: '10m', label: t('На 10 минут') },
+  { id: '1h', label: t('На час') },
+  { id: 'tomorrow', label: t('До завтрашнего утра') }
 ]
 
 // Как в core/cards.js

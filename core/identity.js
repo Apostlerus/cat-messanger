@@ -16,6 +16,7 @@ const crypto = require('hypercore-crypto')
 const sodium = require('sodium-universal')
 const b4a = require('b4a')
 const codec = require('./codec')
+const { t } = require('./lang')
 
 const FIRST_DEVICE = 1
 const PAIRED_DEVICE = 2
@@ -57,20 +58,20 @@ function parse(text, what) {
     const data = JSON.parse(text)
     if (data && typeof data === 'object') return data
   } catch {}
-  throw new Error(what + ': это не JSON')
+  throw new Error(t('{what}: это не JSON', { what }))
 }
 
 // Разбирает секрет и проверяет, что справка действительно связывает устройство с личностью
 function openSecret(secret) {
-  const data = parse(secret, 'Секрет личности повреждён')
+  const data = parse(secret, t('Секрет личности повреждён'))
   if (data.version !== FIRST_DEVICE && data.version !== PAIRED_DEVICE) {
-    throw new Error('Секрет личности неизвестной версии')
+    throw new Error(t('Секрет личности неизвестной версии'))
   }
 
   const keyPair = crypto.keyPair(unhex(data.deviceSeed))
   const proof = unhex(data.deviceProof)
   const info = IdentityKey.verify(proof, null, { expectedDevice: keyPair.publicKey })
-  if (info === null) throw new Error('Секрет личности повреждён: справка устройства не сходится')
+  if (info === null) throw new Error(t('Секрет личности повреждён: справка устройства не сходится'))
 
   return {
     identityPublicKey: info.identityPublicKey,
@@ -108,8 +109,8 @@ function createPairing() {
 }
 
 function openPairing(pending) {
-  const data = parse(pending, 'Заготовка устройства повреждена')
-  if (data.version !== PENDING_VERSION) throw new Error('Заготовка устройства неизвестной версии')
+  const data = parse(pending, t('Заготовка устройства повреждена'))
+  if (data.version !== PENDING_VERSION) throw new Error(t('Заготовка устройства неизвестной версии'))
   return crypto.keyPair(unhex(data.deviceSeed))
 }
 
@@ -124,7 +125,7 @@ function pairingRequest(pending) {
 //   account  { key, encryptionKey, renewed } личной базы; renewed — её ключ уже меняли (core/account.js)
 function attestPairing(device, request, account) {
   const publicKey = codec.decodePairRequest(request)
-  if (b4a.equals(publicKey, device.keyPair.publicKey)) throw new Error('Это запрос с этого же устройства')
+  if (b4a.equals(publicKey, device.keyPair.publicKey)) throw new Error(t('Это запрос с этого же устройства'))
 
   let proof = null
   let box = null
@@ -132,7 +133,7 @@ function attestPairing(device, request, account) {
     proof = IdentityKey.attestDevice(publicKey, device.keyPair, device.proof)
     box = boxKeys({ publicKey })
   } catch {
-    throw new Error('В запросе не ключ устройства: строка повреждена')
+    throw new Error(t('В запросе не ключ устройства: строка повреждена'))
   }
   const keys = b4a.concat([account.key, account.encryptionKey])
   const sealed = b4a.alloc(keys.byteLength + sodium.crypto_box_SEALBYTES)
@@ -152,10 +153,10 @@ function finishPairing(pending, response) {
   const box = boxKeys(keyPair)
   const keys = b4a.alloc(sealed.byteLength - sodium.crypto_box_SEALBYTES)
   if (info === null || !sodium.crypto_box_seal_open(keys, sealed, box.publicKey, box.secretKey)) {
-    throw new Error('Ответ не подходит: он выдан на запрос другого устройства или повреждён при копировании')
+    throw new Error(t('Ответ не подходит: он выдан на запрос другого устройства или повреждён при копировании'))
   }
 
-  const data = parse(pending, 'Заготовка устройства повреждена')
+  const data = parse(pending, t('Заготовка устройства повреждена'))
   return JSON.stringify({
     version: PAIRED_DEVICE,
     deviceSeed: data.deviceSeed,

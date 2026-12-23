@@ -17,6 +17,7 @@ const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 const { PICTURE_EXT, diskName, openable } = require('./filenames')
+const { t } = require('../core/lang')
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
 // Ярлык живёт, пока окно собирает сообщение: человек может долго писать подпись
@@ -56,16 +57,16 @@ class Files {
 
   // Человек выбрал файл. Ответ: ярлык, имя и размер
   async offer(file) {
-    if (typeof file !== 'string' || file === '' || !path.isAbsolute(file)) throw new Error('Файл не удалось прочитать')
+    if (typeof file !== 'string' || file === '' || !path.isAbsolute(file)) throw new Error(t('Файл не удалось прочитать'))
     let stat
     try {
       stat = await fs.promises.stat(file)
     } catch {
-      throw new Error('Файл не удалось прочитать')
+      throw new Error(t('Файл не удалось прочитать'))
     }
-    if (!stat.isFile()) throw new Error('Папку целиком не отправить: только файлы')
-    if (stat.size === 0) throw new Error('Файл пустой')
-    if (stat.size > MAX_FILE_BYTES) throw new Error('Файл больше 2 ГБ не отправляется')
+    if (!stat.isFile()) throw new Error(t('Папку целиком не отправить: только файлы'))
+    if (stat.size === 0) throw new Error(t('Файл пустой'))
+    if (stat.size > MAX_FILE_BYTES) throw new Error(t('Файл больше 2 ГБ не отправляется'))
     const now = Date.now()
     for (const [key, one] of this.tickets) if (now - one.at > TICKET_TTL) this.tickets.delete(key)
     const ticket = crypto.randomBytes(16).toString('hex')
@@ -77,7 +78,7 @@ class Files {
   // Команда file.send от окна: ярлык меняется на путь. Путь, присланный окном, не принимается
   resolve(params) {
     const one = this.tickets.get(String(params.ticket || ''))
-    if (one === undefined) throw new Error('Файл больше не выбран: выберите его ещё раз')
+    if (one === undefined) throw new Error(t('Файл больше не выбран: выберите его ещё раз'))
     const { path: ignored, source: foreign, ...rest } = params
     return { ...rest, path: one.path, name: one.name }
   }
@@ -121,7 +122,7 @@ class Files {
         return { opened: false, shown: true }
       }
       const failed = await this.open(written)
-      if (failed) throw new Error('В системе нет программы, которая открывает такие файлы. Он лежит в «Загрузках», в папке Kot')
+      if (failed) throw new Error(t('В системе нет программы, которая открывает такие файлы. Он лежит в «Загрузках», в папке Kot'))
       return { opened: true, shown: false }
     }
     if (action === 'show') {
@@ -131,7 +132,7 @@ class Files {
     }
     if (action === 'savePicture') {
       const picture = await this.call('picture.read', { id: String(payload.id), pos: Number(payload.pos) })
-      if (picture === null) throw new Error('Картинка ещё не загрузилась')
+      if (picture === null) throw new Error(t('Картинка ещё не загрузилась'))
       const to = await this.ask(diskName(payload.name) + (PICTURE_EXT[picture.mime] || ''))
       if (to === null) return null
       // Как и файл: сначала рядом, потом под своим именем. Недописанной картинки под ним не бывает
@@ -148,11 +149,11 @@ class Files {
     }
     if (action === 'copyPicture') {
       const png = Buffer.from(String(payload.data || ''), 'base64')
-      if (!png.subarray(0, PNG.length).equals(PNG)) throw new Error('Картинку не удалось скопировать')
+      if (!png.subarray(0, PNG.length).equals(PNG)) throw new Error(t('Картинку не удалось скопировать'))
       await this.copy(png)
       return null
     }
-    throw new Error('Неизвестная команда: ' + action)
+    throw new Error(t('Неизвестная команда: {action}', { action }))
   }
 }
 

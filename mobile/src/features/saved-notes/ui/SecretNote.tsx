@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native'
 import { useSecretNote, type SecretGate } from '@/features/saved-notes'
 import { type SecretCard } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { Attachment, AttachmentAction, Code, ErrorText, Text } from '~/shared/ui'
 import { useSecure } from '../lib/useSecure'
 
@@ -22,27 +23,27 @@ export function SecretNote({ chatId, pos, card, ensure, onEdit, onLongPress }: P
     <View testID="card-secret" style={s.root}>
       <Attachment
         icon="Key"
-        label={shown === null ? 'Показать пароль' : 'Спрятать пароль'}
+        label={shown === null ? t('Показать пароль') : t('Спрятать пароль')}
         title={card.title}
-        meta={about === '' ? 'пароль' : about}
+        meta={about === '' ? t('пароль') : about}
         onPress={toggle}
         onLongPress={onLongPress}
         actions={
           <>
             <AttachmentAction disabled={busy} testID="secret-show" onPress={toggle}>
-              {shown === null ? 'Показать' : 'Спрятать'}
+              {shown === null ? t('Показать') : t('Спрятать')}
             </AttachmentAction>
-            <AttachmentAction disabled={busy} label="Скопировать пароль" testID="secret-copy" onPress={copy}>
-              Скопировать
+            <AttachmentAction disabled={busy} label={t('Скопировать пароль')} testID="secret-copy" onPress={copy}>
+              {t('Скопировать')}
             </AttachmentAction>
             {card.login !== '' && (
-              <AttachmentAction disabled={busy} label="Скопировать логин" testID="secret-login" onPress={copyLogin}>
-                Логин
+              <AttachmentAction disabled={busy} label={t('Скопировать логин')} testID="secret-login" onPress={copyLogin}>
+                {t('Логин')}
               </AttachmentAction>
             )}
             {onEdit !== undefined && (
               <AttachmentAction disabled={busy} testID="card-edit" onPress={onEdit}>
-                Изменить
+                {t('Изменить')}
               </AttachmentAction>
             )}
           </>
@@ -56,7 +57,7 @@ export function SecretNote({ chatId, pos, card, ensure, onEdit, onLongPress }: P
       )}
       {shown === null && card.noted && (
         <Text size="xs" tone="muted">
-          Есть заметка: откроется вместе с паролем
+          {t('Есть заметка: откроется вместе с паролем')}
         </Text>
       )}
       {note !== null && (

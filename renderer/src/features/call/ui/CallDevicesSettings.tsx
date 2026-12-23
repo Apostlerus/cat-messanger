@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { t } from '@/shared/lang'
 import {
   closeCamera,
   closeMicrophone,
@@ -49,7 +50,7 @@ export function CallDevicesSettings() {
 
   return (
     <div data-testid="call-devices">
-      <Field label="Микрофон" htmlFor="settings-mic">
+      <Field label={t('Микрофон')} htmlFor="settings-mic">
         <Select
           block
           id="settings-mic"
@@ -62,7 +63,7 @@ export function CallDevicesSettings() {
           }}
         >
           {mics === null && <option value={mic}>…</option>}
-          {mics !== null && mics.length === 0 && <option value={mic}>Микрофонов не найдено</option>}
+          {mics !== null && mics.length === 0 && <option value={mic}>{t('Микрофонов не найдено')}</option>}
           {mics !== null &&
             mics.map(({ id, name }) => (
               <option key={id} value={id}>
@@ -73,7 +74,7 @@ export function CallDevicesSettings() {
       </Field>
       {mics !== null && mics.length > 0 && <MicCheck id={mic} onError={setError} onOpened={reload} />}
 
-      <Field label="Камера" htmlFor="settings-camera">
+      <Field label={t('Камера')} htmlFor="settings-camera">
         <Select
           block
           id="settings-camera"
@@ -86,7 +87,7 @@ export function CallDevicesSettings() {
           }}
         >
           {cameras === null && <option value="">…</option>}
-          {cameras !== null && cameras.length === 0 && <option value="">Камер не найдено</option>}
+          {cameras !== null && cameras.length === 0 && <option value="">{t('Камер не найдено')}</option>}
           {cameras !== null &&
             cameras.map(({ id, name }) => (
               <option key={id} value={id}>
@@ -99,7 +100,7 @@ export function CallDevicesSettings() {
 
       {error !== null && <ErrorText data-testid="call-devices-error">{error}</ErrorText>}
       <Text tone="muted" size="s" className={s.note}>
-        Во время звонка микрофон и камеру меняют кнопкой с шестерёнкой в самом звонке. Здесь выбирают, с каких начинать.
+        {t('Во время звонка микрофон и камеру меняют кнопкой с шестерёнкой в самом звонке. Здесь выбирают, с каких начинать.')}
       </Text>
     </div>
   )
@@ -189,13 +190,13 @@ function MicCheck({ id, onError, onOpened }: CheckProps) {
   return (
     <div className={s.check}>
       <Button variant="soft" size="s" disabled={busy} data-testid="settings-mic-check" onClick={() => (checking ? stop() : start(id))}>
-        {checking ? 'Закончить проверку' : 'Проверить микрофон'}
+        {checking ? t('Закончить проверку') : t('Проверить микрофон')}
       </Button>
       {checking && (
         <div className={s.live} data-testid="settings-mic-live">
-          <Meter label="Громкость микрофона" value={level} data-testid="settings-mic-level" />
+          <Meter label={t('Громкость микрофона')} value={level} data-testid="settings-mic-level" />
           <Text tone={silent ? 'warning' : 'muted'} size="s">
-            {silent ? 'Микрофон молчит. Выберите другой или проверьте кнопку на самом микрофоне' : 'Скажите что-нибудь: полоска должна шевелиться'}
+            {silent ? t('Микрофон молчит. Выберите другой или проверьте кнопку на самом микрофоне') : t('Скажите что-нибудь: полоска должна шевелиться')}
           </Text>
         </div>
       )}
@@ -219,7 +220,7 @@ function CameraCheck({ id, onError, onOpened }: CheckProps) {
   return (
     <div className={s.check}>
       <Button variant="soft" size="s" disabled={busy} data-testid="settings-camera-check" onClick={() => (checking ? stop() : start(id))}>
-        {checking ? 'Закончить проверку' : 'Проверить камеру'}
+        {checking ? t('Закончить проверку') : t('Проверить камеру')}
       </Button>
       {stream !== null && <LiveVideo stream={stream} mirrored fit="cover" className={s.preview} data-testid="settings-camera-preview" />}
     </div>

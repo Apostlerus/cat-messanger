@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { MAX_LOGIN, MAX_NOTE, MAX_PASSWORD, MAX_SITE, MAX_TITLE } from '@/features/saved-notes'
 import { type CardDraft, type SecretCard } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Field, IconButton, Input } from '~/shared/ui'
 import { useSecure } from '../lib/useSecure'
@@ -32,33 +33,33 @@ export function SecretForm({ card, secret, onSave, onClose }: Props) {
 
   return (
     <>
-      <Field label="От чего пароль">
-        <Input testID="secret-title" accessibilityLabel="От чего пароль" placeholder="Например, Домашний вай-фай" value={title} maxLength={MAX_TITLE} onChangeText={setTitle} />
+      <Field label={t('От чего пароль')}>
+        <Input testID="secret-title" accessibilityLabel={t('От чего пароль')} placeholder={t('Например, Домашний вай-фай')} value={title} maxLength={MAX_TITLE} onChangeText={setTitle} />
       </Field>
-      <Field label="Логин">
-        <Input {...PRIVATE} testID="secret-user" accessibilityLabel="Логин" value={login} maxLength={MAX_LOGIN} onChangeText={setLogin} />
+      <Field label={t('Логин')}>
+        <Input {...PRIVATE} testID="secret-user" accessibilityLabel={t('Логин')} value={login} maxLength={MAX_LOGIN} onChangeText={setLogin} />
       </Field>
-      <Field label="Пароль">
+      <Field label={t('Пароль')}>
         <View style={s.line}>
           <Input
             {...PRIVATE}
             style={s.input}
             testID="secret-word"
-            accessibilityLabel="Пароль"
+            accessibilityLabel={t('Пароль')}
             secureTextEntry={!visible}
             keyboardType={visible ? 'visible-password' : 'default'}
             value={password}
             maxLength={MAX_PASSWORD}
             onChangeText={setPassword}
           />
-          <IconButton name={visible ? 'Hide' : 'Show'} label={visible ? 'Спрятать пароль' : 'Показать пароль'} testID="secret-visible" onPress={() => setVisible(!visible)} />
+          <IconButton name={visible ? 'Hide' : 'Show'} label={visible ? t('Спрятать пароль') : t('Показать пароль')} testID="secret-visible" onPress={() => setVisible(!visible)} />
         </View>
       </Field>
-      <Field label="Сайт">
-        <Input {...PRIVATE} keyboardType="url" testID="secret-site" accessibilityLabel="Сайт" value={site} maxLength={MAX_SITE} onChangeText={setSite} />
+      <Field label={t('Сайт')}>
+        <Input {...PRIVATE} keyboardType="url" testID="secret-site" accessibilityLabel={t('Сайт')} value={site} maxLength={MAX_SITE} onChangeText={setSite} />
       </Field>
-      <Field label="Заметка" hint="Пароль и заметку откроет только код-пароль Kot. Название, логин и сайт видны сразу.">
-        <Input {...PRIVATE} multiline testID="secret-remark" accessibilityLabel="Заметка" value={note} maxLength={MAX_NOTE} onChangeText={setNote} />
+      <Field label={t('Заметка')} hint={t('Пароль и заметку откроет только код-пароль Kot. Название, логин и сайт видны сразу.')}>
+        <Input {...PRIVATE} multiline testID="secret-remark" accessibilityLabel={t('Заметка')} value={note} maxLength={MAX_NOTE} onChangeText={setNote} />
       </Field>
       <FormActions busy={busy} error={error} empty={title.trim() === '' || password === ''} onSave={() => run(() => onSave({ kind: 'secret', title, login, password, site, note }), onClose)} onClose={onClose} />
     </>

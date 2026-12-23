@@ -1,4 +1,5 @@
 import { type PreviewDraft } from '@/entities/message'
+import { t } from '@/shared/lang'
 
 // Картинка со страницы для превью ссылки: JPEG, который целиком помещается в запись о сообщении. Ядро больше не примет
 // (core/preview.js, MAX_IMAGE_BYTES)
@@ -19,7 +20,7 @@ const toBase64 = (blob: Blob) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result).replace(/^[^,]*,/, ''))
-    reader.onerror = () => reject(new Error('Картинку не удалось прочитать'))
+    reader.onerror = () => reject(new Error(t('Картинку не удалось прочитать')))
     reader.readAsDataURL(blob)
   })
 

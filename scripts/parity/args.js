@@ -48,7 +48,7 @@ function folder(name, what) {
 
 // Что снимать и куда класть: параметры команды shoot
 function shootPlan(list) {
-  const { words, options } = parse(list, ['only', 'out', 'old', 'new', 'self'])
+  const { words, options } = parse(list, ['only', 'out', 'old', 'new', 'self', 'language'])
   if (words.length > 1) throw new UsageError('Часть имени сцены — одно слово, а дано несколько: ' + words.join(' '))
   // Сборка окна задаётся папкой: путь от корня проекта или полный
   const builds = {
@@ -68,8 +68,11 @@ function shootPlan(list) {
     if (builds[side] === BUILDS.new) throw new UsageError('Окно не собрано: нет ' + shown(path.join(BUILDS.new, 'index.html')) + '. Собрать: npm run build')
     throw new UsageError('В папке ' + shown(builds[side]) + ' нет сборки окна: там должен лежать index.html')
   }
+  const language = options.language || 'ru'
+  if (language !== 'ru' && language !== 'en') throw new UsageError('language: бывает ru или en, а не «' + language + '»')
   const out = options.out || 'shots'
   return {
+    language,
     filter: words[0] || '',
     // Имена сцен разделяет плюс; запятая тоже принимается
     only: options.only === undefined ? null : options.only.split(/[+,]/).filter((name) => name !== ''),

@@ -1,6 +1,8 @@
 // Звуки Kot. Файлов нет: каждый звук считается здесь же, отсчёт за отсчётом, как нынешний звонок.
 // Расчёт не зависит от браузера, поэтому те же звуки можно посчитать и вне окна (для проверки на слух)
 
+import { t } from '@/shared/lang'
+
 // Для чего звук: новое сообщение, входящий звонок, входящий видеозвонок, гудки, пока ждём ответа
 export type SoundKind = 'message' | 'call' | 'video' | 'outgoing'
 
@@ -219,25 +221,25 @@ const loop = (id: string, title: string, level: number, period: number, draw: (o
 })
 
 const MESSAGE: Tune[] = [
-  once('chime', 'Колокольчик', 0.3, 0.9, (out, rate) => {
+  once('chime', t('Колокольчик'), 0.3, 0.9, (out, rate) => {
     bell(out, rate, 0, 1319, 0.8, 0.22, BELL, 5)
     bell(out, rate, 0.11, 1976, 0.7, 0.16, BELL, 6)
   }),
-  once('drop', 'Капля', 0.3, 0.35, (out, rate) => glide(out, rate, 0, 700, 1500, 0.3, 0.32)),
-  once('bubble', 'Пузырьки', 0.3, 0.45, (out, rate) => {
+  once('drop', t('Капля'), 0.3, 0.35, (out, rate) => glide(out, rate, 0, 700, 1500, 0.3, 0.32)),
+  once('bubble', t('Пузырьки'), 0.3, 0.45, (out, rate) => {
     glide(out, rate, 0, 500, 1000, 0.12, 0.26)
     glide(out, rate, 0.13, 650, 1300, 0.14, 0.26)
   }),
-  once('knock', 'Тук-тук', 0.3, 0.45, (out, rate) => {
+  once('knock', t('Тук-тук'), 0.3, 0.45, (out, rate) => {
     bell(out, rate, 0, 784, 0.2, 0.3, MARIMBA, 18)
     bell(out, rate, 0.16, 1047, 0.25, 0.3, MARIMBA, 16)
   }),
-  { id: 'meow', title: 'Мяу', period: null, render: leveled(0.35, meow) }
+  { id: 'meow', title: t('Мяу'), period: null, render: leveled(0.35, meow) }
 ]
 
 // Звонок и видеозвонок выбирают из одного набора; по умолчанию у них разные мелодии
 const RINGS: Tune[] = [
-  loop('melody', 'Мелодия', 0.16, 3.2, (out, rate) => {
+  loop('melody', t('Мелодия'), 0.16, 3.2, (out, rate) => {
     // Прежний звонок Kot: короткая мелодия дважды и пауза
     for (const [frequency, at, length] of [
       [659, 0, 0.16],
@@ -250,11 +252,11 @@ const RINGS: Tune[] = [
       tone(out, rate, at, [frequency], length, 0.16)
     }
   }),
-  loop('bells', 'Колокольчики', 0.26, 3, (out, rate) => {
+  loop('bells', t('Колокольчики'), 0.26, 3, (out, rate) => {
     const notes = [1568, 1976, 2349, 3136]
     for (let round = 0; round < 2; round++) notes.forEach((frequency, i) => bell(out, rate, round * 0.8 + i * 0.12, frequency, 0.9, 0.14, BELL, 4))
   }),
-  loop('marimba', 'Маримба', 0.28, 3.2, (out, rate) => {
+  loop('marimba', t('Маримба'), 0.28, 3.2, (out, rate) => {
     const notes: [number, number][] = [
       [523, 0],
       [659, 0.15],
@@ -265,20 +267,20 @@ const RINGS: Tune[] = [
     ]
     for (const [frequency, at] of notes) bell(out, rate, at, frequency, 0.6, 0.3, MARIMBA, 7)
   }),
-  loop('phone', 'Телефон', 0.12, 4, (out, rate) => {
+  loop('phone', t('Телефон'), 0.12, 4, (out, rate) => {
     // Старый телефонный звонок: два тона быстро сменяют друг друга, дважды
     for (const at of [0, 0.6]) {
       for (let i = 0; i < 20; i++) tone(out, rate, at + i * 0.02, [i % 2 === 0 ? 1100 : 1350], 0.02, 0.12)
     }
   }),
-  loop('purr', 'Мурлыканье', 0.5, 3, (out, rate) => out.set(purr(rate)))
+  loop('purr', t('Мурлыканье'), 0.5, 3, (out, rate) => out.set(purr(rate)))
 ]
 
 const OUTGOING: Tune[] = [
   // Гудок, как в телефонной сети: секунда звука, четыре тишины
-  loop('beep', 'Гудки', 0.08, 5, (out, rate) => tone(out, rate, 0, [425], 1, 0.08)),
-  loop('soft', 'Мягкие гудки', 0.07, 6, (out, rate) => tone(out, rate, 0, [440, 480], 2, 0.07)),
-  loop('drops', 'Капли', 0.12, 3, (out, rate) => {
+  loop('beep', t('Гудки'), 0.08, 5, (out, rate) => tone(out, rate, 0, [425], 1, 0.08)),
+  loop('soft', t('Мягкие гудки'), 0.07, 6, (out, rate) => tone(out, rate, 0, [440, 480], 2, 0.07)),
+  loop('drops', t('Капли'), 0.12, 3, (out, rate) => {
     glide(out, rate, 0, 600, 1000, 0.25, 0.12)
     glide(out, rate, 1.2, 600, 1000, 0.25, 0.12)
   })
@@ -293,10 +295,10 @@ export const DEFAULT_TUNE: Record<SoundKind, string> = { message: 'chime', call:
 export const DEFAULT_VOLUME = 0.8
 
 export const KIND_TITLES: Record<SoundKind, string> = {
-  message: 'Новое сообщение',
-  call: 'Звонок',
-  video: 'Видеозвонок',
-  outgoing: 'Гудки, пока ждёте ответа'
+  message: t('Новое сообщение'),
+  call: t('Звонок'),
+  video: t('Видеозвонок'),
+  outgoing: t('Гудки, пока ждёте ответа')
 }
 
 export const tuneOf = (kind: SoundKind, id: string): Tune | null => TUNES[kind].find((tune) => tune.id === id) ?? null

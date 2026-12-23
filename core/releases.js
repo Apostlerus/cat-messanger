@@ -12,11 +12,12 @@
 //   shell     сам Electron (с 0.23.0), если он новее названного выше: { version, files }. Сборки до 0.23.0
 //             этого поля не знают и берут один код: он работает и в их Electron
 //   notes     что нового, для человека; может быть пустой строкой
+//   notesEn   то же по-английски (с 0.27.0), может не быть. Сборки до 0.27.0 его пропускают и показывают notes
 //   date      когда выпущен, мс
 //   store     ключ журнала, в котором лежат файлы
 //   files     [{ path, size, hash, at }]: путь от корня кода, размер, отпечаток, первый блок в журнале
 //   others    то же для других систем (с 0.24.0): { 'linux-x64': { electron, shell, without, files } }
-//             и для телефонов (с 0.26.0): { 'android-arm64': { version, notes, date, files } }
+//             и для телефонов (с 0.26.0): { 'android-arm64': { version, notes, notesEn, date, files } }
 //
 // electron, shell и files верхнего уровня — для Windows. Код почти весь общий, поэтому у другой системы записана только
 // разница: without — каких файлов из общего списка в ней нет, files — какие есть только в ней или другие.
@@ -101,11 +102,13 @@ function parseRelease(block, platform = WINDOWS) {
   }
   // По package.json запускатель узнаёт, что запускать: без него выпуск не запустится
   if (!seen.has('package.json')) return null
-  return { version, electron, notes, date, store, files, shell: parseShell(own.shell) }
+  return { version, electron, notes, notesEn: englishOf(data), date, store, files, shell: parseShell(own.shell) }
 }
 
 const isPhone = (platform) => platform.startsWith('android-')
 const isAbout = ({ version, notes, date }) => VERSION.test(version) && typeof notes === 'string' && notes.length <= MAX_NOTES && isCount(date, Number.MAX_SAFE_INTEGER)
+// Без перевода или с негодным переводом выпуск остаётся выпуском: слова будут русские
+const englishOf = ({ notesEn }) => (typeof notesEn === 'string' && notesEn.length <= MAX_NOTES ? notesEn : '')
 const isStored = ({ size, hash, at }) => isCount(size, MAX_FILE) && HEX.test(hash) && isCount(at, Number.MAX_SAFE_INTEGER)
 
 function otherOf({ others }, platform) {
@@ -121,7 +124,7 @@ function parseApk(data, platform) {
   if (!Array.isArray(files) || files.length === 0 || files.length > MAX_FILES) return null
   if (!files.every((piece) => piece !== null && typeof piece === 'object' && isStored(piece) && piece.size > 0)) return null
   if (files.reduce((sum, { size }) => sum + size, 0) > MAX_FILE) return null
-  return { version, electron: null, notes, date, store: data.store, files, shell: null }
+  return { version, electron: null, notes, notesEn: englishOf(own), date, store: data.store, files, shell: null }
 }
 
 // Для каких телефонов в записи что-то есть

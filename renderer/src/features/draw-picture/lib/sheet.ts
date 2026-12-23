@@ -2,6 +2,8 @@
 // только нарисованное, а картинку и цвет листа не трогает. Всё, что сделано, — список действий:
 // по нему рисунок собирается заново после «Отменить» и «Вернуть»
 
+import { t } from '@/shared/lang'
+
 export type Tool = 'brush' | 'eraser'
 
 export interface Stroke {
@@ -104,6 +106,6 @@ export async function toFile(base: HTMLImageElement | null, sheet: string, layer
   const out = blank(layer.width, layer.height)
   compose(out, base, sheet, layer)
   const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png'))
-  if (blob === null) throw new Error('Рисунок не удалось сохранить')
-  return new File([blob], 'рисунок.png', { type: 'image/png' })
+  if (blob === null) throw new Error(t('Рисунок не удалось сохранить'))
+  return new File([blob], t('рисунок.png'), { type: 'image/png' })
 }

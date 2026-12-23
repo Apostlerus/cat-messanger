@@ -97,12 +97,12 @@ internal object Recorder {
     val record = AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
     if (record.state != AudioRecord.STATE_INITIALIZED) {
       record.release()
-      throw IllegalStateException("Микрофон недоступен")
+      throw IllegalStateException(Words.say("Микрофон недоступен", "The microphone is not available"))
     }
     record.startRecording()
     if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
       record.release()
-      throw IllegalStateException("Микрофон занят другой программой")
+      throw IllegalStateException(Words.say("Микрофон занят другой программой", "Another app is using the microphone"))
     }
     return object : Source {
       override fun read(to: ShortArray): Boolean {
@@ -270,7 +270,7 @@ internal object Recorder {
   /** Записанное — готовым сообщением: { data, mime, duration, wave }. */
   @Synchronized
   fun finish(context: Context): JSONObject {
-    val now = checkNotNull(end(context)) { "Запись не идёт" }
+    val now = checkNotNull(end(context)) { Words.say("Запись не идёт", "Nothing is being recorded") }
     val frames = synchronized(now.frames) { now.frames.toList() }
     now.failed?.let { if (frames.isEmpty()) throw it }
     val duration = now.samples * 1000 / RATE

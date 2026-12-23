@@ -9,15 +9,18 @@
 // Строки, а не сами объекты: так ответ выглядит ровно как после JSON, и окно получает то же, что раньше.
 //
 // Аргументы запуска: папка данных; необязательно — свои узлы DHT («хост:порт,хост:порт»)
-// и порог опоздания сообщения в миллисекундах.
+// и порог опоздания сообщения в миллисекундах; язык, на котором говорить об ошибках.
 //
 // Само ядро (core/) от Electron не зависит и работает и в Bare (npm run check:bare). Этот файл — только в Electron.
 const { createApi } = require('./api')
 const { unpack, createProbe } = require('./shell')
+const { setLanguage, t } = require('../core/lang')
 
 const port = process.parentPort
 const send = (message) => port.postMessage(JSON.stringify(message))
 const emit = (event, data = null) => send({ event, data })
+
+setLanguage(process.argv[5])
 
 const { api, close } = createApi({
   storage: process.argv[2],
@@ -35,6 +38,8 @@ function parseBootstrap(text) {
   })
 }
 
+api.language = async ({ language }) => setLanguage(language)
+
 api.shutdown = async () => {
   await close()
   // Ответ должен успеть уйти, поэтому выходим не сразу
@@ -46,7 +51,7 @@ port.on('message', async ({ data }) => {
   try {
     const request = JSON.parse(String(data))
     id = request.id
-    if (!Object.hasOwn(api, request.method)) throw new Error('Неизвестная команда: ' + request.method)
+    if (!Object.hasOwn(api, request.method)) throw new Error(t('Неизвестная команда: {method}', { method: request.method }))
     const result = await api[request.method](request.params || {})
     send({ id, result: result === undefined ? null : result })
   } catch (err) {

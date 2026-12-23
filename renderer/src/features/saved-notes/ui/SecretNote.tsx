@@ -1,4 +1,5 @@
 import { type SecretCard } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { Attachment, AttachmentAction, Code, KeyIcon, Text } from '@/shared/ui'
 import { type SecretGate } from '../model/useSecretGate'
 import { useSecretNote } from '../model/useSecretNote'
@@ -21,26 +22,26 @@ export function SecretNote({ chatId, pos, card, gate, onEdit }: Props) {
     <div data-testid="card-secret" data-shown={shown !== null}>
       <Attachment
         icon={<KeyIcon />}
-        iconLabel={shown === null ? 'Показать пароль' : 'Спрятать пароль'}
+        iconLabel={shown === null ? t('Показать пароль') : t('Спрятать пароль')}
         onAct={busy ? undefined : toggle}
         title={<span data-testid="card-title">{card.title}</span>}
-        meta={<span data-testid="secret-about">{about === '' ? 'пароль' : about}</span>}
+        meta={<span data-testid="secret-about">{about === '' ? t('пароль') : about}</span>}
         actions={
           <>
             <AttachmentAction disabled={busy} data-testid="secret-show" onClick={toggle}>
-              {shown === null ? 'Показать' : 'Спрятать'}
+              {shown === null ? t('Показать') : t('Спрятать')}
             </AttachmentAction>
-            <AttachmentAction disabled={busy} title="Скопировать пароль, не показывая его" data-testid="secret-copy" onClick={copy}>
-              Скопировать
+            <AttachmentAction disabled={busy} title={t('Скопировать пароль, не показывая его')} data-testid="secret-copy" onClick={copy}>
+              {t('Скопировать')}
             </AttachmentAction>
             {card.login !== '' && (
-              <AttachmentAction disabled={busy} title="Скопировать логин" data-testid="secret-login" onClick={copyLogin}>
-                Логин
+              <AttachmentAction disabled={busy} title={t('Скопировать логин')} data-testid="secret-login" onClick={copyLogin}>
+                {t('Логин')}
               </AttachmentAction>
             )}
             {onEdit !== undefined && (
               <AttachmentAction data-testid="card-edit" onClick={onEdit}>
-                Изменить
+                {t('Изменить')}
               </AttachmentAction>
             )}
           </>
@@ -56,7 +57,7 @@ export function SecretNote({ chatId, pos, card, gate, onEdit }: Props) {
           {shown.note}
         </div>
       )}
-      {shown === null && card.noted && <div className={s.count}>Есть заметка: откроется вместе с паролем</div>}
+      {shown === null && card.noted && <div className={s.count}>{t('Есть заметка: откроется вместе с паролем')}</div>}
       {note !== null && (
         <div className={s.count} data-testid="secret-copied">
           {note}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { inviteMessage, makeKotInvite, stopKotInvite, useGuests } from '@/entities/guest'
 import { CopyButton } from '@/shared/clipboard'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { ShowQrButton } from '@/shared/qr'
 import { Button, Code, Dialog, DialogActions, ErrorText, Text } from '@/shared/ui'
@@ -12,15 +13,14 @@ export function InviteToKotDialog({ onClose }: { onClose: () => void }) {
   const { busy, error, run } = useAction()
   const invite = state === null ? null : state.invite
   return (
-    <Dialog title="Пригласить в Kot" onClose={onClose}>
+    <Dialog title={t('Пригласить в Kot')} onClose={onClose}>
       <Text as="p">
-        Одно приглашение на всех: отправьте его кому хотите, хоть сразу нескольким людям. Тот, кто вставит его в свой Kot,
-        попросит вас о чате. Без вашего согласия чат не начнётся.
+        {t('Одно приглашение на всех: отправьте его кому хотите, хоть сразу нескольким людям. Тот, кто вставит его в свой Kot, попросит вас о чате. Без вашего согласия чат не начнётся.')}
       </Text>
       {state !== null && invite === null && (
         <DialogActions>
           <Button data-testid="kot-invite-make" disabled={busy} onClick={() => run(makeKotInvite)}>
-            Создать приглашение
+            {t('Создать приглашение')}
           </Button>
         </DialogActions>
       )}
@@ -28,31 +28,29 @@ export function InviteToKotDialog({ onClose }: { onClose: () => void }) {
         <>
           <Code data-testid="kot-invite">{invite}</Code>
           <Text as="p" tone="muted">
-            Прочитать вашу переписку с ним нельзя. Но кто его получит, узнает ваш адрес Kot, а найдя ваше устройство в сети —
-            и сетевой адрес.
+            {t('Прочитать вашу переписку с ним нельзя. Но кто его получит, узнает ваш адрес Kot, а найдя ваше устройство в сети — и сетевой адрес.')}
           </Text>
           {stopping ? (
             <>
               <Text as="p" data-testid="kot-invite-stop-ask">
-                Отключить приглашение? По нему больше никто не попросится, а просьбы без ответа пропадут. Чаты с теми, кого вы
-                приняли, останутся.
+                {t('Отключить приглашение? По нему больше никто не попросится, а просьбы без ответа пропадут. Чаты с теми, кого вы приняли, останутся.')}
               </Text>
               <DialogActions>
                 <Button variant="soft" onClick={() => setStopping(false)}>
-                  Оставить
+                  {t('Оставить')}
                 </Button>
                 <Button variant="danger" data-testid="kot-invite-stop-yes" disabled={busy} onClick={() => run(stopKotInvite, () => setStopping(false))}>
-                  Отключить
+                  {t('Отключить')}
                 </Button>
               </DialogActions>
             </>
           ) : (
             <DialogActions>
               <Button variant="soft" data-testid="kot-invite-stop" onClick={() => setStopping(true)}>
-                Отключить
+                {t('Отключить')}
               </Button>
-              <ShowQrButton text={invite} title="Приглашение в Kot" hint="В Kot на другом устройстве: «Войти по приглашению» → «Сканировать QR»." testId="kot-invite-qr" />
-              <CopyButton text={inviteMessage(invite)} label="Скопировать сообщение" testId="kot-invite-copy" />
+              <ShowQrButton text={invite} title={t('Приглашение в Kot')} hint={t('В Kot на другом устройстве: «Войти по приглашению» → «Сканировать QR».')} testId="kot-invite-qr" />
+              <CopyButton text={inviteMessage(invite)} label={t('Скопировать сообщение')} testId="kot-invite-copy" />
             </DialogActions>
           )}
         </>

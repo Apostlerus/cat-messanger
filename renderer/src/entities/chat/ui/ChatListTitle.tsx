@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { shortAddress } from '@/shared/lib'
 import { GroupIcon, ListItemNote } from '@/shared/ui'
 import { chatTitle } from '../lib/name'
@@ -20,7 +21,7 @@ export function ChatListTitle({ chat, twin, testId, twinTestId }: Props) {
   return (
     <span data-testid={testId}>
       {isGroup(chat) && (
-        <span className={s.group} title="Группа">
+        <span className={s.group} title={t('Группа')}>
           <GroupIcon size={16} />
         </span>
       )}

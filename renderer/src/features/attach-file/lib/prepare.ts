@@ -3,6 +3,7 @@
 // Хранит и передаёт картинки ядро (core/pictures.js). Окно делает то, чего ядро не умеет:
 // открывает картинку, узнаёт её размеры в точках и при необходимости уменьшает.
 import { type PictureDraft } from '@/entities/message'
+import { t } from '@/shared/lang'
 
 // Какие файлы можно выбрать. WebP принимается, но уходит уже как JPEG
 export const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'
@@ -28,7 +29,7 @@ export interface PreparedPicture extends PictureDraft {
   reduced: boolean
 }
 
-const FAILED = 'Картинку не удалось обработать'
+const FAILED = t('Картинку не удалось обработать')
 
 function draw(bitmap: ImageBitmap, width: number, height: number, background: string | null): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
@@ -58,7 +59,7 @@ const toBase64 = (blob: Blob) =>
       const url = String(reader.result)
       resolve(url.slice(url.indexOf(',') + 1))
     }
-    reader.onerror = () => reject(new Error('Файл не удалось прочитать'))
+    reader.onerror = () => reject(new Error(t('Файл не удалось прочитать')))
     reader.readAsDataURL(blob)
   })
 
@@ -68,14 +69,14 @@ const toBase64 = (blob: Blob) =>
 // и телефон пишут внутрь снимка: место съёмки, модель, время. Слишком большая картинка
 // при этом уменьшается. GIF идёт как есть: от перерисовки остался бы один кадр
 export async function preparePicture(file: File): Promise<PreparedPicture> {
-  if (!TYPES.includes(file.type)) throw new Error('Это не картинка. Подходят JPEG, PNG, WebP и GIF')
-  if (file.size > MAX_SOURCE) throw new Error('Файл больше 64 МБ: такие картинки не отправляются')
+  if (!TYPES.includes(file.type)) throw new Error(t('Это не картинка. Подходят JPEG, PNG, WebP и GIF'))
+  if (file.size > MAX_SOURCE) throw new Error(t('Файл больше 64 МБ: такие картинки не отправляются'))
 
   let bitmap: ImageBitmap
   try {
     bitmap = await createImageBitmap(file)
   } catch {
-    throw new Error('Файл не открывается как картинка')
+    throw new Error(t('Файл не открывается как картинка'))
   }
 
   try {
@@ -85,7 +86,7 @@ export async function preparePicture(file: File): Promise<PreparedPicture> {
     let reduced = false
 
     if (file.type === 'image/gif') {
-      if (file.size > MAX_BYTES) throw new Error('GIF больше 8 МБ не отправляется')
+      if (file.size > MAX_BYTES) throw new Error(t('GIF больше 8 МБ не отправляется'))
       blob = file
     } else {
       const scale = Math.min(1, MAX_SIDE / Math.max(width, height))
@@ -97,7 +98,7 @@ export async function preparePicture(file: File): Promise<PreparedPicture> {
       blob = png !== null && png.size <= PNG_LIMIT ? png : await encode(draw(bitmap, width, height, '#ffffff'), 'image/jpeg', JPEG_QUALITY)
     }
 
-    if (blob.size > MAX_BYTES) throw new Error('Картинка и после сжатия больше 8 МБ')
+    if (blob.size > MAX_BYTES) throw new Error(t('Картинка и после сжатия больше 8 МБ'))
     const mime = blob.type
     const data = await toBase64(blob)
     return { data, mime, width, height, size: blob.size, url: 'data:' + mime + ';base64,' + data, reduced }

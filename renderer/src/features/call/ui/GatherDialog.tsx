@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { fetchReach, type Reach } from '@/entities/call'
 import { PeoplePicker, useReach, type ChatInfo } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, Dialog, DialogActions, ErrorText, Text } from '@/shared/ui'
 
@@ -8,9 +9,9 @@ import { Button, Dialog, DialogActions, ErrorText, Text } from '@/shared/ui'
 const MAX_PEOPLE = 10
 
 const STATES: Record<Reach['state'], string> = {
-  online: 'на связи',
-  offline: 'не в сети',
-  outdated: 'нужна новая версия Kot: групповых звонков эта не умеет'
+  online: t('на связи'),
+  offline: t('не в сети'),
+  outdated: t('нужна новая версия Kot: групповых звонков эта не умеет')
 }
 
 interface Props {
@@ -42,11 +43,11 @@ export function GatherDialog({ chats, present, adding, onGather, onClose }: Prop
   }
 
   return (
-    <Dialog title={adding ? 'Добавить в звонок' : 'Групповой звонок'} onClose={onClose}>
+    <Dialog title={adding ? t('Добавить в звонок') : t('Групповой звонок')} onClose={onClose}>
       <Text tone="muted" data-testid="gather-hint">
         {people.length === 0 && reach !== null
-          ? 'Звать пока некого. Позвать можно тех, с кем у вас есть чат и кто в него уже вошёл.'
-          : 'До ' + MAX_PEOPLE + ' человек вместе с вами. Камеру и показ экрана видят все: крупно — тот, кто говорит. Звонок держится на вашем компьютере: выйдете вы — он закончится у всех.'}
+          ? t('Звать пока некого. Позвать можно тех, с кем у вас есть чат и кто в него уже вошёл.')
+          : t('До {maxPeople} человек вместе с вами. Камеру и показ экрана видят все: крупно — тот, кто говорит. Звонок держится на вашем компьютере: выйдете вы — он закончится у всех.', { maxPeople: MAX_PEOPLE })}
       </Text>
       <PeoplePicker
         data-testid="gather-person"
@@ -62,11 +63,11 @@ export function GatherDialog({ chats, present, adding, onGather, onClose }: Prop
       <DialogActions>
         {left <= 0 && (
           <Text as="span" tone="muted" data-testid="gather-full">
-            Больше мест нет
+            {t('Больше мест нет')}
           </Text>
         )}
         <Button data-testid="gather-submit" disabled={busy || chosen.length === 0} onClick={submit}>
-          {(adding ? 'Добавить' : 'Позвонить') + (chosen.length > 0 ? ' (' + chosen.length + ')' : '')}
+          {(adding ? t('Добавить') : t('Позвонить')) + (chosen.length > 0 ? ' (' + chosen.length + ')' : '')}
         </Button>
       </DialogActions>
     </Dialog>

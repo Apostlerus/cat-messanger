@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { isSaved } from '@/entities/chat'
+import { t } from '@/shared/lang'
 import { useKot } from '~/entities/messenger'
 import { askUnrestricted, isOnline, openNotices } from '~/shared/native'
 import { Button, Notice, Row, Text } from '~/shared/ui'
@@ -16,13 +17,13 @@ export function OnlineNotice() {
   if (later || (allowed && free) || isOnline() === false || chats.every(isSaved)) return null
   return (
     <Notice tone="accent" testID="online-notice">
-      <Text weight="bold">Вы можете пропустить сообщение</Text>
+      <Text weight="bold">{t('Вы можете пропустить сообщение')}</Text>
       <Text size="s" tone="muted">
-        {allowed ? 'Когда телефон лежит, Android отключает Kot от сети. Разрешите ему работать в фоне.' : 'Android не показывает уведомления Kot. Включите их в настройках.'}
+        {allowed ? t('Когда телефон лежит, Android отключает Kot от сети. Разрешите ему работать в фоне.') : t('Android не показывает уведомления Kot. Включите их в настройках.')}
       </Text>
       <Row>
         <Button testID="online-allow" onPress={allowed ? askUnrestricted : openNotices}>
-          {allowed ? 'Разрешить' : 'Открыть настройки'}
+          {allowed ? t('Разрешить') : t('Открыть настройки')}
         </Button>
         <Button
           variant="soft"
@@ -32,7 +33,7 @@ export function OnlineNotice() {
             setLater(true)
           }}
         >
-          Не сейчас
+          {t('Не сейчас')}
         </Button>
       </Row>
     </Notice>

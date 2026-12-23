@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { t } from '@/shared/lang'
 import { Text } from './Text'
 import { useColors } from './theme/theme'
 import { radius } from './theme/tokens'
@@ -19,7 +20,7 @@ export function Sheet({ title, onClose, children, testID }: Props) {
   const insets = useSafeAreaInsets()
   return (
     <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Закрыть" testID="sheet-close" style={[s.back, { backgroundColor: c.overlayDialog }]} onPress={onClose} />
+      <Pressable accessibilityLabel={t('Закрыть')} testID="sheet-close" style={[s.back, { backgroundColor: c.overlayDialog }]} onPress={onClose} />
       <View testID={testID} style={[s.sheet, { backgroundColor: c.bg, paddingBottom: insets.bottom + 8 }]}>
         <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
           {title !== undefined && (

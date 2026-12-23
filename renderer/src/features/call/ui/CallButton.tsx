@@ -1,3 +1,4 @@
+import { t } from '@/shared/lang'
 import { CameraIcon, IconButton, PhoneIcon } from '@/shared/ui'
 
 interface Props {
@@ -11,7 +12,7 @@ interface Props {
 export function CallButton({ video = false, disabled, onClick }: Props) {
   return (
     <IconButton
-      label={video ? 'Позвонить с видео' : 'Позвонить'}
+      label={video ? t('Позвонить с видео') : t('Позвонить')}
       data-testid={video ? 'video-call-button' : 'call-button'}
       disabled={disabled}
       onClick={onClick}

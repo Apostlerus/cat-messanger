@@ -45,6 +45,7 @@
 const base = require('./base')
 const chat = require('./chat')
 const { barred } = require('./account')
+const { t } = require('./lang')
 
 const { putEntry, putMessage, countMessages } = chat
 const { hex, isKey, isName, putName, proofChain, verifyProof } = base
@@ -278,7 +279,7 @@ async function readStart(chat, opts) {
   const op = await base.readFirst(chat, key, opts)
   if (op === null) return null
   const who = op && op.type === 'init' ? verifyProof(op.proof, chat.key) : null
-  if (who === null) throw new Error('база группы начинается не с записи о создателе')
+  if (who === null) throw new Error(t('база группы начинается не с записи о создателе'))
   const logsOf = (logs) => Object.fromEntries(Object.entries(logs || {}).filter(([writer, n]) => isKey(writer) && isCount(n)))
   return {
     ...who,

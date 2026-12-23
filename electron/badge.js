@@ -9,6 +9,7 @@
 // красные 1–9 и «9+», за ними такие же серые. Рисует их npm run icon.
 const { nativeImage, screen } = require('electron')
 const path = require('path')
+const { t } = require('../core/lang')
 
 const SIZES = [16, 20, 24, 32]
 const LABELS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '9plus']
@@ -56,7 +57,7 @@ class Badge {
   draw() {
     if (this.win === null || this.win.isDestroyed()) return
     const image = this.name === null ? null : this.image(this.name)
-    this.win.setOverlayIcon(image, image === null ? '' : 'Непрочитанных: ' + this.count)
+    this.win.setOverlayIcon(image, image === null ? '' : t('Непрочитанных: {count}', { count: this.count }))
   }
 }
 

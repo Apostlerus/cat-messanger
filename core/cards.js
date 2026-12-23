@@ -22,6 +22,8 @@
 // done — когда выполнено; у повторяющегося всегда null: «Готово» сдвигает его к следующему разу.
 //
 // Файл не зависит ни от Electron, ни от Node.
+const { t } = require('./lang')
+
 const MAX_TITLE = 200
 const MAX_ITEM = 500
 const MAX_ITEMS = 100
@@ -93,7 +95,7 @@ const line = (text) => String(text === undefined || text === null ? '' : text).r
 const lines = (text) => String(text === undefined || text === null ? '' : text).trim()
 
 function limited(text, max, what) {
-  if (text.length > max) throw new Error(what + ' длиннее ' + max + ' знаков')
+  if (text.length > max) throw new Error(t('{what} длиннее {max} знаков', { what, max }))
   return text
 }
 
@@ -102,11 +104,11 @@ function limited(text, max, what) {
 // seen — имена дел, которые человек видел, когда правил: дело, пришедшее за это время с другого устройства, не удаляется.
 // done можно не передавать: тогда отметка остаётся какой была
 function todo({ title, items, seen }, old, now, newId) {
-  const clean = limited(line(title), MAX_TITLE, 'Название списка')
+  const clean = limited(line(title), MAX_TITLE, t('Название списка'))
   const before = new Map(old === null ? [] : old.items.map((item) => [item.id, item]))
   const out = []
   for (const item of Array.isArray(items) ? items : []) {
-    const text = limited(line(item.text), MAX_ITEM, 'Дело')
+    const text = limited(line(item.text), MAX_ITEM, t('Дело'))
     if (text === '') continue
     const was = isItemId(item.id) ? before.get(item.id) : undefined
     const done = item.done === undefined && was !== undefined ? was.done === true : item.done === true
@@ -123,8 +125,8 @@ function todo({ title, items, seen }, old, now, newId) {
     before.delete(item.id)
     out.push(item)
   }
-  if (out.length === 0) throw new Error('В списке нет ни одного дела')
-  if (out.length > MAX_ITEMS) throw new Error('В списке может быть не больше ' + MAX_ITEMS + ' дел')
+  if (out.length === 0) throw new Error(t('В списке нет ни одного дела'))
+  if (out.length > MAX_ITEMS) throw new Error(t('В списке может быть не больше {maxItems} дел', { maxItems: MAX_ITEMS }))
   const gone = [...before.values()].map((item) => (item.gone === true ? item : { id: item.id, gone: true, ts: Math.max(now, item.ts + 1) }))
   gone.sort((a, b) => b.ts - a.ts)
   return {
@@ -137,46 +139,46 @@ function todo({ title, items, seen }, old, now, newId) {
 
 // Напоминание. Прежнее время при правке можно оставить, даже если оно уже прошло
 function remind({ text, at, repeat }, old, now) {
-  const clean = limited(lines(text), MAX_REMIND, 'Напоминание')
-  if (clean === '') throw new Error('Напишите, о чём напомнить')
-  if (!REPEATS.includes(repeat)) throw new Error('Такого повтора нет')
-  if (!isTime(at)) throw new Error('Выберите, когда напомнить')
+  const clean = limited(lines(text), MAX_REMIND, t('Напоминание'))
+  if (clean === '') throw new Error(t('Напишите, о чём напомнить'))
+  if (!REPEATS.includes(repeat)) throw new Error(t('Такого повтора нет'))
+  if (!isTime(at)) throw new Error(t('Выберите, когда напомнить'))
   const same = old !== null && old.at === at
-  if (!same && at <= now) throw new Error('Это время уже прошло')
+  if (!same && at <= now) throw new Error(t('Это время уже прошло'))
   // Время и повтор те же: отложенное остаётся отложенным, а выполненное — выполненным
   if (same && old.repeat === repeat) return { ...old, text: clean }
   return { kind: 'remind', text: clean, at, plan: at, first: at, repeat, done: null }
 }
 
 function secret({ title, login, password, site, note }) {
-  const name = limited(line(title), MAX_TITLE, 'Название')
-  if (name === '') throw new Error('Назовите, от чего этот пароль')
+  const name = limited(line(title), MAX_TITLE, t('Название'))
+  if (name === '') throw new Error(t('Назовите, от чего этот пароль'))
   // Пароль не трогаем: пробел в нём может быть нарочно
-  const word = limited(String(password === undefined || password === null ? '' : password), MAX_PASSWORD, 'Пароль')
-  if (word === '') throw new Error('Пароль пустой')
+  const word = limited(String(password === undefined || password === null ? '' : password), MAX_PASSWORD, t('Пароль'))
+  if (word === '') throw new Error(t('Пароль пустой'))
   return {
     kind: 'secret',
     title: name,
-    login: limited(line(login), MAX_LOGIN, 'Логин'),
+    login: limited(line(login), MAX_LOGIN, t('Логин')),
     password: word,
-    site: limited(line(site), MAX_SITE, 'Адрес сайта'),
-    note: limited(lines(note), MAX_NOTE, 'Заметка')
+    site: limited(line(site), MAX_SITE, t('Адрес сайта')),
+    note: limited(lines(note), MAX_NOTE, t('Заметка'))
   }
 }
 
 function make(card, old, now, newId) {
   const kind = card === null || typeof card !== 'object' ? null : card.kind
-  if (old !== null && old.kind !== kind) throw new Error('Вид записи менять нельзя')
+  if (old !== null && old.kind !== kind) throw new Error(t('Вид записи менять нельзя'))
   if (kind === 'todo') return todo(card, old, now, newId)
   if (kind === 'remind') return remind(card, old, now)
   if (kind === 'secret') return secret(card)
-  throw new Error('Такой записи не бывает')
+  throw new Error(t('Такой записи не бывает'))
 }
 
 // Одно дело отмечено (on) или отметка снята; null — в списке так уже и есть
 function tick(card, id, on, now) {
   const item = card.items.find((one) => one.id === id && one.gone !== true)
-  if (item === undefined) throw new Error('Такого дела в списке уже нет')
+  if (item === undefined) throw new Error(t('Такого дела в списке уже нет'))
   if (item.done === on) return null
   return { ...card, items: card.items.map((one) => (one === item ? { ...item, done: on, ts: Math.max(now, item.ts + 1) } : one)) }
 }
@@ -221,8 +223,8 @@ function finish(card, now) {
 
 // «Отложить»: на 10 минут, на час или до завтрашнего утра. Расписание повтора от этого не меняется
 function snooze(card, until, now) {
-  if (!SNOOZES.includes(until)) throw new Error('На столько отложить нельзя')
-  if (card.done !== null) throw new Error('Это напоминание уже выполнено')
+  if (!SNOOZES.includes(until)) throw new Error(t('На столько отложить нельзя'))
+  if (card.done !== null) throw new Error(t('Это напоминание уже выполнено'))
   let at = now + (until === '1h' ? 60 : 10) * 60 * 1000
   if (until === 'tomorrow') {
     const date = new Date(now)

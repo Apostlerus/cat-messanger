@@ -97,6 +97,18 @@ class KotCoreModule : Module() {
     Function("pref") { name: String -> Prefs.get(context, name) }
     Function("setPref") { name: String, value: String? -> Prefs.set(context, name, value) }
 
+    // На каком языке говорит Kot (now) и что выбрал человек (choice). chooseLanguage: true — язык стал другим
+    Function("language") { -> mapOf("now" to Words.language(context), "choice" to Words.choice(context)) }
+    AsyncFunction("chooseLanguage") { choice: String ->
+      Words.choose(context, choice).also {
+        if (it) {
+          KotEngine.language(Words.language(context))
+          Notices.rename(context)
+          if (KotService.wanted(context) == true) KotService.start(context)
+        }
+      }
+    }
+
     // Что открыть: нажали на уведомление
     Function("opened") { ->
       val open = asked ?: Notices.take(appContext.currentActivity?.intent)
@@ -141,7 +153,7 @@ class KotCoreModule : Module() {
     try {
       picker.launch(Choice(kind, shot))
     } catch (_: ActivityNotFoundException) {
-      throw IllegalStateException(if (kind == "camera") "На телефоне нет программы камеры" else "На телефоне нет программы для выбора файлов")
+      throw IllegalStateException(if (kind == "camera") Words.say("На телефоне нет программы камеры", "This phone has no camera app") else Words.say("На телефоне нет программы для выбора файлов", "This phone has no app for choosing files"))
     }
 
   private suspend fun pick(kind: String): String? {

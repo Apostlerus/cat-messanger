@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { t } from '@/shared/lang'
 import { KIND_TITLES, playSound, saveSoundChoice, SILENT, soundChoice, TUNES, tuneOf, type SoundChoice, type SoundKind } from '@/shared/sound'
 import { IconButton, Label, PlayIcon, Select, Slider, StopIcon, Text } from '@/shared/ui'
 import s from './SoundSettings.module.css'
@@ -6,7 +7,7 @@ import s from './SoundSettings.module.css'
 const KINDS: SoundKind[] = ['message', 'call', 'video', 'outgoing']
 
 const HINTS: Partial<Record<SoundKind, string>> = {
-  message: 'Звучит, когда чат не перед глазами: окно свёрнуто, спрятано к часам, открыт другой чат или вы в другой программе.'
+  message: t('Звучит, когда чат не перед глазами: окно свёрнуто, спрятано к часам, открыт другой чат или вы в другой программе.')
 }
 
 // Звуки: какой звучит на сообщение, звонок, видеозвонок и пока ждёте ответа, и громкость каждого.
@@ -70,10 +71,10 @@ export function SoundSettings() {
                     {tune.title}
                   </option>
                 ))}
-                <option value={SILENT}>Без звука</option>
+                <option value={SILENT}>{t('Без звука')}</option>
               </Select>
               <IconButton
-                label={playing === kind ? 'Остановить' : 'Послушать'}
+                label={playing === kind ? t('Остановить') : t('Послушать')}
                 disabled={silent || choice.volume <= 0}
                 data-testid="sound-play"
                 onClick={() => (playing === kind ? silence() : listen(kind, choice))}
@@ -81,7 +82,7 @@ export function SoundSettings() {
                 {playing === kind ? <StopIcon size={20} /> : <PlayIcon size={20} />}
               </IconButton>
               <Slider
-                label={'Громкость: ' + KIND_TITLES[kind]}
+                label={t('Громкость: {value}', { value: KIND_TITLES[kind] })}
                 value={choice.volume}
                 disabled={silent}
                 data-testid="sound-volume"

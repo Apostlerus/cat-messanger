@@ -1,4 +1,5 @@
 import { SPEEDS, speedText, type FeedEntry, type VoiceInfo } from '@/entities/message'
+import { t } from '@/shared/lang'
 import { formatDuration, useAction } from '@/shared/lib'
 import { Attachment, AttachmentAction, Waveform } from '~/shared/ui'
 import { seekVoice, setVoiceSpeed, toggleVoice, useVoice, useVoiceSpeed } from '../lib/voicePlayer'
@@ -23,15 +24,15 @@ export function MessageVoice({ chatId, entry, voice, onLongPress }: Props) {
     <Attachment
       testID="message-voice"
       icon={playing ? 'Pause' : 'Play'}
-      label={playing ? 'Пауза' : 'Слушать голосовое, ' + whole}
+      label={playing ? t('Пауза') : t('Слушать голосовое, {whole}', { whole })}
       onPress={ready ? () => void run(() => toggleVoice(chatId, entry)) : undefined}
       onLongPress={onLongPress}
       title={<Waveform testID="voice-wave" bars={voice.wave} value={at / Math.max(1, voice.duration)} onSeek={ready ? (part) => void run(() => seekVoice(chatId, entry, part * voice.duration)) : undefined} onLongPress={onLongPress} />}
-      meta={error ?? (ready ? time : 'Голосовое загружается, ' + whole)}
+      meta={error ?? (ready ? time : t('Голосовое загружается, {whole}', { whole }))}
       failed={error !== null}
       aside={
         ready && (
-          <AttachmentAction testID="voice-speed" label={'Скорость ' + speedText(speed)} onPress={() => setVoiceSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])}>
+          <AttachmentAction testID="voice-speed" label={t('Скорость {speedText}', { speedText: speedText(speed) })} onPress={() => setVoiceSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])}>
             {speedText(speed)}
           </AttachmentAction>
         )

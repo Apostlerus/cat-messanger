@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { updateProfile } from '@/entities/viewer'
 import { type PresenceState } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { CheckIcon, ContextMenu, MenuItem, PresenceDot, Text } from '@/shared/ui'
 import { STATES } from '../config/states'
@@ -17,7 +18,7 @@ export function PresenceButton({ state }: { state: PresenceState }) {
       <button
         type="button"
         className={s.root}
-        title="Сменить состояние"
+        title={t('Сменить состояние')}
         data-testid="menu-presence"
         data-state={state}
         onClick={(evt) => {
