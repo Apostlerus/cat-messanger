@@ -27,13 +27,10 @@ const IRIS = '#e9c84c'
 const PINK = '#ef9a9a'
 const RED = '#f0384f'
 const WATER = '#7cc4f5'
-const W = 9 // толщина обводки
 
 // ------------------------------------------------------------------ простые фигуры
 
-const outline = `stroke="${LINE}" stroke-width="${W}" stroke-linecap="round" stroke-linejoin="round"`
-const line = (d, w = W, color = LINE) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`
-const shape = (d, fill) => `<path d="${d}" fill="${fill}" ${outline}/>`
+const line = (d, w, color = LINE) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`
 const oval = (x, y, rx, ry, fill, more = '') => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" ${more}/>`
 const move = (x, y, inner, rest = '') => `<g transform="translate(${x} ${y})${rest === '' ? '' : ' ' + rest}">${inner}</g>`
 // То же самое справа, отражённое относительно середины
@@ -42,40 +39,7 @@ const both = (inner) => inner + mirror(inner)
 const HEART = 'M0 26C-30 6-34-10-26-20C-18-29-5-26 0-14C5-26 18-29 26-20C34-10 30 6 0 26Z'
 const heart = (x, y, size, w = 7) => move(x, y, `<path d="${HEART}" fill="${RED}" stroke="${LINE}" stroke-width="${w}" stroke-linejoin="round"/>`, `scale(${size})`)
 
-// ------------------------------------------------------------------ голова манула
-
-const EYES = [190, 322]
-const each = (draw) => EYES.map(draw).join('')
-const NOSE = 'M236 256Q256 248 276 256Q274 272 256 278Q238 272 236 256Z'
-const nose = (fill) => `<path d="${NOSE}" fill="${fill}" stroke="${LINE}" stroke-width="6" stroke-linejoin="round"/>`
-
-const MANUL_EAR = shape('M86 214C58 196 48 160 64 132C92 120 130 130 148 152Z', EAR) + `<path d="M92 190C76 178 72 162 78 150C94 146 112 152 122 162Z" fill="${LIGHT}"/>`
-// Щёки — клочьями
-const FACE =
-  'M256 104C330 104 388 128 408 176C424 190 436 206 440 222L458 240L444 254L460 280L440 290L448 318L422 320C398 356 330 372 256 372C182 372 114 356 90 320L64 318L72 290L52 280L68 254L54 240L72 222C76 206 88 190 104 176C124 128 182 104 256 104Z'
-const SPOTS = [[212, 130], [256, 124], [300, 130], [190, 152], [234, 148], [278, 148], [322, 152]]
 const MANUL_THUMB = 'M-34-6C-34-18-26-22-16-24C-10-40-8-58 4-62C20-66 26-48 20-26H34C48-26 52-12 44-4C50 4 46 16 38 18C40 28 34 36 22 36H-8C-26 36-34 24-34 10Z'
-
-const iconEye = (x) => {
-  const s = x === EYES[0] ? 1 : -1
-  return (
-    oval(x, 222, 33, 33, IRIS, outline) +
-    oval(x, 224, 13, 13, LINE) +
-    oval(x + 5, 218, 4.5, 4.5, '#fff') +
-    `<path d="M${x - s * 40} 186L${x + s * 42} 186L${x + s * 38} 221L${x - s * 38} 199Z" fill="${FUR}"/>` +
-    line(`M${x - s * 37} 199L${x + s * 37} 221`)
-  )
-}
-
-const iconHead =
-  both(MANUL_EAR) + shape(FACE, FUR) +
-  SPOTS.map(([x, y]) => oval(x, y, 7, 9, DARK)).join('') +
-  each((x) => oval(x, 226, 50, 48, LIGHT)) +
-  `<path d="M256 238C306 238 340 270 340 302C340 336 300 354 256 354C212 354 172 336 172 302C172 270 206 238 256 238Z" fill="${LIGHT}"/>` +
-  both(line('M136 238Q108 244 84 262', 11, DARK) + line('M140 268Q114 282 96 306', 11, DARK)) +
-  each(iconEye) +
-  line('M256 276V286') + line('M224 300Q240 286 256 288Q272 286 288 300') +
-  nose('#d9808a')
 
 // ------------------------------------------------------------------ шесть реакций
 
@@ -136,38 +100,72 @@ const REACTIONS = {
 
 // ------------------------------------------------------------------ значки
 
-// Голова для 16–64 точек: в трее, в заголовке окна и на панели задач. Подробная голова в них сливается, а крупные
-// круглые глаза превращают манула в сову, поэтому здесь только то, что видно и в 16 точках: голова широкая
-// и плоская, ушки маленькие, низко по бокам и смотрят в стороны; глаза небольшие и полуприкрытые — прямое веко
-// над жёлтой радужкой, к носу чуть ниже, зрачок маленький; пятнышки на лбу, тёмные полоски от уголков глаз
-// назад, светлая морда и подбородок, розовый нос, рот уголками вниз, клочья шерсти внизу щёк. Обводка втрое
-// толще, чем в стикерах: светлая голова в тёмной обводке видна и на светлой, и на тёмной панели задач
-const T = 26 // обводка значка
-const trayLine = `stroke="${LINE}" stroke-width="${T}" stroke-linecap="round" stroke-linejoin="round"`
-const TRAY_EYE_Y = 262
-const trayEye = (x) => {
-  const s = x === EYES[0] ? 1 : -1
-  const outer = x - s * 42
-  const inner = x + s * 42
-  // Нижняя часть круга под прямым веком: веко толстое, нижний край тонкий, чтобы глаза не слились в тёмную маску
-  const d = `M${outer} 242L${inner} 252A46 46 0 1 ${s === 1 ? 1 : 0} ${outer} 242Z`
-  return (
-    `<path d="${d}" fill="${IRIS}" stroke="${LINE}" stroke-width="12" stroke-linejoin="round"/>` +
-    `<circle cx="${x + s * 6}" cy="${TRAY_EYE_Y + 12}" r="11" fill="${LINE}"/>` +
-    line(`M${outer} 242L${inner} 252`, T)
-  )
-}
+// Обе версии рисуются на сетке 560 × 560. Палитра реакций остаётся отдельной.
+const INK = '#391c2b'
+const SAND = '#c6ae9f'
+const CREAM = '#f9e8d8'
+const AMBER = '#ffce40'
+const SPOT = '#664d4d'
+const pair = (left) => left + `<g transform="translate(560 0) scale(-1 1)">${left}</g>`
+const paint = (d, fill, width = 0) =>
+  `<path d="${d}" fill="${fill}" stroke="${INK}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"/>`
+
+// Уши выступают по бокам за щёки. Наклон верхнего века даёт характерный прищур.
+const portraitEar =
+  paint('M64 205C-10 149 45 48 151 97L147 164Z', '#af9082', 17) +
+  paint('M76 171C42 125 73 99 125 124Z', CREAM)
+const portraitEye =
+  paint('M149 202C118 256 149 307 207 304L242 283L256 260Q274 239 254 196Q259 229 239 246Z', CREAM) +
+  paint('M148 225C158 303 246 312 254 239Z', '#aa8c81') +
+  paint('M147 210C137 286 237 287 250 238Z', AMBER, 11) +
+  oval(209, 236, 18, 18, INK) + oval(211, 238, 5, 5, '#fff') +
+  line('M130 204Q201 231 254 238', 14, INK) +
+  paint('M152 180Q194 156 236 197Q186 179 152 180', CREAM)
+const portraitHead =
+  pair(portraitEar) +
+  paint(
+    'M280 54Q179 54 119 131Q87 146 70 191L82 189Q49 206 34 230L55 229Q3 270 12 325L30 317Q16 353 32 390L49 378Q51 409 78 436L92 411Q111 459 173 475L172 464Q186 480 216 489L214 477Q234 494 279 506L300 493L299 504Q330 498 359 475L356 489Q381 482 399 463L397 475Q450 457 468 411L482 436Q509 409 511 378L528 390Q544 353 530 317L548 325Q557 270 505 229L526 230Q511 206 478 189L490 191Q473 146 441 131Q381 54 280 54Z',
+    SAND, 16
+  ) +
+  pair(
+    paint('M57 377Q71 346 104 363Q85 380 79 419Q61 402 57 377M141 406Q145 443 166 465Q132 451 141 406', '#a3877a') +
+    line('M53 289Q83 264 120 257M66 346Q98 310 150 302', 19, SPOT)
+  ) +
+  [[218, 111], [277, 101], [337, 107], [189, 141], [248, 137], [307, 134], [370, 137]]
+    .map(([x, y]) => oval(x, y, 11, 12, SPOT)).join('') +
+  paint(
+    'M280 253C218 256 154 316 169 387Q178 375 196 366Q179 404 205 435Q209 418 221 406C222 437 258 455 270 483Q285 468 286 446Q295 458 297 475Q338 433 340 407Q352 416 356 435Q381 405 369 367Q384 376 395 390C416 318 341 252 280 253Z',
+    CREAM
+  ) +
+  pair(portraitEye) +
+  line('M282 303V319M244 338Q280 298 322 338', 11, INK) +
+  paint('M254 278C256 268 307 268 311 278Q310 288 282 304Q257 289 254 278Z', '#df8c8c', 9)
+
+// До 48 точек оставляем три крупных пятна, цельную светлую мордочку и глаза без бликов.
+const smallEar =
+  paint('M56 227C-17 143 55 65 160 111L149 195Z', SAND, 25) +
+  paint('M71 202Q37 124 129 139L129 190Z', CREAM)
+const smallEye =
+  paint('M127 233C117 339 239 350 250 266Z', AMBER, 15) +
+  oval(201, 263, 18, 18, INK) +
+  line('M111 225L255 266', 20, INK)
 const trayHead =
-  both(`<path d="M104 178C78 160 46 160 26 178C26 204 50 228 86 236Z" fill="${EAR}" ${trayLine}/>`) +
-  `<path d="M256 138C338 138 392 152 420 182C446 206 460 236 464 260L490 280L464 296L482 324L446 330C418 378 340 406 256 406C172 406 94 378 66 330L30 324L48 296L22 280L48 260C52 236 66 206 92 182C120 152 174 138 256 138Z" fill="${FUR}" ${trayLine}/>` +
-  [[212, 186], [256, 176], [300, 186]].map(([x, y]) => oval(x, y, 14, 14, DARK)).join('') +
-  `<path d="M256 272C306 272 346 296 350 328C354 368 306 394 256 394C206 394 158 368 162 328C166 296 206 272 256 272Z" fill="${LIGHT}"/>` +
-  both(line('M130 298L76 314', 16, DARK) + line('M140 330L94 356', 16, DARK)) +
-  each(trayEye) +
-  `<path d="M234 292Q256 284 278 292Q274 308 256 314Q238 308 234 292Z" fill="#d9808a" stroke="${LINE}" stroke-width="14" stroke-linejoin="round"/>` +
-  line('M256 314V328', 14) +
-  line('M220 344Q256 326 292 344', 14)
-const TRAY_BOX = '9 25 494 494'
+  pair(smallEar) +
+  paint(
+    'M280 74C214 74 144 101 117 175Q49 213 20 287L41 286Q2 341 22 398L42 391C55 456 136 482 280 482C424 482 505 456 518 391L538 398Q558 341 519 286L540 287Q511 213 443 175C416 101 346 74 280 74Z',
+    SAND, 25
+  ) +
+  oval(280, 365, 106, 89, CREAM) +
+  pair(
+    oval(221, 151, 18, 18, SPOT) +
+    line('M58 350Q97 323 129 320M85 400Q116 371 154 364', 26, INK) +
+    smallEye
+  ) +
+  oval(280, 131, 18, 18, SPOT) +
+  line('M280 344V361M234 383Q280 337 326 383', 15, INK) +
+  paint('M251 316C254 303 306 303 309 316Q306 330 280 345Q254 330 251 316Z', '#e78c91', 11)
+
+const ICON_BOX = '0 0 560 560'
 
 // Значок приложения — голова манула без подложки, во весь квадрат: на светлой и на тёмной панели задач её держит
 // тёмная обводка. icon.svg — подробная голова, для 64 точек и крупнее; icon-small.svg — упрощённая, как в трее,
@@ -177,10 +175,10 @@ const iconSvg = (comment, box, inner) =>
   `  <!-- ${comment} Рисует scripts/stickers.js (npm run stickers), значки .ico из него делает npm run icon -->\n` +
   `  ${inner}\n` +
   '</svg>\n'
-const ICON = iconSvg('Значок приложения, 64 точки и крупнее.', '44 26 424 424', iconHead)
-const ICON_SMALL = iconSvg('Значок приложения, 16–48 точек: голова как в трее.', TRAY_BOX, trayHead)
+const ICON = iconSvg('Значок приложения, 64 точки и крупнее.', ICON_BOX, portraitHead)
+const ICON_SMALL = iconSvg('Значок приложения, 16–48 точек: голова как в трее.', ICON_BOX, trayHead)
 const tray = () =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="${TRAY_BOX}">\n` +
+  `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="${ICON_BOX}">\n` +
   '  <!-- Значок в области уведомлений. Рисует scripts/stickers.js (npm run stickers), tray.ico из него делает npm run icon -->\n' +
   `  ${trayHead}\n` +
   '</svg>\n'
