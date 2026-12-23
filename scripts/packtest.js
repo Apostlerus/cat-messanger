@@ -39,6 +39,7 @@ const EXE = path.resolve(option('--exe') || path.join(SYSTEM.built, SYSTEM.exe))
 const APP_DIR = path.dirname(EXE)
 // Сюда пишет собранное приложение: та же папка, что в electron/main.js
 const DATA = path.join(SYSTEM.dataHome(), 'kot-data')
+const CODE = 'кот 2580'
 
 function cleanData() {
   for (const name of NAMES) fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
@@ -70,12 +71,30 @@ async function main() {
   const netArgs = usePublic ? ['--language', 'ru'] : ['--language', 'ru', '--bootstrap', testnet.bootstrap.map((n) => n.host + ':' + n.port).join(',')]
   report.note(usePublic ? 'сеть: общая DHT Holepunch' : 'сеть: местные узлы DHT, интернет не нужен')
 
+  // Linux без связки ключей: код-пароль обязателен, Kot просит придумать его до личности, а потом набирать при каждом
+  // запуске. unlock: false — оставить экран блокировки, его проверяют
+  let forced = false
+  // Набранный целиком код окно проверяет само (с 0.25.0). Где код обязателен, его длина на диск не пишется: нажимаем кнопку
+  const unlockWith = async (instance, code) => {
+    await instance.type('unlock-input', code)
+    if (forced) await instance.click('unlock-submit')
+  }
   const running = new Set()
-  const launch = async (name) => {
+  const launch = async (name, { unlock = true } = {}) => {
     const instance = new Packed(name, await freePort(), { exe: EXE, args: netArgs, show })
     running.add(instance)
     instance.exited.then(() => running.delete(instance))
     await instance.connect()
+    const first = await instance.waitFor(`['first-passcode', 'unlock-input', 'setup-create', 'app'].find((id) => document.querySelector('[data-testid="' + id + '"]'))`, 'первый экран', 60000)
+    if (first === 'first-passcode') {
+      forced = true
+      await instance.type('passcode-new', CODE)
+      await instance.type('passcode-repeat', CODE)
+      await instance.click('passcode-submit')
+    } else if (first === 'unlock-input' && unlock) {
+      await unlockWith(instance, CODE)
+      await instance.waitFor(`!!${q('app')}`, 'приложение открылось', 60000)
+    }
     return instance
   }
   const killer = setTimeout(() => {
@@ -235,22 +254,24 @@ async function main() {
     }
     a = await launch('pack-a')
     await a.menu('passcode-button')
-    await a.type('passcode-new', 'кот 2580')
-    await a.type('passcode-repeat', 'кот 2580')
-    await a.click('passcode-submit')
+    if (forced) report.note('связки ключей в системе нет: код-пароль задан при первом запуске')
+    else {
+      await a.type('passcode-new', CODE)
+      await a.type('passcode-repeat', CODE)
+      await a.click('passcode-submit')
+    }
     await a.waitFor(`!!${q('passcode-on')}`, 'код включён')
     await a.click('dialog-close')
     await a.click('lock-button')
     report.check('код-пароль задан, «Заблокировать» закрывает окно', (await lockShown(a)) && !(await a.has('app')))
     if (show) checkShot('снимок экрана блокировки снят', await a.shot(path.join(SHOTS, 'a-locked.png')))
     await stop(a)
-    a = await launch('pack-a')
+    a = await launch('pack-a', { unlock: false })
     report.check('после перезапуска приложение спрашивает код', await lockShown(a))
-    // Набранный целиком код окно проверяет само (с 0.25.0)
-    await a.type('unlock-input', 'кот 2581')
+    await unlockWith(a, 'кот 2581')
     const wrong = await a.waitFor(`(${q('unlock-error')} || {}).textContent`, 'отказ на неверный код').catch(() => '')
     report.check('неверный код не подходит', wrong === 'Неверный код-пароль', wrong)
-    await a.type('unlock-input', 'кот 2580')
+    await unlockWith(a, CODE)
     await a.waitFor(`!!${q('app')}`, 'приложение открылось', 60000)
     await a.click('chat-item')
     report.check('верный код открывает переписку', (await a.waitMessage('Получил. Это Б.')) !== null)

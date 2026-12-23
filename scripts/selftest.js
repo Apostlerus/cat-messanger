@@ -4028,6 +4028,17 @@ async function main() {
     const whileLocked = await b.waitMessage('Пишу, пока А заблокирован', { fixed: true }, 40000)
     report.check('ядро под замком работает: сообщение доходит, у Б стоит ✓✓', whileLocked !== null)
     report.check('событий о нём заблокированное окно не получает', (await a.eval('window.seen.join()')) === '', await a.eval('window.seen.join()'))
+    // Замок не показывает ничего: о новом говорит уведомление, но без имени и текста
+    const banners = async (fits) => {
+      for (let i = 0; i < 60; i++) {
+        const all = await a.command({ cmd: 'banners' })
+        if (fits(all)) return all
+        await sleep(250)
+      }
+      return null
+    }
+    const wordless = await banners((all) => all.length === 1)
+    report.check('под замком уведомление о нём есть, а кто и что написал, не сказано', wordless !== null && wordless[0].title === 'Kot' && !/Пишу|Борис/.test(wordless[0].body), JSON.stringify(wordless))
 
     await b.click('call-button')
     const ringing = await a.waitFor(`${q('lock')}.dataset.ring === 'ringing' && ${q('lock-ring')}.textContent`, 'звонок под замком').catch(() => '')
@@ -4046,6 +4057,7 @@ async function main() {
     report.check('после трёх ошибок надо ждать, даже с верным кодом', /Подождите \d+ с/.test(paused || ''), String(paused))
     await sleep(10500)
     report.check('верный код открывает приложение', (await a.unlock(CODE)) === null)
+    report.check('код набрали — уведомление без слов ушло', (await banners((all) => all.every((one) => one.title !== 'Kot'))) !== null)
     const missedPanel = await a.waitPanel(over('missed'), 10000)
     report.check('после разблокировки видно, чей звонок пропущен', over('missed')(missedPanel) && missedPanel.title !== '', brief(missedPanel))
     await a.click('call-close').catch(() => {})

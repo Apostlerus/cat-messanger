@@ -362,9 +362,14 @@ module.exports = async function (report) {
   report.check('уведомление закрытого Kot не говорит, кто и что написал', await h.until(() => a.system.notices.size === 1, 10000) && [...a.system.notices.values()].every((n) => n.title === 'Kot' && n.chat === '' && !n.text.includes('пока')), [...a.system.notices.values()].map((n) => n.text).join())
   a.host.visible(true)
   report.check('Kot открыли — уведомление ушло', await h.until(() => a.system.notices.size === 0, 5000))
+  // Замок на экране ничего не показывает: без уведомления человек не узнал бы о сообщении совсем
+  ok(await b.ask('request', 'msg.send', { id: idB, text: 'у самого замка' }))
+  report.check('закрытый Kot на экране: о новом сказано и тут, без слов', (await h.until(() => a.system.notices.size === 1, 40000)) && [...a.system.notices.values()].every((n) => n.title === 'Kot' && n.chat === '' && !n.text.includes('замка')), JSON.stringify([...a.system.notices.values()]))
   report.check('окно знает, сколько в коде знаков: набранный целиком проверит само', ok(await a.ask('setup', 'state')).length === 8)
   report.check('неверный код — отказ', (await a.ask('lock', 'unlock', { passcode: 'не тот' })).error === 'Неверный код-пароль')
+  report.check('с неверным уведомление остаётся', a.system.notices.size === 1)
   report.check('верный открывает', ok(await a.ask('lock', 'unlock', { passcode: 'Кот-2026' })).stage === 'ready')
+  report.check('и уведомление уходит вместе с замком', await h.until(() => a.system.notices.size === 0, 5000))
 
   await countsPasscode(report)
 
@@ -430,7 +435,16 @@ module.exports = async function (report) {
   report.check('будильник при закрытом Kot просит его открыть и молчит о чём', rung().length === 1 && rung()[0].text === 'Откройте Kot, чтобы прочитать')
   const asleep = ok(await a.ask('setup', 'state'))
   report.check('после перезапуска нужен код, и сколько в нём знаков, не забыто', asleep.stage === 'locked' && asleep.length === 8, JSON.stringify(asleep))
+  // Ядро поднимается уже после верного кода, и новое приходит как раз тогда: человек у экрана, звонить ему незачем
+  const { gate } = a.host
+  const { boot } = gate
+  const hides = [gate.covered]
+  gate.boot = async (secret) => {
+    await boot(secret)
+    hides.push(gate.covered, gate.lock.locked)
+  }
   ok(await a.ask('lock', 'unlock', { passcode: 'Кот-2026' }))
+  report.check('верный код набран, а Kot ещё открывается: запертым он уже не считается', hides.join() === 'true,false,true' && gate.covered === false, hides.join())
   const names = () => rung().map(({ title, text, actions }) => title + ': ' + text + ' ' + actions.length).sort()
   report.check('открыли — видно, о чём напоминания, а просьба открыть ушла', (await h.until(() => rung().length === 2, 5000)) && names().join() === 'Напоминание: Вынести мусор 3,Напоминание: Полить цветы 3', names().join())
   const waiting = ok(await a.ask('request', 'saved.reminders')).due

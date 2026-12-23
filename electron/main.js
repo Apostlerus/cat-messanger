@@ -308,6 +308,7 @@ const gate = new Session({
     previews.clear()
     return loadPage()
   },
+  onunlock: () => notices.seen(),
   onerase() {
     toasts.clear()
     notices.reset()
@@ -359,7 +360,7 @@ const notices = new Notices({
   ask: (what, params) => banners.ask(what, params),
   // Пока в окно Kot смотрят, новое видно и так
   hidden: () => !win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || !win.isFocused(),
-  locked: () => lock.locked,
+  locked: () => gate.covered,
   quiet: async () => !banners.on || (await call('profile')).state === 'dnd',
   onerror: (err) => {
     if (!quitting && !stopping) log('уведомления: ' + err.message)

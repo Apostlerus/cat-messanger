@@ -28,18 +28,20 @@ class Session {
   // restart   запустить его заново после
   // busy      идёт ли звонок: с ним не закрываются
   // onlock    приложение закрыли кодом
+  // onunlock  открыли
   // onerase   данные стёрты
-  constructor({ dir, store, lock, secrets, call, boot, stop, restart, busy, onlock, onerase, log }) {
+  constructor({ dir, store, lock, secrets, call, boot, stop, restart, busy, onlock, onunlock, onerase, log }) {
     this.secretFile = path.join(dir, 'identity.secret')
     // Заготовка подключаемого устройства: его ключ есть, ответа от первого устройства ещё нет
     this.pendingFile = path.join(dir, 'identity.pending')
     // Секрет, который стирают вместе с данными. Пока файл есть, стирание не закончено
     this.erasedFile = path.join(dir, 'identity.erased')
     this.coreDir = path.join(dir, 'core')
-    Object.assign(this, { store, lock, secrets, call, boot, stop, restart, busy, onlock, onerase, log })
+    Object.assign(this, { store, lock, secrets, call, boot, stop, restart, busy, onlock, onunlock, onerase, log })
 
     this.stage = 'starting'
     this.started = null // обещание: запуск закончен
+    this.opening = false // код набран верно, ядро по нему ещё поднимается
     // Что показать закрытому окну: ringing — звонят сейчас, missed — звонок пропущен, null — ничего. Кто звонит, оно не знает
     this.ring = null
     // Звонок, пропущенный при закрытом окне: покажем его, когда откроют
@@ -234,11 +236,22 @@ class Session {
   async _unlock(passcode) {
     if (!this.lock.locked) return
     const secret = await this.lock.open(passcode)
-    // Первый раз после запуска приложения: ядро ждало этого секрета
-    if (this.stage === 'locked') await this._boot(secret)
-    this.lock.locked = false
+    this.opening = true
+    try {
+      // Первый раз после запуска приложения: ядро ждало этого секрета
+      if (this.stage === 'locked') await this._boot(secret)
+      this.lock.locked = false
+    } finally {
+      this.opening = false
+    }
     this.ring = null
     this.log('разблокировано')
+    this.onunlock()
+  }
+
+  // Прятать ли то, что показывает система: заперт, и верного кода ещё не набрали
+  get covered() {
+    return this.lock.locked && !this.opening
   }
 
   // Код забыт: стереть с этого устройства личность и переписку. Сначала убирается секрет — без него

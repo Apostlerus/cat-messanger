@@ -116,6 +116,7 @@ class Host {
         this.calls.onWindow()
         this.emit({ event: 'locked', data: null })
       },
+      onunlock: () => this.later(this.notices.seen()),
       onerase: () => {
         this.calls.reset()
         this.news = NO_NEWS
@@ -127,13 +128,12 @@ class Host {
         this.later(ask('alarm.set', { at: null }))
       }
     })
-    const locked = () => this.lock.locked
     this.notices = new Notices({
       list: () => call('chats.list'),
       guests: async () => (await call('guests')).guests,
       ask,
       hidden: () => this.hiddenAt !== null,
-      locked,
+      locked: () => this.gate.covered,
       silent: async () => (await call('profile')).state === 'dnd',
       onerror: (err) => log('уведомления: ' + err.message)
     })

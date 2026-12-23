@@ -126,9 +126,10 @@ function screen() {
     const box = (/\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(of('bounds')) || [0, 0, 0, 0, 0]).slice(1).map(Number)
     return { id: of('resource-id'), text: of('text'), desc: of('content-desc'), box, enabled: of('enabled') === 'true' }
   })
-  // Занятый компьютер: у эмулятора не успевает ответить сама система. Про Kot такое окно значило бы ошибку
+  // Занятый компьютер: у эмулятора не успевают ответить сама система или домашний экран, и их окно встаёт поверх Kot.
+  // Про Kot такое окно значило бы ошибку
   const wait = nodes.find((one) => one.id === 'android:id/aerr_wait')
-  if (wait !== undefined && nodes.some((one) => /^System UI /.test(one.text))) {
+  if (wait !== undefined && !nodes.some((one) => /^Kot /.test(one.text))) {
     shell('input tap ' + middle(wait).join(' '))
     return []
   }
@@ -174,10 +175,17 @@ async function need(what, ms) {
   }
   return node
 }
+// Настройки открывает аватарка в шапке, и там же всплывают уведомления: пока такое закрывается, нажатие достаётся ему.
+// Кому оно досталось, Android с 11-го пишет в журнал событий. Не Kot — нажимаем ещё раз
+const tookByNotice = () => /Interaction with: \[\w+ NotificationShade/.test(shell('logcat -b events -d -s input_interaction | tail -1', { quiet: true }))
 async function tap(what, ms) {
-  const [x, y] = middle(await need(what, ms))
-  shell(`input tap ${x} ${y}`)
-  await h.sleep(350)
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = middle(await need(what, ms))
+    shell(`input tap ${x} ${y}`)
+    await h.sleep(350)
+    if (what !== 'settings-button' || !tookByNotice()) return
+    await h.sleep(1000)
+  }
 }
 async function hold(what) {
   const [x, y] = middle(await need(what))
@@ -505,6 +513,9 @@ async function main() {
   // Отдельные части могут идти сразу на нескольких эмуляторах с одним Android: чужие снимки не стираются
   if (only === null) fs.rmSync(shots, { recursive: true, force: true })
   if (!process.argv.includes('--installed')) adb(['install', '-r', '-d', APK])
+  // Разрешение ставить приложения переживает и новую сборку, и очистку, а часть 15 смотрит, как Kot его просит. Менять его
+  // надо здесь, до запуска: с переменой Android закрывает Kot
+  shell(`appops set ${APP} REQUEST_INSTALL_PACKAGES default`)
   // Окно о чужой упавшей программе, оставшееся с прошлого раза, закрыло бы собой Kot
   shell('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS', { quiet: true })
   const left = screen().find((one) => one.id === 'android:id/aerr_close')
@@ -1206,9 +1217,27 @@ async function main() {
       await tap('lock-button')
       check('замок закрыл Kot: чатов не видно', (await see('unlock-input')) !== null && screen().every((one) => one.id !== 'chat-item'))
       shot('14-замок')
+      // О новом говорит уведомление без слов: и когда Kot свёрнут, и когда на экране его замок. Своё у Kot ещё одно, «Kot на связи»
+      const told = () => notices().filter((one) => one.title === 'Kot')
+      const wordless = () => notices().every((one) => !/Тайна|замка/.test(one.text) && one.title !== 'Барсик')
+      await pc('msg.send', { id: chat.id, text: 'У замка' })
+      check('Kot заперт, но на экране: о сообщении сказано и тут, без слов', (await h.until(() => told().length === 1, 30000)) && wordless(), JSON.stringify(notices()))
       key('HOME')
+      await h.sleep(1500)
+      open()
+      check('свернули и открыли — уведомление ушло', await h.until(() => told().length === 0, 10000), JSON.stringify(notices()))
+      key('HOME')
+      await h.sleep(2000)
       await pc('msg.send', { id: chat.id, text: 'Тайна' })
-      check('уведомление запертого Kot не говорит, кто и что', await h.until(() => notices().some((one) => one.title === 'Kot' && !/На связи|на связи/.test(one.title)), 30000) && notices().every((one) => !one.text.includes('Тайна') && one.title !== 'Барсик'), JSON.stringify(notices()))
+      check('уведомление запертого Kot не говорит, кто и что', (await h.until(() => told().length === 1, 30000)) && wordless(), JSON.stringify(notices()))
+      open()
+      await h.until(() => told().length === 0, 10000)
+      await pc('msg.send', { id: chat.id, text: 'Снова у замка' })
+      const again = await h.until(() => told().length === 1, 30000)
+      await type('unlock-input', '2580')
+      check('набрали код — уведомление ушло вместе с замком', again && (await see('chat-item', 60000)) !== null && (await h.until(() => told().length === 0, 10000)), JSON.stringify(notices()))
+      key('HOME')
+      await h.sleep(1000)
       shell('am force-stop ' + APP)
       open()
       check('после перезапуска нужен код', (await see('unlock-input', 60000)) !== null)

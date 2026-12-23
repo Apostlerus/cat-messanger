@@ -68,7 +68,7 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 
 ## By version
 
-### 0.28.0 — 23 December 2026
+### 0.28.0 — 24 December 2026
 
 - **Calls on the phone.** The handset and camera buttons are at the top of a chat, as on the computer. You can call from phone to phone and between a phone and a computer.
 - **An incoming call** always rings: when Kot is minimised and when the phone is locked. You can answer without unlocking it. If Kot has a passcode, the lock screen doesn't show who is calling, and you answer after entering the code.
@@ -78,6 +78,7 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 - **A group call** starts from “+” → “Group call”, or with the handset in a group. A computer is a better place to hold it: everyone's voice and video goes through whoever holds the call.
 - **The microphone and the camera** are allowed in Android separately, at the first call.
 - **The window no longer jerks when you resize it.** The frame used to run ahead, and the messages caught up in jumps. Now they move together. This is on Windows; on Linux it works as before.
+- **A locked Kot is no longer silent.** While the lock was on the screen, nothing told you about a new message. Now you get a notification, still without the name or the text.
 
 ### 0.27.0 — 23 December 2026
 

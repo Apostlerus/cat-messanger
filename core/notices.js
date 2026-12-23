@@ -1,4 +1,5 @@
-// Уведомления о новых сообщениях и о просьбах начать чат: показать, пока Kot не на экране, и убрать, когда прочитано.
+// Уведомления о новых сообщениях и о просьбах начать чат: показать, пока Kot не на экране или заперт, и убрать, когда
+// прочитано.
 //
 // Ими занимаются телефон (phone/host.js) и главный процесс компьютера (electron/main.js), одинаково: само уведомление
 // показывает система, её просят через ask.
@@ -44,7 +45,7 @@ class Notices {
   // guests    () — кто просит о чате по приглашению в Kot
   // ask       (что, параметры) — просьба к системе
   // hidden    не на экране ли сейчас окно
-  // locked    закрыт ли Kot код-паролем
+  // locked    закрыт ли Kot код-паролем. Код уже набран верно, а Kot ещё открывается — не закрыт
   // quiet     () — не показывать ли уведомлений совсем
   // silent    () — показывать ли их без звука
   constructor({ list, guests, ask, hidden, locked, quiet = async () => false, silent = async () => false, onerror }) {
@@ -100,8 +101,8 @@ class Notices {
     if (this.shown.has(GUESTS) && guests.length === 0) await this._hide(GUESTS)
     if (this.shown.has(HIDDEN) && guests.length === 0 && !chats.some((chat) => chat.waits > 0)) await this._hide(HIDDEN)
 
-    // При открытом окне новое видно и так
-    if (!this.hidden()) return
+    // При открытом окне новое видно и так. Запертое не показывает ничего, даже когда оно на экране
+    if (!this.hidden() && !this.locked()) return
     // Чату вернули звук: прежнее непрочитанное — не новость
     const known = (chat) => before.get(chat.id) || { waits: 0, notify: chat.notify }
     const fresh = chats.filter((chat) => chat.notify === known(chat).notify && chat.waits > known(chat).waits)
@@ -137,7 +138,7 @@ class Notices {
     await this.ask('notice.hide', { kind: 'message', tag: id })
   }
 
-  // Человек открыл Kot: уведомление без слов своё дело сделало
+  // Человек открыл Kot или набрал код: уведомление без слов своё дело сделало
   async seen() {
     if (this.shown.has(HIDDEN)) await this._hide(HIDDEN)
   }
