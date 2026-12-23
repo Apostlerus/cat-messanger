@@ -203,6 +203,7 @@ class Groups {
       unread: 0,
       called: 0,
       calls: [],
+      lastUnread: null,
       lastCall: null,
       last: null
     }

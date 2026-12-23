@@ -195,6 +195,7 @@ class Messenger extends EventEmitter {
     this.contactsMark = '[]' // подписи собеседников на прошлом проходе
     this.trustMark = null // кто отозван и чьи ключи он знает, на прошлом проходе
 
+    this.here = null // с какого времени это устройство служит человеку, по его часам
     this.loaded = false // открыты ли личная база и все чаты с диска
     this.running = null
     this.again = false
@@ -215,6 +216,10 @@ class Messenger extends EventEmitter {
     this.db = local
     await this.store.ready()
     await this.db.ready()
+    // По этому времени лента отличает старую переписку от написанного, пока устройство входило в чат. Сборки до 0.26.1
+    // его не записывали: у них оно считается с первого запуска новой
+    this.here = await this.db.get('here')
+    if (this.here === null) await this._put('here', (this.here = Date.now()))
     await this.profiles.open()
     await this.pins.open()
     await this.levels.open()

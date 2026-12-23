@@ -10,6 +10,7 @@ import { formatWhen } from '@/shared/lib'
 import { useChatTab } from '@/widgets/sidebar'
 import { UpdateNotice } from '~/features/apply-update'
 import { ReminderNotice } from '~/features/saved-notes'
+import { OnlineNotice } from '~/features/stay-online'
 import { GuestsNotice } from '~/features/welcome-guests'
 import { ChatAvatar, ChatRow } from '~/entities/chat'
 import { useKot } from '~/entities/messenger'
@@ -110,6 +111,7 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
 
       {!revoked && <GuestsNotice />}
       <UpdateNotice />
+      {!revoked && <OnlineNotice />}
 
       {asked.trim() === '' && row.length > 1 && (
         <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>

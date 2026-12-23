@@ -5,11 +5,13 @@
 //
 // Что проверяется: чужие сообщения считаются, пока человек их не видел; отметку «видел» ставит окно,
 // назад она не двигается и переживает перезапуск; собственный ответ значит «прочитано»;
-// у каждого устройства счётчик свой; прежняя переписка на подключённом устройстве не считается,
-// а написанное до входа по приглашению — считается.
+// у каждого устройства счётчик свой; прежняя переписка на подключённом устройстве не считается, а написанное, пока
+// оно входило в чат, и написанное до входа по приглашению — считается; число непрочитанных и последнее из них
+// всегда об одном и том же.
 const createTestnet = require('hyperdht/testnet')
 const path = require('path')
 const Messenger = require('../core/messenger')
+const { Feed } = require('../core/feed')
 const { createSecret } = require('../core/identity')
 const h = require('./helpers')
 
@@ -109,6 +111,19 @@ module.exports = async function unreadCheck(report) {
   await h.until(async () => (await feed(b2, idB2)).length === 7)
   const old = await feed(b2, idB2)
   report.check('подключённое устройство получило прежнюю переписку', old.length === 7 && old.every((m) => m.history))
+  // Устройство входит в чат не сразу. Здесь лента собрана так, словно последние два сообщения написаны, когда оно уже
+  // было подключено, а в чат ещё не вошло
+  const probe = async (app, id, since) => {
+    const line = new Feed(app.db, 'probe', { me: { identity: app.identity, since } })
+    await line.ready()
+    await line.add(app.chats.get(id).now.base, { first: true })
+    const entries = await line.read({ limit: 50, me: app.identity })
+    line.close()
+    return entries
+  }
+  const seam = old[old.length - 2].ts
+  const parted = await probe(b2, idB2, seam)
+  report.check('написанное после подключения — не история, хотя в чат устройство вошло позже', parted.length === 7 && parted.every((m) => m.history === m.ts < seam) && parted[0].history && !parted[6].history, parted.map((m) => m.history).join())
   report.check('она непрочитанной не считается: человек читал её на первом', (await unread(b2, addressA)) === 0, String(await unread(b2, addressA)))
   await h.calmChat([[a, idA], [b, idB], [b2, idB2]])
   await a.send(idA, 'семь')
@@ -136,7 +151,34 @@ module.exports = async function unreadCheck(report) {
   await h.until(async () => (await feed(c, idC)).length === 2, 30000)
   const waiting = await feed(c, idC)
   report.check('Вера вошла и получила оба сообщения как историю', waiting.length === 2 && waiting.every((m) => m.history))
+  report.check('и по времени они не новость: другого устройства в этом чате у неё нет', (await probe(c, idC, 0)).every((m) => m.history))
   report.check('для неё они непрочитанные: она их нигде не видела', (await unread(c, addressA)) === 2, String(await unread(c, addressA)))
+
+  // ---------------------------------------------------------------
+  report.step('7. Число непрочитанных и последнее из них — об одном и том же')
+  await c.markRead(idC, await lastPos(c, idC))
+  // Список чатов читает сначала последнее сообщение, потом непрочитанные. Пришедшее между этими чтениями в число уже
+  // входило, и уведомления считали его сказанным, а новостью чата оставалось прежнее: о сообщении не говорил никто
+  const line = c.chats.get(idC).feed
+  const counting = line.unread
+  line.unread = async (...args) => {
+    line.unread = counting
+    await a.send(second.id, 'между чтениями')
+    await h.until(async () => (await feed(c, idC)).length === 3)
+    return line.unread(...args)
+  }
+  const torn = await chatWith(c, addressA)
+  report.check('сообщение пришло, пока читали список: оно и в числе, и в новости чата', torn.unread === 1 && torn.news.text === 'между чтениями', torn.unread + ', ' + torn.news.text)
+
+  // ---------------------------------------------------------------
+  report.step('8. Новый чат приняли на первом устройстве')
+  const fresh = await c.createChat(addressB)
+  await c.send(fresh.id, 'до ответа')
+  const taken = (await b.acceptInvite(fresh.invite)).id
+  await c.send(fresh.id, 'сразу после')
+  await h.until(async () => (await feed(b, taken)).length === 2, 30000)
+  const told = await h.until(async () => (await unread(b2, addressC)) === 2, 30000)
+  report.check('на втором оба сообщения новые: их ещё никто не читал', told && (await chatWith(b2, addressC)).news.history === false, String(await unread(b2, addressC)))
 
   await a.close()
   await b.close()

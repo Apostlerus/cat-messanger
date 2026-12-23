@@ -28,6 +28,20 @@ export function ContextMenu({ x, y, onClose, className, style, children, ...rest
     const left = Math.max(EDGE, Math.min(x, window.innerWidth - width - EDGE))
     const top = y + height > window.innerHeight - EDGE ? Math.max(EDGE, y - height) : y
     setAt({ left, top })
+    // Открытое меню может подрасти: например, снизу появляется строка с ошибкой. Тогда оно сдвигается ровно настолько,
+    // чтобы поместиться, а не прыгает на другую сторону от места нажатия
+    const watch = new ResizeObserver(() =>
+      setAt((was) => {
+        if (was === null) return was
+        const next = {
+          left: Math.max(EDGE, Math.min(was.left, window.innerWidth - el.offsetWidth - EDGE)),
+          top: Math.max(EDGE, Math.min(was.top, window.innerHeight - el.offsetHeight - EDGE))
+        }
+        return next.left === was.left && next.top === was.top ? was : next
+      })
+    )
+    watch.observe(el)
+    return () => watch.disconnect()
   }, [x, y])
 
   useEffect(() => {

@@ -373,6 +373,9 @@ class Chat extends Thread {
 
   async info() {
     const [last] = await this.feed.read({ limit: 1, me: this.messenger.identity })
+    // Сколько чужих сообщений человек на этом устройстве ещё не видел (не больше UNREAD_LIMIT).
+    // У чата, пришедшего с другого своего устройства, прежняя переписка не считается
+    const unread = await this.feed.unread(this.messenger.identity, { history: this.record.adopted !== true })
     return {
       id: this.id,
       group: null,
@@ -394,29 +397,31 @@ class Chat extends Thread {
       peerBehind: this.peerBehind,
       createdAt: this.record.createdAt,
       size: this.feed.size,
-      // Сколько чужих сообщений человек на этом устройстве ещё не видел (не больше UNREAD_LIMIT).
-      // У чата, пришедшего с другого своего устройства, прежняя переписка не считается
-      unread: (await this.feed.unread(this.messenger.identity, { history: this.record.adopted !== true })).count,
+      unread: unread.count,
+      lastUnread: unread.last === null ? null : this._glance(unread.last),
       // Упоминания бывают только в группе (core/mentions.js)
       called: 0,
       calls: [],
       lastCall: null,
-      last: last
-        ? {
-            text: last.text,
-            image: last.image !== undefined, // в сообщении картинка; текст тогда — подпись, он может быть пустым
-            // Файл (его имя) или голосовое (с 0.17.0); текст тогда — подпись, он может быть пустым
-            file: last.file === undefined ? null : last.file.name,
-            voice: last.voice !== undefined,
-            ts: last.ts,
-            at: last.at,
-            history: last.history === true,
-            mine: last.identity === this.messenger.identity,
-            // Это нужно только группе (core/groupchat.js)
-            author: null,
-            event: null
-          }
-        : null
+      last: last ? this._glance(last) : null
+    }
+  }
+
+  // Сообщение коротко, для списка чатов и уведомлений
+  _glance(entry) {
+    return {
+      text: entry.text,
+      image: entry.image !== undefined, // в сообщении картинка; текст тогда — подпись, он может быть пустым
+      // Файл (его имя) или голосовое (с 0.17.0); текст тогда — подпись, он может быть пустым
+      file: entry.file === undefined ? null : entry.file.name,
+      voice: entry.voice !== undefined,
+      ts: entry.ts,
+      at: entry.at,
+      history: entry.history === true,
+      mine: entry.identity === this.messenger.identity,
+      // Это нужно только группе (core/groupchat.js)
+      author: null,
+      event: null
     }
   }
 

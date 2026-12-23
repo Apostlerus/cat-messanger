@@ -501,6 +501,7 @@ class GroupChat extends Thread {
       // в ленте, от раннего к позднему, и последнее из них
       called: unread.calls.length,
       calls: unread.calls,
+      lastUnread: unread.last === null ? null : this._glance(unread.last),
       lastCall: unread.call === null ? null : this._glance(unread.call),
       last: last ? this._glance(last) : null,
       group: {

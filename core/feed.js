@@ -162,17 +162,29 @@ class Source {
   }
 }
 
+// С какого места общего порядка человек в этой базе: первое из его устройств; Infinity — его здесь ещё нет
+async function presentSince(view, identity) {
+  let first = Infinity
+  for await (const { value } of view.createReadStream({ gte: 'device/', lt: 'device0' })) {
+    if (value.identity === identity) first = Math.min(first, value.since || 0)
+  }
+  return first
+}
+
 class Feed {
   // db: хранилище устройства. id: имя чата в хранилище. Базы чата добавляет add.
   // onchange({ added, removed, fixed }) вызывается после каждого изменения ленты.
   // receipts — своя личность, если о доставке судят по ответам других устройств (got); null — по закреплению
-  constructor(db, id, { onchange = null, now = Date.now, lateTolerance = LATE_TOLERANCE, receipts = null } = {}) {
+  // me — { identity, since, whole }: чьё это устройство и с какого времени оно ему служит; whole — всё, что написано в
+  // чате с этого времени, обращено к нему, даже если сам он ещё не вошёл; null — не важно
+  constructor(db, id, { onchange = null, now = Date.now, lateTolerance = LATE_TOLERANCE, receipts = null, me = null } = {}) {
     this.db = db
     this.prefix = 'feed/' + id + '/'
     this.onchange = onchange
     this.now = now
     this.lateTolerance = lateTolerance
     this.receipts = receipts
+    this.me = me
     this.heard = new Map() // чужой журнал -> до какой его записи дошла лента
     this.unheard = new Map() // своё сообщение, которого ещё никто не подтвердил -> его место
     this.noted = new Set() // имена сообщений, о которых есть заметки
@@ -400,6 +412,8 @@ class Feed {
     // в общем порядке раньше, — история: устройство получило их разом, а не по мере написания.
     // В базе, которая появилась при нём, истории нет: оно входит в неё позже создателя, но в чате уже было
     let since = null
+    // То же место у первого из устройств этого человека: с него он в этом чате
+    let present = null
     const isHistory = async (entry) => {
       if (source.live) return false
       if (since === null) {
@@ -407,7 +421,13 @@ class Feed {
         // Устройство ещё не вошло: всё, что оно сейчас видит, написано до его входа
         since = mine === null ? Infinity : mine.value.since || 0
       }
-      return Number(entry.key.slice(4)) < since
+      const place = Number(entry.key.slice(4))
+      if (place >= since) return false
+      // Подключённое устройство входит в чат не сразу: ему нужна связь с кем-нибудь оттуда. Написанное за это время —
+      // новость, если человек в чате уже был. Иначе телефон промолчал бы о первых сообщениях после подключения
+      if (this.me === null || entry.value.ts < this.me.since) return true
+      if (present === null) present = this.me.whole ? 0 : await presentSince(view, this.me.identity)
+      return place < present
     }
 
     // Дошло ли закреплённое сообщение до людей, то есть ставить ли ему ✓✓. Своё с отозванного устройства — нет:
@@ -955,13 +975,14 @@ class Feed {
       reverse: true,
       limit
     })
-    const out = { count: 0, calls: [], call: null }
+    const out = { count: 0, last: null, calls: [], call: null }
     for (const { key, value } of rows) {
       if (value.identity === identity) break
       if (value.event !== undefined) continue // событие группы — не сообщение
       const entry = await this.dress({ pos: Number(key.slice(this.prefix.length + 2)), ...value }, identity)
       if (entry === null || (!history && value.history)) continue
       out.count++
+      if (out.last === null) out.last = entry
       if (callOf(entry, identity) === null) continue
       out.calls.unshift(entry.pos)
       if (out.call === null) out.call = entry

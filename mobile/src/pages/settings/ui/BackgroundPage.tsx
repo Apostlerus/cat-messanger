@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
-import { AppState } from 'react-native'
+import { useState } from 'react'
+import { usePermits } from '~/features/stay-online'
 import { useKot } from '~/entities/messenger'
-import { askUnrestricted, isOnline, isUnrestricted, noticesAllowed, openNotices, setOnline } from '~/shared/native'
+import { askUnrestricted, isOnline, openNotices, setOnline } from '~/shared/native'
 import { type ScreenProps } from '~/shared/nav'
 import { Button, Heading, Page, Row, SwitchRow, Text } from '~/shared/ui'
 
@@ -10,16 +10,7 @@ import { Button, Heading, Page, Row, SwitchRow, Text } from '~/shared/ui'
 export function BackgroundPage({ navigation }: ScreenProps<'Background'>) {
   const [on, setOn] = useState(isOnline() !== false)
   const { profile } = useKot()
-  const [free, setFree] = useState(isUnrestricted)
-  const [allowed, setAllowed] = useState(noticesAllowed)
-  // Разрешение дают в окне системы: вернувшись, смотрим, что решили
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', () => {
-      setFree(isUnrestricted())
-      setAllowed(noticesAllowed())
-    })
-    return () => sub.remove()
-  }, [])
+  const { allowed, free } = usePermits()
   return (
     <Page title="Уведомления и работа в фоне" onBack={navigation.goBack} testID="background">
       {!allowed && (
@@ -47,7 +38,7 @@ export function BackgroundPage({ navigation }: ScreenProps<'Background'>) {
       <SwitchRow
         testID="online-switch"
         label="Оставаться на связи"
-        note="Сообщения приходят сразу, и когда Kot закрыт. Android показывает при этом постоянное уведомление «Kot на связи». Расход батареи немного больше."
+        note="Сообщения приходят сразу, и когда Kot закрыт. Android показывает при этом постоянное уведомление «Kot на связи». Батарея расходуется быстрее: пока есть сеть, телефон не засыпает полностью."
         value={on}
         onChange={(next) => {
           setOnline(next)

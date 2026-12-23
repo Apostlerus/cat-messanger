@@ -157,8 +157,11 @@ class Thread {
       else this.strayed.set(record.key, record)
     }
 
+    // whole: в переписку двоих человека позвали на другом его устройстве, и писать ему могли раньше, чем он там ответил.
+    // Здесь этих слов ещё не видели. В группе не так: написанное до вступления обращено не к нему
     this.feed = new Feed(m.db, this.id, {
       ...this.feedOptions,
+      me: { identity: m.identity, since: m.here, whole: this.record.adopted === true },
       lateTolerance: m.lateTolerance,
       onchange: (changes) => {
         m.emit('feed', { id: this.id, ...changes })

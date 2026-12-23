@@ -15,8 +15,10 @@ const LEVELS = ['all', 'mentions', 'none']
 // Сколько непрочитанного в чате зовёт человека при его выборе. Приглашение в группу зовёт всегда: оно одно
 const waits = ({ state, unread, called, notify }) => (state === 'invited' ? 1 : notify === 'none' ? 0 : notify === 'mentions' ? called : unread)
 
-// Последнее сообщение, о котором стоит сказать: звуком или уведомлением; null — такого нет
-const newsOf = ({ notify, last, lastCall }) => (notify === 'none' ? null : notify === 'mentions' ? lastCall : last)
+// Последнее сообщение, о котором стоит сказать: звуком или уведомлением; null — такого нет. Непрочитанное берётся из
+// того же чтения, что и их число: last прочитан раньше, и сообщение, пришедшее между двумя чтениями, в него не попало бы.
+// К тому же последним в группе бывает событие, а не сообщение
+const newsOf = ({ notify, last, lastUnread, lastCall }) => (notify === 'none' ? null : notify === 'mentions' ? lastCall : lastUnread || last)
 
 class Levels extends Marks {
   constructor(messenger) {

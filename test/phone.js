@@ -61,6 +61,47 @@ async function countsPasscode(report) {
   report.check('хранилища системы нет — на диск число знаков не пишется', weak.lock.length === 7 && !('length' in JSON.parse(weak.disk.text)), weak.disk.text)
 }
 
+// Анна пишет человеку, у которого Kot на компьютере и на телефоне: телефон обязан сказать о сообщении сам
+async function secondDevice(report, { folder, options, ok }) {
+  const listed = async (one) => ok(await one.ask('request', 'chats.list'))
+  const anna = phone(folder('anna'), { ...options, deviceName: 'Анна' })
+  const pc = phone(folder('pc'), { ...options, deviceName: 'Компьютер' })
+  let mob = phone(folder('mob'), options)
+  for (const one of [anna, pc]) {
+    await one.host.start()
+    ok(await one.ask('setup', 'create'))
+  }
+  const pair = ok(await anna.ask('request', 'chats.create', { address: ok(await pc.ask('request', 'profile')).address }))
+  ok(await pc.ask('request', 'chats.join', { invite: ok(await anna.ask('request', 'chats.invite', { id: pair.id })) }))
+  const twosome = async (one) => (await listed(one)).find((c) => c.group === null && c.peer !== null && c.state === 'ready')
+  for (const one of [anna, pc]) await h.until(async () => (await twosome(one)) !== undefined, 40000)
+  const say = async (text) => ok(await anna.ask('request', 'msg.send', { id: pair.id, text }))
+  const hears = (text) => h.until(() => [...mob.system.notices.values()].some((one) => one.text === text), 30000)
+  await say('до телефона')
+  await h.until(async () => ((await twosome(pc)).last || {}).text === 'до телефона', 20000)
+  await mob.host.start()
+  const { request } = ok(await mob.ask('setup', 'pair'))
+  ok(await mob.ask('setup', 'finish', { response: ok(await pc.ask('request', 'devices.attest', { request })) }))
+  mob.host.visible(false)
+  await say('сразу после подключения')
+  report.check('телефон только что подключён, и пишут не с него: уведомление есть', await hears('сразу после подключения'), JSON.stringify([...mob.system.notices.values()]))
+  const came = await h.until(async () => (await twosome(mob)) !== undefined, 20000)
+  report.check('о прежней переписке он молчит', came && (await twosome(mob)).unread === 1, came && (await twosome(mob)).unread)
+  ok(await pc.ask('request', 'msg.send', { id: (await twosome(pc)).id, text: 'ответ с компьютера' }))
+  report.check('ответили с компьютера — уведомление с телефона ушло', await h.until(() => mob.system.notices.size === 0, 20000))
+  await pc.host.close()
+  await say('компьютер выключен')
+  report.check('компьютер выключен — телефон узнаёт сам', await hears('компьютер выключен'))
+  await mob.host.close()
+  await say('пока телефон спал')
+  mob = phone(folder('mob'), { ...options, left: [] })
+  mob.host.visible(false)
+  await mob.host.start()
+  report.check('Kot на телефоне закрывали — пропущенное сказано при запуске', await hears('пока телефон спал'), JSON.stringify([...mob.system.notices.values()]))
+
+  for (const one of [anna, mob]) await one.host.close()
+}
+
 module.exports = async function (report) {
   const root = h.tmpRoot('phone')
   const testnet = await createTestnet(3)
@@ -406,5 +447,8 @@ module.exports = async function (report) {
 
   await a.host.close()
   await b.host.close()
+
+  report.step('12. Телефон — второе устройство человека')
+  await secondDevice(report, { folder, options, ok })
   await testnet.destroy()
 }

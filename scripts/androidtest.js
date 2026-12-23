@@ -326,6 +326,11 @@ async function refuse() {
 const pid = () => shell('pidof ' + APP, { quiet: true }).trim()
 // Android 10 не даёт этого run-as, зато в его эмуляторе есть su
 const kill = (one) => shell(`run-as ${APP} kill -9 ${one} 2>/dev/null || su 0 kill -9 ${one}`)
+// Держит ли служба процессор: on, off или ignored — глубокий сон Android эту просьбу не слушает
+const awake = () => {
+  const line = shell('dumpsys power').split('\n').find((one) => /PARTIAL_WAKE_LOCK\s+'kot:online'/.test(one))
+  return line === undefined ? 'off' : /DISABLED/.test(line) ? 'ignored' : 'on'
+}
 const service = () => /isForeground=true/.test(shell('dumpsys activity services ' + APP, { quiet: true }))
 
 // Пока идёт fn, у телефона выключен Wi-Fi: сеть остаётся, но адрес другой
@@ -457,6 +462,8 @@ function pickDevice() {
 // Чистый Kot. tone — вместо микрофона ровный звук: настоящий микрофон проверка не включает
 function fresh(bootstrap) {
   shell('pm clear ' + APP)
+  // Разрешение работать, пока телефон лежит, стирание данных не отнимает: оно осталось бы от прошлого прогона
+  shell('dumpsys deviceidle whitelist -' + APP)
   if (Number(shell('getprop ro.build.version.sdk')) >= 33) shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`)
   // Порог опоздания как у людей, а сеть своя
   shell(`run-as ${APP} sh -c 'mkdir -p files && cat > files/test.json'`, { input: JSON.stringify({ bootstrap, tone: 440 }) })
@@ -1077,6 +1084,17 @@ async function main() {
 
     await part(8, 'Работа в фоне', async () => {
       check('служба «Kot на связи» работает', service())
+      check('и не даёт процессору заснуть', awake() === 'on', awake())
+      // Android отключит Kot от сети, пока телефон лежит: об этом говорит полоса над чатами
+      for (let i = 0; i < 3 && (await see('chats', 2000)) === null; i++) await back()
+      check('над чатами сказано, что сообщение можно пропустить', (await see('online-notice')) !== null)
+      shot('12-разрешение')
+      await tap('online-allow')
+      check('кнопка открывает вопрос системы', await h.until(() => /RequestIgnoreBatteryOptimizations/.test(shell('dumpsys activity activities')), 10000))
+      shot('12-вопрос')
+      shell('dumpsys deviceidle whitelist +' + APP)
+      key('BACK')
+      check('разрешили — полосы нет', await gone('online-notice', 10000))
       key('HOME')
       await h.sleep(1500)
       await pc('msg.send', { id: chat.id, text: 'Ты где?' })
@@ -1103,6 +1121,7 @@ async function main() {
       // Процесс убила система, и поднимается он, когда сети нет. Потом сеть появилась
       shell('svc wifi disable')
       shell('svc data disable')
+      check('сети нет — процессор спит', await h.until(() => awake() === 'off', 15000), awake())
       const old = pid()
       kill(old)
       check('процесс убит — Android запустил его снова', await h.until(() => pid() !== '' && pid() !== old && service(), 60000))
@@ -1116,6 +1135,7 @@ async function main() {
       shell('input keyevent KEYCODE_SLEEP')
       shell('dumpsys deviceidle force-idle')
       await pc('msg.send', { id: chat.id, text: 'Ночью' })
+      check('глубокий сон Android просьбу не спать не отменил', awake() === 'on', awake())
       check('телефон лежит без дела: с разрешением сообщение приходит', await h.until(() => notices().some((one) => one.text === 'Ночью'), 60000), JSON.stringify(notices()))
       shell('dumpsys deviceidle unforce')
       shell('dumpsys battery reset')
@@ -1860,6 +1880,25 @@ async function main() {
       check('сообщение на месте', (await see({ text: 'тревога' }, 20000)) !== null)
     })
 
+    // Кто пишет телефону со стороны. Пока телефон сам по себе — компьютер. Подключённому к нему компьютер уже не чужой:
+    // тогда пишет третья, Анна, а телефон у человека второе устройство
+    let anna = null
+    const stranger = async (text) => {
+      if (!paired) return pc('msg.send', { id: chat.id, text })
+      if (anna === null) {
+        const dir = path.join(root, 'anna')
+        fs.mkdirSync(dir)
+        const app = fakePhone(dir, { bootstrap, deviceName: 'Анна' })
+        await app.host.start()
+        ok(await app.ask('setup', 'create'))
+        const talk = ok(await app.ask('request', 'chats.create', { address: (await pc('profile')).address }))
+        const invite = ok(await app.ask('request', 'chats.invite', { id: talk.id }))
+        await pc('chats.join', { invite })
+        anna = { app, id: talk.id }
+      }
+      return ok(await anna.app.ask('request', 'msg.send', { id: anna.id, text }))
+    }
+
     await part(19, '«Не беспокоить» и запрет Android', async () => {
       const toSettings = async () => {
         // Плашка о сообщении закрывает кнопку настроек, а «Назад» до того, как окно открылось, закроет его снова
@@ -1884,7 +1923,7 @@ async function main() {
       const arrive = async (text, ms = 30000) => {
         key('HOME')
         await h.sleep(1500)
-        await pc('msg.send', { id: chat.id, text })
+        await stranger(text)
         let note
         await h.until(() => (note = notices().find((one) => one.text === text)) !== undefined, ms)
         return note
@@ -1930,6 +1969,25 @@ async function main() {
       check('и сообщение снова видно', last !== undefined, JSON.stringify(notices()))
       await toSettings()
       await back()
+    })
+
+    await part(20, 'Телефон спал', async () => {
+      // Процессор эмулятора не засыпает. Замерший процесс — то же самое для Kot: часы ядра стоят, на пакеты никто
+      // не отвечает, и собеседник теряет связь
+      await stranger('Перед сном')
+      const halt = (how) => { const one = pid(); shell(`run-as ${APP} kill -${how} ${one} 2>/dev/null || su 0 kill -${how} ${one}`) }
+      key('HOME')
+      await h.sleep(1500)
+      halt('STOP')
+      await h.sleep(75000)
+      await stranger('Пока ты спал')
+      await h.sleep(5000)
+      check('пока процесс стоит, уведомления нет', !notices().some((one) => one.text === 'Пока ты спал'))
+      halt('CONT')
+      const woke = Date.now()
+      const told = await h.until(() => notices().some((one) => one.text === 'Пока ты спал'), 240000)
+      check('проснулся — сообщение пришло за полминуты', told && Date.now() - woke < 30000, 'прошло ' + Math.round((Date.now() - woke) / 1000) + ' с' + (told ? '' : ', так и не пришло'))
+      console.log('       после пробуждения: ' + ((Date.now() - woke) / 1000).toFixed(1) + ' с')
     })
 
     // Долгое: идёт, только если его назвать

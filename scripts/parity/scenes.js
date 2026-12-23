@@ -1384,7 +1384,7 @@ const SCENES = [
   { name: 'chat-alice-manul', steps: [...manul, openChat(0)] },
   { name: 'chat-alice-busya', steps: [...busya, openChat(0)] },
   { name: 'chat-emoji-busya', steps: [...busya, openChat(0), click('emoji-button')] },
-  { name: 'sticker-panel-busya', steps: [openChat(0), click('emoji-button'), click('sticker-tab', 1), drawn] },
+  { name: 'sticker-panel-busya', steps: [openChat(0), click('emoji-button'), click('panel-section', 1), click('sticker-tab', 1), drawn] },
   { name: 'sticker-feed-manul', state: withStickers, steps: [...manul, openChat(0), drawn] },
   { name: 'devices-busya', steps: [...busya, ...settings('devices')] },
   { name: 'sticker-send-error', state: (s) => (s.fail['msg.send'] = 'Сообщение не отправлено: устройство отозвано'), steps: [...stickers, click('sticker-item', 8)] },
