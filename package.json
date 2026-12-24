@@ -38,6 +38,7 @@
     "package:linux": "vite build && electron-forge package --platform linux --arch x64",
     "make": "vite build && electron-forge make",
     "make:linux": "npm run package:linux && node scripts/deb.js",
+    "installers": "node scripts/installers.js",
     "apk": "node scripts/node22.js scripts/android.js apk",
     "packtest": "node scripts/node22.js scripts/packtest.js",
     "updatetest": "node scripts/node22.js scripts/updatetest.js",

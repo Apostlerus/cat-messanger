@@ -67,7 +67,7 @@ export const ChatRow = memo(function ChatRow({ chat, twin, quiet, onPress, onLon
 })
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, height: 74 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 8, minHeight: 74 },
   body: { flex: 1, gap: 3 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 24 },
   grow: { flex: 1 }

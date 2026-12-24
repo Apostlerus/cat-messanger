@@ -137,5 +137,5 @@ const s = StyleSheet.create({
   box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   words: { flex: 1 },
   struck: { textDecorationLine: 'line-through' },
-  counter: { minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 7, alignItems: 'center', justifyContent: 'center' }
+  counter: { minWidth: 24, minHeight: 24, borderRadius: 999, paddingHorizontal: 7, alignItems: 'center', justifyContent: 'center' }
 })

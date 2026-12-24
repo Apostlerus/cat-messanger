@@ -119,6 +119,8 @@ module.exports = {
         // скачивает с GitHub значок Electron. Здесь адрес, по которому ничего нет и за которым не надо
         // идти в сеть: значок кладёт само приложение при установке (electron/main.js, programIcon)
         iconUrl: 'file:///kot-icon-is-set-by-the-app/icon.ico',
+        // Тексты лицензий Chromium сборщик установщика сам не берёт, а раздавать программу без них нельзя
+        additionalFiles: [{ src: 'LICENSES.chromium.html', target: 'lib\\net45' }],
         noMsi: true
       }
     },

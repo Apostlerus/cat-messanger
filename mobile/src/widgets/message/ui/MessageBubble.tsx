@@ -104,77 +104,79 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
     <View testID="message" style={[s.row, mine ? s.out : s.in, { marginBottom: tail ? 8 : 2 }, flash && { backgroundColor: c.accentSoft }]}>
       {author !== null && <View style={s.leading}>{tail && <PersonAvatar person={author} size={34} />}</View>}
       <View style={[s.column, { alignItems: mine ? 'flex-end' : 'flex-start' }]}>
-        <Pressable
-          accessibilityLabel={label}
-          accessibilityHint={t('Долгое нажатие открывает меню сообщения')}
-          onLongPress={menu}
-          delayLongPress={280}
-          style={plain ? s.plain : [s.bubble, { backgroundColor: back }, entry.late && { borderLeftWidth: 3, borderLeftColor: c.warning }, tail && (mine ? s.tailOut : s.tailIn)]}
-        >
-          {author !== null && head && (
-            <Text size="s" weight="bold" numberOfLines={1} style={{ color: `hsl(${hue(author.address)}, ${c.author.replace(' ', ', ')})` }}>
-              {personName(author)}
-            </Text>
-          )}
-          {entry.removed === 'others' && (
-            <Text size="xs" tone="muted">
-              {entry.author !== null ? t('Убрано у участников группы') : t('Убрано у собеседника')}
-            </Text>
-          )}
-          {entry.late && (
-            <Text size="xs" tone="warning">
-              {t('написано {written}, пришло позже', { written: formatWritten(entry.ts, entry.at) })}
-            </Text>
-          )}
-          {entry.from !== null && (
-            <Text size="s" tone="accent">
-              {(entry.from.mine ? t('Вы') : entry.from.who) + ' · ' + formatMoment(entry.from.ts)}
-            </Text>
-          )}
-          {reply !== null && (
-            <Pressable testID="message-quote" onPress={() => onQuote(entry)} onLongPress={menu} style={[s.quote, { borderLeftColor: c.accent, backgroundColor: c.accentSoft }]}>
-              <Text size="s" weight="medium" tone="accent" numberOfLines={1}>
-                {nameOf(reply.author)}
+        <View>
+          <Pressable
+            accessibilityLabel={label}
+            accessibilityHint={t('Долгое нажатие открывает меню сообщения')}
+            onLongPress={menu}
+            delayLongPress={280}
+            style={plain ? s.plain : [s.bubble, { backgroundColor: back }, entry.late && { borderLeftWidth: 3, borderLeftColor: c.warning }, tail && (mine ? s.tailOut : s.tailIn)]}
+          >
+            {author !== null && head && (
+              <Text size="s" weight="bold" numberOfLines={1} style={{ color: `hsl(${hue(author.address)}, ${c.author.replace(' ', ', ')})` }}>
+                {personName(author)}
               </Text>
-              <Text size="s" numberOfLines={1}>
-                {quoteText(reply.text, reply.image)}
+            )}
+            {entry.removed === 'others' && (
+              <Text size="xs" tone="muted">
+                {entry.author !== null ? t('Убрано у участников группы') : t('Убрано у собеседника')}
               </Text>
-            </Pressable>
-          )}
-          {own && <MessageSticker chatId={chatId} entry={entry} onPress={() => onSticker(entry)} onLongPress={menu} />}
-          {image !== null && !own && <MessagePicture chatId={chatId} entry={entry} onOpen={(url) => onOpenPicture(entry, url)} onLongPress={menu} />}
-          {file !== null && <MessageFile chatId={chatId} entry={entry} file={file} onLongPress={menu} />}
-          {voice !== null && <MessageVoice chatId={chatId} entry={entry} voice={voice} onLongPress={menu} />}
-          {card !== null && <SavedCard chatId={chatId} pos={entry.pos} card={card} ensure={ensure} onEdit={onCard === undefined ? undefined : () => onCard(entry)} onLongPress={menu} />}
-          {sticker !== null ? (
-            <Pressable testID="message-sticker" accessibilityRole="imagebutton" accessibilityLabel={t('Стикер «{label}»', { label: sticker.label })} accessibilityHint={t('Показать весь набор')} onPress={() => onSticker(entry)} onLongPress={menu}>
-              <Image source={art(sticker.url)} style={s.sticker} />
-            </Pressable>
-          ) : (
-            !bare &&
-            (card === null && entry.text !== '' ? (
-              <Text testID="message-text" style={big ? s.big : undefined}>
-                <RichText entry={entry} onLongPress={menu} />
-                {entry.preview === null && <Text style={{ fontSize: font('2xs'), color: UNSEEN }}>{' ' + room}</Text>}
+            )}
+            {entry.late && (
+              <Text size="xs" tone="warning">
+                {t('написано {written}, пришло позже', { written: formatWritten(entry.ts, entry.at) })}
               </Text>
+            )}
+            {entry.from !== null && (
+              <Text size="s" tone="accent">
+                {(entry.from.mine ? t('Вы') : entry.from.who) + ' · ' + formatMoment(entry.from.ts)}
+              </Text>
+            )}
+            {reply !== null && (
+              <Pressable testID="message-quote" onPress={() => onQuote(entry)} onLongPress={menu} style={[s.quote, { borderLeftColor: c.accent, backgroundColor: c.accentSoft }]}>
+                <Text size="s" weight="medium" tone="accent" numberOfLines={1}>
+                  {nameOf(reply.author)}
+                </Text>
+                <Text size="s" numberOfLines={1}>
+                  {quoteText(reply.text, reply.image)}
+                </Text>
+              </Pressable>
+            )}
+            {own && <MessageSticker chatId={chatId} entry={entry} onPress={() => onSticker(entry)} onLongPress={menu} />}
+            {image !== null && !own && <MessagePicture chatId={chatId} entry={entry} onOpen={(url) => onOpenPicture(entry, url)} onLongPress={menu} />}
+            {file !== null && <MessageFile chatId={chatId} entry={entry} file={file} onLongPress={menu} />}
+            {voice !== null && <MessageVoice chatId={chatId} entry={entry} voice={voice} onLongPress={menu} />}
+            {card !== null && <SavedCard chatId={chatId} pos={entry.pos} card={card} ensure={ensure} onEdit={onCard === undefined ? undefined : () => onCard(entry)} onLongPress={menu} />}
+            {sticker !== null ? (
+              <Pressable testID="message-sticker" accessibilityRole="imagebutton" accessibilityLabel={t('Стикер «{label}»', { label: sticker.label })} accessibilityHint={t('Показать весь набор')} onPress={() => onSticker(entry)} onLongPress={menu}>
+                <Image source={art(sticker.url)} style={s.sticker} />
+              </Pressable>
             ) : (
-              // Слов нет: под вложением остаётся строка для времени
-              <Text style={{ fontSize: font('2xs') }}> </Text>
-            ))
+              !bare &&
+              (card === null && entry.text !== '' ? (
+                <Text testID="message-text" style={big ? s.big : undefined}>
+                  <RichText entry={entry} onLongPress={menu} />
+                  {entry.preview === null && <Text style={{ fontSize: font('2xs'), color: UNSEEN }}>{' ' + room}</Text>}
+                </Text>
+              ) : (
+                // Слов нет: под вложением остаётся строка для времени
+                <Text style={{ fontSize: font('2xs') }}> </Text>
+              ))
+            )}
+            {entry.preview !== null && (
+              <>
+                <MessagePreview chatId={chatId} entry={entry} onLongPress={menu} />
+                <Text style={{ fontSize: font('2xs') }}> </Text>
+              </>
+            )}
+            {foot}
+          </Pressable>
+          {tail && !plain && (
+            <Svg width={9} height={17} viewBox="0 0 9 17" style={[s.horn, mine ? s.hornOut : s.hornIn]} pointerEvents="none">
+              <Path d="M9 0C8.5 9 5 15 0 17H9Z" fill={back} />
+            </Svg>
           )}
-          {entry.preview !== null && (
-            <>
-              <MessagePreview chatId={chatId} entry={entry} onLongPress={menu} />
-              <Text style={{ fontSize: font('2xs') }}> </Text>
-            </>
-          )}
-          {foot}
-        </Pressable>
-        {tail && !plain && (
-          <Svg width={9} height={17} viewBox="0 0 9 17" style={[s.horn, mine ? s.hornOut : s.hornIn, reactions.length > 0 && { bottom: 34 }]} pointerEvents="none">
-            <Path d="M9 0C8.5 9 5 15 0 17H9Z" fill={back} />
-          </Svg>
-        )}
+        </View>
         {reactions.length > 0 && (
           <View style={s.reactions}>
             {reactions.map((one) => (
@@ -223,6 +225,6 @@ const s = StyleSheet.create({
   onPicture: { right: 16, bottom: 13 },
   quote: { borderLeftWidth: 3, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 },
   reactions: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 4 },
-  reaction: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 30, borderRadius: 15, paddingHorizontal: 7, elevation: 1 },
+  reaction: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 30, borderRadius: 15, paddingHorizontal: 7, elevation: 1 },
   cat: { width: 24, height: 24 }
 })

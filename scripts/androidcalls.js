@@ -121,7 +121,13 @@ const incoming = (panel) => panel !== null && panel.stage === 'incoming'
 const ended = (panel) => panel === null || panel.stage === 'ended'
 
 module.exports = async function calls({ bootstrap, address, tools }) {
-  const { reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, either, middle, pick } = tools
+  // Стоят ли кнопки звонка рядом, не заходя друг на друга: появившаяся посреди звонка могла остаться без места
+  const inRow = (ids) => {
+    const boxes = ids.map((id) => (screen().find((one) => one.id === id) || { box: [0, 0, 0, 0] }).box)
+    const least = Math.round((Math.min(...shown()) / 412) * 58)
+    return { ok: boxes.every(([left, , right], i) => right - left >= least && (i === 0 || left >= boxes[i - 1][2])), text: JSON.stringify(boxes) }
+  }
+  const { reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, either, middle, pick, turn, buttons, shown, covered, squeezed } = tools
   const deny = (name) => shell(`pm revoke ${tools.APP} android.permission.${name}`, { quiet: true })
   const grant = (name) => shell(`pm grant ${tools.APP} android.permission.${name}`)
   // Последний замер телефона: по одному на соединение
@@ -134,7 +140,7 @@ module.exports = async function calls({ bootstrap, address, tools }) {
     }
     return [...last.values()]
   }
-  // KOT_CALLS=video,group — только эти куски: voice, video, ring, lock, group, guest, deny, code
+  // KOT_CALLS=video,group — только эти куски: voice, video, side, ring, lock, group, guest, deny, code
   const wanted = process.env.KOT_CALLS ? process.env.KOT_CALLS.split(',') : null
   const piece = (name) => wanted === null || wanted.includes(name)
   // Телефон слышит: за четыре секунды звука прибавилось в каждом соединении. want — сколько соединений
@@ -259,11 +265,73 @@ module.exports = async function calls({ bootstrap, address, tools }) {
       check('и себя в углу', (await see('call-own', 5000)) !== null)
       check('на компьютере видно камеру телефона', (await one.until(`(() => { const el = ${q('call-picture')}; return !!el && el.videoWidth > 0 && el.getVideoPlaybackQuality().totalVideoFrames > 10 })()`, 20000)) === true)
       shot('64-видео')
+      const row = inRow(['call-camera', 'call-flip', 'call-mute', 'call-end'])
+      check('кнопки видеозвонка стоят в ряд, у каждой есть место под подпись', row.ok, row.text)
       await tap('call-camera')
       check('камеру выключили: у собеседника картинки нет, а его видно', (await one.until(`(() => { const el = ${q('call-picture')}; return !el || el.srcObject === null || window.callSpy.cams.some((stream) => stream.getTracks().includes(el.srcObject.getVideoTracks()[0])) })()`, 10000)) === true && (await gone('call-own', 8000)) && (await sees(PAINT.g1, 0.35)))
       await one.click('call-end')
       check('собеседник положил трубку: видео закрылось', await gone('call-picture', 12000))
       await gone('call-screen', 12000)
+    }
+    if (piece('side')) {
+      // ---- телефон лежит на боку, и шрифт крупный: в этом положении места меньше всего
+      const seen = (place, ids) => {
+        const lost = covered(ids)
+        const bad = squeezed()
+        check(place + ': всё видно, ничего не налезает', lost.length === 0 && bad.length === 0, JSON.stringify({ lost, bad }))
+      }
+      shell('settings put system font_scale 1.5')
+      const three = buttons(true)
+      try {
+        await h.sleep(4000)
+        open()
+        await need('chat-item', 30000)
+        await turn(1)
+        await one.wait((panel) => panel === null, 15000)
+        await one.click('video-call-button')
+        await need('call-accept', 20000)
+        await h.sleep(800)
+        seen('входящий на боку', ['call-title', 'call-status', 'call-end', 'call-accept', 'call-accept-video'])
+        shot('74-на-боку-входящий')
+        await tap('call-accept')
+        check('на видеозвонок ответили голосом: собеседника видно, своя камера выключена', talking(await one.wait(talking)) && (await sees(PAINT.g1, 0.2)) && !screen().some((node) => node.id === 'call-own'), String(share(PAINT.g1)))
+        seen('разговор на боку', ['call-hide', 'call-camera', 'call-mute', 'call-end'])
+        shot('74-на-боку-видео')
+        const before = share(PAINT.g1)
+        await tap('call-bars')
+        check('нажатие на видео прячет полосы: картинки видно больше', (await gone('call-end', 5000)) && (await sees(PAINT.g1, before + 0.1)), before + ' → ' + share(PAINT.g1))
+        shot('74-полосы-спрятаны')
+        await tap('call-bars')
+        check('ещё одно возвращает', (await see('call-end', 5000)) !== null)
+        await tap('call-camera')
+        const own = await see('call-own', 10000)
+        await h.sleep(1500)
+        check('своя картинка в углу: не под кнопками Android и не под верхней полосой', own !== null && covered(['call-own']).length === 0 && (await need('call-own')).box[1] >= (await need('call-status')).box[3])
+        const row = inRow(['call-camera', 'call-flip', 'call-mute', 'call-end'])
+        check('кнопки видеозвонка на боку стоят в ряд, у каждой есть место', row.ok, row.text)
+        shot('74-на-боку-обе-камеры')
+        await tap('call-camera')
+        await one.click('call-camera')
+        await gone('call-picture', 10000)
+        await h.sleep(800)
+        seen('голосовой на боку', ['call-title', 'call-status', 'call-hide', 'call-mute', 'call-end'])
+        shot('74-на-боку-голос')
+        await turn(0)
+        check('повернули посреди разговора — он идёт дальше', talking(await one.panel()) && (await see('call-end', 5000)) !== null)
+        await h.sleep(500)
+        seen('он же, телефон стоит', ['call-title', 'call-status', 'call-mute', 'call-end'])
+        shot('74-стоит-крупный')
+        await tap('call-end')
+        await one.wait(ended)
+        await gone('call-screen', 12000)
+      } finally {
+        shell('settings put system font_scale 1.0')
+        shell('settings put system user_rotation 0')
+        buttons(three)
+        await h.sleep(4000)
+        open()
+        await need('chats', 30000)
+      }
     }
     if (piece('ring')) {
       // ---- входящий: окно открыто, потом свёрнуто
@@ -350,6 +418,13 @@ module.exports = async function calls({ bootstrap, address, tools }) {
       check('телефон выключил свой микрофон: участники слышат друг друга, только без него', JSON.stringify(quiet) === JSON.stringify([[[1330]], [[870]]]), JSON.stringify(quiet))
       await tap('call-mute')
       shot('70-групповой')
+      await turn(1)
+      const lost = covered(['call-title', 'call-status', 'call-member', 'call-camera', 'call-mute', 'call-end'])
+      check('телефон положили на бок: люди сбоку от названия, всё видно', lost.length === 0 && squeezed().length === 0, JSON.stringify([lost, squeezed()]))
+      const half = (await need('call-members')).box[0] / shown()[0]
+      check('и столбцы поделили экран поровну', Math.abs(half - 0.5) < 0.04, 'люди начинаются на ' + half.toFixed(3) + ' ширины')
+      shot('70-групповой-на-боку')
+      await turn(0)
       await one.click('call-camera')
       check('камеру участника видно на телефоне', await sees(PAINT.g1, 0.3), String(share(PAINT.g1)))
       check('и телефон пересылает её другому', await h.until(async () => (await colorOf(two)) === 'красный', 20000), await colorOf(two))

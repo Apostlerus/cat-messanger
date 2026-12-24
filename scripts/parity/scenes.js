@@ -1504,6 +1504,7 @@ const SCENES = [
   { name: 'groupchat-feed-dark-top', state: group(), theme: 'dark', steps: [openChat(0), drawn, feedTop] },
   { name: 'groupchat-feed-min-size', size: [720, 480], state: group(), steps: [openChat(0), drawn] },
   { name: 'groupchat-remove', state: group(), steps: [openChat(0), drawn, messageMenu(6), click('menu-remove')] },
+  { name: 'groupchat-remove-alone', state: group({ people: [member(ME, 'Владимир', { me: true, admin: true })] }), steps: [openChat(0), drawn, messageMenu(6), click('menu-remove')] },
   { name: 'groupchat-feed-large', size: [1500, 900], state: group(), steps: [openChat(0), drawn] },
   { name: 'groupchat-create', steps: [...groupNew] },
   { name: 'groupchat-create-dark', theme: 'dark', steps: [...groupNew] },

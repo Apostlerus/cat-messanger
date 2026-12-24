@@ -24,7 +24,7 @@ export function PictureView({ chatId, entry, url, onClose }: Props) {
         <Pressable accessibilityLabel={t('Закрыть')} style={s.fill} onPress={onClose}>
           <Image source={{ uri: url }} resizeMode="contain" style={s.fill} />
         </Pressable>
-        <View style={[s.buttons, { top: insets.top + 6, backgroundColor: c.scrim }]}>
+        <View style={[s.buttons, { top: insets.top + 6, right: insets.right + 8, backgroundColor: c.scrim }]}>
           <IconButton name="Share" label={t('Поделиться')} testID="picture-share" color={c.onDark} onPress={run(() => shareAttachment(chatId, entry))} />
           <IconButton name="Download" label={t('Сохранить в галерею')} testID="picture-save" color={c.onDark} onPress={run(() => saveAttachment(chatId, entry))} />
           <IconButton name="Close" label={t('Закрыть')} color={c.onDark} onPress={onClose} />
@@ -36,5 +36,5 @@ export function PictureView({ chatId, entry, url, onClose }: Props) {
 
 const s = StyleSheet.create({
   fill: { flex: 1 },
-  buttons: { position: 'absolute', right: 8, flexDirection: 'row', borderRadius: 24 }
+  buttons: { position: 'absolute', flexDirection: 'row', borderRadius: 24 }
 })

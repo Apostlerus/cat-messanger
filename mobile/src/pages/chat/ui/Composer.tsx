@@ -155,7 +155,9 @@ let lastShelf: Shelf = 'manul'
 
 function Stickers({ onPick, onOwn, onError }: { onPick: (sticker: Sticker) => void; onOwn: (kind: CollectionKind, one: OwnPicture) => void; onError: (text: string | null) => void }) {
   const c = useColors()
-  const { width } = useWindowDimensions()
+  const { width, height } = useWindowDimensions()
+  // Телефон на боку низкий: над панелью должны остаться поле ввода и хоть немного ленты
+  const tall = { height: Math.min(268, Math.round(height * 0.42)) }
   const [set, setShelf] = useState<Shelf>(lastShelf)
   const setSet = (next: Shelf) => {
     lastShelf = next
@@ -174,11 +176,11 @@ function Stickers({ onPick, onOwn, onError }: { onPick: (sticker: Sticker) => vo
         ))}
       </View>
       {set === 'gifs' || set === 'stickers' ? (
-        <View style={[s.panel, s.grid]}>
+        <View style={[tall, s.grid]}>
           <CollectionGrid key={set} kind={set} width={width - 16} onPick={(one) => onOwn(set, one)} onError={onError} />
         </View>
       ) : (
-        <ScrollView style={s.panel} contentContainerStyle={s.grid}>
+        <ScrollView style={tall} contentContainerStyle={s.grid}>
           <StickerGrid set={set} width={width - 16} onPick={onPick} />
         </ScrollView>
       )}
@@ -195,8 +197,8 @@ const s = StyleSheet.create({
   track: { height: 4, borderRadius: 2, overflow: 'hidden' },
   done: { height: 4 },
   input: { flex: 1, maxHeight: 150, minHeight: 48, paddingVertical: 12, paddingHorizontal: 4 },
-  sets: { flexDirection: 'row', paddingHorizontal: 8 },
-  set: { paddingHorizontal: 14, height: 40, justifyContent: 'center', borderBottomWidth: 3, borderColor: 'transparent' },
-  panel: { height: 268 },
+  // Крупный шрифт: не поместились — стоят в две строки
+  sets: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 8 },
+  set: { paddingHorizontal: 14, minHeight: 40, justifyContent: 'center', borderBottomWidth: 3, borderColor: 'transparent' },
   grid: { paddingHorizontal: 8, paddingBottom: 8 }
 })

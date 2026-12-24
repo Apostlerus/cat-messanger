@@ -19,7 +19,7 @@ import { BackgroundPage, DevicesPage, LookPage, PasscodePage, ProfilePage, Setti
 import { SetupPage } from '~/pages/setup'
 import { askedToOpen, askNotices, hideRecents, isOnline, setOnline } from '~/shared/native'
 import { type Screens } from '~/shared/nav'
-import { Pill, ThemeProvider, useColors, Wallpaper } from '~/shared/ui'
+import { Pill, Sides, ThemeProvider, useColors, Wallpaper } from '~/shared/ui'
 
 const Stack = createNativeStackNavigator<Screens>()
 const navigation = createNavigationContainerRef<Screens>()
@@ -92,31 +92,33 @@ function Messenger() {
     <MessengerProvider>
       <CallProvider>
         <View style={{ flex: 1, backgroundColor: c.bg }}>
-          <CallTop>
-            <NavigationContainer
-              ref={navigation}
-              onReady={() => void openAsked()}
-              theme={{ ...DefaultTheme, dark: c.dark, colors: { ...DefaultTheme.colors, background: c.bg, card: c.bg, text: c.text, border: c.border, primary: c.accent } }}
-            >
-              <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
-                <Stack.Screen name="Chats" component={ChatsPage} />
-                <Stack.Screen name="Chat" component={ChatPage} getId={({ params }) => params.id} />
-                <Stack.Screen name="ChatInfo" component={ChatInfoPage} />
-                <Stack.Screen name="GroupInvite" component={GroupInvitePage} />
-                <Stack.Screen name="NewChat" component={NewChatPage} />
-                <Stack.Screen name="NewGroup" component={NewGroupPage} />
-                <Stack.Screen name="JoinChat" component={JoinChatPage} />
-                <Stack.Screen name="InviteToKot" component={InviteToKotPage} />
-                <Stack.Screen name="Settings" component={SettingsPage} />
-                <Stack.Screen name="Profile" component={ProfilePage} />
-                <Stack.Screen name="Devices" component={DevicesPage} />
-                <Stack.Screen name="Passcode" component={PasscodePage} />
-                <Stack.Screen name="Look" component={LookPage} />
-                <Stack.Screen name="Background" component={BackgroundPage} />
-                <Stack.Screen name="Update" component={UpdatePage} />
-              </Stack.Navigator>
-            </NavigationContainer>
-          </CallTop>
+          <Sides>
+            <CallTop>
+              <NavigationContainer
+                ref={navigation}
+                onReady={() => void openAsked()}
+                theme={{ ...DefaultTheme, dark: c.dark, colors: { ...DefaultTheme.colors, background: c.bg, card: c.bg, text: c.text, border: c.border, primary: c.accent } }}
+              >
+                <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+                  <Stack.Screen name="Chats" component={ChatsPage} />
+                  <Stack.Screen name="Chat" component={ChatPage} getId={({ params }) => params.id} />
+                  <Stack.Screen name="ChatInfo" component={ChatInfoPage} />
+                  <Stack.Screen name="GroupInvite" component={GroupInvitePage} />
+                  <Stack.Screen name="NewChat" component={NewChatPage} />
+                  <Stack.Screen name="NewGroup" component={NewGroupPage} />
+                  <Stack.Screen name="JoinChat" component={JoinChatPage} />
+                  <Stack.Screen name="InviteToKot" component={InviteToKotPage} />
+                  <Stack.Screen name="Settings" component={SettingsPage} />
+                  <Stack.Screen name="Profile" component={ProfilePage} />
+                  <Stack.Screen name="Devices" component={DevicesPage} />
+                  <Stack.Screen name="Passcode" component={PasscodePage} />
+                  <Stack.Screen name="Look" component={LookPage} />
+                  <Stack.Screen name="Background" component={BackgroundPage} />
+                  <Stack.Screen name="Update" component={UpdatePage} />
+                </Stack.Navigator>
+              </NavigationContainer>
+            </CallTop>
+          </Sides>
           <CallScreen />
         </View>
       </CallProvider>

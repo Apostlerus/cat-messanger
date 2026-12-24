@@ -30,19 +30,21 @@ export function Sheet({ title, onClose, children, footer, scrolls = false, testI
   return (
     <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}>
       <Pressable accessibilityLabel={t('Закрыть')} testID="sheet-close" style={[s.back, { backgroundColor: c.overlayDialog }]} onPress={onClose} />
-      <View testID={testID} style={[s.sheet, { backgroundColor: c.bg, paddingBottom: insets.bottom + 8 }]}>
-        {scrolls ? (
-          <>
-            {heading}
-            {children}
-          </>
-        ) : (
-          <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
-            {heading}
-            {children}
-          </ScrollView>
-        )}
-        {footer !== undefined && <View style={s.footer}>{footer}</View>}
+      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, s.place, { paddingLeft: insets.left, paddingRight: insets.right }]}>
+        <View testID={testID} style={[s.sheet, { backgroundColor: c.bg, paddingBottom: insets.bottom + 8 }]}>
+          {scrolls ? (
+            <>
+              {heading}
+              {children}
+            </>
+          ) : (
+            <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
+              {heading}
+              {children}
+            </ScrollView>
+          )}
+          {footer !== undefined && <View style={s.footer}>{footer}</View>}
+        </View>
       </View>
     </Modal>
   )
@@ -50,7 +52,9 @@ export function Sheet({ title, onClose, children, footer, scrolls = false, testI
 
 const s = StyleSheet.create({
   back: { flex: 1 },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '85%', width: '100%', maxWidth: 560, alignSelf: 'center', marginHorizontal: 'auto', borderTopLeftRadius: radius.xl + 4, borderTopRightRadius: radius.xl + 4, paddingTop: 12, paddingHorizontal: 16 },
+  // На боку панель уже экрана: стоит посередине между кнопками Android и вырезом под камеру
+  place: { justifyContent: 'flex-end', alignItems: 'center' },
+  sheet: { maxHeight: '85%', width: '100%', maxWidth: 560, borderTopLeftRadius: radius.xl + 4, borderTopRightRadius: radius.xl + 4, paddingTop: 12, paddingHorizontal: 16 },
   title: { paddingVertical: 6 },
   footer: { paddingTop: 10, paddingBottom: 4, gap: 6 }
 })

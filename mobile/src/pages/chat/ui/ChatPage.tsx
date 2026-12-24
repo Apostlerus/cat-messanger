@@ -20,7 +20,7 @@ import { ChatAvatar } from '~/entities/chat'
 import { stopVoice } from '~/entities/message'
 import { useChat, useKot } from '~/entities/messenger'
 import { type ScreenProps } from '~/shared/nav'
-import { Button, ErrorText, Header, IconButton, Notice, Page, Pill, Row, Text, useColors, Wallpaper } from '~/shared/ui'
+import { BAR_GROWTH, Button, ErrorText, Header, IconButton, Notice, Page, Pill, Row, Text, useColors, Wallpaper } from '~/shared/ui'
 import { MessageBubble } from '~/widgets/message'
 import { useSeekMessage } from '../model/useSeekMessage'
 import { Composer } from './Composer'
@@ -212,10 +212,10 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
             <Pressable testID="chat-header" accessibilityRole="button" accessibilityHint={t('Сведения')} disabled={saved || !chatKnown(chat)} onPress={onInfo} style={s.who}>
               <ChatAvatar chat={chat} size={40} />
               <View style={s.fill}>
-                <Text weight="bold" numberOfLines={1}>
+                <Text weight="bold" numberOfLines={1} maxFontSizeMultiplier={BAR_GROWTH}>
                   {chatTitle(chat)}
                 </Text>
-                <Text size="xs" tone="muted" numberOfLines={1} testID="chat-status">
+                <Text size="xs" tone="muted" numberOfLines={1} maxFontSizeMultiplier={BAR_GROWTH} testID="chat-status">
                   {chatStatus(chat)}
                 </Text>
               </View>
@@ -316,7 +316,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
         <MessageMenu
           entry={menu}
           canWrite={canWrite}
-          group={group !== null && !saved}
+          others={group === null || saved ? null : group.people.filter((person) => person.member && !person.me).length}
           saved={saved}
           onReact={(cat, mine) => react(menu, cat, mine)}
           onReply={() => {
@@ -409,7 +409,7 @@ function GroupInvite({ chat, canAnswer }: { chat: ChatInfo; canAnswer: boolean }
 
 const s = StyleSheet.create({
   fill: { flex: 1 },
-  who: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, height: '100%' },
+  who: { flex: 1, flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap: 10 },
   feed: { paddingVertical: 8, flexGrow: 1 },
   empty: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
   down: { position: 'absolute', right: 12, bottom: 12, borderRadius: 24, elevation: 4 },

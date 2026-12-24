@@ -28,7 +28,7 @@ export function NewChatPage({ navigation }: ScreenProps<'NewChat'>) {
       {made === null ? (
         <>
           <Field label={t('Адрес собеседника')}>
-            <Input code multiline testID="new-chat-address" value={address} placeholder={t('52 знака: у собеседника в меню, «Мой адрес»')} onChangeText={setAddress} />
+            <Input code multiline testID="new-chat-address" value={address} placeholder={t('52 знака: у собеседника это «Мой адрес»')} onChangeText={setAddress} />
           </Field>
           <Row>
             <ScanQrButton testID="new-chat-scan" onRead={setAddress} />

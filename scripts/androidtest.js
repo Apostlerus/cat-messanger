@@ -167,6 +167,28 @@ async function either(list, ms) {
   }
 }
 const middle = (node) => [Math.round((node.box[0] + node.box[2]) / 2), Math.round((node.box[1] + node.box[3]) / 2)]
+// Стоят ли на экране сверху вниз ровно в этом порядке
+function inOrder(ids) {
+  const nodes = screen()
+  const tops = ids.map((id) => (nodes.find((one) => one.id === id && visible(one)) || { box: [0, -1] }).box[1])
+  return tops.every((top, i) => top >= 0 && (i === 0 || top > tops[i - 1]))
+}
+// Надписи, которые налезли друг на друга, и те, что вышли за край экрана: так бывает с крупным шрифтом. В переписке
+// время стоит поверх текста нарочно, её этим не проверить
+function squeezed() {
+  const [width, height] = shown()
+  const words = screen().filter((one) => one.text !== '' && visible(one))
+  const name = (one) => JSON.stringify(one.text.slice(0, 24))
+  const out = words.filter(({ box }) => box[0] < 0 || box[2] > width || box[1] < 0).map(name)
+  words.forEach((a, i) =>
+    words.slice(i + 1).forEach((b) => {
+      const wide = Math.min(a.box[2], b.box[2], width) - Math.max(a.box[0], b.box[0])
+      const tall = Math.min(a.box[3], b.box[3], height) - Math.max(a.box[1], b.box[1])
+      if (wide > 4 && tall > 4) out.push(name(a) + ' и ' + name(b))
+    })
+  )
+  return out
+}
 
 async function need(what, ms) {
   const node = await see(what, ms)
@@ -176,7 +198,7 @@ async function need(what, ms) {
   }
   return node
 }
-// Настройки открывает аватарка в шапке, и там же всплывают уведомления: пока такое закрывается, нажатие достаётся ему.
+// Настройки открывает кнопка в шапке, и там же всплывают уведомления: пока такое закрывается, нажатие достаётся ему.
 // Кому оно досталось, Android с 11-го пишет в журнал событий. Не Kot — нажимаем ещё раз
 const tookByNotice = () => /Interaction with: \[\w+ NotificationShade/.test(shell('logcat -b events -d -s input_interaction | tail -1', { quiet: true }))
 async function tap(what, ms) {
@@ -241,6 +263,63 @@ async function back() {
   await h.sleep(500)
 }
 const size = () => /(\d+)x(\d+)\s*$/.exec(shell('wm size').trim()).slice(1).map(Number)
+// Сколько точек экрана в одной точке вёрстки
+const density = () => Number((/density: (\d+)/.exec(shell('wm density')) || [0, 420])[1]) / 160
+// Размер экрана так, как он сейчас повёрнут
+const shown = () => / cur=(\d+)x(\d+)/.exec(shell('dumpsys window displays')).slice(1).map(Number)
+// Повернуть телефон: 0 — стоит, 1 — лежит на левом боку, 3 — на правом. Сразу после смены шрифта Android 10 поворот
+// теряет, между ними нужна пауза
+async function turn(side) {
+  shell('settings put system accelerometer_rotation 0')
+  shell('settings put system user_rotation ' + side)
+  const turned = await h.until(() => shown()[0] > shown()[1] === (side % 2 === 1), 10000)
+  if (!turned) check('телефон повернулся: ' + (side === 0 ? 'стоит' : 'на боку'), false, shown().join('×'))
+  await h.sleep(2000)
+}
+// Где на экране кнопки Android: [слева, сверху, справа, снизу]. Когда телефон лежит, они встают сбоку
+function systemBar() {
+  if (Number(shell('getprop ro.build.version.sdk')) >= 30) {
+    const frame = /InsetsSource id=\S+ type=navigationBars frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(shell('dumpsys window'))
+    return frame === null ? [0, 0, 0, 0] : frame.slice(1).map(Number)
+  }
+  // Android 10: окно кнопок выше самой полоски для жестов, поэтому берём то, что он оставляет программам
+  const [width, height] = shown()
+  const [left, , right, bottom] = /mStableFullscreen=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(shell('dumpsys window displays')).slice(1).map(Number)
+  if (bottom < height) return [0, bottom, width, height]
+  if (right < width) return [right, 0, width, height]
+  return [0, 0, left, height]
+}
+// Чем управляют телефоном: three — три кнопки, иначе полоска для жестов. Говорит, что стояло раньше
+function buttons(three) {
+  const before = shell('settings get secure navigation_mode').trim() === '0'
+  shell('cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.' + (three ? 'threebutton' : 'gestural'), { quiet: true })
+  return before
+}
+// Что из этого стоит под кнопками Android, за краем экрана или вовсе не показано
+function covered(ids) {
+  const [width, height] = shown()
+  const bar = systemBar()
+  const nodes = screen()
+  return ids.filter((id) => {
+    const node = nodes.find((one) => one.id === id && visible(one))
+    if (node === undefined) return true
+    const [left, top, right, bottom] = node.box
+    const under = Math.min(right, bar[2]) - Math.max(left, bar[0]) > 4 && Math.min(bottom, bar[3]) - Math.max(top, bar[1]) > 4
+    return under || left < 0 || top < 0 || right > width || bottom > height
+  })
+}
+// Листает список чатов, пока нужное не встанет выше кнопки «+». Полосы с просьбами стоят в начале списка: при крупном
+// шрифте и на боку чаты начинаются ниже края экрана
+async function roll(what, swipes = 8) {
+  const [width, height] = shown()
+  for (let i = 0; ; i++) {
+    const node = screen().find((one) => matches(one, what) && visible(one))
+    if (node !== undefined && (middle(node)[1] < height * 0.75 || i === swipes)) return node
+    if (i === swipes) return null
+    shell(`input swipe ${Math.round(width / 3)} ${Math.round(height * 0.75)} ${Math.round(width / 3)} ${Math.round(height * 0.5)} 400`)
+    await h.sleep(700)
+  }
+}
 // Листает экран к концу (или к началу: up). Если всё помещается, ничего не сдвинется
 async function scroll(up = false) {
   const [width, height] = size()
@@ -599,6 +678,7 @@ async function main() {
       check('реакция с компьютера видна у сообщения', (await see('reaction', 20000)) !== null)
       await hold({ text: 'Привет, телефон' })
       check('долгое нажатие открывает меню', (await see('message-menu')) !== null)
+      check('пункты стоят как на компьютере: частое вверху, «Удалить…» последним', inOrder(['menu-reply', 'menu-copy', 'menu-keep', 'menu-remove']))
       shot('6-меню')
       await tap('react-like')
       check('реакция с телефона дошла', await h.until(async () => (await feed(chat.id)).find((one) => one.text.startsWith('Привет')).reactions.some((one) => one.cat === 'like'), 20000))
@@ -620,8 +700,17 @@ async function main() {
       check('стикер дошёл', await h.until(async () => (await feed(chat.id)).length === 4, 20000))
       await back()
       check('«Назад» закрывает стикеры, чат остаётся', (await gone('stickers', 5000)) && (await see('message-input')) !== null)
+      // «Удалить…» нажали дважды: второе касание приходится уже на вопрос и ничего удалить не должно
+      await hold({ id: 'message-text', text: 'An answer edited' })
+      const twice = middle(await need('menu-remove')).join(' ')
+      shell(`input tap ${twice} & sleep 0.15; input tap ${twice}; wait`)
+      await h.sleep(1500)
+      check('«Удалить…» нажали дважды — сообщение цело', (await find('An answer edited')) !== undefined && !screen().some((one) => /^remove-(me|others|all)$/.test(one.id)) && (await see({ id: 'message-text', text: 'An answer edited' }, 3000)) !== null)
       await hold({ id: 'message-text', text: 'An answer edited' })
       await tap('menu-remove')
+      check('вопрос называет сообщение, «у себя» стоит первым, «у всех» последним', (await see({ id: 'remove-quote', text: 'An answer edited' }, 5000)) !== null && inOrder(['remove-quote', 'remove-me', 'remove-others', 'remove-all', 'remove-cancel']))
+      check('и говорит, у кого не останется', (await see({ exact: 'И у вас, и у собеседника' }, 2000)) !== null)
+      shot('7а-удалить')
       await tap('remove-all')
       check('удалённое у всех исчезло и на компьютере', await h.until(async () => (await find('An answer edited')) === undefined, 20000))
       shot('8-лента')
@@ -1092,7 +1181,9 @@ async function main() {
       for (let i = 0; i < 24; i++) await pc('msg.send', { id: chat.id, text: i % 3 === 0 ? LONG : 'Мяу ' + i })
       for (let i = 0; i < 3 && (await either(['search-button', 'chat'], 10000)).id === 'chat'; i++) await back()
       await h.sleep(3000)
+      const strip = await see('online-notice', 5000)
       await tap('search-button')
+      check('над чатами полоса с просьбой, а при поиске её нет, и чаты на месте', strip !== null && (await gone('online-notice', 5000)) && (await see('chat-item', 5000)) !== null && !screen().some((one) => one.id === 'tab'))
       await type('search', 'hello')
       check('поиск нашёл сообщение', (await see('found-message', 20000)) !== null)
       shot('11а-поиск')
@@ -1105,6 +1196,9 @@ async function main() {
       await lower()
       await back()
       check('ещё «Назад» закрывает поиск, а не Kot', (await see('settings-button', 5000)) !== null)
+      await tap('me-button')
+      check('свой кружок открывает профиль', (await see('profile-name', 8000)) !== null)
+      await back()
       await tap('settings-button')
       await pick('open-profile')
       await type('profile-name', 'Pushok')
@@ -1141,13 +1235,10 @@ async function main() {
       await tap({ exact: 'Барсик' })
       await type('message-input', 'half a word')
       key('BACK')
-      shell('settings put system accelerometer_rotation 0')
-      shell('settings put system user_rotation 1')
-      await h.sleep(2500)
+      await turn(1)
       check('телефон повернули — набранное на месте', (await see({ id: 'message-input', text: 'alf a word' })) !== null) // первую букву клавиатура то поднимает, то нет
       shot('11д-набок')
-      shell('settings put system user_rotation 0')
-      await h.sleep(2500)
+      await turn(0)
       await tap('send')
       await back()
     })
@@ -1425,6 +1516,30 @@ async function main() {
       await back()
       check('и над списком чатов тоже', (await see('chats')) !== null && (await see('reminder-text', 5000)) !== null)
       shot('24-полоса-над-списком')
+      // Полоса стоит на месте и не листается: при крупном шрифте и на боку она не должна вытеснить чаты
+      try {
+        for (const [scale, side, name] of [['1.3', 0, 'крупнее'], ['2.0', 0, 'крупно'], ['1.0', 1, 'на-боку']]) {
+          const title = side === 1 ? 'телефон на боку' : 'шрифт ×' + scale
+          shell('settings put system font_scale ' + scale)
+          await h.sleep(3500)
+          await turn(side)
+          await need('reminder-text', 15000)
+          const [, high] = shown()
+          const { box } = await need('chats', 15000)
+          const bad = squeezed()
+          check(title + ': напоминание не вытесняет чаты, кнопки видны', box[1] < high * 0.62 && covered(['reminder-text', 'reminder-done', 'reminder-snooze']).length === 0 && bad.length === 0, JSON.stringify({ box, high, bad }))
+          shot('24-полоса-' + name)
+          // Обе кнопки либо рядом с напоминанием, и места ему хватает, либо под ним, и ширина вся его
+          const [strip, text, done, snooze] = [(await need('reminders')).box, (await need('reminder-open')).box, (await need('reminder-done')).box, (await need('reminder-snooze')).box]
+          const under = done[1] >= text[3] - 2
+          const least = under ? (strip[2] - strip[0]) * 0.85 : 130 * Number(scale) * density() - 2
+          const right = scale === '2.0' ? under : side === 1 ? !under : true
+          check('и оно читается: кнопки ' + (under ? 'вместе ушли под него' : 'вместе стоят рядом'), right && Math.abs(done[1] - snooze[1]) <= 2 && (under || done[0] >= text[2]) && text[2] - text[0] >= least, JSON.stringify({ strip, text, done, snooze }))
+        }
+      } finally {
+        shell('settings put system font_scale 1.0')
+        await turn(0)
+      }
       await tap('reminder-open')
       check('нажатие ведёт к карточке', (await see({ id: 'card-text', text: 'Полить цветы' })) !== null)
       await tap('reminder-snooze')
@@ -2026,6 +2141,8 @@ async function main() {
       // Только когда зовут
       await toList()
       await hold({ exact: 'Ночной дозор' })
+      check('меню чата: частое вверху, под «Уведомления…» — что выбрано', inOrder(['chat-menu-pin', 'chat-menu-notify', 'chat-menu-info', 'chat-menu-leave']) && (await see({ exact: 'Обо всех сообщениях' }, 1000)) !== null)
+      shot('70-меню-чата')
       await tap('chat-menu-notify')
       check('у группы три выбора', ['notify-all', 'notify-mentions', 'notify-none'].every((id) => screen().some((one) => one.id === id)))
       await h.sleep(500)
@@ -2258,6 +2375,128 @@ async function main() {
     })
 
     // Долгое: идёт, только если его назвать
+    await part(24, 'Крупный шрифт и телефон на боку', async () => {
+      const { id: neighbours } = await pc('groups.create', { title: 'Соседи по даче и их коты', people: [address] })
+      await toChats()
+      await tap({ text: 'Соседи по даче' }, 30000)
+      await tap('group-invite-yes')
+      await need('message-input', 60000)
+      await pc('msg.send', { id: neighbours, text: 'Завтра в шесть у пруда, рыбу берите с собой' })
+      await need({ text: 'Завтра в шесть' }, 30000)
+      await lower()
+      await toChats()
+      const NEIGHBOURS = { text: 'Соседи по даче' }
+      // Меню и чат открывают строкой списка, а она бывает ниже края
+      const toNeighbours = async (place) => {
+        const row = await roll(NEIGHBOURS)
+        check(place + ': до чатов можно долистать', row !== null)
+        return row
+      }
+      const HEAD = ['me-button', 'search-button', 'settings-button', 'add-button']
+      const CHAT = ['chat-header', 'call-button', 'stickers-button', 'message-input', 'attach-button', 'voice-record']
+      const seen = (place, ids) => {
+        const lost = covered(ids)
+        check(place + ': всё видно, и Android ничего не закрывает', lost.length === 0, lost.join(', ') + ' кнопки Android: ' + systemBar())
+      }
+      const tidy = (place) => {
+        const bad = squeezed()
+        check(place + ': надписи не налезают друг на друга', bad.length === 0, bad.join('; '))
+      }
+      let three = false
+      try {
+        for (const scale of ['1.3', '2.0']) {
+          shell('settings put system font_scale ' + scale)
+          await h.sleep(3500) // Android пересоздаёт окно, и Kot открывается со списка чатов
+          await need('chats', 30000)
+          await h.sleep(1500)
+          seen('список чатов, шрифт ×' + scale, HEAD)
+          tidy('список чатов, шрифт ×' + scale)
+          shot('80-список-' + scale)
+          await tap('add-button')
+          await need('add-menu')
+          tidy('«+», шрифт ×' + scale)
+          shot('80-плюс-' + scale)
+          await back()
+          await toNeighbours('список чатов, шрифт ×' + scale)
+          shot('80-список-ниже-' + scale)
+          await hold(NEIGHBOURS)
+          await need('chat-menu')
+          tidy('меню чата, шрифт ×' + scale)
+          shot('80-меню-чата-' + scale)
+          await back()
+          await tap(NEIGHBOURS)
+          await need('message-text')
+          await h.sleep(800)
+          seen('чат, шрифт ×' + scale, CHAT)
+          shot('80-чат-' + scale)
+          await hold({ text: 'Завтра в шесть' })
+          await need('message-menu')
+          tidy('меню сообщения, шрифт ×' + scale)
+          shot('80-меню-сообщения-' + scale)
+          await back()
+          await tap('stickers-button')
+          await need('stickers')
+          await h.sleep(800)
+          seen('стикеры, шрифт ×' + scale, ['shelf-manul', 'shelf-stickers', 'shelf-gifs', 'message-input'])
+          shot('80-стикеры-' + scale)
+          await back()
+          await toChats()
+          await tap('settings-button')
+          await need('my-address')
+          tidy('настройки, шрифт ×' + scale)
+          shot('80-настройки-' + scale)
+          await back()
+        }
+        shell('settings put system font_scale 1.0')
+        await h.sleep(3500)
+
+        // Кнопки Android на всех телефонах стоят тогда сбоку, если их три. Полоска для жестов остаётся внизу
+        three = buttons(true)
+        await h.sleep(3000)
+        for (const side of [1, 3]) {
+          open()
+          await need('chats', 30000)
+          await turn(side)
+          const place = side === 1 ? 'на левом боку' : 'на правом боку'
+          const [left, top, right, bottom] = systemBar()
+          check(place + ': кнопки Android встали сбоку', right > left && right - left < bottom - top, 'от ' + left + ' до ' + right + ' из ' + shown()[0])
+          seen('список чатов ' + place, HEAD)
+          tidy('список чатов ' + place)
+          shot('81-список-' + side)
+          await toNeighbours('список чатов ' + place)
+          shot('81-список-ниже-' + side)
+          await tap(NEIGHBOURS)
+          await need('message-text')
+          await h.sleep(800)
+          seen('чат ' + place, CHAT)
+          shot('81-чат-' + side)
+          await tap('stickers-button')
+          await need('stickers')
+          await h.sleep(800)
+          seen('стикеры ' + place, ['message-input', 'shelf-manul', 'shelf-gifs'])
+          shot('81-стикеры-' + side)
+          await back()
+          await hold({ text: 'Завтра в шесть' })
+          const { box } = await need('message-menu')
+          const free = left > 0 ? [0, left] : [right, shown()[0]]
+          // С запасом: место окна поверх экрана Android 10 называет со сдвигом, когда кнопки слева
+          check('меню сообщения ' + place + ': панель посередине', Math.abs(box[0] + box[2] - free[0] - free[1]) < shown()[0] * 0.06, box + ' в ' + free)
+          tidy('меню сообщения ' + place)
+          shot('81-меню-' + side)
+          await back()
+          await toChats()
+          await turn(0)
+        }
+      } finally {
+        shell('settings put system font_scale 1.0')
+        shell('settings put system user_rotation 0')
+        buttons(three)
+        await h.sleep(3000)
+      }
+      open()
+      check('всё вернули — Kot на месте', (await see('chats', 30000)) !== null && (await roll('chat-item')) !== null)
+    })
+
     if (only !== null && only.includes(14)) await part(14, 'Большой файл и настоящая запись', async () => {
       const last = async () => (await feed(chat.id)).at(-1)
       const memory = () => Math.round(Number((/TOTAL(?: PSS)?:?\s+(\d+)/.exec(shell('dumpsys meminfo ' + APP)) || [0, 0])[1]) / 1024)
@@ -2299,7 +2538,7 @@ async function main() {
     })
 
     // Последней: после неё на телефоне стоит другая версия
-    await part(22, 'Звонки с Kot на компьютере', () => calls({ bootstrap, address, tools: { APP, on: serial, reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, either, middle, pick } }))
+    await part(22, 'Звонки с Kot на компьютере', () => calls({ bootstrap, address, tools: { APP, on: serial, reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, either, middle, pick, turn, buttons, shown, covered, squeezed } }))
 
     await part(15, 'Новая версия Kot', async () => {
       const pair = crypto.keyPair()
@@ -2389,7 +2628,7 @@ async function main() {
           await h.sleep(1000)
           // «Поставить без проверки» — ссылка в последней строке текста
           const { box } = await need({ text: 'Install without scanning' })
-          const line = Math.round((Number((/density: (\d+)/.exec(shell('wm density')) || [0, 420])[1]) / 160) * 10)
+          const line = Math.round(density() * 10)
           shell(`input tap ${Math.round((box[0] + box[2]) / 2)} ${box[3] - line}`)
         }
         const answered = async () => {

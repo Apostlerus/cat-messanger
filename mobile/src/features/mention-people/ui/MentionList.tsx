@@ -40,7 +40,7 @@ export function MentionList({ options, onPick }: { options: MentionOption[]; onP
 const s = StyleSheet.create({
   // Видно не больше четырёх с половиной строк: дальше прокрутка, и лента над списком не пропадает
   list: { flexGrow: 0, maxHeight: 234, borderBottomWidth: StyleSheet.hairlineWidth },
-  option: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 52, paddingHorizontal: 14 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 14, paddingVertical: 4 },
   sign: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   words: { flex: 1 }
 })

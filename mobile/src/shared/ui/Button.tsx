@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { type GestureResponderEvent, Pressable, type PressableProps, StyleSheet, View } from 'react-native'
+import { Children, useLayoutEffect, useRef, type ReactElement, type ReactNode } from 'react'
+import { type GestureResponderEvent, Pressable, type PressableProps, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon } from './icons/Icon'
 import { type IconName } from './icons/drawings'
 import { Text } from './Text'
@@ -102,7 +103,37 @@ interface RoundButtonProps extends Omit<PressableProps, 'children' | 'style'> {
   onVideo?: boolean
 }
 
-// Круглая кнопка с подписью: управление звонком
+// Во сколько раз подпись растёт под крупным шрифтом. Дальше кнопки заняли бы половину экрана
+const CAPTION_GROWTH = 1.6
+// Место под одну круглую кнопку: уже — слово в подписи рвётся посередине, шире — кнопки разъезжаются. На боку ширины
+// много, и подпись встаёт в одну строку
+const ROOM = { least: 62, most: 96, side: 120, between: 6 }
+
+// Ряд круглых кнопок; edge — отступ от края экрана до ряда. Не поместились — встают в два ряда, крупный шрифт просит
+// больше места. Ширину каждой считаем сами: если отдать её вёрстке (flexBasis и рост), то с кнопкой, появившейся
+// посреди звонка, последняя остаётся с нулевой шириной и налезает на соседнюю. Это ошибка движка вёрстки, Yoga
+export function RoundRow({ edge, children }: { edge: number; children: ReactNode }) {
+  const { width, height, fontScale } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  const cells = Children.toArray(children) as ReactElement[]
+  const grown = Math.max(1, Math.min(fontScale, CAPTION_GROWTH))
+  const free = width - insets.left - insets.right - 2 * edge
+  const shared = (row: number) => Math.floor((free - ROOM.between * (row - 1)) / row)
+  let row = Math.max(1, cells.length)
+  while (row > 1 && shared(row) < ROOM.least * grown) row--
+  const cell = { width: Math.min(shared(row), (width > height ? ROOM.side : ROOM.most) * grown) }
+  return (
+    <View style={s.rounds}>
+      {cells.map((child) => (
+        <View key={child.key} style={cell}>
+          {child}
+        </View>
+      ))}
+    </View>
+  )
+}
+
+// Круглая кнопка с подписью: управление звонком. Стоит в RoundRow
 export function RoundButton({ name, label, tone, size = 58, onVideo = false, disabled, ...rest }: RoundButtonProps) {
   const c = useColors()
   const look = {
@@ -117,7 +148,7 @@ export function RoundButton({ name, label, tone, size = 58, onVideo = false, dis
       <View style={[s.round, { width: size, height: size, borderRadius: size / 2, backgroundColor: look.back }]}>
         <Icon name={name} color={look.icon} size={Math.round(size * 0.45)} />
       </View>
-      <Text size="2xs" tone={onVideo ? 'onDark' : 'muted'} numberOfLines={2} style={s.caption}>
+      <Text size="2xs" tone={onVideo ? 'onDark' : 'muted'} numberOfLines={2} maxFontSizeMultiplier={CAPTION_GROWTH} style={s.caption}>
         {label}
       </Text>
     </Pressable>
@@ -132,7 +163,8 @@ const s = StyleSheet.create({
   block: { alignSelf: 'stretch' },
   choice: { alignSelf: 'stretch', gap: 6, marginTop: 14 },
   round: { alignItems: 'center', justifyContent: 'center' },
-  called: { flex: 1, maxWidth: 96, alignItems: 'center', gap: 6 },
+  rounds: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'flex-start', gap: ROOM.between },
+  called: { alignItems: 'center', gap: 6 },
   caption: { textAlign: 'center' },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 10 }
 })

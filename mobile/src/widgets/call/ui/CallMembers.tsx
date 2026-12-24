@@ -6,18 +6,23 @@ import { callAgain, removeMember, type PhoneCall } from '~/entities/call'
 import { Icon, IconButton, Text, useColors } from '~/shared/ui'
 import { MemberAvatar } from './MemberAvatar'
 
+// Кого показывает список. Пока звонят нам, в нём только остальные. Когда звонок окончен, он нужен в одном случае:
+// никто не ответил
+export function listedMembers({ call }: PhoneCall) {
+  if (call === null || call.group === null || (call.stage === 'ended' && call.reason !== 'nobody')) return []
+  const running = call.stage !== 'ended' && call.stage !== 'incoming'
+  return call.group.members.filter(({ me, n }) => running || (!me && n !== 0))
+}
+
 // Люди группового звонка: имя, кто сейчас говорит, у кого выключен микрофон. Организатор видит и тех, кого в звонке
-// нет, с причиной, и может позвать человека ещё раз или убрать.
-// Пока звонят нам, здесь только остальные. Когда звонок окончен, список нужен в одном случае: никто не ответил
+// нет, с причиной, и может позвать человека ещё раз или убрать
 export function CallMembers({ state, chats }: { state: PhoneCall; chats: ChatInfo[] }) {
   const c = useColors()
   const { call, voices } = state
-  if (call === null || call.group === null) return null
+  const members = listedMembers(state)
+  if (call === null || call.group === null || members.length === 0) return null
   const { host } = call.group
-  const incoming = call.stage === 'incoming'
-  const running = call.stage !== 'ended' && !incoming
-  const members = call.group.members.filter(({ me, n }) => running || (!me && n !== 0))
-  if (members.length === 0 || (call.stage === 'ended' && call.reason !== 'nobody')) return null
+  const running = call.stage !== 'ended' && call.stage !== 'incoming'
   const lookOf = memberLooks(state, chats)
   return (
     <View testID="call-members">

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { FlatList, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { filterChats } from '@/features/search-chats'
 import { useMessageSearch } from '@/features/search-messages'
@@ -18,10 +18,11 @@ import { gatherTalk, useCall } from '~/entities/call'
 import { ChatAvatar, ChatRow } from '~/entities/chat'
 import { useKot } from '~/entities/messenger'
 import { useBack, type ScreenProps } from '~/shared/nav'
-import { Avatar, Counter, ErrorText, Header, IconButton, Input, MenuRow, Notice, Sheet, Text, useColors } from '~/shared/ui'
+import { Avatar, BAR_GROWTH, Counter, ErrorText, Header, IconButton, Input, MenuRow, Notice, Sheet, Text, useColors } from '~/shared/ui'
 import { ChatMenu } from './ChatMenu'
 
-// Список чатов: поиск, вкладки и сами чаты. Поиск находит и чаты, и сообщения во всех чатах
+// Список чатов: поиск, вкладки и сами чаты. Поиск находит и чаты, и сообщения во всех чатах, поэтому вкладок при нём
+// нет. Нет и полос с просьбами: с открытой клавиатурой они заняли бы место найденного
 export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
   const c = useColors()
   const insets = useSafeAreaInsets()
@@ -46,7 +47,7 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
   const row = tabRow(tabs)
   const current = row.find((entry) => entry.id === tab) ?? row[0]
   const asked = searching ? query : ''
-  const shown = asked.trim() === '' ? chatsInTab(chats, current) : filterChats(chats, asked)
+  const shown = searching ? filterChats(chats, asked) : chatsInTab(chats, current)
   const search = useMessageSearch(asked)
   const found = search.found === null ? [] : search.found.results
   const twin = twinFinder(chats)
@@ -54,6 +55,15 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
   const waiting = profile !== null && !profile.accountReady
   const revoked = profile !== null && profile.revoked !== null
   const menuChat = menu === null ? null : (chats.find((chat) => chat.id === menu) ?? null)
+
+  // Просьба пришла, а список пролистан вниз: он возвращается к началу, иначе её не заметят
+  const list = useRef<FlatList<ChatInfo>>(null)
+  const noticesHeight = useRef(0)
+  const onNotices = ({ nativeEvent }: LayoutChangeEvent) => {
+    const { height } = nativeEvent.layout
+    if (height > noticesHeight.current + 1) list.current?.scrollToOffset({ offset: 0 })
+    noticesHeight.current = height
+  }
 
   const open = useCallback((chat: ChatInfo) => navigation.navigate('Chat', { id: chat.id }), [navigation])
   const hold = useCallback((chat: ChatInfo) => setMenu(chat.id), [])
@@ -77,16 +87,16 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
       ) : (
         <Header
           left={
-            <Pressable testID="settings-button" accessibilityRole="button" accessibilityLabel={t('Настройки')} style={s.me} onPress={() => navigation.navigate('Settings')}>
+            <Pressable testID="me-button" accessibilityRole="button" accessibilityLabel={t('Профиль')} android_ripple={{ color: c.shadow, borderless: true, radius: 24 }} style={s.me} onPress={() => navigation.navigate('Profile')}>
               <Avatar seed={profile === null ? null : profile.address} name={profile === null ? '' : profile.name} size={36} />
             </Pressable>
           }
           middle={
             <View style={s.name}>
-              <Text size="2xl" weight="bold">
+              <Text size="2xl" weight="bold" numberOfLines={1} maxFontSizeMultiplier={BAR_GROWTH}>
                 Kot
               </Text>
-              <Text size="2xs" tone="muted" testID="peers">
+              <Text size="2xs" tone="muted" numberOfLines={2} maxFontSizeMultiplier={BAR_GROWTH} testID="peers">
                 {peers > 0 ? t('на связи: {peers}', { peers }) : t('никого на связи')}
               </Text>
             </View>
@@ -94,31 +104,15 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
         >
           <IconButton name="Search" label={t('Поиск')} testID="search-button" onPress={() => setSearching(true)} />
           {lockable && <IconButton name="Lock" label={t('Заблокировать')} testID="lock-button" onPress={() => void lockNow().catch((err: Error) => setError(err.message))} />}
+          <IconButton name="Gear" label={t('Настройки')} testID="settings-button" onPress={() => navigation.navigate('Settings')} />
         </Header>
       )}
 
-      <ReminderNotice />
+      {!searching && <ReminderNotice />}
       {fatal !== null && <ErrorText style={s.error}>{fatal}</ErrorText>}
       {error !== null && <ErrorText style={s.error}>{error}</ErrorText>}
-      {revoked && (
-        <Notice>
-          <Text>{t('Это устройство отозвано: писать с него нельзя, а новые сообщения сюда не приходят.')}</Text>
-        </Notice>
-      )}
-      {waiting && (
-        <Notice tone="accent" testID="waiting-account">
-          <Text weight="bold">{t('Ждём ваши чаты')}</Text>
-          <Text size="s" tone="muted">
-            {t('Они придут с другого вашего устройства. Оставьте его включённым, пока список не появится.')}
-          </Text>
-        </Notice>
-      )}
 
-      {!revoked && <GuestsNotice />}
-      <UpdateNotice />
-      {!revoked && <OnlineNotice />}
-
-      {asked.trim() === '' && row.length > 1 && (
+      {!searching && row.length > 1 && (
         <View style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>
             {row.map((entry) => {
@@ -138,23 +132,50 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
       )}
 
       <FlatList
+        ref={list}
         data={shown}
         keyExtractor={(chat) => chat.id}
         keyboardShouldPersistTaps="handled"
+        // Листают найденное — клавиатура уступает ему место
+        keyboardDismissMode="on-drag"
         contentContainerStyle={{ paddingBottom: insets.bottom + 90 }}
         renderItem={({ item }) => <ChatRow chat={item} twin={twin(item)} quiet={quiet} onPress={open} onLongPress={hold} />}
+        // Просьбы листаются вместе с чатами: при крупном шрифте или когда телефон на боку, полоса над списком заняла бы
+        // весь экран, и до чатов было бы не добраться
         ListHeaderComponent={
-          asked.trim() === '' && current.id === 'all' && tabs !== null && !waiting && !revoked && !chats.some(isSaved) ? (
-            <Pressable accessibilityRole="button" android_ripple={{ color: c.shadow }} style={s.saved} onPress={saved}>
-              <Avatar seed={null} name={SAVED_TITLE} size={54} icon="Bookmark" />
-              <View style={s.fill}>
-                <Text weight="medium">{SAVED_TITLE}</Text>
-                <Text size="s" tone="muted">
-                  {SAVED_HINT}
-                </Text>
+          searching ? undefined : (
+            <>
+              <View onLayout={onNotices}>
+                {revoked && (
+                  <Notice>
+                    <Text>{t('Это устройство отозвано: писать с него нельзя, а новые сообщения сюда не приходят.')}</Text>
+                  </Notice>
+                )}
+                {waiting && (
+                  <Notice tone="accent" testID="waiting-account">
+                    <Text weight="bold">{t('Ждём ваши чаты')}</Text>
+                    <Text size="s" tone="muted">
+                      {t('Они придут с другого вашего устройства. Оставьте его включённым, пока список не появится.')}
+                    </Text>
+                  </Notice>
+                )}
+                {!revoked && <GuestsNotice />}
+                <UpdateNotice />
+                {!revoked && <OnlineNotice />}
               </View>
-            </Pressable>
-          ) : undefined
+              {current.id === 'all' && tabs !== null && !waiting && !revoked && !chats.some(isSaved) && (
+                <Pressable accessibilityRole="button" android_ripple={{ color: c.shadow }} style={s.saved} onPress={saved}>
+                  <Avatar seed={null} name={SAVED_TITLE} size={54} icon="Bookmark" />
+                  <View style={s.fill}>
+                    <Text weight="medium">{SAVED_TITLE}</Text>
+                    <Text size="s" tone="muted">
+                      {SAVED_HINT}
+                    </Text>
+                  </View>
+                </Pressable>
+              )}
+            </>
+          )
         }
         ListEmptyComponent={
           asked.trim() === '' ? (
@@ -255,7 +276,7 @@ const s = StyleSheet.create({
   name: { flex: 1, marginLeft: 8 },
   error: { padding: 12 },
   tabs: { paddingHorizontal: 10 },
-  tab: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 46, paddingHorizontal: 12, borderBottomWidth: 3, borderColor: 'transparent' },
+  tab: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 46, paddingHorizontal: 12, borderBottomWidth: 3, borderColor: 'transparent' },
   saved: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   empty: { padding: 32, textAlign: 'center' },

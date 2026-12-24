@@ -43,7 +43,7 @@ export function CardPage({ children, testID }: { children: ReactNode; testID?: s
   return (
     <Wallpaper testID={testID}>
       <KeyboardAvoidingView behavior="padding" style={s.fill}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.center, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.center, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16, paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]}>
           <View style={[s.card, { backgroundColor: c.bg }]}>{children}</View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -51,7 +51,18 @@ export function CardPage({ children, testID }: { children: ReactNode; testID?: s
   )
 }
 
-// Верхняя полоса экрана: назад, заголовок и кнопки справа
+// Телефон на боку: сбоку встают кнопки Android или вырез камеры, и под ними ничего не нажать. Всё внутри их обходит.
+// Отступы сверху и снизу каждый экран ставит себе сам
+export function Sides({ children }: { children: ReactNode }) {
+  const c = useColors()
+  const insets = useSafeAreaInsets()
+  return <View style={[s.fill, { paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: c.bg }]}>{children}</View>
+}
+
+// Во сколько раз растёт под крупным шрифтом то, что стоит в шапке. Дальше имя и кнопки перестали бы помещаться рядом
+export const BAR_GROWTH = 1.5
+
+// Верхняя полоса экрана: назад, заголовок и кнопки справа. Не поместился заголовок в строку — полоса выше
 export function Header({ title, onBack, left, children, middle }: { title?: string; onBack?: () => void; left?: ReactNode; middle?: ReactNode; children?: ReactNode }) {
   const c = useColors()
   const insets = useSafeAreaInsets()
@@ -61,7 +72,7 @@ export function Header({ title, onBack, left, children, middle }: { title?: stri
         {onBack !== undefined && <IconButton name="Back" label={t('Назад')} testID="back" color={c.text} onPress={onBack} />}
         {left}
         {middle ?? (
-          <Text size="2xl" weight="bold" numberOfLines={1} style={s.title} accessibilityRole="header">
+          <Text size="2xl" weight="bold" numberOfLines={2} maxFontSizeMultiplier={BAR_GROWTH} style={s.title} accessibilityRole="header">
             {title}
           </Text>
         )}
@@ -124,9 +135,9 @@ export function Code({ children, testID }: { children: string; testID?: string }
 
 const s = StyleSheet.create({
   fill: { flex: 1 },
-  center: { flexGrow: 1, justifyContent: 'center', padding: 16 },
+  center: { flexGrow: 1, justifyContent: 'center' },
   card: { width: '100%', maxWidth: 480, alignSelf: 'center', borderRadius: radius.xl + 4, padding: 22, gap: 8, elevation: 4 },
-  bar: { height: size.bar, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
+  bar: { minHeight: size.bar, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, paddingVertical: 4 },
   title: { flex: 1, marginLeft: 12 },
   content: { padding: 16, paddingTop: 8, width: '100%', maxWidth: 640, alignSelf: 'center' },
   notice: { padding: 14, gap: 6, borderBottomWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },

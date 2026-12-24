@@ -2,16 +2,17 @@ import { t } from '@/shared/lang'
 import { shortAddress } from '@/shared/lib'
 import { type Ask, type Guest } from '../model/types'
 
-// Страница, откуда новый человек скачает Kot. Пока установщики на неё не выложены — null, и сообщение отправляет
-// за ними к тому, кто пригласил
-const KOT_PAGE: string | null = null
+// Страница, откуда новый человек скачает Kot: установщики для Windows и Linux, APK для телефона. Файлы для неё готовит
+// npm run installers
+const KOT_PAGE = 'https://github.com/Apostlerus/cat-messanger/releases/latest'
 
 // Сообщение с приглашением: его пересылают как есть. Приглашение внутри него Kot находит сам (core/codec.js)
 export const inviteMessage = (invite: string) =>
   [
     t('Приглашаю в Kot. Это мессенджер, в котором сообщения идут напрямую между нашими устройствами и зашифрованы.'),
     '',
-    t('1. Установите Kot: {kotPage}.', { kotPage: KOT_PAGE ?? t('где его взять, спросите у меня') }),
+    // После адреса — ни точки, ни скобки: не всякая программа поймёт, что они не его часть
+    t('1. Установите Kot: {kotPage}', { kotPage: KOT_PAGE }),
     t('2. В Kot выберите «Войти по приглашению» и вставьте это сообщение целиком.'),
     '',
     invite

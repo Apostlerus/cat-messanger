@@ -74,14 +74,19 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 - **Your own stickers.** Smiley panel → “Stickers” → “Mine”: add a picture from a file, or from the gallery on the phone. A transparent background is kept. The stickers appear on all your devices, and you can have up to 200.
 - **You can take a sticker someone sent you:** click it → “Add to my stickers”.
 - **If the other person has an older Kot,** they see your sticker as a picture with the caption “🐱 Свой стикер”.
-- **Before you delete a message, you can see who will lose it** (on the computer for now). A small window opens: “Delete for me” comes first, “Delete for everyone” last, and each has an explanation.
+- **Before you delete a message, you can see who will lose it.** “Delete for me” comes first, “Delete for everyone” last, and each has an explanation. The phone does the same.
 - **A double click no longer erases your data.** On the lock screen, “Forgot your passcode?” → “Erase data”, the second click answered “Yes, erase forever” at once. It was the same on the phone. Now the last question needs a separate answer, and so do all dangerous buttons.
 - **Menus and windows work from the keyboard.** The arrow keys move through a menu, Tab stays inside the open window, and Esc closes only the top one. You can see what is selected, and the cursor then returns to the input field.
 - **Newcomers have something to click.** While there are no chats, the window on the computer offers “I have an invite” and “Invite to Kot”.
 - **Times, ticks and hints are easier to see** in all four themes and on the phone. Buttons and counters are darker, so the white on them is easier to read.
 - **You can turn on “Do not disturb” and lock Kot from the tray:** right-click the manul next to the clock. The mode also shows in the manul’s tooltip. It is the same status as the one under your name in the menu: the people you talk to see it, and all your devices share it.
 - **“New chat” is next to the search.** The button for a new tab now has a tab icon instead of a plus.
-- **In the chat and message menus, what you use often is at the top** (on the computer for now). Calls have moved down, and “Notifications…” shows what is selected.
+- **In the chat and message menus, what you use often is at the top,** on the phone too. On the computer, calls have moved down. “Notifications…” shows what is selected.
+- **The invitation says where to get Kot:** instead of “ask me” it has a link to the download page.
+- **On the phone, a gear opens the settings,** at the top right. Your picture on the left now opens your profile.
+- **Search on the phone** takes the whole screen: no tabs and no reminders above the results.
+- **You can turn the phone on its side.** Android's buttons no longer cover “Send” and “Video call”, and the call screen uses the width. Tap the video to hide the buttons over it, tap again to bring them back.
+- **Android's large text** is no longer cut off: rows, headers and the captions under the call buttons grow with it. Reminders at the top scroll together with the chats and don't take their place.
 - **The ≡ menu fits in a small window too.** Your address there is down to “Copy” and a QR code; the whole of it is now in “Settings” → “Profile”. The reminder about a device that has been silent for long is a single line.
 - **GIFs in the panel no longer overlap,** and the last note in “Saved” no longer disappears from the chat list when you add many GIFs in a row.
 - **Small things:** a “Change photo” button in the profile, avatar letters are taken only from words, you can go on typing after clearing the search, and the smiley panel fits in a low window.
@@ -438,4 +443,4 @@ The first version that was given out:
 
 ## What's next
 
-- **After that**, Kot for macOS.
+What is in progress, what may come later and what Kot will not do: see the [roadmap](roadmap.en.md).

@@ -58,7 +58,10 @@ export function RemoveDialog({ entry, canWrite, people, saved, onRemove, onClose
                 icon={<TrashIcon />}
                 tone="danger"
                 label={t('Удалить у всех')}
-                hint={people === null ? t('И у вас, и у собеседника') : t('У вас и ещё у {people}', { people: plural(others, '{n} человека|{n} человек|{n} человек') })}
+                // В группу ещё никто не вошёл: «и ещё у 0 человек» ничего не сказало бы
+                hint={
+                  people === null ? t('И у вас, и у собеседника') : others === 0 ? t('Вернуть будет нельзя') : t('У вас и ещё у {people}', { people: plural(others, '{n} человека|{n} человек|{n} человек') })
+                }
                 data-testid="remove-all"
                 onClick={act('all')}
               />
