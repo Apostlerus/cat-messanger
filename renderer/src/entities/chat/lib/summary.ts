@@ -1,4 +1,4 @@
-import { spoken, t } from '@/shared/lang'
+import { isOwnSticker, spoken, t } from '@/shared/lang'
 import { formatDay, formatPeople, formatTime, formatWhen } from '@/shared/lib'
 import { type ChatInfo, type GroupInfo } from '../model/types'
 import { eventText, personName, personOf } from './person'
@@ -10,6 +10,8 @@ const PICTURE = '\u{1F5BC}\u{FE0F}'
 // Скрепка и микрофон: файл и голосовое
 const FILE = '\u{1F4CE}'
 const VOICE = '\u{1F3A4}'
+// Стикер: тот же кот, что и у встроенных
+const STICKER = '\u{1F431}'
 
 // Строка под названием чата: последнее сообщение или то, чего чат ждёт.
 // author — чьё последнее сообщение: «Вы», а в группе ещё и имя участника. null — подписывать нечего
@@ -20,13 +22,16 @@ export function chatPreview(chat: ChatInfo): { author: string | null; text: stri
   }
   if (last !== null) {
     if (group !== null && last.event !== null) return { author: null, text: eventText(last.event, last.author, group.people) }
-    // У картинки и файла показываем подпись, а без подписи — слово «Картинка» или имя файла. У голосового — слово
+    // У картинки и файла показываем подпись, а без подписи — слово «Картинка» или имя файла. У голосового и своего
+    // стикера — слово
     const text = last.voice
       ? t('{voice} Голосовое сообщение', { voice: VOICE })
       : last.file !== null
         ? FILE + ' ' + (last.text || last.file)
         : last.image
-          ? PICTURE + ' ' + (last.text || t('Картинка'))
+          ? isOwnSticker(last.text, true)
+            ? STICKER + ' ' + t('Стикер')
+            : PICTURE + ' ' + (last.text || t('Картинка'))
           : spoken(last.text)
     // «Сохранённые» пишет только сам человек: подписывать его незачем
     if (isSaved(chat)) return { author: null, text }

@@ -3,7 +3,7 @@ import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimens
 import { useMentions } from '@/features/mention-people'
 import { type useSendMessage } from '@/features/send-message'
 import { type GroupPerson } from '@/entities/chat'
-import { quoteText, STICKER_SETS, type Card, type GifInfo, type Sticker, type StickerSet } from '@/entities/message'
+import { quoteText, STICKER_SETS, type Card, type CollectionKind, type OwnPicture, type Sticker, type StickerSet } from '@/entities/message'
 import { t } from '@/shared/lang'
 import { formatSize } from '@/shared/lib'
 import { AttachDraftBar, AttachSheet, type AttachDraft, type useAttachDraft } from '~/features/attach-file'
@@ -12,7 +12,7 @@ import { RecordingBar, type useVoiceRecorder } from '~/features/record-voice'
 import { NewCardRows } from '~/features/saved-notes'
 import { useBack } from '~/shared/nav'
 import { font, Icon, IconButton, Text, useColors } from '~/shared/ui'
-import { GifGrid } from './GifGrid'
+import { CollectionGrid } from './CollectionGrid'
 import { LinkPreviewBar } from './LinkPreviewBar'
 import { StickerGrid } from './StickerGrid'
 
@@ -143,17 +143,17 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
           )}
         </AttachSheet>
       )}
-      {stickers && <Stickers onPick={(sticker) => void message.sendSticker(sticker)} onGif={(gif) => void message.sendGif(gif)} onError={onError} />}
+      {stickers && <Stickers onPick={(sticker) => void message.sendSticker(sticker)} onOwn={(kind, one) => void message.sendOwn(kind, one)} onError={onError} />}
     </View>
   )
 }
 
-// Панель под полем ввода: наборы стикеров, как на компьютере, и свои гифки. Смайлики есть на клавиатуре телефона.
+// Панель под полем ввода: наборы стикеров, как на компьютере, свои стикеры и свои гифки. Смайлики есть на клавиатуре телефона.
 // Открывается там, где её оставили, пока открыт Kot
-type Shelf = StickerSet | 'gifs'
+type Shelf = StickerSet | CollectionKind
 let lastShelf: Shelf = 'manul'
 
-function Stickers({ onPick, onGif, onError }: { onPick: (sticker: Sticker) => void; onGif: (gif: GifInfo) => void; onError: (text: string | null) => void }) {
+function Stickers({ onPick, onOwn, onError }: { onPick: (sticker: Sticker) => void; onOwn: (kind: CollectionKind, one: OwnPicture) => void; onError: (text: string | null) => void }) {
   const c = useColors()
   const { width } = useWindowDimensions()
   const [set, setShelf] = useState<Shelf>(lastShelf)
@@ -161,7 +161,7 @@ function Stickers({ onPick, onGif, onError }: { onPick: (sticker: Sticker) => vo
     lastShelf = next
     setShelf(next)
   }
-  const shelves: { id: Shelf; title: string }[] = [...STICKER_SETS, { id: 'gifs', title: t('Гифки') }]
+  const shelves: { id: Shelf; title: string }[] = [...STICKER_SETS, { id: 'stickers', title: t('Мои', { context: 'стикеры' }) }, { id: 'gifs', title: t('Гифки') }]
   return (
     <View testID="stickers" style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
       <View style={s.sets}>
@@ -173,9 +173,9 @@ function Stickers({ onPick, onGif, onError }: { onPick: (sticker: Sticker) => vo
           </Pressable>
         ))}
       </View>
-      {set === 'gifs' ? (
+      {set === 'gifs' || set === 'stickers' ? (
         <View style={[s.panel, s.grid]}>
-          <GifGrid width={width - 16} onPick={onGif} onError={onError} />
+          <CollectionGrid key={set} kind={set} width={width - 16} onPick={(one) => onOwn(set, one)} onError={onError} />
         </View>
       ) : (
         <ScrollView style={s.panel} contentContainerStyle={s.grid}>

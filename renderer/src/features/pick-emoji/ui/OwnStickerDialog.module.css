@@ -1,0 +1,30 @@
+/* Место под стикер отведено сразу: окно не меняет высоту, когда рисунок прочитан. В низком окне оно меньше, чтобы
+   кнопки было видно без прокрутки */
+.picture {
+  --height: min(240px, 38cqh);
+  display: grid;
+  place-items: center;
+  height: var(--height);
+}
+
+.picture img {
+  max-width: 100%;
+  max-height: var(--height);
+  object-fit: contain;
+}
+
+.note {
+  margin-top: var(--space-s);
+  text-align: center;
+}
+
+/* Высота ряда — по плитке, как в панели (CollectionGrid) */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  grid-auto-rows: max-content;
+  gap: var(--space-2xs);
+  margin-top: var(--space-xs);
+  max-height: 60cqh;
+  overflow-y: auto;
+}

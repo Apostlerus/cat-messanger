@@ -6,14 +6,15 @@ import { formatMoment, formatTime, formatWritten } from '@/shared/lib'
 import { Avatar, Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, BubbleTicks, Clickable, Quote, Reaction, Text } from '@/shared/ui'
 import { reactionOf } from '../config/reactions'
 import { quoteText } from '../lib/quote'
-import { STICKER_SETS, type Sticker } from '../config/stickers'
-import { stickerOf } from '../lib/sticker'
+import { STICKER_SETS } from '../config/stickers'
+import { isOwnSticker, stickerOf } from '../lib/sticker'
 import { type FeedEntry, type KeptFrom } from '../model/types'
 import { MessageFile } from './MessageFile'
 import { MessagePicture } from './MessagePicture'
 import { MessagePreview } from './MessagePreview'
 import { MessageText } from './MessageText'
 import { MessageVoice } from './MessageVoice'
+import { OwnSticker } from './OwnSticker'
 import { StickerImage } from './StickerImage'
 import s from './MessageBubble.module.css'
 
@@ -26,8 +27,8 @@ function AuthorAvatar({ author }: { author: { address: string; short: string; av
 // Что значат отметки у своего сообщения. В группе ✓✓ говорит о другом, чем в чате на двоих
 const TICKS = {
   pair: {
-    sent: t('Ждёт, пока его получит большинство устройств чата'),
-    fixed: t('Порядок закреплён: сообщение получило большинство устройств чата')
+    sent: t('Отправлено. Дойдёт само, когда собеседник окажется в сети: повторять не нужно'),
+    fixed: t('Сообщение уже на большинстве устройств чата: оно дойдёт, даже если это устройство выключить')
   },
   group: {
     sent: t('Сообщения пока нет ни у кого, кроме вас: дойдёт, когда в сети окажется кто-нибудь из группы'),
@@ -65,8 +66,8 @@ interface Props {
   nameOf: (address: string) => string
   // Нажали на цитату: показать сообщение, на которое ответ
   onQuote: () => void
-  // Нажали на стикер: показать весь его набор
-  onSticker: (sticker: Sticker) => void
+  // Нажали на стикер: показать весь его набор, а стикер не из встроенных — взять себе
+  onSticker: () => void
   // Нажали на реакцию под сообщением
   onReact: (cat: string, mine: boolean) => void
   // Меню сообщения: открыть у точки (x, y)
@@ -88,11 +89,13 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
   const attached = entry.image !== null || entry.file !== null || entry.voice !== null || card !== undefined
   // Сообщение из одних смайликов (до трёх, «:)» тоже считается) рисуется крупно. К подписи под вложением это не относится
   const big = !attached && bigEmoji(entry.text)
+  // Свой стикер собеседника или свой собственный: картинка с особой подписью, подпись не показывается
+  const own = entry.image !== null && isOwnSticker(entry.text, true)
   // У картинки без подписи время стоит поверх неё
-  const bare = entry.image !== null && entry.text === ''
+  const bare = entry.image !== null && (entry.text === '' || own)
   // Стикер стоит без пузыря. У пришедшего позже пузырь остаётся: на фоне чата его пометку не прочесть
   const sticker = !attached ? stickerOf(entry.text) : null
-  const plain = sticker !== null && !entry.late
+  const plain = (sticker !== null || own) && !entry.late
   const group = entry.author !== null
   const { reply } = entry
   const reactions = entry.reactions.flatMap((one) => {
@@ -145,7 +148,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
       data-picture={entry.image !== null}
       data-file={entry.file !== null}
       data-voice={entry.voice !== null}
-      data-sticker={sticker?.id}
+      data-sticker={own ? 'own' : sticker?.id}
       data-author={author?.name}
       data-reply={reply?.id}
       data-call={entry.call ?? undefined}
@@ -182,19 +185,22 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
           onClick={onQuote}
         />
       )}
-      {entry.image !== null && <MessagePicture chatId={chatId} entry={entry} flush={bare} onOpen={(url) => onOpenPicture(entry, url)} />}
+      {own && <OwnSticker chatId={chatId} entry={entry} onClick={onSticker} />}
+      {entry.image !== null && !own && <MessagePicture chatId={chatId} entry={entry} flush={bare} onOpen={(url) => onOpenPicture(entry, url)} />}
       {entry.file !== null && <MessageFile chatId={chatId} entry={entry} file={entry.file} />}
       {entry.voice !== null && <MessageVoice chatId={chatId} entry={entry} voice={entry.voice} />}
       {card !== undefined ? (
         card
       ) : sticker !== null ? (
-        <Clickable className={s.sticker} title={t('Весь набор «{title}»', { title: STICKER_SETS.find((set) => set.id === sticker.set)?.title ?? '' })} data-testid="message-sticker" onClick={() => onSticker(sticker)}>
+        <Clickable className={s.sticker} title={t('Весь набор «{title}»', { title: STICKER_SETS.find((set) => set.id === sticker.set)?.title ?? '' })} data-testid="message-sticker" onClick={onSticker}>
           <StickerImage sticker={sticker} size="chat" />
         </Clickable>
       ) : (
-        <BubbleText jumbo={big} data-testid="message-text">
-          <MessageText entry={entry} nameOf={nameOf} />
-        </BubbleText>
+        !own && (
+          <BubbleText jumbo={big} data-testid="message-text">
+            <MessageText entry={entry} nameOf={nameOf} />
+          </BubbleText>
+        )
       )}
       {entry.preview !== null && <MessagePreview chatId={chatId} entry={entry} />}
       <BubbleMeta overlay={bare || plain}>

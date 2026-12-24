@@ -1,5 +1,5 @@
-import { type ReactNode } from 'react'
-import { Pressable, type PressableProps, StyleSheet, View } from 'react-native'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { type GestureResponderEvent, Pressable, type PressableProps, StyleSheet, View } from 'react-native'
 import { Icon } from './icons/Icon'
 import { type IconName } from './icons/drawings'
 import { Text } from './Text'
@@ -14,8 +14,20 @@ interface Props extends Omit<PressableProps, 'children' | 'style'> {
   block?: boolean
 }
 
-export function Button({ children, variant = 'primary', icon, block = false, disabled, ...rest }: Props) {
+// Сколько миллисекунд только что появившаяся опасная кнопка не нажимается
+const SETTLE_MS = 500
+
+export function Button({ children, variant = 'primary', icon, block = false, disabled, onPress, ...rest }: Props) {
   const c = useColors()
+  // Опасная кнопка часто встаёт на место той, которой её вызвали. Второе касание двойного нажатия пришлось бы уже на
+  // неё, и вопрос «точно?» ничего бы не спросил
+  const since = useRef(0)
+  useLayoutEffect(() => {
+    since.current = Date.now()
+  }, [variant])
+  const press = (evt: GestureResponderEvent) => {
+    if (variant !== 'danger' || Date.now() - since.current >= SETTLE_MS) onPress?.(evt)
+  }
   const look = {
     primary: { back: c.accentFill, text: c.onAccent },
     soft: { back: c.accentSoft, text: c.accent },
@@ -29,6 +41,7 @@ export function Button({ children, variant = 'primary', icon, block = false, dis
       accessibilityState={{ disabled: disabled === true }}
       disabled={disabled}
       android_ripple={{ color: c.shadow }}
+      onPress={press}
       {...rest}
       style={[s.button, block && s.block, { backgroundColor: look.back, opacity: disabled ? 0.5 : 1 }, variant === 'dangerOutline' && { borderWidth: 1, borderColor: c.danger }]}
     >

@@ -14,6 +14,7 @@
 // При «Не беспокоить» компьютер молчит: число видно на значке. На телефоне такого значка нет, а состояние одно на все
 // свои устройства, поэтому там уведомление есть, но без звука и плашки (silent).
 const { t } = require('./lang')
+const stickers = require('./stickertext')
 
 const HIDDEN = 'hidden'
 // Имя уведомления о просьбах; оно же вместо чата: по нему окно открывает список, где просьбы и стоят
@@ -28,14 +29,18 @@ function titleOf(chat) {
   return chat.contactName || chat.peerName || (chat.peer === null ? t('Новый чат') : short(chat.peer))
 }
 
-// Стикер приходит текстом «🐱 Стикер: Привет» (renderer/src/entities/message/lib/sticker.ts): название — на своём языке
+// Стикер назван на своём языке: встроенный — по названию, у своего названия нет
 function stickerText(text) {
-  const found = /^\u{1F431} Стикер: (.+)$/u.exec(text)
-  return found === null ? text : t('\u{1F431} Стикер: {title}', { title: t(found[1]) })
+  const title = stickers.titleOf(text)
+  return title === null ? text : t('\u{1F431} Стикер: {title}', { title: t(title) })
+}
+
+function pictureText(text) {
+  return stickers.isOwn(text, true) ? t('\u{1F431} Стикер') : text || t('Картинка')
 }
 
 function textOf({ group, news }) {
-  const body = news.voice ? t('Голосовое сообщение') : news.file !== null ? t('Файл: {text}', { text: news.text || news.file }) : news.image ? news.text || t('Картинка') : stickerText(news.text)
+  const body = news.voice ? t('Голосовое сообщение') : news.file !== null ? t('Файл: {text}', { text: news.text || news.file }) : news.image ? pictureText(news.text) : stickerText(news.text)
   const author = group === null ? undefined : group.people.find((person) => person.address === news.author)
   return ((author === undefined ? '' : nameOf(author) + ': ') + body).slice(0, LONG)
 }

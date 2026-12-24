@@ -30,8 +30,15 @@ internal object Pictures {
   /** PNG крупнее этого уходит как JPEG. */
   private const val PNG_LIMIT = 2 * 1024 * 1024
   private const val QUALITY = 85
+  /** Свой стикер (core/stickers.js, renderer/src/features/pick-emoji/lib/readPicture.ts): сколько весит и какой стороны. */
+  private const val STICKER_BYTES = 2 * 1024 * 1024
+  private const val STICKER_SIDE = 512
+  private const val STICKER_QUALITY = 90
 
-  fun prepare(context: Context, uri: Uri): JSONObject {
+  /** Картинка из файла, уже уменьшенная до side. kind и размеры — какими они были в файле. */
+  private class Opened(val bitmap: Bitmap, val kind: String, val width: Int, val height: Int)
+
+  private fun open(context: Context, uri: Uri, side: Int): Opened {
     val size = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0
     check(size <= MAX_SOURCE) { Words.say("Картинка больше 64 МБ", "The picture is over 64 MB") }
     var kind = ""
@@ -44,16 +51,59 @@ internal object Pictures {
       decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
       // Цвета — обычные: особые цвета камеры другие программы показали бы блёклыми
       decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
-      val scale = min(1f, MAX_SIDE.toFloat() / max(width, height))
+      val scale = min(1f, side.toFloat() / max(width, height))
       if (scale < 1) decoder.setTargetSize(max(1, (width * scale).roundToInt()), max(1, (height * scale).roundToInt()))
     }
+    return Opened(bitmap, kind, width, height)
+  }
+
+  /** Файл как есть: у движущейся картинки от перерисовки остался бы один кадр. */
+  private fun whole(context: Context, uri: Uri) = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+
+  /** Картинка для своего стикера: небольшая, прозрачный фон цел. У снимка его нет, и он уходит как JPEG. */
+  fun sticker(context: Context, uri: Uri): JSONObject {
+    val opened = try {
+      open(context, uri, STICKER_SIDE)
+    } catch (_: ImageDecoder.DecodeException) {
+      throw IllegalStateException(Words.say("Файл не открывается как картинка", "The file does not open as a picture"))
+    }
+    val bitmap = opened.bitmap
+    try {
+      if (opened.kind == "image/gif") {
+        val bytes = whole(context, uri)
+        check(bytes.size <= STICKER_BYTES) { Words.say("GIF больше 2 МБ: такой стикер не добавляется", "The GIF is over 2 MB: a sticker this big can't be added") }
+        return draft(bytes, opened.kind, opened.width, opened.height, false)
+      }
+      val clear = clear(bitmap)
+      val bytes = if (clear) encode(bitmap, Bitmap.CompressFormat.PNG) else jpeg(bitmap, STICKER_QUALITY)
+      return draft(bytes, if (clear) "image/png" else "image/jpeg", bitmap.width, bitmap.height, bitmap.width < opened.width)
+    } finally {
+      bitmap.recycle()
+    }
+  }
+
+  /** Есть ли в картинке прозрачные места. */
+  private fun clear(bitmap: Bitmap): Boolean {
+    if (!bitmap.hasAlpha()) return false
+    val row = IntArray(bitmap.width)
+    for (y in 0 until bitmap.height) {
+      bitmap.getPixels(row, 0, row.size, 0, y, row.size, 1)
+      if (row.any { Color.alpha(it) < 255 }) return true
+    }
+    return false
+  }
+
+  fun prepare(context: Context, uri: Uri): JSONObject {
+    val opened = open(context, uri, MAX_SIDE)
+    val bitmap = opened.bitmap
+    val kind = opened.kind
     try {
       if (kind == "image/gif") {
-        val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+        val bytes = whole(context, uri)
         check(bytes.size <= MAX_BYTES) { Words.say("GIF больше 8 МБ", "The GIF is over 8 MB") }
-        return draft(bytes, kind, width, height, false)
+        return draft(bytes, kind, opened.width, opened.height, false)
       }
-      val reduced = bitmap.width < width
+      val reduced = bitmap.width < opened.width
       val png = if (kind == "image/png") encode(bitmap, Bitmap.CompressFormat.PNG).takeIf { it.size <= PNG_LIMIT } else null
       if (png != null) return draft(png, "image/png", bitmap.width, bitmap.height, reduced)
       val jpeg = jpeg(bitmap)

@@ -1,0 +1,19 @@
+/* Посередине правой части, на обоях */
+.hint {
+  margin: auto;
+}
+
+.start {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(380px, calc(100% - 32px));
+  margin: auto;
+  /* Последняя кнопка без заливки, и отступ под ней кажется больше */
+  padding-bottom: var(--space-m);
+  text-align: center;
+}
+
+.text {
+  text-wrap: balance;
+}

@@ -3,7 +3,7 @@ import { Image, Pressable, StyleSheet, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 import { type SecretGate } from '@/features/saved-notes'
 import { personName, type Person } from '@/entities/chat'
-import { quoteText, reactionOf, stickerOf, textParts, type FeedEntry, type Sticker } from '@/entities/message'
+import { isOwnSticker, quoteText, reactionOf, stickerOf, textParts, type FeedEntry } from '@/entities/message'
 import { openLink } from '@/shared/api'
 import { t } from '@/shared/lang'
 import { emojiOnly, formatMoment, formatTime, formatWritten } from '@/shared/lib'
@@ -14,6 +14,7 @@ import { art } from '~/shared/art'
 import { font, hue, Icon, Text, useColors } from '~/shared/ui'
 import { MessagePicture } from './MessagePicture'
 import { MessagePreview } from './MessagePreview'
+import { MessageSticker } from './MessageSticker'
 
 interface Props {
   entry: FeedEntry
@@ -33,8 +34,8 @@ interface Props {
   onQuote: (entry: FeedEntry) => void
   onReact: (entry: FeedEntry, cat: string, mine: boolean) => void
   onOpenPicture: (entry: FeedEntry, url: string) => void
-  // Нажали на стикер: показать весь его набор
-  onSticker: (sticker: Sticker) => void
+  // Нажали на стикер: показать весь его набор, а стикер не из встроенных — взять себе
+  onSticker: (entry: FeedEntry) => void
   // Карточка «Сохранённых»: спросить код для пароля и открыть правку. onCard нет — писать в чат сейчас нельзя
   ensure: SecretGate['ensure']
   onCard?: (entry: FeedEntry) => void
@@ -69,10 +70,12 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
   const { mine, reply, image, file, voice, card } = entry
   const attached = image !== null || file !== null || voice !== null || card !== null
   const sticker = attached ? null : stickerOf(entry.text)
-  const plain = sticker !== null && !entry.late
+  // Свой стикер: картинка с особой подписью, подпись не показывается
+  const own = image !== null && isOwnSticker(entry.text, true)
+  const plain = (sticker !== null || own) && !entry.late
   const big = !attached && sticker === null && emojiOnly(entry.text)
   // У картинки без подписи время стоит поверх неё
-  const bare = image !== null && entry.text === ''
+  const bare = image !== null && (entry.text === '' || own)
   const over = plain || bare
   const back = mine ? c.bubbleOut : c.bubbleIn
   const meta = over ? c.onDark : mine ? c.bubbleMetaOut : c.bubbleMetaIn
@@ -86,10 +89,10 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
     return known === null ? [] : [{ ...one, ...known }]
   })
   const menu = () => onMenu(entry)
-  const label = (mine ? t('Вы') : author !== null ? personName(author) : '') + ' ' + (sticker !== null ? t('Стикер: {label}', { label: sticker.label }) : image !== null ? t('Картинка {text}', { text: entry.text }) : entry.text) + ', ' + time
+  const label = (mine ? t('Вы') : author !== null ? personName(author) : '') + ' ' + (sticker !== null ? t('Стикер: {label}', { label: sticker.label }) : own ? t('Стикер') : image !== null ? t('Картинка {text}', { text: entry.text }) : entry.text) + ', ' + time
 
   const foot = (
-    <View style={[s.meta, over && [s.over, { backgroundColor: c.scrim }], bare && s.onPicture]}>
+    <View style={[s.meta, over && [s.over, { backgroundColor: c.scrim }], bare && !plain && s.onPicture]}>
       <Text style={{ color: meta, fontSize: font('2xs') }}>
         {time}
       </Text>
@@ -138,12 +141,13 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
               </Text>
             </Pressable>
           )}
-          {image !== null && <MessagePicture chatId={chatId} entry={entry} onOpen={(url) => onOpenPicture(entry, url)} onLongPress={menu} />}
+          {own && <MessageSticker chatId={chatId} entry={entry} onPress={() => onSticker(entry)} onLongPress={menu} />}
+          {image !== null && !own && <MessagePicture chatId={chatId} entry={entry} onOpen={(url) => onOpenPicture(entry, url)} onLongPress={menu} />}
           {file !== null && <MessageFile chatId={chatId} entry={entry} file={file} onLongPress={menu} />}
           {voice !== null && <MessageVoice chatId={chatId} entry={entry} voice={voice} onLongPress={menu} />}
           {card !== null && <SavedCard chatId={chatId} pos={entry.pos} card={card} ensure={ensure} onEdit={onCard === undefined ? undefined : () => onCard(entry)} onLongPress={menu} />}
           {sticker !== null ? (
-            <Pressable testID="message-sticker" accessibilityRole="imagebutton" accessibilityLabel={t('Стикер «{label}»', { label: sticker.label })} accessibilityHint={t('Показать весь набор')} onPress={() => onSticker(sticker)} onLongPress={menu}>
+            <Pressable testID="message-sticker" accessibilityRole="imagebutton" accessibilityLabel={t('Стикер «{label}»', { label: sticker.label })} accessibilityHint={t('Показать весь набор')} onPress={() => onSticker(entry)} onLongPress={menu}>
               <Image source={art(sticker.url)} style={s.sticker} />
             </Pressable>
           ) : (

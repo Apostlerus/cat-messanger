@@ -15,11 +15,11 @@ export {
   type TodoItem,
   type FeedEntry,
   type FeedPage,
-  type GifInfo,
   type FileDraft,
   type FileInfo,
   type MessageReader,
   type OutgoingAttachment,
+  type OwnPicture,
   type TransferState,
   type VoiceInfo,
   type FoundMessage,
@@ -68,11 +68,12 @@ export {
 } from './api/savedApi'
 export { layoutFeed, type FeedRow } from './lib/feed'
 export { STICKER_SETS, STICKERS, type Sticker, type StickerSet } from './config/stickers'
-export { stickerOf, stickerText } from './lib/sticker'
-export { editable, quoteText } from './lib/quote'
-export { loadGif, loadPicture, loadPreviewImage } from './lib/pictureCache'
-export { addGif, fetchGifs, keepGif, removeGif, sendGif } from './api/gifsApi'
-export { useGifs } from './model/useGifs'
+export { isOwnSticker, stickerOf, stickerText } from './lib/sticker'
+export { editable, entryTitle, quoteText } from './lib/quote'
+export { loadOwn, loadPicture, loadPreviewImage } from './lib/pictureCache'
+export { usePicture } from './lib/usePicture'
+export { collections, findSticker, type CollectionKind } from './api/collectionsApi'
+export { useCollection } from './model/useCollection'
 export { previewUrl } from './lib/preview'
 export { copyPicture, pictureName, savePicture } from './lib/pictureFile'
 export { describeFile } from './lib/describeFile'

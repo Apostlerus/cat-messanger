@@ -28,6 +28,7 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 - Stickers: twenty-eight with the manul and forty-six with Busya. A click on a sticker opens its whole set (0.26.0).
 - Links can be clicked, and below them you see what's on the page: its title and picture (0.26.0).
 - Your own GIFs, from a conversation or a file, on all your devices. The smiley panel has three sections: “Emoji”, “Stickers” and “GIFs” (0.26.0).
+- Your own stickers, from a file or taken from the ones people send you, on all your devices (0.30.0).
 - Files up to 2 GB: with the paper clip, from the clipboard or dragged from File Explorer straight onto the chat. Pictures can be dragged too.
 - 3D emoji instead of the Windows drawings, and an “ICQ style” section with 60 smileys, almost all animated. Type “:)” and the smiley is already in the input field.
 - “Invite to Kot”: one invite for everyone, which you can send to many people at once. Whoever pastes it asks you for a chat, and the chat starts only if you agree (0.25.0).
@@ -67,6 +68,23 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 - Kot has been examined through the eyes of an attacker with a modified copy of the program, and what was found has been fixed (0.24.2).
 
 ## By version
+
+### 0.30.0 — 24 December 2026
+
+- **Your own stickers.** Smiley panel → “Stickers” → “Mine”: add a picture from a file, or from the gallery on the phone. A transparent background is kept. The stickers appear on all your devices, and you can have up to 200.
+- **You can take a sticker someone sent you:** click it → “Add to my stickers”.
+- **If the other person has an older Kot,** they see your sticker as a picture with the caption “🐱 Свой стикер”.
+- **Before you delete a message, you can see who will lose it** (on the computer for now). A small window opens: “Delete for me” comes first, “Delete for everyone” last, and each has an explanation.
+- **A double click no longer erases your data.** On the lock screen, “Forgot your passcode?” → “Erase data”, the second click answered “Yes, erase forever” at once. It was the same on the phone. Now the last question needs a separate answer, and so do all dangerous buttons.
+- **Menus and windows work from the keyboard.** The arrow keys move through a menu, Tab stays inside the open window, and Esc closes only the top one. You can see what is selected, and the cursor then returns to the input field.
+- **Newcomers have something to click.** While there are no chats, the window on the computer offers “I have an invite” and “Invite to Kot”.
+- **Times, ticks and hints are easier to see** in all four themes and on the phone.
+- **GIFs in the panel no longer overlap,** and the last note in “Saved” no longer disappears from the chat list when you add many GIFs in a row.
+- **Small things:** a “Change photo” button in the profile, avatar letters are taken only from words, you can go on typing after clearing the search, and the smiley panel fits in a low window.
+
+### 0.29.0 — 24 December 2026
+
+- **The same as 0.28.0:** there is nothing new in it, one release came out under two numbers.
 
 ### 0.28.0 — 24 December 2026
 

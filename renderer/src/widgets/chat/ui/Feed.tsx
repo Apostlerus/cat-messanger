@@ -1,6 +1,6 @@
 import { type ReactNode, type RefObject } from 'react'
 import { eventText, personName, personOf, type GroupPerson, type Person } from '@/entities/chat'
-import { layoutFeed, MessageBubble, type FeedEntry, type Sticker } from '@/entities/message'
+import { layoutFeed, MessageBubble, type FeedEntry } from '@/entities/message'
 import { t } from '@/shared/lang'
 import { Button, cx, IconButton, Pill, SmileIcon } from '@/shared/ui'
 import s from './Feed.module.css'
@@ -27,7 +27,7 @@ interface Props {
   // Нажали на цитату в ответе
   onQuote: (entry: FeedEntry) => void
   // Нажали на стикер
-  onSticker: (sticker: Sticker) => void
+  onSticker: (entry: FeedEntry) => void
   // Нажали на реакцию под сообщением
   onReact: (entry: FeedEntry, cat: string, mine: boolean) => void
   // Место сообщения, к которому только что перешли: оно подсвечено. null — такого нет
@@ -82,7 +82,7 @@ export function Feed({ chatId, entries, people, empty, hasEarlier, onEarlier, sc
                   onOpenPicture={onOpenPicture}
                   nameOf={nameOf}
                   onQuote={() => onQuote(entry)}
-                  onSticker={onSticker}
+                  onSticker={() => onSticker(entry)}
                   onReact={(cat, mine) => onReact(entry, cat, mine)}
                   onMenu={(x, y) => onMenu(entry, x, y)}
                   flash={flash === entry.pos}

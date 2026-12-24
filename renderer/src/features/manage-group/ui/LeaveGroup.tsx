@@ -58,7 +58,7 @@ export function LeaveGroup({ id, leading, alone, leaving, successor, ask = false
             <Button variant="danger" size="s" data-testid="group-leave-confirm" disabled={busy} onClick={leave}>
               {t('Выйти')}
             </Button>
-            <Button variant="soft" size="s" disabled={busy} onClick={() => setConfirm(false)}>
+            <Button variant="soft" autoFocus size="s" disabled={busy} onClick={() => setConfirm(false)}>
               {t('Отмена')}
             </Button>
           </Row>

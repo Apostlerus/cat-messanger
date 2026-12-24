@@ -16,6 +16,14 @@
   box-shadow: var(--shadow-dialog);
 }
 
+.panel:focus-visible {
+  outline: none;
+}
+
+.s {
+  width: min(380px, calc(100% - 32px));
+}
+
 .m {
   width: min(480px, calc(100% - 32px));
 }

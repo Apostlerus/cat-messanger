@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, type Ref } from 'react'
 import { type Profile } from '@/entities/viewer'
 import { usePhoto } from '@/shared/api'
 import { t } from '@/shared/lang'
@@ -17,15 +17,18 @@ interface Props {
   // Имена для проверок: кружок и скрытое поле выбора файла
   testId?: string
   fileTestId?: string
+  // Кнопка рядом с кружком («Изменить фото») нажимает его самого
+  ref?: Ref<HTMLButtonElement>
 }
 
 // Свой кружок, по которому можно щёлкнуть, чтобы сменить аватарку. При наведении на нём появляется фотоаппарат
-export function AvatarButton({ profile, size, onFile, presence = true, disabled = false, testId = 'menu-avatar', fileTestId = 'menu-avatar-file' }: Props) {
+export function AvatarButton({ profile, size, onFile, presence = true, disabled = false, testId = 'menu-avatar', fileTestId = 'menu-avatar-file', ref }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const photo = usePhoto(profile.avatar)
   return (
     <>
       <button
+        ref={ref}
         type="button"
         className={s.root}
         style={{ width: size, height: size }}

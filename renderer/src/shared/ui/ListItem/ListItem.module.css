@@ -24,6 +24,12 @@
   background: var(--color-hover);
 }
 
+/* Рамка выбранной с клавиатуры идёт внутри строки: снаружи её закрыли бы соседние. На открытом чате она белая */
+.root:focus-visible {
+  outline: 2px solid var(--item-accent);
+  outline-offset: -3px;
+}
+
 /* В строке есть новое: пояснение и пометка цвета текста, а не бледные; название жирнее */
 .fresh {
   --item-muted: var(--color-text);

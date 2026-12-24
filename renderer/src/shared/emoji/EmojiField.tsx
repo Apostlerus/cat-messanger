@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
   type Ref
 } from 'react'
+import { REFOCUS } from '@/shared/ui'
 import { emojiSpans, type EmojiPicture } from './parse'
 import s from './EmojiField.module.css'
 
@@ -325,25 +326,35 @@ export function EmojiField({
     document.addEventListener('selectionchange', remember)
     root.addEventListener('focus', remember)
     root.addEventListener('blur', remember)
+    // Окно или меню закрылось, и фокус возвращается сюда: курсор встаёт, где стоял, а не в начало
+    const back = (evt: Event) => {
+      evt.preventDefault()
+      comeBack()
+    }
     root.addEventListener('beforeinput', before)
+    root.addEventListener(REFOCUS, back)
     return () => {
       document.removeEventListener('selectionchange', remember)
       root.removeEventListener('focus', remember)
       root.removeEventListener('blur', remember)
       root.removeEventListener('beforeinput', before)
+      root.removeEventListener(REFOCUS, back)
       if (timer.current !== null) window.clearTimeout(timer.current)
     }
   }, [])
 
+  // Поставить курсор в поле: туда, где он был, иначе в конец
+  const comeBack = () => {
+    const root = box.current
+    if (root === null) return
+    root.focus()
+    const length = valueOf(root).length
+    const at = saved.current ?? { start: length, end: length }
+    select(root, Math.min(at.start, length), Math.min(at.end, length))
+  }
+
   useImperativeHandle(ref, () => ({
-    focus: () => {
-      const root = box.current
-      if (root === null) return
-      root.focus()
-      const length = valueOf(root).length
-      const at = saved.current ?? { start: length, end: length }
-      select(root, Math.min(at.start, length), Math.min(at.end, length))
-    },
+    focus: comeBack,
     insert: (piece, spaced = false) => {
       const root = box.current
       if (root === null || disabled) return

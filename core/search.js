@@ -6,14 +6,11 @@
 // чат перечитывается целиком, но лишь при следующем поиске.
 //
 // Ищутся сообщения так, как их видит человек: с правками, без убранных у себя и у остальных,
-// без заметок (core/notes.js), событий группы, стикеров и своих гифок. Подпись к картинке — тоже текст.
+// без заметок (core/notes.js), событий группы, стикеров и картинок своих коллекций. Подпись к картинке — тоже текст.
 // Слова запроса ищутся как куски текста, все сразу, без учёта регистра; «ё» и «е» не различаются.
 
-// Так начинается текст стикера (renderer/src/entities/message/lib/sticker.ts). Окно считает стикером
-// только знакомое название; ядру названия не известны, и оно пропускает всё с таким началом
-const STICKER = '\u{1F431} Стикер: '
-
-const { isGif } = require('./cards')
+const { isCollected } = require('./cards')
+const stickers = require('./stickertext')
 
 // Самый короткий запрос, по которому ищем сообщения: по одной букве нашлось бы почти всё
 const SHORTEST = 2
@@ -91,13 +88,16 @@ function snippet(item, terms) {
 // Попадает ли запись ленты в поиск, и в каком виде
 function itemOf(entry) {
   if (entry.event !== undefined) return null
-  // Гифка своей коллекции (core/gifs.js): в ленте «Сохранённых» её не видно, и найти её нечего
-  if (isGif(entry)) return null
+  // Картинка своей коллекции (core/collection.js): в ленте «Сохранённых» её не видно, и найти её нечего
+  if (isCollected(entry)) return null
   if (typeof entry.text !== 'string') return null
   // Файл находится и по имени: оно идёт перед подписью, как в списке чатов
   const text = entry.file !== undefined ? '📎 ' + entry.file.name + (entry.text === '' ? '' : ' ' + entry.text) : entry.text
   if (text === '') return null
-  if (entry.image === undefined && entry.file === undefined && text.startsWith(STICKER)) return null
+  // Окно считает встроенным стикером только знакомое название; ядру названия не известны, и оно пропускает всё с
+  // таким началом
+  if (entry.image === undefined && entry.file === undefined && stickers.titleOf(text) !== null) return null
+  if (stickers.isOwn(text, entry.image !== undefined)) return null
   return {
     pos: entry.pos,
     id: entry.id,

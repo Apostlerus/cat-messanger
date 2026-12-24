@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { onCoreEvent } from '@/shared/api'
-import { editMessage, sendAttachment, sendGif as sendGifTo, sendText, stickerText, type FeedEntry, type GifInfo, type OutgoingAttachment, type Sticker } from '@/entities/message'
+import { collections, editMessage, sendAttachment, sendText, stickerText, type CollectionKind, type FeedEntry, type OutgoingAttachment, type OwnPicture, type Sticker } from '@/entities/message'
 import { useLinkPreview } from './useLinkPreview'
 
 // К какому сообщению относится набранное: ответ на него или его новый текст
@@ -105,10 +105,10 @@ export function useSendMessage<A extends OutgoingAttachment>({ chatId, attachmen
     }
   }
 
-  // Стикер и гифка из своих уходят сразу и мимо поля: набранный текст и выбранное вложение остаются ждать своей
-  // отправки. Если отвечали на сообщение, стикер или гифка и есть ответ
+  // Стикер и гифка уходят сразу и мимо поля: набранный текст и выбранное вложение остаются ждать своей отправки.
+  // Если отвечали на сообщение, стикер или гифка и есть ответ
   const sendSticker = (sticker: Sticker) => sendAside((reply) => sendText(chatId, stickerText(sticker), reply))
-  const sendGif = (gif: GifInfo) => sendAside((reply) => sendGifTo(chatId, gif, reply))
+  const sendOwn = (kind: CollectionKind, one: OwnPicture) => sendAside((reply) => collections[kind].send(chatId, one, reply))
 
   const sendAside = async (go: (reply: number | null) => Promise<unknown>) => {
     if (busy) return
@@ -138,7 +138,8 @@ export function useSendMessage<A extends OutgoingAttachment>({ chatId, attachmen
     empty: text.trim().length === 0 && (attachment === null || target?.kind === 'edit') && !canBeEmpty,
     send,
     sendSticker,
-    sendGif,
+    // Своя гифка или свой стикер
+    sendOwn,
     // Превью ссылки, которое уйдёт вместе с сообщением; null — его нет. refuse — отправить без него
     preview: link.shown,
     refusePreview: link.refuse,

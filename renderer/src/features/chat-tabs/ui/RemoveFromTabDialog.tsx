@@ -26,7 +26,7 @@ export function RemoveFromTabDialog({ chat, parting, onClose }: Props) {
       </div>
       {error !== null && <ErrorText data-testid="tab-part-error">{error}</ErrorText>}
       <DialogActions>
-        <Button variant="soft" data-testid="tab-part-cancel" onClick={onClose}>
+        <Button variant="soft" autoFocus data-testid="tab-part-cancel" onClick={onClose}>
           {t('Отмена')}
         </Button>
         <Button data-testid="tab-part-confirm" disabled={busy} onClick={() => run(() => saveTab(rest), onClose)}>

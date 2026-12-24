@@ -38,6 +38,7 @@ internal object Picked {
   /** Выбранное — для окна: { kind: picture, picture } или { kind: file, file }. Вид «file» отправляет и картинку как есть. */
   fun take(context: Context, kind: String, uri: Uri): JSONObject {
     if (kind == "camera") return JSONObject().put("kind", "picture").put("picture", Pictures.prepare(context, uri))
+    if (kind == "sticker") return JSONObject().put("kind", "picture").put("picture", Pictures.sticker(context, uri))
     val mime = context.contentResolver.getType(uri) ?: ""
     if (kind != "file" && mime.startsWith("image/")) {
       // Не готовится (слишком большая, испорчена) — уйдёт файлом, как и на компьютере
@@ -118,13 +119,13 @@ internal object Picked {
   }
 }
 
-/** Что выбрать: gallery — фото и видео, picture — только картинка, camera — снять (shot — куда положить снимок), file — любой файл. */
+/** Что выбрать: gallery — фото и видео, picture и sticker — только картинка, camera — снять (shot — куда положить снимок), file — любой файл. */
 internal class Choice(val kind: String, val shot: String?) : Serializable
 
 /** Окно выбора. У каждого вида своё: галерея системы, программа камеры или обзор файлов. */
 internal class PickContract : AppContextActivityResultContract<Choice, Uri?> {
   override fun createIntent(context: Context, input: Choice): Intent =
-    when (input.kind) {
+    when (if (input.kind == "sticker") "picture" else input.kind) {
       "camera" -> {
         val to = Outside.uri(context, File(input.shot!!))
         Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, to).apply {

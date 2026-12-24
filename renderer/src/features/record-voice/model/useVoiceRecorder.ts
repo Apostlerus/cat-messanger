@@ -149,11 +149,11 @@ export function useVoiceRecorder(options: Options) {
     }
   }
 
-  // Esc во время записи — отмена
+  // Esc во время записи — отмена. Открыто окно или меню — Esc закрывает его, а запись идёт дальше
   useEffect(() => {
     if (phase !== 'recording') return
     const key = (evt: KeyboardEvent) => {
-      if (evt.key === 'Escape') {
+      if (evt.key === 'Escape' && !evt.defaultPrevented) {
         evt.preventDefault()
         stop(false)
       }

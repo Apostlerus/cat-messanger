@@ -15,7 +15,7 @@ interface Props {
 // Групповой звонок идёт без нас: звонили, пока приложение было закрыто, или связь пропала. Войти можно самому
 export function CallOffer({ chat, offer, session }: Props) {
   return (
-    <Popover className={s.root} role="region" aria-label={t('Идёт групповой звонок')} data-testid="call-offer" data-chat-id={chat.id}>
+    <Popover className={s.root} data-layer="call" role="region" aria-label={t('Идёт групповой звонок')} data-testid="call-offer" data-chat-id={chat.id}>
       <div className={s.head}>
         <ChatAvatar chat={chat} size={44} />
         <div className={s.about}>

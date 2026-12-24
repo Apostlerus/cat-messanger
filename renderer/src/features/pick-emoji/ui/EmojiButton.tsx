@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { type GifInfo, type Sticker } from '@/entities/message'
+import { type CollectionKind, type OwnPicture, type Sticker } from '@/entities/message'
 import { t } from '@/shared/lang'
 import { IconButton, SmileIcon } from '@/shared/ui'
 import { EmojiPanel } from './EmojiPanel'
-import { RemoveGifDialog } from './RemoveGifDialog'
+import { RemoveOwnDialog } from './RemoveOwnDialog'
 import s from './EmojiButton.module.css'
 
 interface Props {
@@ -13,15 +13,16 @@ interface Props {
   // spaced — код «:)» отделяется пробелами, иначе он не узнается
   onPick: (emoji: string, spaced?: boolean) => void
   onSticker: (sticker: Sticker) => void
-  onGif: (gif: GifInfo) => void
+  // Своя гифка или свой стикер
+  onOwn: (kind: CollectionKind, one: OwnPicture) => void
   disabled?: boolean
 }
 
 // Кнопка смайликов, стикеров и гифок и панель над ней
-export function EmojiButton({ open, onOpenChange, onPick, onSticker, onGif, disabled = false }: Props) {
+export function EmojiButton({ open, onOpenChange, onPick, onSticker, onOwn, disabled = false }: Props) {
   const box = useRef<HTMLDivElement>(null)
-  // Гифка, которую собираются убрать из своих: над панелью вопрос «точно?»
-  const [removing, setRemoving] = useState<GifInfo | null>(null)
+  // Гифка или стикер, которые собираются убрать из своих: над панелью вопрос «точно?»
+  const [removing, setRemoving] = useState<{ kind: CollectionKind; one: OwnPicture } | null>(null)
 
   // Панель закрывается нажатием мимо неё. Нажатие в окне поверх неё (вопрос «точно?») — не мимо
   useEffect(() => {
@@ -38,7 +39,7 @@ export function EmojiButton({ open, onOpenChange, onPick, onSticker, onGif, disa
 
   return (
     <div className={s.root} ref={box}>
-      {open && !disabled && <EmojiPanel onPick={onPick} onSticker={onSticker} onGif={onGif} onRemoveGif={setRemoving} />}
+      {open && !disabled && <EmojiPanel onPick={onPick} onSticker={onSticker} onOwn={onOwn} onRemoveOwn={(kind, one) => setRemoving({ kind, one })} />}
       <IconButton
         label={t('Смайлики, стикеры и гифки')}
         tone={open ? 'accent' : 'neutral'}
@@ -49,7 +50,7 @@ export function EmojiButton({ open, onOpenChange, onPick, onSticker, onGif, disa
       >
         <SmileIcon />
       </IconButton>
-      {removing !== null && <RemoveGifDialog gif={removing} onClose={() => setRemoving(null)} />}
+      {removing !== null && <RemoveOwnDialog {...removing} onClose={() => setRemoving(null)} />}
     </div>
   )
 }

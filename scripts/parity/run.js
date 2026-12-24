@@ -60,7 +60,8 @@ function start() {
   const env = { ...process.env }
   // С этой переменной Electron работает как обычный Node и окон не открывает
   delete env.ELECTRON_RUN_AS_NODE
-  const child = spawn(electron, [path.join(__dirname, 'main.js'), command, ...rest], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  // «--» нужен перед параметрами: old=F:/папка Electron принимает за ссылку и, если за ней идёт что-то ещё, молча выходит
+  const child = spawn(electron, [path.join(__dirname, 'main.js'), '--', command, ...rest], { env, stdio: ['ignore', 'pipe', 'pipe'] })
   let errors = ''
   let first = true
   child.stdout.setEncoding('utf8')

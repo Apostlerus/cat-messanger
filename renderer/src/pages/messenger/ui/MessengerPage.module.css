@@ -23,15 +23,3 @@
 .covered {
   visibility: hidden;
 }
-
-/* Чат не выбран: подсказка посередине */
-.empty {
-  margin: auto;
-  max-width: 400px;
-  padding: 0 var(--space-l);
-  text-align: center;
-}
-
-.hint {
-  margin-top: 10px;
-}

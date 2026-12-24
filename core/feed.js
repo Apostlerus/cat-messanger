@@ -664,23 +664,24 @@ class Feed {
   // Записи ленты для показа, от старых к новым, такими, какими их видит человек me (личность): с правками
   // и реакциями, без убранных (dress). Без before — последние limit записей, с before — limit записей перед
   // этим местом (для подгрузки вверх)
-  async read({ limit = 100, before = null, me = null } = {}) {
-    return (await this.page({ limit, before, me })).entries
+  async read({ limit = 100, before = null, me = null, skip = null } = {}) {
+    return (await this.page({ limit, before, me, skip })).entries
   }
 
-  // То же, и есть ли раньше прочитанного ещё записи для показа: { entries, earlier }
-  async page({ limit = 100, before = null, me = null } = {}) {
+  // То же, и есть ли раньше прочитанного ещё записи для показа: { entries, earlier }.
+  // skip — каких записей в этой ленте не видно (в «Сохранённых» — картинок своих коллекций): в счёт они не идут
+  async page({ limit = 100, before = null, me = null, skip = null } = {}) {
     const entries = []
     let lt = before === null ? this.prefix + 'e0' : this.prefix + 'e/' + posKey(before)
     let earlier = false
     // Убранные записи не в счёт: читаем дальше, пока не наберётся limit видимых
     while (true) {
-      const rows = await this.db.range({ gte: this.prefix + 'e/', lt, reverse: true, limit: Math.max(limit - entries.length, 1) })
+      const rows = await this.db.range({ gte: this.prefix + 'e/', lt, reverse: true, limit: Math.max(limit - entries.length, skip === null ? 1 : 50) })
       if (rows.length === 0) break
       lt = rows[rows.length - 1].key
       for (const { key, value } of rows) {
         const entry = await this.dress({ pos: Number(key.slice(this.prefix.length + 2)), ...value }, me)
-        if (entry === null) continue
+        if (entry === null || (skip !== null && skip(entry))) continue
         if (entries.length === limit) {
           earlier = true
           break

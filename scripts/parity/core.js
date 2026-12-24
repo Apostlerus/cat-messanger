@@ -36,7 +36,9 @@ const zlib = require('zlib')
  * @property {Record<string, FeedEntry[]>} feeds  ленты по id чата
  * @property {ChatInfo} saved  чат «Сохранённые», который ядро заведёт, когда его откроют впервые
  * @property {DueReminder[]} due  сработавшие напоминания
- * @property {import('../../renderer/src/entities/message').GifInfo[]} gifs  свои гифки, новые первыми
+ * @property {import('../../renderer/src/entities/message').OwnPicture[]} gifs  свои гифки, новые первыми
+ * @property {import('../../renderer/src/entities/message').OwnPicture[]} stickers  свои стикеры, новые первыми
+ * @property {string | null} known  id своего стикера, который и есть нажатый в переписке; null — такого у себя нет
  * @property {MessageReader[]} readers  кто прочитал сообщение
  * @property {FoundPage} found  что нашёл поиск по переписке
  * @property {string} invite
@@ -83,6 +85,9 @@ const chunk = (kind, body) => {
   return out
 }
 
+// Подпись, с которой уходит свой стикер (core/stickertext.js)
+const OWN_STICKER = '\u{1F431} Свой стикер'
+
 // Картинка-образец нужного размера: плавный переход цвета, чтобы было видно, как она обрезана
 const pictures = new Map()
 /** @returns {string} PNG строкой base64 */
@@ -99,12 +104,43 @@ function pictureData(width, height) {
         rows[i + 2] = Math.round(236 - (150 * y) / height)
       }
     }
-    const head = Buffer.alloc(13)
-    head.writeUInt32BE(width, 0)
-    head.writeUInt32BE(height, 4)
-    head.set([8, 2, 0, 0, 0], 8)
-    const png = [Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]
-    pictures.set(key, Buffer.concat(png).toString('base64'))
+    pictures.set(key, png(width, height, 2, rows))
+  }
+  return pictures.get(key)
+}
+
+// Файл PNG строкой base64. kind — вид точки: 2 — три цвета, 6 — ещё и прозрачность
+/** @returns {string} */
+function png(width, height, kind, rows) {
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(width, 0)
+  head.writeUInt32BE(height, 4)
+  head.set([8, kind, 0, 0, 0], 8)
+  const parts = [Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]
+  return Buffer.concat(parts).toString('base64')
+}
+
+// Стикер-образец: голова кота на прозрачном, чтобы было видно, что фон у него не закрашен
+/** @returns {string} PNG строкой base64 */
+function stickerData(width, height) {
+  const key = 'кот ' + width + 'x' + height
+  if (!pictures.has(key)) {
+    const rows = Buffer.alloc(height * (width * 4 + 1))
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        // Место точки в квадрате от -1 до 1
+        const u = (2 * x) / width - 1
+        const v = (2 * y) / height - 1
+        const head = (u / 0.86) ** 2 + ((v - 0.18) / 0.74) ** 2 < 1
+        const ear = v > -0.94 && v < -0.1 && Math.abs(Math.abs(u) - 0.56) < (v + 0.94) * 0.42
+        const eye = (Math.abs(u) - 0.32) ** 2 + (v - 0.08) ** 2 < 0.012
+        const nose = v > 0.3 && v < 0.42 && Math.abs(u) < 0.42 - v
+        if (!head && !ear) continue
+        const [red, green, blue] = eye || nose ? [40, 34, 30] : head ? [242, 171 - 40 * v, 70] : [214, 138, 52]
+        rows.set([red, Math.round(green), blue, 255], y * (width * 4 + 1) + 1 + x * 4)
+      }
+    }
+    pictures.set(key, png(width, height, 6, rows))
   }
   return pictures.get(key)
 }
@@ -192,6 +228,13 @@ const RPC = {
   'gifs.send': () => null,
   'gifs.remove': () => null,
 
+  'stickers.list': (state) => state.stickers,
+  'stickers.find': (state) => state.stickers.find((one) => one.id === state.known) ?? null,
+  'stickers.keep': () => null,
+  'stickers.add': () => null,
+  'stickers.send': () => null,
+  'stickers.remove': () => null,
+
   /** @returns {FeedPage} */
   'feed.read': (state, { id, limit, before }) => {
     const all = state.feeds[id] || []
@@ -219,12 +262,15 @@ const RPC = {
   'msg.react': () => null,
   'picture.send': () => null,
   'picture.read': (state, params) => {
-    // Гифка своей коллекции: её записи в ленте «Сохранённых» нет. Стенд рисует её неподвижной
+    // Картинка своей коллекции: её записи в ленте «Сохранённых» нет. Гифку стенд рисует неподвижной
     const gif = state.gifs.find((one) => one.chat === params.id && one.pos === params.pos)
     if (gif !== undefined) return { mime: 'image/png', data: pictureData(gif.width, gif.height) }
+    const own = state.stickers.find((one) => one.chat === params.id && one.pos === params.pos)
+    if (own !== undefined) return { mime: 'image/png', data: stickerData(own.width, own.height) }
     const entry = entryAt(state, params)
     if (!entry || entry.image === null || entry.image.state !== 'ready') return null
-    return { mime: 'image/png', data: pictureData(entry.image.width, entry.image.height) }
+    const draw = entry.text === OWN_STICKER ? stickerData : pictureData
+    return { mime: 'image/png', data: draw(entry.image.width, entry.image.height) }
   },
   'preview.read': (state, params) => {
     const size = entryAt(state, params)?.preview?.image ?? null
@@ -380,4 +426,4 @@ function answer(state, channel, action, payload) {
   return table[action](state, payload || {})
 }
 
-module.exports = { RPC, CHANNELS, SINGLE, NAMES, Unknown, nameOf, answer, pictureData }
+module.exports = { RPC, CHANNELS, SINGLE, NAMES, Unknown, nameOf, answer, pictureData, OWN_STICKER }

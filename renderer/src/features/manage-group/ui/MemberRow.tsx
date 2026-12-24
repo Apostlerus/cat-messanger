@@ -77,7 +77,7 @@ export function MemberRow({ id, person, canLead, canRemove, outdated }: Props) {
                 <Button variant="danger" size="s" data-testid="person-confirm" disabled={busy} onClick={() => run(() => removeFromGroup(id, person.address))}>
                   {t('Исключить')}
                 </Button>
-                <Button variant="soft" size="s" disabled={busy} onClick={() => setAsk(null)}>
+                <Button variant="soft" size="s" autoFocus disabled={busy} onClick={() => setAsk(null)}>
                   {t('Отмена')}
                 </Button>
               </Row>
@@ -100,7 +100,7 @@ export function MemberRow({ id, person, canLead, canRemove, outdated }: Props) {
                 >
                   {person.helper ? t('Снять') : t('Сделать помощником')}
                 </Button>
-                <Button variant="soft" size="s" disabled={busy} onClick={() => setAsk(null)}>
+                <Button variant="soft" size="s" autoFocus disabled={busy} onClick={() => setAsk(null)}>
                   {t('Отмена')}
                 </Button>
               </Row>
@@ -113,7 +113,7 @@ export function MemberRow({ id, person, canLead, canRemove, outdated }: Props) {
                 <Button size="s" data-testid="person-confirm" disabled={busy} onClick={() => run(() => handGroup(id, person.address), () => setOpen(false))}>
                   {t('Передать')}
                 </Button>
-                <Button variant="soft" size="s" disabled={busy} onClick={() => setAsk(null)}>
+                <Button variant="soft" size="s" autoFocus disabled={busy} onClick={() => setAsk(null)}>
                   {t('Отмена')}
                 </Button>
               </Row>

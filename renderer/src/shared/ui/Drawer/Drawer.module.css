@@ -19,6 +19,10 @@
   animation: drawer-in var(--motion) ease-out;
 }
 
+.panel:focus-visible {
+  outline: none;
+}
+
 @keyframes drawer-in {
   from {
     transform: translateX(-40px);
@@ -52,6 +56,12 @@
 
 .item:hover:not(:disabled) {
   background: var(--color-hover);
+}
+
+/* Рамка внутри строки: снаружи её закрыли бы соседние */
+.item:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
 
 .item:disabled {

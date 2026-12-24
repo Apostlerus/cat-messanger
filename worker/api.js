@@ -206,6 +206,13 @@ function createApi({ storage, bootstrap = null, lateTolerance, remindLate, emit,
     'gifs.add': ({ data, width, height }) => core().gifs.add({ bytes: b4a.from(String(data || ''), 'base64'), width, height }),
     'gifs.send': ({ id, chat, pos, reply = null }) => core().gifs.send(id, chat, pos, reply),
     'gifs.remove': ({ chat, pos }) => core().gifs.remove(chat, pos),
+    // Свои стикеры (с 0.30.0, core/stickers.js): те же просьбы. stickers.find — есть ли уже среди своих стикер из сообщения
+    'stickers.list': () => core().stickers.list(),
+    'stickers.find': ({ id, pos }) => core().stickers.find(id, pos),
+    'stickers.keep': ({ id, pos }) => core().stickers.keep(id, pos),
+    'stickers.add': ({ data, width, height }) => core().stickers.add({ bytes: b4a.from(String(data || ''), 'base64'), width, height }),
+    'stickers.send': ({ id, chat, pos, reply = null }) => core().stickers.send(id, chat, pos, reply),
+    'stickers.remove': ({ chat, pos }) => core().stickers.remove(chat, pos),
     'feed.read': ({ id, limit, before }) => core().readFeed(id, { limit, before }),
     // Человек видел ленту до места pos: для счётчика непрочитанных и для ✓✓ у авторов
     'feed.seen': ({ id, pos }) => core().markRead(id, pos),

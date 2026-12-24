@@ -10,6 +10,10 @@
     0 0 0 1px var(--color-border);
 }
 
+.menu:focus-visible {
+  outline: none;
+}
+
 .tiles {
   display: flex;
   gap: 2px;

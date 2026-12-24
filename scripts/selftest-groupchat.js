@@ -270,7 +270,7 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
   const quoteKept = await look(c, 'Вера отвечает Анне')
   report.check(
     '«у участников»: пропало у Бориса и Веры, у Анны с пометкой, цитата в ответе Веры осталась',
-    othersLabel === 'Удалить у участников' && goneB === true && goneC === true && marked !== null && marked.removed === 'Убрано у участников группы' && quoteKept !== null && /ты тут/.test(quoteKept.quote || ''),
+    othersLabel === 'Удалить у участниковУ вас останется с пометкой' && goneB === true && goneC === true && marked !== null && marked.removed === 'Убрано у участников группы' && quoteKept !== null && /ты тут/.test(quoteKept.quote || ''),
     othersLabel + '; ' + (marked && marked.removed)
   )
 

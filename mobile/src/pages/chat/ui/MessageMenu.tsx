@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Image, Pressable, StyleSheet, View } from 'react-native'
-import { editable, keepGif, keepMessage, REACTIONS, type FeedEntry, type RemoveScope } from '@/entities/message'
+import { collections, editable, isOwnSticker, keepMessage, REACTIONS, type FeedEntry, type RemoveScope } from '@/entities/message'
 import { copyToClipboard } from '@/shared/api'
 import { t } from '@/shared/lang'
 import { formatMoment } from '@/shared/lib'
@@ -35,6 +35,8 @@ export function MessageMenu({ chatId, entry, canWrite, group, saved, onReact, on
   }
 
   const told = (action: Promise<unknown>) => void action.catch((err: Error) => onError(err.message))
+  const shown = entry.image !== null && entry.image.state === 'ready'
+  const sticker = isOwnSticker(entry.text, entry.image !== null)
 
   if (removing) {
     const own = entry.mine && canWrite
@@ -71,8 +73,9 @@ export function MessageMenu({ chatId, entry, canWrite, group, saved, onReact, on
       {canWrite && <MenuRow icon="Reply" label={t('Ответить', { context: 'сообщение' })} testID="menu-reply" onPress={act(onReply)} />}
       {canWrite && entry.mine && (editable(entry) || entry.card !== null) && <MenuRow icon="Pencil" label={t('Изменить')} testID="menu-edit" onPress={act(onEdit)} />}
       {!saved && <MenuRow icon="Bookmark" label={t('В сохранённые')} testID="menu-keep" onPress={act(() => told(keepMessage(chatId, entry.pos).then(() => toast(t('Сохранено')))))} />}
-      {entry.image !== null && entry.image.mime === 'image/gif' && entry.image.state === 'ready' && (
-        <MenuRow icon="Gif" label={t('В гифки')} testID="menu-keep-gif" onPress={act(() => told(keepGif(chatId, entry.pos).then(() => toast(t('Гифка добавлена в ваши')))))} />
+      {shown && sticker && <MenuRow icon="Sticker" label={t('В мои стикеры')} testID="menu-keep-sticker" onPress={act(() => told(collections.stickers.keep(chatId, entry.pos).then(() => toast(t('Стикер добавлен в ваши')))))} />}
+      {shown && !sticker && entry.image?.mime === 'image/gif' && (
+        <MenuRow icon="Gif" label={t('В гифки')} testID="menu-keep-gif" onPress={act(() => told(collections.gifs.keep(chatId, entry.pos).then(() => toast(t('Гифка добавлена в ваши')))))} />
       )}
       {canKeep(entry) && <MenuRow icon="Download" label={entry.file !== null ? t('Сохранить файл') : t('Сохранить в галерею')} testID="menu-save" onPress={act(() => told(saveAttachment(chatId, entry)))} />}
       {canKeep(entry) && <MenuRow icon="Share" label={t('Поделиться')} testID="menu-share" onPress={act(() => told(shareAttachment(chatId, entry)))} />}

@@ -46,11 +46,12 @@
  * @property {[number, number]} [size]
  * @property {'dark'} [theme]
  * @property {boolean} [starting]  снимать, не дожидаясь, пока окно откроется
+ * @property {boolean} [focused]  окно считает, что ввод у него: видна рамка у выбранного с клавиатуры
  * @property {Step[]} [steps]
  * @property {string} [twin]  сцена, от которой эта и должна быть неотличима: Escape закрыл меню, кнопка выключена
  */
 
-const { pictureData } = require('./core')
+const { pictureData, OWN_STICKER } = require('./core')
 
 const DAY = 24 * 60 * 60 * 1000
 const HOUR = 60 * 60 * 1000
@@ -268,6 +269,8 @@ function base() {
     saved: savedChat(),
     due: [],
     gifs: [],
+    stickers: [],
+    known: null,
     readers: [],
     found: { total: 0, results: [] },
     devices: devices(),
@@ -537,6 +540,11 @@ const gifs = [openChat(0), click('emoji-button'), click('panel-section', 2)]
 const withGifs = (s) => {
   s.gifs = [[320, 240], [480, 270], [240, 240], [300, 400], [500, 280], [200, 150], [360, 360], [400, 300]].map(([width, height], n) => ({ chat: s.saved.id, pos: 40 + n, id: 'gif' + n, width, height }))
 }
+// Гифок и стикеров много: ряды прокручиваются, а не наезжают друг на друга
+const withMany = (s) => {
+  s.gifs = Array.from({ length: 40 }, (_, n) => ({ chat: s.saved.id, pos: 200 + n, id: 'much' + n, width: 320, height: 240 }))
+  s.stickers = Array.from({ length: 60 }, (_, n) => ({ chat: s.saved.id, pos: 300 + n, id: 'own' + n, width: 256, height: 256 }))
+}
 // В переписке с Алисой гифка: её можно положить в свои
 const withGifMessage = (s) => {
   s.feeds.c1 = feed([
@@ -547,6 +555,24 @@ const withGifMessage = (s) => {
   s.chats[0].last = last('Ахаха', NOON - 10 * MIN, true)
 }
 const stickerSet = [openChat(0), click('message-sticker', 1), `await t.wait('sticker-set')`]
+// Свои стикеры (с 0.30.0): последняя вкладка раздела «Стикеры»
+const ownStickers = [openChat(0), click('emoji-button'), click('panel-section', 1), click('sticker-tab', 2)]
+const withOwnStickers = (s) => {
+  s.stickers = [[256, 256], [200, 256], [256, 180], [512, 512], [300, 320], [256, 256], [120, 256], [256, 256], [320, 200], [256, 256]].map(([width, height], n) => ({ chat: s.saved.id, pos: 60 + n, id: 'own' + n, width, height }))
+}
+// В переписке с Алисой свои стикеры: её широкий и узкий, наш, ещё не пришедший, непрочитанный и дошедший позже
+const withOwnFeed = (s) => {
+  s.feeds.c1 = feed([
+    { text: 'Нарисовала тебя', ts: NOON - 60 * MIN },
+    { text: OWN_STICKER, image: picture(256, 256), ts: NOON - 59 * MIN },
+    { text: OWN_STICKER, image: picture(60, 256), ts: NOON - 50 * MIN },
+    { mine: true, text: OWN_STICKER, image: picture(512, 300), ts: NOON - 40 * MIN, reply: { id: 'log1', mine: false, author: ALICE, text: OWN_STICKER, image: true } },
+    { text: OWN_STICKER, image: { ...picture(256, 256), state: 'wanted' }, ts: NOON - 30 * MIN },
+    { text: OWN_STICKER, image: { ...picture(256, 200), state: 'bad' }, ts: NOON - 20 * MIN },
+    { text: OWN_STICKER, image: picture(256, 256), ts: NOON - DAY, at: NOON - 10 * MIN, late: true }
+  ])
+  s.chats[0].last = { ...last(OWN_STICKER, NOON - 10 * MIN, false), image: true }
+}
 
 // Ссылки: в тексте, с превью (широкая картинка, маленькая, без картинки), вместе с цитатой, под чужой ссылкой
 /** @type {Change} */
@@ -939,6 +965,13 @@ const recording = [silentMic, openChat(0), `performance.now = () => 1000`, click
 // Поиск в открытом чате: окно ищет не сразу, а когда перестали набирать
 const findInChat = (word) => [openChat(1), click('chat-find-open'), type('chat-find-input', word), pause(600)]
 
+// Ещё не с кем переписываться: первый запуск на первом устройстве
+/** @type {Change} */
+const noChats = (s) => {
+  s.chats = []
+  s.devices.devices = s.devices.devices.slice(0, 1)
+}
+
 /** @type {Scene[]} */
 const SCENES = [
   { name: 'setup-passcode', state: (s) => (s.setup = { stage: 'passcode' }) },
@@ -951,7 +984,16 @@ const SCENES = [
 
   { name: 'main-empty' },
   { name: 'main-empty-dark', theme: 'dark', steps: [] },
-  { name: 'main-no-chats', state: (s) => ((s.chats = []), (s.devices.devices = s.devices.devices.slice(0, 1))) },
+  // Первый запуск: переписываться ещё не с кем, и справа стоит то, с чего начинают
+  { name: 'main-no-chats', state: noChats },
+  { name: 'main-no-chats-dark', state: noChats, theme: 'dark', steps: [] },
+  { name: 'main-no-chats-manul', state: noChats, steps: manul },
+  { name: 'main-no-chats-busya', state: noChats, steps: busya },
+  { name: 'main-no-chats-min-size', size: [720, 480], state: noChats },
+  { name: 'main-no-chats-saved', state: (s) => (withSaved(s), (s.chats = s.chats.slice(0, 1))) },
+  { name: 'main-no-chats-join', state: noChats, steps: [click('start-join')] },
+  { name: 'main-no-chats-invite', state: noChats, steps: [click('start-invite')] },
+  { name: 'main-no-chats-address', state: noChats, steps: [click('start-address')] },
   { name: 'main-min-size', size: [720, 480], steps: [openChat(0)] },
   { name: 'main-large', size: [1500, 900], steps: [openChat(0)] },
 
@@ -986,6 +1028,9 @@ const SCENES = [
   { name: 'chat-notes-edit', state: withNotes, steps: [...notes, type('composer-input', 'черновик'), messageMenu(1), click('menu-edit')] },
   { name: 'chat-notes-remove-mine', state: withNotes, steps: [...notes, messageMenu(1), click('menu-remove')] },
   { name: 'chat-notes-remove-other', state: withNotes, steps: [...notes, messageMenu(0), click('menu-remove')] },
+  { name: 'chat-notes-remove-dark', state: withNotes, theme: 'dark', steps: [...notes, messageMenu(1), click('menu-remove')] },
+  { name: 'chat-notes-remove-min-size', state: withNotes, size: [720, 480], steps: [...notes, messageMenu(1), click('menu-remove')] },
+  { name: 'chat-notes-remove-cancel', state: withNotes, steps: [...notes, messageMenu(1), click('menu-remove'), click('remove-cancel')] },
 
   { name: 'search', steps: [type('chat-search', 'али')] },
   { name: 'search-empty', steps: [type('chat-search', 'нет такого')] },
@@ -1134,20 +1179,22 @@ const SCENES = [
   { name: 'min-picture-draft', size: [720, 480], steps: [openChat(0), paste(320, 200)] },
   { name: 'tall-narrow', size: [720, 1000], steps: [openChat(0)] },
   // Переход клавишей Tab: какой элемент получает ввод и как он при этом выглядит
-  { name: 'tab-main-1', steps: [tab(1)] },
-  { name: 'tab-main-2', twin: 'focus-search', steps: [tab(2)] },
-  { name: 'tab-main-4', steps: [tab(4)] },
-  { name: 'tab-main-dark-3', theme: 'dark', steps: [tab(3)] },
-  { name: 'tab-chat-1', steps: [openChat(0), tab(1)] },
-  { name: 'tab-chat-2', steps: [openChat(0), tab(2)] },
-  { name: 'tab-chat-back-1', steps: [openChat(0), { key: 'Tab', times: 1, shift: true }] },
-  { name: 'tab-menu-1', steps: [menu, tab(1)] },
-  { name: 'tab-menu-3', steps: [menu, tab(3)] },
-  { name: 'tab-dialog-new-1', steps: [menu, click('new-chat-button'), tab(1)] },
-  { name: 'tab-dialog-new-2', steps: [menu, click('new-chat-button'), tab(2)] },
-  { name: 'tab-devices-2', steps: [...settings('devices'), tab(2)] },
-  { name: 'tab-setup-1', state: (s) => (s.setup = { stage: 'choose' }), steps: [tab(1)] },
-  { name: 'tab-setup-2', state: (s) => (s.setup = { stage: 'choose' }), steps: [tab(2)] },
+  { name: 'tab-main-1', focused: true, steps: [tab(1)] },
+  { name: 'tab-main-2', focused: true, steps: [tab(2)] },
+  { name: 'tab-main-4', focused: true, steps: [tab(4)] },
+  { name: 'tab-main-dark-3', focused: true, theme: 'dark', steps: [tab(3)] },
+  { name: 'tab-chat-1', focused: true, steps: [openChat(0), tab(1)] },
+  { name: 'tab-chat-2', focused: true, steps: [openChat(0), tab(2)] },
+  { name: 'tab-chat-back-1', focused: true, steps: [openChat(0), { key: 'Tab', times: 1, shift: true }] },
+  { name: 'tab-menu-1', focused: true, steps: [menu, tab(1)] },
+  { name: 'tab-menu-3', focused: true, steps: [menu, tab(3)] },
+  { name: 'tab-dialog-new-1', focused: true, steps: [menu, click('new-chat-button'), tab(1)] },
+  { name: 'tab-dialog-new-2', focused: true, steps: [menu, click('new-chat-button'), tab(2)] },
+  { name: 'tab-devices-2', focused: true, steps: [...settings('devices'), tab(2)] },
+  { name: 'tab-chat-row', focused: true, steps: [openChat(0), `t.q('chat-item', 1).focus()`, { key: 'Tab', shift: true }] },
+  { name: 'tab-chat-row-dark', focused: true, theme: 'dark', steps: [openChat(0), `t.q('chat-item', 1).focus()`, { key: 'Tab', shift: true }] },
+  { name: 'tab-setup-1', focused: true, state: (s) => (s.setup = { stage: 'choose' }), steps: [tab(1)] },
+  { name: 'tab-setup-2', focused: true, state: (s) => (s.setup = { stage: 'choose' }), steps: [tab(2)] },
   // Запрос ещё выполняется: ядро не ответило, окно показывает ожидание
   { name: 'busy-setup-create', state: (s) => ((s.setup = { stage: 'choose' }), (s.slow['setup.create'] = true)), steps: [click('setup-create')] },
   { name: 'busy-setup-pair', state: (s) => ((s.setup = { stage: 'choose' }), (s.slow['setup.pair'] = true)), steps: [click('setup-pair')] },
@@ -1181,6 +1228,14 @@ const SCENES = [
   { name: 'key-escape-contact', twin: 'chat-boris-long', steps: [openChat(1), click('chat-info'), { key: 'Escape' }] },
   { name: 'key-escape-devices', twin: 'main-empty', steps: [...settings('devices'), { key: 'Escape' }] },
   { name: 'key-escape-revoke-confirm', twin: 'main-empty', steps: [...settings('devices'), click('device-revoke'), { key: 'Escape' }] },
+  // С 0.30.0: стрелки в меню, Tab по кругу внутри окна и курсор, который возвращается туда, где был
+  { name: 'key-menu-arrows', focused: true, steps: [openChat(0), `t.q('composer-input').focus()`, messageMenu(0), { key: 'Down', times: 2 }] },
+  { name: 'key-menu-end', focused: true, steps: [openChat(0), `t.q('composer-input').focus()`, messageMenu(0), { key: 'End' }] },
+  { name: 'key-menu-around', focused: true, twin: 'key-menu-end', steps: [openChat(0), `t.q('composer-input').focus()`, messageMenu(0), { key: 'Down' }, { key: 'Home' }, { key: 'Up' }] },
+  { name: 'key-menu-back', twin: 'focus-composer', steps: [openChat(0), `t.q('composer-input').focus()`, messageMenu(0), { key: 'Down', times: 2 }, { key: 'Escape' }] },
+  { name: 'key-main-menu-arrows', focused: true, steps: [menu, { key: 'Down', times: 2 }] },
+  { name: 'key-dialog-around', focused: true, steps: [openChat(0), messageMenu(0), click('menu-remove'), tab(8)] },
+  { name: 'key-dialog-back', twin: 'focus-composer', steps: [openChat(0), `t.q('composer-input').focus()`, messageMenu(0), click('menu-remove'), { key: 'Escape' }] },
   { name: 'key-enter-search', steps: [type('chat-search', 'али'), `t.q('chat-search').focus()`, { key: 'Enter' }] },
   // Более ранние сообщения: второй запрос ленты и вид после него. Место чтения держит сам браузер, но не у самого
   // верха ленты: оттуда показано начало подгруженного
@@ -1339,6 +1394,7 @@ const SCENES = [
   { name: 'gif-panel', state: withGifs, steps: [...gifs, drawn] },
   { name: 'gif-panel-dark', state: withGifs, theme: 'dark', steps: [...gifs, drawn] },
   { name: 'gif-panel-min-size', state: withGifs, size: [720, 480], steps: [...gifs, drawn] },
+  { name: 'gif-panel-many', state: withMany, steps: [...gifs, drawn] },
   { name: 'gif-hover', state: withGifs, steps: [...gifs, drawn, { hover: ['gif-item', 1] }] },
   { name: 'gif-remove', state: withGifs, steps: [...gifs, drawn, click('gif-remove', 1), `await t.wait('gif-remove-question')`, drawn] },
   { name: 'gif-remove-dark', state: withGifs, theme: 'dark', steps: [...gifs, drawn, click('gif-remove', 1), `await t.wait('gif-remove-question')`, drawn] },
@@ -1349,6 +1405,31 @@ const SCENES = [
   { name: 'gif-added', state: withGifMessage, steps: [openChat(0), drawn, messageMenu(1), click('menu-keep-gif'), `await t.wait('gif-added')`] },
   { name: 'gif-added-open', state: (s) => (withGifMessage(s), withGifs(s)), steps: [openChat(0), drawn, messageMenu(1), click('menu-keep-gif'), `await t.wait('gif-added')`, click('gif-added-open'), `await t.wait('gif-grid')`, drawn] },
   { name: 'gif-keep-error', state: (s) => (withGifMessage(s), (s.fail['gifs.keep'] = 'Эта гифка уже есть в ваших гифках')), steps: [openChat(0), drawn, messageMenu(1), click('menu-keep-gif')] },
+  // С 0.30.0: свои стикеры — вкладка «Мои», стикер в переписке и окошко «Добавить к себе»
+  { name: 'own-sticker-panel-empty', steps: ownStickers },
+  { name: 'own-sticker-panel', state: withOwnStickers, steps: [...ownStickers, drawn] },
+  { name: 'own-sticker-panel-dark', state: withOwnStickers, theme: 'dark', steps: [...ownStickers, drawn] },
+  { name: 'own-sticker-panel-min-size', state: withOwnStickers, size: [720, 480], steps: [...ownStickers, drawn] },
+  { name: 'own-sticker-panel-many', state: withMany, steps: [...ownStickers, drawn] },
+  { name: 'own-sticker-hover', state: withOwnStickers, steps: [...ownStickers, drawn, { hover: ['own-sticker-item', 1] }] },
+  { name: 'own-sticker-remove', state: withOwnStickers, steps: [...ownStickers, drawn, click('own-sticker-remove', 1), `await t.wait('own-sticker-remove-question')`, drawn] },
+  { name: 'own-sticker-list-error', state: (s) => (s.fail['stickers.list'] = '«Сохранённые» ещё приходят с другого вашего устройства'), steps: ownStickers },
+  { name: 'own-sticker-sent', state: withOwnStickers, steps: [...ownStickers, drawn, click('own-sticker-item', 0)] },
+  { name: 'own-sticker-feed', state: withOwnFeed, steps: [openChat(0), drawn] },
+  { name: 'own-sticker-feed-dark', state: withOwnFeed, theme: 'dark', steps: [openChat(0), drawn] },
+  { name: 'own-sticker-feed-top', state: withOwnFeed, steps: [openChat(0), drawn, feedTop] },
+  { name: 'own-sticker-feed-min-size', state: withOwnFeed, size: [720, 480], steps: [openChat(0), drawn, feedTop] },
+  { name: 'own-sticker-take', state: (s) => (withOwnFeed(s), withOwnStickers(s)), steps: [openChat(0), drawn, click('message-sticker', 0), `await t.wait('take-sticker')`, drawn] },
+  { name: 'own-sticker-take-dark', state: (s) => (withOwnFeed(s), withOwnStickers(s)), theme: 'dark', steps: [openChat(0), drawn, click('message-sticker', 0), `await t.wait('take-sticker')`, drawn] },
+  { name: 'own-sticker-take-min-size', state: withOwnFeed, size: [720, 480], steps: [openChat(0), drawn, click('message-sticker', 0), `await t.wait('take-sticker')`, drawn] },
+  { name: 'own-sticker-take-error', state: (s) => (withOwnFeed(s), (s.fail['stickers.keep'] = 'Своих стикеров уже 200: уберите ненужные')), steps: [openChat(0), drawn, click('message-sticker', 0), `await t.wait('take-sticker')`, click('take-sticker-add'), `await t.wait('take-sticker-error')`, drawn] },
+  { name: 'own-sticker-added', state: (s) => (withOwnFeed(s), withOwnStickers(s)), steps: [openChat(0), drawn, click('message-sticker', 0), `await t.wait('take-sticker')`, click('take-sticker-add'), `await t.wait('own-sticker-added')`] },
+  { name: 'own-sticker-added-open', state: (s) => (withOwnFeed(s), withOwnStickers(s)), steps: [openChat(0), drawn, click('message-sticker', 0), `await t.wait('take-sticker')`, click('take-sticker-add'), `await t.wait('own-sticker-added')`, click('own-sticker-added-open'), `await t.wait('own-sticker-grid')`, drawn] },
+  { name: 'own-sticker-known', state: (s) => (withOwnFeed(s), withOwnStickers(s), (s.known = 'own3')), steps: [openChat(0), drawn, click('message-sticker', 0), `await t.wait('own-stickers')`, drawn] },
+  { name: 'own-sticker-known-many', state: (s) => (withOwnFeed(s), withMany(s), (s.known = 'own3')), size: [720, 480], steps: [openChat(0), drawn, click('message-sticker', 0), `await t.wait('own-stickers')`, drawn] },
+  { name: 'own-sticker-menu', state: withOwnFeed, steps: [openChat(0), drawn, messageMenu(1)] },
+  { name: 'own-sticker-menu-mine', state: withOwnFeed, steps: [openChat(0), drawn, messageMenu(3)] },
+  { name: 'own-sticker-reply', state: withOwnFeed, steps: [openChat(0), drawn, messageMenu(1), click('menu-reply'), drawn] },
   { name: 'emoji-sections-stickers', steps: [openChat(0), click('emoji-button'), click('panel-section', 1), drawn] },
   { name: 'sticker-set-send', state: withStickers, steps: [...stickerSet, click('sticker-set-item', 3)] },
   { name: 'links-feed', state: withLinks, steps: [openChat(0), `await t.wait('message-preview')`, drawn] },
@@ -1420,6 +1501,7 @@ const SCENES = [
   { name: 'groupchat-feed-top', state: group(), steps: [openChat(0), drawn, feedTop] },
   { name: 'groupchat-feed-dark-top', state: group(), theme: 'dark', steps: [openChat(0), drawn, feedTop] },
   { name: 'groupchat-feed-min-size', size: [720, 480], state: group(), steps: [openChat(0), drawn] },
+  { name: 'groupchat-remove', state: group(), steps: [openChat(0), drawn, messageMenu(6), click('menu-remove')] },
   { name: 'groupchat-feed-large', size: [1500, 900], state: group(), steps: [openChat(0), drawn] },
   { name: 'groupchat-create', steps: [...groupNew] },
   { name: 'groupchat-create-dark', theme: 'dark', steps: [...groupNew] },
@@ -1545,6 +1627,7 @@ const SCENES = [
   { name: 'saved-menu', state: withSaved, steps: chatMenu(0) },
   { name: 'saved-message-menu', state: withSaved, steps: [openChat(0), drawn, feedTop, messageMenu(0)] },
   { name: 'saved-todo-menu', state: withSaved, steps: [openChat(0), drawn, messageMenu(4)] },
+  { name: 'saved-todo-remove', state: withSaved, steps: [openChat(0), drawn, messageMenu(4), click('menu-remove')] },
   { name: 'saved-todo-tick', state: withSaved, steps: [openChat(0), click('todo-item', 1)] },
   { name: 'saved-todo-refused', state: (s) => (withSaved(s), (s.fail['saved.tick'] = 'Отметка не записана')), steps: [openChat(0), drawn, click('todo-item', 1), `await t.wait('card-error')`, lookTo('card-error')] },
   { name: 'saved-new-menu', state: withSaved, steps: [openChat(0), click('card-new'), `await t.wait('card-menu')`] },

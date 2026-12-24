@@ -52,6 +52,8 @@ export function CallPanel({ chat, chats, state, session, behind, onAdd, onScreen
   return (
     <Popover
       className={cx(s.root, grouped && s.group, behind && s.behind)}
+      // Плашка стоит поверх окон: с клавиатуры до неё можно дойти и из них (shared/ui/lib/layers.ts)
+      data-layer="call"
       role="region"
       aria-label={t('Звонок')}
       data-testid="call-panel"

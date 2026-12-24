@@ -32,10 +32,13 @@ export function hue(seed: string | null): number {
   return sum
 }
 
+// Те же буквы, что на компьютере (renderer/src/shared/ui/Avatar/Avatar.tsx)
 function letters(name: string, seed: string | null): string {
-  const words = name.split(' ').filter((word) => word !== '')
-  if (words.length === 0) return seed === null ? '?' : seed.slice(0, 2).toUpperCase()
-  return words.slice(0, 2).map((word) => Array.from(word)[0]).join('').toUpperCase()
+  const firsts = name.split(' ').flatMap((word) => word.match(/[\p{L}\p{N}]/u) ?? [])
+  if (firsts.length > 0) return firsts.slice(0, 2).join('').toUpperCase()
+  const [sign] = Array.from(name.trim())
+  if (sign !== undefined) return sign
+  return seed === null ? '?' : seed.slice(0, 2).toUpperCase()
 }
 
 // Где стоит картинка, чтобы в кружок попал выбранный квадрат

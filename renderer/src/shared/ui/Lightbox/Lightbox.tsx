@@ -1,5 +1,6 @@
-import { useEffect, useRef, type HTMLAttributes, type ReactNode } from 'react'
+import { useRef, type HTMLAttributes, type ReactNode } from 'react'
 import { cx } from '../lib/cx'
+import { useLayer } from '../lib/layers'
 import s from './Lightbox.module.css'
 
 interface Props extends Omit<HTMLAttributes<HTMLDivElement>, 'onClick'> {
@@ -7,7 +8,7 @@ interface Props extends Omit<HTMLAttributes<HTMLDivElement>, 'onClick'> {
   alt: string
   // Кнопки вверху справа
   actions?: ReactNode
-  // Поверх картинки открыто меню (его передают детьми): нажатие мимо и Esc закрывают его, а не картинку
+  // Поверх картинки открыто меню (его передают детьми): нажатие мимо закрывает его, а не картинку
   held?: boolean
   onClose: () => void
 }
@@ -17,16 +18,16 @@ export function Lightbox({ src, alt, actions, held = false, onClose, className, 
   // Меню закрывается уже по нажатию, а щелчок приходит после: помним, было ли оно открыто
   const spent = useRef(false)
 
-  useEffect(() => {
-    const onKey = (evt: KeyboardEvent) => {
-      if (evt.key === 'Escape' && !held) onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose, held])
+  const box = useRef<HTMLDivElement>(null)
+  useLayer(box, onClose)
 
   return (
     <div
+      ref={box}
+      role="dialog"
+      aria-modal="true"
+      aria-label={alt}
+      tabIndex={-1}
       className={cx(s.root, className)}
       onMouseDown={() => {
         spent.current = held

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { clearAvatar, uploadAvatar, type Profile } from '@/entities/viewer'
 import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
@@ -8,10 +8,11 @@ import { AvatarButton } from './AvatarButton'
 import { AvatarEditor } from './AvatarEditor'
 import s from './AvatarPicker.module.css'
 
-// Своя аватарка: какая сейчас, сменить щелчком по кружку, убрать. Выбранную картинку сначала обрезают кругом
+// Своя аватарка: какая сейчас, сменить (кнопкой или щелчком по кружку), убрать. Выбранную картинку сначала обрезают кругом
 export function AvatarPicker({ profile }: { profile: Profile }) {
   const [source, setSource] = useState<AvatarSource | null>(null)
   const { busy, error, run } = useAction()
+  const circle = useRef<HTMLButtonElement>(null)
 
   // Предпросмотр держит картинку в памяти окна: отпускаем, когда он больше не нужен
   useEffect(() => () => (source === null ? undefined : closeAvatar(source)), [source])
@@ -31,6 +32,7 @@ export function AvatarPicker({ profile }: { profile: Profile }) {
   return (
     <div className={s.root}>
       <AvatarButton
+        ref={circle}
         profile={profile}
         size={96}
         presence={false}
@@ -41,16 +43,19 @@ export function AvatarPicker({ profile }: { profile: Profile }) {
       />
       <div className={s.side}>
         <Text tone="muted" size="s">
-          {t('Щёлкните по кружку, чтобы сменить аватарку. Её видят все ваши собеседники и участники ваших групп. Подходят JPEG, PNG, WebP и GIF; анимация до 2 МБ остаётся анимацией.')}
+          {t('Аватарку видят все ваши собеседники и участники ваших групп. Подходят JPEG, PNG, WebP и GIF; анимация до 2 МБ остаётся анимацией.')}
         </Text>
-        {profile.avatar !== null && (
-          <div className={s.buttons}>
+        <div className={s.buttons}>
+          <Button variant="soft" data-testid="avatar-change" disabled={busy} onClick={() => circle.current?.click()}>
+            {profile.avatar === null ? t('Выбрать фото') : t('Изменить фото')}
+          </Button>
+          {profile.avatar !== null && (
             <Button variant="dangerOutline" data-testid="avatar-clear" disabled={busy} onClick={() => run(clearAvatar)}>
               <TrashIcon size={18} />
-              {t('Убрать аватарку')}
+              {t('Убрать')}
             </Button>
-          </div>
-        )}
+          )}
+        </div>
         {error !== null && <ErrorText data-testid="dialog-error">{error}</ErrorText>}
       </div>
     </div>

@@ -16,6 +16,7 @@ export {
   type WallpaperId
 } from './theme/wallpaper'
 export { cx } from './lib/cx'
+export { REFOCUS } from './lib/layers'
 
 export { Attachment, AttachmentAction, Waveform } from './Attachment/Attachment'
 export { Avatar, PresenceDot } from './Avatar/Avatar'
@@ -108,6 +109,7 @@ export {
   HideIcon,
   BookmarkIcon,
   GifIcon,
+  StickerIcon,
   ChecklistIcon,
   BellIcon,
   GlobeIcon,

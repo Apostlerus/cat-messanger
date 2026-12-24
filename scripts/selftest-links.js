@@ -190,10 +190,10 @@ async function pass({ report, launch, create, stop, q, chatItem, site }) {
     await offer(gif)
     const twice = await vera.waitFor(`(${q('gif-error')} || {}).textContent`, 'отказ').catch(() => '')
     report.check('тот же файл второй раз не ложится', /уже есть/.test(twice), twice)
-    const first = await vera.eval(`${q('gif-item')}.dataset.gif`)
+    const first = await vera.eval(`${q('gif-item')}.dataset.own`)
     await offer(blinkingGif([30, 160, 60], [240, 200, 40]))
     const added = await vera.waitFor(ready(2), 'вторая гифка').catch(() => false)
-    report.check('другой файл лёг первым', added === true && (await vera.eval(`${q('gif-item')}.dataset.gif`)) !== first)
+    report.check('другой файл лёг первым', added === true && (await vera.eval(`${q('gif-item')}.dataset.own`)) !== first)
 
     // Убрать: вопрос — отдельное окно, и нажатие в нём панель не закрывает
     await vera.click('gif-remove')
@@ -203,7 +203,119 @@ async function pass({ report, launch, create, stop, q, chatItem, site }) {
     await vera.shot('8-l2-gif-remove')
     await vera.click('gif-remove-confirm')
     const removed = await vera.waitFor(ready(1), 'одна гифка').catch(() => false)
-    report.check('убранной в панели больше нет, панель открыта', removed === true && (await vera.eval(`${q('gif-item')}.dataset.gif`)) === first && (await vera.has('emoji-panel')))
+    report.check('убранной в панели больше нет, панель открыта', removed === true && (await vera.eval(`${q('gif-item')}.dataset.own`)) === first && (await vera.has('emoji-panel')))
+    await vera.click('emoji-button')
+  }
+
+  report.step('Свои стикеры')
+  {
+    const chatOf = (app) => app.eval(`${q('chat')}.dataset.chatId`)
+    const tiles = (n) => `document.querySelectorAll('[data-testid="own-sticker-item"][data-ready="yes"]').length === ${n}`
+    const openOwn = async (app) => {
+      await app.click('emoji-button')
+      await app.clickSel('[data-testid="panel-section"][data-section="stickers"]')
+      await app.clickSel('[data-testid="sticker-tab"][data-set="own"]')
+      await app.waitFor(`!!${q('own-sticker-grid')}`, 'вкладка «Мои»')
+    }
+    // Картинку для файла рисует само окно: круг на прозрачном или сплошной лист
+    const offer = (app, { width, height, clear, name = 'kot.png', type = 'image/png' }) =>
+      app.eval(`(async () => {
+        const canvas = document.createElement('canvas')
+        canvas.width = ${width}
+        canvas.height = ${height}
+        const context = canvas.getContext('2d')
+        context.fillStyle = '#e8963c'
+        if (${clear}) {
+          context.arc(${width / 2}, ${height / 2}, ${Math.min(width, height) / 2.2}, 0, 7)
+          context.fill()
+        } else context.fillRect(0, 0, ${width}, ${height})
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+        const files = new DataTransfer()
+        files.items.add(new File([blob], ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }))
+        const input = ${q('own-sticker-file')}
+        input.files = files.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+    await openOwn(anna)
+    const hint = await anna.waitFor(`/Своих стикеров пока нет/.test(${q('own-sticker-title')}.textContent)`, 'подсказка').catch(() => false)
+    report.check('пока своих нет, панель говорит, как их добавить', hint === true)
+    await offer(anna, { width: 900, height: 600, clear: true })
+    await anna.waitFor(tiles(1), 'первый стикер')
+    const [cut] = await ask(anna, 'stickers.list', {})
+    const cutPicture = await ask(anna, 'picture.read', { id: cut.chat, pos: cut.pos })
+    report.check('прозрачный рисунок уменьшен до 512 и остался PNG', cut.width === 512 && cut.height === 341 && cutPicture.mime === 'image/png', JSON.stringify([cut.width, cut.height, cutPicture.mime]))
+    const corner = await anna.eval(`(async () => {
+      const image = new Image()
+      image.src = 'data:image/png;base64,${cutPicture.data}'
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d')
+      context.drawImage(image, 0, 0)
+      return [context.getImageData(1, 1, 1, 1).data[3], context.getImageData(256, 170, 1, 1).data[3]]
+    })()`)
+    report.check('прозрачное в нём осталось прозрачным', corner[0] === 0 && corner[1] === 255, corner.join(' '))
+    await offer(anna, { width: 300, height: 300, clear: false })
+    await anna.waitFor(tiles(2), 'второй стикер')
+    const [solid] = await ask(anna, 'stickers.list', {})
+    const solidPicture = await ask(anna, 'picture.read', { id: solid.chat, pos: solid.pos })
+    report.check('рисунок без прозрачного ушёл в JPEG, новый стоит первым', solidPicture.mime === 'image/jpeg' && solid.width === 300 && solid.id !== cut.id, solidPicture.mime)
+    await offer(anna, { width: 20, height: 20, clear: false, name: 'kot.bmp', type: 'image/bmp' })
+    const refused = await anna.waitFor(`(${q('own-sticker-error')} || {}).textContent`, 'отказ').catch(() => '')
+    report.check('другой вид файла не подходит, и панель говорит, какие подходят', /PNG, WebP, JPEG и GIF/.test(refused), refused)
+    await anna.shot('8-l2-own-stickers')
+
+    // Отправить: у собеседника это стикер, без пузыря и без подписи
+    await anna.clickSel(`[data-testid="own-sticker-item"][data-own="${cut.id}"]`)
+    const shown = `[...document.querySelectorAll('[data-testid="message"][data-sticker="own"]')].at(-1)`
+    const seen = await vera
+      .waitFor(
+        `(() => {
+          const message = ${shown}
+          const image = message && message.querySelector('[data-testid="message-sticker"] img')
+          return image && image.complete ? { wide: image.naturalWidth, side: Math.round(image.getBoundingClientRect().width), text: message.querySelector('[data-testid="message-text"]') === null } : null
+        })()`,
+        'стикер у Веры',
+        40000
+      )
+      .catch(() => null)
+    report.check('у Веры это стикер: рисунок виден, подписи нет', seen !== null && seen.wide === 512 && seen.side === 176 && seen.text, JSON.stringify(seen))
+    const preview = await vera.waitFor(`(() => { const text = document.querySelector('[data-testid="chat-item"][data-chat-id="' + ${q('chat')}.dataset.chatId + '"]').textContent; return text.includes('Стикер') ? text : null })()`, 'строка в списке').catch(() => '')
+    report.check('в списке чатов — «Стикер», а не «Картинка» и не подпись', preview !== '' && !preview.includes('Свой стикер'), preview)
+
+    // Взять к себе
+    await vera.eval(`${shown}.querySelector('[data-testid="message-sticker"]').click()`)
+    await vera.waitFor(`!!document.querySelector('[data-testid="take-sticker"] img')`, 'окошко стикера')
+    await vera.shot('8-l2-take-sticker')
+    await vera.click('take-sticker-add')
+    await vera.waitFor(`!!${q('own-sticker-added')}`, 'строка «Стикер добавлен»')
+    await vera.click('own-sticker-added-open')
+    const taken = await vera.waitFor(tiles(1), 'стикер в своих').catch(() => false)
+    report.check('«Открыть стикеры» открыло панель на своих, стикер там', taken === true && (await vera.eval(`${q('emoji-panel')}.dataset.set`)) === 'own')
+    const [mine] = await ask(vera, 'stickers.list', {})
+    report.check('картинка у Веры та же, байт в байт', (await ask(vera, 'picture.read', { id: mine.chat, pos: mine.pos })).data === cutPicture.data)
+    await vera.click('own-sticker-item')
+    await anna.waitFor(`(() => { const message = ${shown}; return !!message && message.dataset.mine === 'false' })()`, 'стикер у Анны', 40000)
+    report.check('Вера отправила его в ответ, панель закрылась', !(await vera.has('emoji-panel')))
+
+    // Стикер уже свой: по нажатию — все свои, он отмечен
+    await anna.eval(`${shown}.querySelector('[data-testid="message-sticker"]').click()`)
+    await anna.waitFor(`!!${q('own-stickers')} && ${tiles(2)}`, 'свои стикеры')
+    report.check('стикер, который у Анны уже есть, открыл её стикеры и отмечен', (await anna.eval(`document.querySelector('[data-testid="own-sticker-item"][data-selected="yes"]').dataset.own`)) === cut.id)
+    await anna.shot('8-l2-own-known')
+    await anna.key('Escape')
+    await anna.waitFor(`!${q('own-stickers')}`, 'окно закрылось')
+
+    // Убрать: из панели он уходит, в переписке остаётся
+    await openOwn(vera)
+    await vera.waitFor(tiles(1), 'панель на своих')
+    await vera.click('own-sticker-remove')
+    await vera.waitFor(`!!${q('own-sticker-remove-question')}`, 'вопрос «убрать?»')
+    await vera.click('own-sticker-remove-confirm')
+    const gone = await vera.waitFor(tiles(0), 'пустая вкладка').catch(() => false)
+    report.check('убранного в панели нет, а в переписке он остался', gone === true && (await vera.eval(`${shown}.querySelector('img').naturalWidth`)) === 512)
+    await vera.click('emoji-button')
   }
 
   for (const app of [anna, vera]) await stop(app)

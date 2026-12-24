@@ -35,16 +35,13 @@ interface Props {
 
 const STATE_TITLES: Record<State, string> = { online: t('в сети'), away: t('нет на месте'), busy: t('много дел'), dnd: t('не беспокоить') }
 
-// Буквы в кружке: первые буквы первых двух слов имени, а без имени — два первых знака зерна
+// Буквы в кружке: первые буквы первых двух слов имени; скобки, кавычки и прочие знаки не в счёт: «Боря (работа)» — «БР».
+// Букв в имени нет — его первый знак (например, смайлик), имени нет — два первых знака зерна
 function letters(name: string, seed: string | null): string {
-  const words = name.split(' ').filter((word) => word !== '')
-  if (words.length > 0) {
-    return words
-      .slice(0, 2)
-      .map((word) => Array.from(word)[0])
-      .join('')
-      .toUpperCase()
-  }
+  const firsts = name.split(' ').flatMap((word) => word.match(/[\p{L}\p{N}]/u) ?? [])
+  if (firsts.length > 0) return firsts.slice(0, 2).join('').toUpperCase()
+  const [sign] = Array.from(name.trim())
+  if (sign !== undefined) return sign
   return seed === null ? '?' : seed.slice(0, 2).toUpperCase()
 }
 

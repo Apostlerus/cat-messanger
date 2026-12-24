@@ -1,4 +1,4 @@
 /* «Сканировать QR» под полем адреса */
 .scan {
-  margin: calc(var(--space-s) * -1) 0 var(--space-m);
+  margin: var(--space-s) 0 var(--space-m);
 }

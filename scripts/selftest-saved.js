@@ -417,7 +417,7 @@ module.exports = async function savedPass({ report, launch, create, stop, q, cha
   const removing = await a2.waitFor(`(${q('remove-menu')} && [...${q('remove-menu')}.querySelectorAll('button')].map((el) => el.textContent).join())`, 'вопрос об удалении')
   await a2.click('remove-all')
   const vanished = await a.waitFor(`!${cardOf('todo')}`, 'список пропал на первом', 40000).catch(() => false)
-  report.check('«Удалить на всех моих устройствах»: список пропал и на первом', removing === 'Удалить на всех моих устройствах,Только на этом устройстве' && vanished === true, removing)
+  report.check('«Удалить на всех моих устройствах»: список пропал и на первом', removing === 'Удалить на этом устройствеНа других ваших устройствах останется,Удалить на всех моих устройствахВернуть будет нельзя' && vanished === true, removing)
   // Борису ничего из этого не видно
   const others = await b.eval(`[...document.querySelectorAll('[data-testid="chat-item"]')].map((el) => el.dataset.title).join()`)
   report.check('у Бориса ничего этого нет: в списке только Анна', others === 'Анна' && (await b.has('saved-row')), others)

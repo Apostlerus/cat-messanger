@@ -32,6 +32,11 @@ body {
   overflow: hidden;
 }
 
+/* Рамка у того, что выбрано с клавиатуры. Без своего цвета её красит Windows, и рядом с рамками меню она чужая */
+:focus-visible {
+  outline-color: var(--color-accent);
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

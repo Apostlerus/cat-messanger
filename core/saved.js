@@ -149,8 +149,8 @@ class Saved {
   // Карточка для окна. Вместо пароля — только то, что он есть, вместо заметки к нему — есть ли она
   view(entry) {
     const card = entry.card
-    // Гифки коллекции в ленте не стоят: они в панели «Гифки» (core/gifs.js)
-    if (card === undefined || card.kind === 'gif') return null
+    // Картинки коллекций в ленте не стоят: они в панели «Гифки» и «Стикеры» (core/collection.js)
+    if (card === undefined || cards.isCollected(entry)) return null
     if (card.kind === 'todo') return { kind: 'todo', title: card.title, items: cards.shown(card).map(({ id, text, done }) => ({ id, text, done })) }
     if (card.kind === 'remind') return { kind: 'remind', text: card.text, at: card.at, plan: card.plan, repeat: card.repeat, done: card.done }
     return { kind: 'secret', title: card.title, login: card.login, site: card.site, noted: card.note !== '' }

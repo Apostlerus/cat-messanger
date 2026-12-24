@@ -6,7 +6,7 @@ import { useToggleReaction } from '@/features/message-actions'
 import { useCardEditor } from '@/features/saved-notes'
 import { useSendMessage } from '@/features/send-message'
 import { answerInvite, canEraseIn, canWriteIn, chatKnown, chatStatus, chatTitle, eventText, isSaved, personName, personOf, type ChatInfo, type Person } from '@/entities/chat'
-import { layoutFeed, locateMessage, markFeedSeen, removeMessage, type FeedEntry, type FeedRow, type Sticker } from '@/entities/message'
+import { layoutFeed, locateMessage, markFeedSeen, removeMessage, stickerOf, type FeedEntry, type FeedRow } from '@/entities/message'
 import { shortAddress, useAction } from '@/shared/lib'
 import { useFeed } from '@/widgets/chat'
 import { t } from '@/shared/lang'
@@ -26,6 +26,7 @@ import { useSeekMessage } from '../model/useSeekMessage'
 import { Composer } from './Composer'
 import { InviteNotice } from './InviteNotice'
 import { MessageMenu } from './MessageMenu'
+import { OwnStickerSheet } from './OwnStickerSheet'
 import { PictureView } from './PictureView'
 import { StickerSetSheet } from './StickerSetSheet'
 
@@ -67,7 +68,9 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
   const [menu, setMenu] = useState<FeedEntry | null>(null)
   const [picture, setPicture] = useState<{ entry: FeedEntry; url: string } | null>(null)
   // Нажали на стикер: показан весь его набор
-  const [sticker, setSticker] = useState<Sticker | null>(null)
+  const [sticker, setSticker] = useState<FeedEntry | null>(null)
+  // Он же, если это стикер из встроенного набора
+  const builtIn = sticker === null ? null : stickerOf(sticker.text)
   // Вопрос «Удалить группу?»: нас в ней больше нет
   const [erasing, setErasing] = useState(false)
   const list = useRef<FlatList<FeedRow>>(null)
@@ -331,9 +334,9 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
           onClose={() => setMenu(null)}
         />
       )}
-      {sticker !== null && (
+      {builtIn !== null && (
         <StickerSetSheet
-          sticker={sticker}
+          sticker={builtIn}
           onPick={
             canWrite
               ? (one) => {
@@ -342,6 +345,23 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
                 }
               : null
           }
+          onClose={() => setSticker(null)}
+        />
+      )}
+      {sticker !== null && builtIn === null && (
+        <OwnStickerSheet
+          chatId={chat.id}
+          entry={sticker}
+          canAdd={!revoked}
+          onPick={
+            canWrite
+              ? (one) => {
+                  setSticker(null)
+                  void message.sendOwn('stickers', one)
+                }
+              : null
+          }
+          onError={setError}
           onClose={() => setSticker(null)}
         />
       )}

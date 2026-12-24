@@ -189,7 +189,8 @@ async function pullEdge(win) {
   const { width, height } = (await win.webContents.capturePage(undefined, { stayHidden: true })).getSize()
   const scale = await win.webContents.executeJavaScript('devicePixelRatio')
   const large = win.getContentSize().map((one, i) => one + [400, 300][i])
-  win.webContents.send('edge', 'take', [width, height], large.map((one) => Math.round(one * scale)), 1000 / 60)
+  // take: который это раз, размер Kot, размер страницы и такт монитора — как в electron/edge.js
+  win.webContents.send('edge', 'take', 1, [width, height], large.map((one) => Math.round(one * scale)), 1000 / 60)
   await sleep(100)
   win.setContentSize(...large)
   await sleep(200)
@@ -231,6 +232,12 @@ async function shoot(scene, side, index, target, language, edge) {
     await win.loadFile(index)
     // Как в самопроверке: без анимации (в скрытом окне она застывает на первом кадре); и без мигающей черты ввода
     await win.webContents.insertCSS('*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }')
+    // Скрытое окно ввода не держит, и :focus-visible в нём не срабатывает: рамки у выбранного с клавиатуры на снимке нет.
+    // focused — окно считает, что ввод у него
+    if (scene.focused === true) {
+      win.webContents.debugger.attach('1.3')
+      await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+    }
     let ready = scene.starting === true
     for (let i = 0; i < 100 && !ready; i++) {
       ready = await run(`document.querySelector('[data-testid="app"], [data-testid="setup"], [data-testid="lock"]') !== null`)

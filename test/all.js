@@ -30,6 +30,7 @@ const SUITES = {
   links: ['Превью ссылок', () => require('./links')],
   // свои гифки
   gifs: ['Свои гифки', () => require('./gifs')],
+  stickers: ['Свои стикеры', () => require('./stickers')],
   // упоминания и о чём уведомлять в чате
   mentions: ['Упоминания', () => require('./mentions')],
   // поиск по переписке

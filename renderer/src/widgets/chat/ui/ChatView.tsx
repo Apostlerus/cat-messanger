@@ -8,14 +8,14 @@ import { ContactDialog } from '@/features/edit-contact'
 import { GroupDialog } from '@/features/manage-group'
 import { useMarkRead } from '@/features/mark-read'
 import { MentionList, MissedCalls, useMentions, useMissedCalls } from '@/features/mention-people'
-import { MessageMenu, PictureView, useToggleReaction } from '@/features/message-actions'
-import { EmojiButton, GifAddedNotice, showGifs, StickerSetDialog } from '@/features/pick-emoji'
+import { MessageMenu, PictureView, RemoveDialog, useToggleReaction } from '@/features/message-actions'
+import { EmojiButton, OwnAddedNotice, OwnStickerDialog, showOwn, StickerSetDialog } from '@/features/pick-emoji'
 import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-voice'
 import { CardDialog, KeptNotice, NewCardButton, SavedCard, SecretGateDialog, useCardEditor } from '@/features/saved-notes'
 import { ChatSearchBar, useChatSearch, useFoundPaint } from '@/features/search-in-chat'
 import { ComposeTargetBar, LinkPreviewBar, MessageField, SendButton, useSendMessage } from '@/features/send-message'
 import { canCallIn, canEraseIn, canWriteIn, chatKnown, chatTitle, isSaved, personName, personOf, type ChatInfo } from '@/entities/chat'
-import { editable, keepGif, keepMessage, loadPicture, locateMessage, removeMessage, type FeedEntry, type Sticker } from '@/entities/message'
+import { collections, editable, keepMessage, loadPicture, locateMessage, removeMessage, stickerOf, type CollectionKind, type FeedEntry } from '@/entities/message'
 import { type EmojiFieldHandle } from '@/shared/emoji'
 import { t } from '@/shared/lang'
 import { formatSize, shortAddress } from '@/shared/lib'
@@ -79,11 +79,12 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const [error, setError] = useState<string | null>(null)
   const [picker, setPicker] = useState(false) // открыта ли панель смайликов и стикеров
   const [zoom, setZoom] = useState<{ entry: FeedEntry; url: string } | null>(null) // картинка, открытая во всё окно
-  const [stickers, setStickers] = useState<Sticker | null>(null) // нажали на стикер: показан весь его набор
+  const [stickers, setStickers] = useState<FeedEntry | null>(null) // нажали на стикер: показан весь его набор
   // Окно сведений о собеседнике или о группе: info — просто открыто, leave — и сразу с вопросом «Выйти из группы?»,
   // erase — с вопросом «Удалить группу?»
   const [contact, setContact] = useState<'info' | 'leave' | 'erase' | null>(null)
   const [menu, setMenu] = useState<{ entry: FeedEntry; x: number; y: number } | null>(null) // меню сообщения
+  const [removing, setRemoving] = useState<FeedEntry | null>(null) // «Удалить сообщение?»: какое
   const [flash, setFlash] = useState<number | null>(null) // к этому месту ленты только что перешли
   // Открыто окно рисования: base — картинка под рисунком или null — чистый лист
   const [drawing, setDrawing] = useState<{ base: string | null } | null>(null)
@@ -92,7 +93,8 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const saved = isSaved(chat)
   const cards = useCardEditor(chat.id, setError)
   const [kept, setKept] = useState(0) // сообщение отсюда положили в «Сохранённые»; 0 — об этом уже не говорим
-  const [gifAdded, setGifAdded] = useState(0) // гифку отсюда положили в свои; 0 — об этом уже не говорим
+  // Гифку или стикер отсюда взяли в свои; null — об этом уже не говорим. key — который это раз
+  const [added, setAdded] = useState<{ kind: CollectionKind; key: number } | null>(null)
 
   const feed = useFeed(chat.id, setError)
   const scroll = useStickToBottom(feed.entries)
@@ -226,10 +228,11 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       (err: Error) => setError(err.message)
     )
   }
-  const keepAsGif = (entry: FeedEntry) => {
+  const sayAdded = (kind: CollectionKind) => setAdded((was) => ({ kind, key: (was?.key ?? 0) + 1 }))
+  const keepOwn = (kind: CollectionKind, entry: FeedEntry) => {
     setError(null)
-    keepGif(chat.id, entry.pos).then(
-      () => setGifAdded((n) => n + 1),
+    collections[kind].keep(chat.id, entry.pos).then(
+      () => sayAdded(kind),
       (err: Error) => setError(err.message)
     )
   }
@@ -276,7 +279,10 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const closeContact = useCallback(() => setContact(null), [])
   const closeMenu = useCallback(() => setMenu(null), [])
   const closeKept = useCallback(() => setKept(0), [])
-  const closeGifAdded = useCallback(() => setGifAdded(0), [])
+  const closeAdded = useCallback(() => setAdded(null), [])
+  const closeStickers = useCallback(() => setStickers(null), [])
+  // Стикер из встроенного набора, по которому нажали; null — не нажимали или он не из встроенных
+  const builtIn = stickers === null ? null : stickerOf(stickers.text)
 
   const { group } = chat
   const canWrite = canWriteIn(chat, revoked)
@@ -399,15 +405,16 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       )}
 
       {kept > 0 && <KeptNotice key={kept} onOpen={onSaved} onClose={closeKept} />}
-      {gifAdded > 0 && (
-        <GifAddedNotice
-          key={gifAdded}
+      {added !== null && (
+        <OwnAddedNotice
+          key={'added-' + added.key}
+          kind={added.kind}
           onOpen={() => {
-            setGifAdded(0)
-            showGifs()
+            setAdded(null)
+            showOwn(added.kind)
             setPicker(true)
           }}
-          onClose={closeGifAdded}
+          onClose={closeAdded}
         />
       )}
 
@@ -455,7 +462,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
               onPaste={onPaste}
               onCaret={mention.onCaret}
             />
-            <EmojiButton open={picker} onOpenChange={setPicker} onPick={insertEmoji} onSticker={message.sendSticker} onGif={message.sendGif} disabled={!canWrite} />
+            <EmojiButton open={picker} onOpenChange={setPicker} onPick={insertEmoji} onSticker={message.sendSticker} onOwn={message.sendOwn} disabled={!canWrite} />
             {showMic ? (
               <VoiceButton disabled={!canWrite || attach.preparing} onClick={voice.start} />
             ) : (
@@ -475,14 +482,23 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           onReact={(cat, mine) => toggleReaction(menu.entry.pos, cat, mine)}
           onReply={() => startReply(menu.entry)}
           onEdit={() => startEdit(menu.entry)}
-          onRemove={(scope) => void removeMessage(chat.id, menu.entry.pos, scope).catch((err: Error) => setError(err.message))}
+          onRemove={() => setRemoving(menu.entry)}
           people={group === null ? null : group.people}
-          saved={saved}
           onKeep={saved || revoked ? undefined : () => keep(menu.entry)}
-          onKeepGif={revoked ? undefined : () => keepAsGif(menu.entry)}
+          onKeepOwn={revoked ? undefined : (kind) => keepOwn(kind, menu.entry)}
           onDraw={message.target?.kind === 'edit' ? undefined : () => drawOn(menu.entry)}
           onError={setError}
           onClose={closeMenu}
+        />
+      )}
+      {removing !== null && (
+        <RemoveDialog
+          entry={removing}
+          canWrite={canWrite}
+          people={group === null ? null : group.people}
+          saved={saved}
+          onRemove={(scope) => void removeMessage(chat.id, removing.pos, scope).catch((err: Error) => setError(err.message))}
+          onClose={() => setRemoving(null)}
         />
       )}
       <AttachDropZone blocked={dropBlocked} onPick={(file, rest) => attach.attach(file, rest)} />
@@ -496,10 +512,10 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           }}
         />
       )}
-      {stickers !== null && (
+      {builtIn !== null && (
         <StickerSetDialog
-          set={stickers.set}
-          current={stickers.id}
+          set={builtIn.set}
+          current={builtIn.id}
           onSticker={
             canWrite
               ? (sticker) => {
@@ -508,7 +524,24 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
                 }
               : null
           }
-          onClose={() => setStickers(null)}
+          onClose={closeStickers}
+        />
+      )}
+      {stickers !== null && builtIn === null && (
+        <OwnStickerDialog
+          chatId={chat.id}
+          entry={stickers}
+          canAdd={!revoked}
+          onSticker={
+            canWrite
+              ? (one) => {
+                  setStickers(null)
+                  void message.sendOwn('stickers', one)
+                }
+              : null
+          }
+          onAdded={() => sayAdded('stickers')}
+          onClose={closeStickers}
         />
       )}
       {zoom !== null && <PictureView chatId={chat.id} entry={zoom.entry} url={zoom.url} onClose={closeZoom} />}

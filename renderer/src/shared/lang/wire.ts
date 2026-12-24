@@ -11,6 +11,11 @@ const FIXED: [RegExp, () => string][] = [
 ]
 const STICKER = /^\u{1F431} Стикер: (.+)$/u
 
+// Подпись, с которой уходит свой стикер (core/stickertext.js). По ней он и узнаётся: рисунок — картинка того же
+// сообщения, а сама подпись не показывается
+const OWN_STICKER = '\u{1F431} Свой стикер'
+export const isOwnSticker = (text: string, image: boolean) => image && text === OWN_STICKER
+
 export function spoken(text: string): string {
   if (LANG === 'ru') return text
   const sticker = STICKER.exec(text)

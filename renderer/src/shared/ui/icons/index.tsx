@@ -507,11 +507,12 @@ export const PlusIcon = ({ size }: Props) => (
   </Icon>
 )
 
-// Ярлычки вкладок над страницей: свои вкладки над списком чатов
+// Страница с ярлычками вкладок слева: свои вкладки над списком чатов. Ярлычок посередине делал из неё портфель
 export const TabsIcon = ({ size }: Props) => (
   <Icon size={size}>
-    <path d="M3.5 19.5v-12h5l1.5-3h4.5l1.5 3h4.5v12z" />
-    <path d="M3.5 10.5h17" />
+    <path d="M3.5 10.5V7A1.5 1.5 0 0 1 5 5.5h4.5A1.5 1.5 0 0 1 11 7v3.5" />
+    <path d="M11 7.5h4.5A1.5 1.5 0 0 1 17 9v1.5" />
+    <path d="M3.5 10.5h17V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z" />
   </Icon>
 )
 
@@ -524,7 +525,14 @@ export const HideIcon = ({ size }: Props) => (
   </Icon>
 )
 
-// Закладка: чат «Сохранённые»
+// Стикер: лист с отогнутым уголком
+export const StickerIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M5.5 3.5h13a2 2 0 0 1 2 2v8.4l-6.6 6.6H5.5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z" />
+    <path d="M20.3 14h-4.1a2.2 2.2 0 0 0-2.2 2.2v4.1" />
+  </Icon>
+)
+
 // Гифка: буквы GIF в рамке
 export const GifIcon = ({ size }: Props) => (
   <Icon size={size}>
@@ -533,6 +541,7 @@ export const GifIcon = ({ size }: Props) => (
   </Icon>
 )
 
+// Закладка: чат «Сохранённые»
 export const BookmarkIcon = ({ size }: Props) => (
   <Icon size={size}>
     <path d="M7 4.5h10v15l-5-4-5 4z" />

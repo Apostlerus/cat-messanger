@@ -171,6 +171,23 @@ class Instance {
     await this.eval(`${sel(selector)}.click()`)
   }
 
+  // Клавиша, нажатая там, где стоит фокус. Отдаёт, где он оказался после неё: в каком меню или окне и на чём
+  async key(key, { shift = false } = {}) {
+    await this.eval(`(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', shiftKey: ${shift}, bubbles: true, cancelable: true }))`)
+    return this.focused()
+  }
+
+  // Где стоит фокус: «меню или окно: элемент»; пусто — нигде
+  focused() {
+    return this.eval(`(() => {
+      const el = document.activeElement
+      if (!el || el === document.body) return ''
+      const layer = el.closest('[role="menu"], [role="dialog"]')
+      const name = (one) => one.getAttribute('data-testid') || one.tagName
+      return (layer === null ? '' : name(layer) + ': ') + name(el)
+    })()`)
+  }
+
   // Есть ли сейчас в окне такой элемент
   has(testId) {
     return this.eval(`!!${q(testId)}`)
@@ -759,6 +776,18 @@ async function main() {
     const profileB = await create(b)
     report.check('экземпляр Б запустился рядом с А', true)
     report.check('у него своя личность', profileB.address !== profileA.address && profileB.address.length === 52)
+    // Новичку не надо искать меню: с чего начать, стоит посреди окна
+    await b.waitFor(`!!${q('start-join')}`, 'первый экран')
+    await b.shot('1-b-start')
+    await b.click('start-join')
+    const joinOpen = await b.waitFor(`!!${q('join-invite')}`, 'окно «Войти по приглашению»', 10000).catch(() => false)
+    await b.key('Escape')
+    await b.click('start-invite')
+    const inviteOpen = await b.waitFor(`!!${q('dialog')} && !${q('join-invite')}`, 'окно «Пригласить в Kot»', 10000).catch(() => false)
+    await b.key('Escape')
+    // «Скопировать мой адрес» здесь не нажимается: он ушёл бы в настоящий буфер обмена этого компьютера
+    const start = await b.eval(`[...${q('empty')}.querySelectorAll('button')].map((el) => el.textContent).join('; ')`)
+    report.check('чатов нет: на первом экране сразу видно, с чего начать, и кнопки открывают свои окна', joinOpen === true && inviteOpen === true && start === 'У меня есть приглашение; Пригласить в Kot; Скопировать мой адрес', start)
 
     // ---------------------------------------------------------------
     report.step('4. Б создаёт чат с адресом А и получает приглашение')
@@ -1237,8 +1266,8 @@ async function main() {
       'стикеры Буси в панели'
     )
     report.check(
-      'вторая вкладка стикеров — Буся: сорок шесть своих рисунков, все открылись',
-      busya.count === 46 && busya.loaded && busya.ids && busya.titles === 46 && busya.tabs === 'manul,busya',
+      'вторая вкладка стикеров — Буся: сорок шесть своих рисунков, все открылись; третья — «Мои»',
+      busya.count === 46 && busya.loaded && busya.ids && busya.titles === 46 && busya.tabs === 'manul,busya,own',
       JSON.stringify(busya)
     )
     await b.shot('2-b-stickers-busya')
@@ -2396,7 +2425,7 @@ async function main() {
     const away = await waitChat(b, profileA.address, (c) => c.unread === 1, 10000)
     report.check('окно не выбрано: новое сообщение в открытом чате остаётся непрочитанным', away !== null && away.unread === 1 && away.badge === '1')
     const notYet = await a.waitMessageBy('пока Б отвернулся', (m) => m !== null && m.fixed, 20000)
-    report.check('и у А оно не «прочитано»: дошло, но его не видели', notYet !== null && notYet.fixed && notYet.read === null && /^Порядок закреплён/.test(notYet.ticks || ''), notYet && notYet.ticks)
+    report.check('и у А оно не «прочитано»: дошло, но его не видели', notYet !== null && notYet.fixed && notYet.read === null && /^Сообщение уже на большинстве/.test(notYet.ticks || ''), notYet && notYet.ticks)
     // Окно выбрано, но его не видно: свёрнуто или целиком закрыто другим окном
     await b.focus(true, false)
     await sleep(600)
@@ -2552,10 +2581,15 @@ async function main() {
       await b.waitMessage('Убрать у всех')
       await a.messageMenu('Убрать у собеседника')
       await a.click('menu-remove')
-      await a.waitFor(`!!${q('remove-menu')}`, 'меню «Удалить сообщение»')
-      const ownChoices = await a.eval(`({ all: !!${q('remove-all')}, others: !!${q('remove-others')}, me: !!${q('remove-me')}, label: (${q('remove-others')} || {}).textContent, menu: !!${q('message-menu')}, height: Math.round(${q('remove-menu')}.getBoundingClientRect().height) })`)
+      await a.waitFor(`!!${q('remove-menu')}`, 'окно «Удалить сообщение?»')
+      const ownChoices = await a.eval(`({ rows: [...${q('remove-menu')}.querySelectorAll('button')].map((el) => el.dataset.testid + '=' + el.textContent).join('; '), what: ${q('remove-quote')}.textContent, menu: !!${q('message-menu')}, height: Math.round(${q('dialog')}.getBoundingClientRect().height) })`)
       await a.shot('2-a-remove')
-      report.check('«Удалить» открывает на месте меню сообщения короткое меню: у всех, у собеседника, у себя', ownChoices.all && ownChoices.others && ownChoices.me && ownChoices.label === 'Удалить у собеседника' && !ownChoices.menu && ownChoices.height < 220, JSON.stringify(ownChoices))
+      report.check(
+        '«Удалить…» открывает небольшое окно: что удаляют и у кого, сначала у себя, у всех — последним',
+        ownChoices.rows === 'remove-me=Удалить у себяТолько на этом устройстве; remove-others=Удалить у собеседникаУ вас останется с пометкой; remove-all=Удалить у всехИ у вас, и у собеседника' && ownChoices.what === 'Убрать у собеседника' && !ownChoices.menu && ownChoices.height < 340,
+        JSON.stringify(ownChoices)
+      )
+      report.check('фокус в нём стоит на «Отмена»', (await a.focused()) === 'dialog: remove-cancel', await a.focused())
       await a.click('remove-others')
       const keptA = await a.waitMessageBy('Убрать у собеседника', (m) => m !== null && m.removed !== null)
       const goneB = await b.waitFor(`![...document.querySelectorAll('[data-testid="message-text"]')].some((el) => el.textContent === 'Убрать у собеседника')`, 'пропало у Б', 30000).catch(() => false)
@@ -2566,9 +2600,28 @@ async function main() {
       const goneAllB = await b.waitFor(`![...document.querySelectorAll('[data-testid="message-text"]')].some((el) => el.textContent === 'Убрать у всех')`, 'пропало у Б', 30000).catch(() => false)
       const goneAllA = await a.waitFor(`![...document.querySelectorAll('[data-testid="message-text"]')].some((el) => el.textContent === 'Убрать у всех')`, 'пропало у А', 10000).catch(() => false)
       report.check('«у всех»: пропало у обоих', goneAllA === true && goneAllB === true)
+
+      // С клавиатуры: по меню ходят стрелки, Tab остаётся в окне, Esc закрывает только верхнее, фокус возвращается в поле ввода
+      await a.eval(`${q('composer-input')}.focus()`)
+      await a.key('Shift')
+      await a.messageMenu('Убрать у собеседника')
+      const walked = [await a.focused(), await a.key('ArrowRight'), await a.key('ArrowDown'), await a.key('End'), await a.key('ArrowDown'), await a.key('ArrowUp')]
+      report.check(
+        'меню, открытое с клавиатуры: первый пункт выделен сразу, → по реакциям, ↓ и ↑ по пунктам по кругу, End — к последнему',
+        walked.join('; ') === ['reaction', 'reaction', 'reply', 'remove', 'reaction', 'remove'].map((name) => 'message-menu: menu-' + name).join('; '),
+        walked.join('; ')
+      )
+      await a.eval(`document.activeElement.click()`)
+      await a.waitFor(`!!${q('remove-menu')}`, 'окно «Удалить сообщение?»')
+      const tabbed = [await a.focused(), await a.key('Tab'), await a.key('Tab'), await a.key('Tab', { shift: true }), await a.key('Escape')]
+      report.check(
+        'окно удаления: Tab ходит по нему по кругу и не уходит под него, Esc закрывает, курсор снова в поле ввода',
+        tabbed.join('; ') === 'dialog: remove-cancel; dialog: dialog-close; dialog: remove-me; dialog: dialog-close; composer-input' && !(await a.has('dialog')),
+        tabbed.join('; ')
+      )
       await b.messageMenu('Ответ А, поправлено')
       await b.click('menu-remove')
-      await b.waitFor(`!!${q('remove-menu')}`, 'меню «Удалить сообщение»')
+      await b.waitFor(`!!${q('remove-menu')}`, 'окно «Удалить сообщение?»')
       const othersChoices = await b.eval(`({ all: !!${q('remove-all')}, others: !!${q('remove-others')}, me: !!${q('remove-me')} })`)
       report.check('чужое сообщение можно удалить только у себя', !othersChoices.all && !othersChoices.others && othersChoices.me, JSON.stringify(othersChoices))
       await b.click('remove-me')

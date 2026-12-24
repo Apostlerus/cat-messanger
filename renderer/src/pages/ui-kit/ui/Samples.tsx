@@ -117,6 +117,8 @@ import {
   TabsIcon,
   HideIcon,
   BookmarkIcon,
+  GifIcon,
+  StickerIcon,
   ChecklistIcon,
   BellIcon,
   GlobeIcon,
@@ -195,6 +197,8 @@ const ICONS: [string, ReactNode][] = [
   ['PlusIcon', <PlusIcon />],
   ['TabsIcon', <TabsIcon />],
   ['HideIcon', <HideIcon />],
+  ['StickerIcon', <StickerIcon />],
+  ['GifIcon', <GifIcon />],
   ['BookmarkIcon', <BookmarkIcon />],
   ['ChecklistIcon', <ChecklistIcon />],
   ['BellIcon', <BellIcon />],
@@ -248,12 +252,14 @@ export function Samples() {
   const [selected, setSelected] = useState('one')
   const [tab, setTab] = useState('🙂')
   const [dialog, setDialog] = useState(false)
+  const [question, setQuestion] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [lightbox, setLightbox] = useState(false)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const stream = useSampleStream()
   const closeMenu = useCallback(() => setMenu(null), [])
   const closeDialog = useCallback(() => setDialog(false), [])
+  const closeQuestion = useCallback(() => setQuestion(false), [])
   const closeDrawer = useCallback(() => setDrawer(false), [])
   const closeLightbox = useCallback(() => setLightbox(false), [])
 
@@ -263,6 +269,7 @@ export function Samples() {
         <Row>
           <Button>primary</Button>
           <Button variant="soft">soft</Button>
+          <Button variant="plain">plain</Button>
           <Button variant="danger">danger</Button>
           <Button variant="dangerOutline">dangerOutline</Button>
           <Button disabled>disabled</Button>
@@ -773,6 +780,9 @@ export function Samples() {
           <Button variant="soft" data-testid="kit-open-dialog" onClick={() => setDialog(true)}>
             Открыть Dialog
           </Button>
+          <Button variant="soft" data-testid="kit-open-question" onClick={() => setQuestion(true)}>
+            Открыть Dialog size s
+          </Button>
           <Button variant="soft" data-testid="kit-open-drawer" onClick={() => setDrawer(true)}>
             Открыть Drawer
           </Button>
@@ -805,6 +815,19 @@ export function Samples() {
               Отмена
             </Button>
             <Button onClick={closeDialog}>Готово</Button>
+          </DialogActions>
+        </Dialog>
+      )}
+      {question && (
+        <Dialog title="Dialog size s" size="s" onClose={closeQuestion}>
+          <Text>Короткий вопрос. Курсор стоит на «Отмене», а не на опасной кнопке.</Text>
+          <DialogActions>
+            <Button variant="soft" autoFocus onClick={closeQuestion}>
+              Отмена
+            </Button>
+            <Button variant="danger" onClick={closeQuestion}>
+              Удалить
+            </Button>
           </DialogActions>
         </Dialog>
       )}

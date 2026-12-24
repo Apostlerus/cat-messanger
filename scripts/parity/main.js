@@ -7,7 +7,7 @@ const path = require('path')
 const fs = require('fs')
 const { DATA, UsageError, shown, parse, folder, shootPlan } = require('./args')
 
-const [command, ...rest] = process.argv.slice(2)
+const [command, ...rest] = process.argv.slice(2).filter((word) => word !== '--')
 
 const lines = []
 const say = (text) => {

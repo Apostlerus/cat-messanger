@@ -13,8 +13,9 @@ export const toast = (text: string) => ToastAndroid.show(text, ToastAndroid.SHOR
 
 // Выбранное к отправке. Картинка уже уменьшена и без сведений о месте съёмки; у файла — ярлык, под которым его
 // отправит ядро. null — человек передумал
-// picture — только картинка из галереи: гифка приходит как есть (свои гифки, pages/chat/ui/GifGrid.tsx)
-export type PickKind = 'gallery' | 'camera' | 'file' | 'picture'
+// picture — только картинка из галереи: гифка приходит как есть. sticker — она же для своих стикеров: уменьшена, а
+// прозрачный фон цел; не подходит — отказ (pages/chat/ui/CollectionGrid.tsx)
+export type PickKind = 'gallery' | 'camera' | 'file' | 'picture' | 'sticker'
 export type Picked =
   | { kind: 'picture'; picture: { data: string; mime: string; width: number; height: number; size: number; reduced: boolean } }
   | { kind: 'file'; file: { name: string; size: number; mime: string; ticket: string; data: null } }

@@ -1,11 +1,11 @@
 import { useState, type MouseEvent } from 'react'
-import { STICKER_SETS, STICKERS, StickerImage, type GifInfo, type Sticker, type StickerSet } from '@/entities/message'
+import { STICKER_SETS, STICKERS, StickerImage, type CollectionKind, type OwnPicture, type Sticker } from '@/entities/message'
 import { EmojiImage, ICQ_SMILEYS } from '@/shared/emoji'
 import { t } from '@/shared/lang'
 import { Popover, Tab, Tabs, Text, TileButton } from '@/shared/ui'
 import { EMOJI } from '../config/emoji'
-import { place, type PanelSection } from '../model/place'
-import { GifGrid } from './GifGrid'
+import { place, type PanelSection, type StickerTab } from '../model/place'
+import { CollectionGrid } from './CollectionGrid'
 import s from './EmojiPanel.module.css'
 
 // Нажатие мышью на кнопку панели не забирает фокус у поля ввода: курсор остаётся там, куда встанет смайлик
@@ -25,19 +25,21 @@ interface Props {
   // spaced — код «:)» отделяется пробелами, иначе он не узнается
   onPick: (emoji: string, spaced?: boolean) => void
   onSticker: (sticker: Sticker) => void
-  onGif: (gif: GifInfo) => void
-  onRemoveGif: (gif: GifInfo) => void
+  // Своя гифка или свой стикер: отправить и убрать из своих
+  onOwn: (kind: CollectionKind, one: OwnPicture) => void
+  onRemoveOwn: (kind: CollectionKind, one: OwnPicture) => void
 }
 
 // Панель из трёх разделов: смайлики, стикеры и свои гифки. Выбранный смайлик отдаётся наружу, панель остаётся
 // открытой: подряд часто ставят несколько. Стикер и гифка уходят собеседнику сразу.
 // Открывается панель там, где её оставили (model/place.ts)
-export function EmojiPanel({ onPick, onSticker, onGif, onRemoveGif }: Props) {
+export function EmojiPanel({ onPick, onSticker, onOwn, onRemoveOwn }: Props) {
   const [section, setSection] = useState(place.section)
   const [groupId, setGroupId] = useState(place.group)
-  const [setId, setSetId] = useState<StickerSet>(place.set)
+  const [setId, setSetId] = useState<StickerTab>(place.set)
   const group = EMOJI.find((item) => item.id === groupId) ?? EMOJI[0]
-  const stickerSet = STICKER_SETS.find((item) => item.id === setId) ?? STICKER_SETS[0]
+  // Встроенный набор; null — открыты свои стикеры
+  const stickerSet = setId === 'own' ? null : (STICKER_SETS.find((item) => item.id === setId) ?? STICKER_SETS[0])
   const icq = groupId === ICQ
   const show = (next: PanelSection) => {
     place.section = next
@@ -47,7 +49,7 @@ export function EmojiPanel({ onPick, onSticker, onGif, onRemoveGif }: Props) {
     place.group = next
     setGroupId(next)
   }
-  const showSet = (next: StickerSet) => {
+  const showSet = (next: StickerTab) => {
     place.set = next
     setSetId(next)
   }
@@ -57,7 +59,7 @@ export function EmojiPanel({ onPick, onSticker, onGif, onRemoveGif }: Props) {
       data-testid="emoji-panel"
       data-section={section}
       data-group={section === 'emoji' ? groupId : section}
-      data-set={section === 'stickers' ? stickerSet.id : undefined}
+      data-set={section === 'stickers' ? setId : undefined}
     >
       <Tabs label={t('Разделы панели')} className={s.sections}>
         {SECTIONS.map((item) => (
@@ -142,7 +144,7 @@ export function EmojiPanel({ onPick, onSticker, onGif, onRemoveGif }: Props) {
           <div className={s.tabs} role="tablist" aria-label={t('Наборы стикеров')}>
             {STICKER_SETS.map((set) => {
               const first = STICKERS.find((sticker) => sticker.set === set.id)
-              const selected = stickerSet.id === set.id
+              const selected = setId === set.id
               return (
                 <TileButton
                   key={set.id}
@@ -161,7 +163,26 @@ export function EmojiPanel({ onPick, onSticker, onGif, onRemoveGif }: Props) {
                 </TileButton>
               )
             })}
+            <TileButton
+              size="s"
+              selected={stickerSet === null}
+              role="tab"
+              aria-selected={stickerSet === null}
+              className={s.ownTab}
+              data-testid="sticker-tab"
+              data-set="own"
+              title={t('Стикеры, которые добавили вы')}
+              onMouseDown={keepFocus}
+              onClick={() => showSet('own')}
+            >
+              {t('Мои', { context: 'стикеры' })}
+            </TileButton>
           </div>
+        </>
+      )}
+      {section === 'stickers' && stickerSet === null && <CollectionGrid kind="stickers" onPick={(one) => onOwn('stickers', one)} onRemove={(one) => onRemoveOwn('stickers', one)} />}
+      {section === 'stickers' && stickerSet !== null && (
+        <>
           <Text as="div" tone="muted" className={s.title}>
             {t('Стикеры, {title}: нажатие сразу отправляет', { title: stickerSet.title })}
           </Text>
@@ -182,7 +203,7 @@ export function EmojiPanel({ onPick, onSticker, onGif, onRemoveGif }: Props) {
           </div>
         </>
       )}
-      {section === 'gifs' && <GifGrid onGif={onGif} onRemove={onRemoveGif} />}
+      {section === 'gifs' && <CollectionGrid kind="gifs" onPick={(one) => onOwn('gifs', one)} onRemove={(one) => onRemoveOwn('gifs', one)} />}
     </Popover>
   )
 }

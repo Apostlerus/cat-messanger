@@ -14,16 +14,16 @@ import { JoinChatDialog } from '@/features/join-chat'
 import { ReminderNotice, useReminders } from '@/features/saved-notes'
 import { useTheme } from '@/features/switch-theme'
 import { InviteToKotDialog } from '@/features/welcome-guests'
-import { type ChatInfo } from '@/entities/chat'
+import { isSaved, type ChatInfo } from '@/entities/chat'
 import { openSaved } from '@/entities/message'
 import { silentDevices } from '@/entities/device'
 import { RevokedNotice } from '@/entities/viewer'
 import { onCoreEvent, type AppInfo } from '@/shared/api'
-import { t } from '@/shared/lang'
-import { Banner, cx, Notice, Pill, Wallpaper } from '@/shared/ui'
+import { Banner, cx, Notice, Wallpaper } from '@/shared/ui'
 import { useLock } from '../model/useLock'
 import { useMessageSound } from '../model/useMessageSound'
 import { useMessenger } from '../model/useMessenger'
+import { EmptyChat } from './EmptyChat'
 import s from './MessengerPage.module.css'
 
 // Окна поверх приложения, которые открываются из меню
@@ -105,6 +105,8 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   // Свои устройства, которые давно молчат и ещё не отозваны: о них напоминаем
   const silent = silentDevices(devices)
   const revoked = profile !== null && profile.revoked !== null
+  // Начать ещё не с кем: чаты прочитаны (вместе с вкладками), а их нет. Подключённое устройство своих чатов ещё ждёт
+  const fresh = tabs !== null && profile !== null && profile.accountReady && !revoked && chats.every(isSaved)
   // Чат, в котором звонят. Он может быть и не открыт
   const callChat = chats.find((chat) => chat.id === call.chatId) ?? null
   const calling = call.opening || (call.call !== null && call.call.stage !== 'ended')
@@ -215,12 +217,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
               onSaved={openSavedChat}
             />
           ) : (
-            <div className={s.empty} data-testid="empty">
-              <Pill as="p">{t('Выберите чат, чтобы начать переписку')}</Pill>
-              <Pill as="p" weight="normal" className={s.hint}>
-                {t('Чтобы вам написали, передайте собеседнику свой адрес: он в меню слева вверху. Чтобы написать самому, возьмите адрес у него.')}
-              </Pill>
-            </div>
+            <EmptyChat first={fresh} address={profile === null ? '' : profile.address} onJoin={() => open('join')} onInvite={() => open('invite')} />
           )}
         </div>
         {covered && (

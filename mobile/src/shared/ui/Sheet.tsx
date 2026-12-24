@@ -13,25 +13,35 @@ interface Props {
   children: ReactNode
   // Кнопка под пунктами: стоит на месте, даже когда их много
   footer?: ReactNode
+  // Внутри список, который прокручивается сам
+  scrolls?: boolean
   testID?: string
 }
 
 // Панель снизу: меню сообщения, чата, вопрос перед удалением. Закрывается нажатием мимо и кнопкой «Назад»
-export function Sheet({ title, onClose, children, footer, testID }: Props) {
+export function Sheet({ title, onClose, children, footer, scrolls = false, testID }: Props) {
   const c = useColors()
   const insets = useSafeAreaInsets()
+  const heading = title !== undefined && (
+    <Text size="s" tone="muted" style={s.title}>
+      {title}
+    </Text>
+  )
   return (
     <Modal transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}>
       <Pressable accessibilityLabel={t('Закрыть')} testID="sheet-close" style={[s.back, { backgroundColor: c.overlayDialog }]} onPress={onClose} />
       <View testID={testID} style={[s.sheet, { backgroundColor: c.bg, paddingBottom: insets.bottom + 8 }]}>
-        <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
-          {title !== undefined && (
-            <Text size="s" tone="muted" style={s.title}>
-              {title}
-            </Text>
-          )}
-          {children}
-        </ScrollView>
+        {scrolls ? (
+          <>
+            {heading}
+            {children}
+          </>
+        ) : (
+          <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
+            {heading}
+            {children}
+          </ScrollView>
+        )}
         {footer !== undefined && <View style={s.footer}>{footer}</View>}
       </View>
     </Modal>

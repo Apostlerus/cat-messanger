@@ -24,7 +24,7 @@ const { encodeAddress } = require('./codec')
 const { tagsOf, find } = require('./mentions')
 const { Thread, Part } = require('./thread')
 const rules = require('./groupline')
-const { isGif } = require('./cards')
+const { isAside } = require('./cards')
 const { t } = require('./lang')
 
 // Запись входа повторяется не чаще, чем раз в столько миллисекунд
@@ -481,10 +481,9 @@ class GroupChat extends Thread {
 
   async info() {
     const record = this.messenger.groups.get(this.gid)
-    // В «Сохранённых» событий группы не показывают, в списке чатов — тоже
+    // Чего не видно в ленте «Сохранённых», того нет и в списке чатов
     const saved = record !== null && this.messenger.saved.is(record)
-    const recent = await this.feed.read({ limit: saved ? 20 : 1, me: this.messenger.identity })
-    const last = recent.filter((entry) => !saved || (entry.event === undefined && !isGif(entry))).pop()
+    const [last] = await this.feed.read({ limit: 1, me: this.messenger.identity, skip: saved ? isAside : null })
     const everyone = new Set(this.attached.flatMap((part) => [...part.people, ...part.profiles].map(({ key }) => key)))
     for (const part of this.attached) for (const out of part.outs) everyone.add(out.identity)
     const address = (identity) => (identity === null ? null : encodeAddress(unhex(identity)))

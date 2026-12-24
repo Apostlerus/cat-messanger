@@ -12,9 +12,9 @@ export interface PictureInfo {
   state: 'ready' | 'wanted' | 'bad'
 }
 
-// Гифка своей коллекции (core/gifs.js). chat и pos — где лежит её запись в «Сохранённых», id — постоянное имя
-// этой записи: по нему картинка гифки кэшируется, как картинка любого сообщения
-export interface GifInfo {
+// Картинка своей коллекции: гифка или стикер (core/collection.js). chat и pos — где лежит её запись в «Сохранённых»,
+// id — постоянное имя этой записи: по нему картинка кэшируется, как картинка любого сообщения
+export interface OwnPicture {
   chat: string
   pos: number
   id: string

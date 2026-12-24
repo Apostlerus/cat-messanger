@@ -1,0 +1,13 @@
+/* Узкий стикер стоит посередине: места под ним хватает на время */
+.root {
+  display: grid;
+  place-items: center;
+  min-width: 96px;
+}
+
+.picture {
+  display: block;
+  width: var(--sticker-width);
+  height: var(--sticker-height);
+  object-fit: contain;
+}

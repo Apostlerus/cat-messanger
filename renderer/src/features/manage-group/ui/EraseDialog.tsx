@@ -21,7 +21,7 @@ export function EraseDialog({ chat, onBack, onClose }: Props) {
       <p data-testid="group-erase-question">{eraseQuestion(chatTitle(chat), others)}</p>
       {error !== null && <ErrorText data-testid="group-erase-error">{error}</ErrorText>}
       <DialogActions>
-        <Button variant="soft" data-testid="group-erase-cancel" onClick={onBack}>
+        <Button variant="soft" autoFocus data-testid="group-erase-cancel" onClick={onBack}>
           {t('Отмена')}
         </Button>
         <Button variant="danger" data-testid="group-erase-confirm" disabled={busy} onClick={() => run(() => eraseGroup(chat.id), onClose)}>

@@ -20,7 +20,7 @@ export function TakeOver({ id }: { id: string }) {
             <Button size="s" data-testid="group-takeover-confirm" disabled={busy} onClick={() => run(() => takeOverGroup(id))}>
               {t('Вести группу')}
             </Button>
-            <Button variant="soft" size="s" disabled={busy} onClick={() => setAsk(false)}>
+            <Button variant="soft" autoFocus size="s" disabled={busy} onClick={() => setAsk(false)}>
               {t('Отмена')}
             </Button>
           </>

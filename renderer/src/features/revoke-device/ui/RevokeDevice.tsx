@@ -65,7 +65,7 @@ export function RevokeDevice({ device, connected }: Props) {
             <Button variant="danger" size="s" data-testid="device-revoke-confirm" disabled={busy} onClick={() => run(submit, () => setConfirm(false))}>
               {others.length === 0 ? t('Отозвать') : t('Отозвать {devices}', { devices: formatDevices(others.length + 1) })}
             </Button>
-            <Button variant="soft" size="s" disabled={busy} onClick={() => setConfirm(false)}>
+            <Button variant="soft" autoFocus size="s" disabled={busy} onClick={() => setConfirm(false)}>
               {t('Отмена')}
             </Button>
           </Row>

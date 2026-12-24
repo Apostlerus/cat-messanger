@@ -1,21 +1,22 @@
 import { useState } from 'react'
 import { copyToClipboard } from '@/shared/api'
 import { t } from '@/shared/lang'
-import { Button } from '@/shared/ui'
+import { Button, type ButtonProps } from '@/shared/ui'
 
 interface Props {
   // Что положить в буфер обмена
   text: string
   label: string
+  variant?: ButtonProps['variant']
   testId?: string
 }
 
 // Кнопка, которая кладёт текст в буфер обмена и ненадолго пишет «Скопировано»
-export function CopyButton({ text, label, testId }: Props) {
+export function CopyButton({ text, label, variant = 'soft', testId }: Props) {
   const [done, setDone] = useState(false)
   return (
     <Button
-      variant="soft"
+      variant={variant}
       data-testid={testId}
       onClick={async () => {
         await copyToClipboard(text)

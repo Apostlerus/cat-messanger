@@ -51,8 +51,8 @@ const FACE = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PT
 const failed = []
 let passed = 0
 
-function adb(args, { input, binary = false, quiet = false } = {}) {
-  const run = () => spawnSync(ADB, [...(serial === null ? [] : ['-s', serial]), ...args], { input, maxBuffer: 64 * 1024 * 1024 })
+function adb(args, { input, binary = false, quiet = false, timeout } = {}) {
+  const run = () => spawnSync(ADB, [...(serial === null ? [] : ['-s', serial]), ...args], { input, timeout, maxBuffer: 64 * 1024 * 1024 })
   let result = run()
   // Сервер adb один на все эмуляторы, и когда проверок сразу несколько, вызов изредка до него не достучится.
   // Телефон такой команды не получил: её можно повторить
@@ -60,7 +60,7 @@ function adb(args, { input, binary = false, quiet = false } = {}) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)
     result = run()
   }
-  if (result.error) throw result.error
+  if (result.error && !(quiet && result.error.code === 'ETIMEDOUT')) throw result.error
   if (result.status !== 0 && !quiet) throw new Error('adb ' + args.slice(0, 4).join(' ') + ': ' + String(result.stderr || result.stdout).trim())
   return binary ? result.stdout : String(result.stdout)
 }
@@ -136,10 +136,11 @@ function screen() {
   return nodes
 }
 
-const matches = (node, what) => (typeof what === 'string' ? node.id === what : (what.id === undefined || node.id === what.id) && (what.exact === undefined || node.text === what.exact) && (what.text === undefined || node.text.includes(what.text) || node.desc.includes(what.text)))
+const matches = (node, what) => (typeof what === 'string' ? node.id === what : (what.id === undefined || node.id === what.id) && (what.desc === undefined || node.desc === what.desc) && (what.exact === undefined || node.text === what.exact) && (what.text === undefined || node.text.includes(what.text) || node.desc.includes(what.text)))
 const visible = (node) => node.box[2] > node.box[0] && node.box[3] > node.box[1]
 
-// Ждёт, пока на экране появится нужное: по testID или { id, text, exact }, где exact — надпись целиком
+// Ждёт, пока на экране появится нужное: по testID или { id, text, exact, desc }, где exact — надпись целиком, а desc —
+// описание для незрячих
 async function see(what, ms = 15000) {
   const till = Date.now() + ms
   for (;;) {
@@ -450,6 +451,10 @@ function qrPng(text) {
     for (let x = 0; x < side * 12; x++) if (dark(Math.floor(x / 12), Math.floor(y / 12))) row[1 + x] = 0
     rows.push(row)
   }
+  return png(side * 12, side * 12, 0, rows)
+}
+// Файл PNG из строк точек. kind — вид точки: 0 — яркость, 2 — три цвета, 6 — ещё и прозрачность
+function png(width, height, kind, rows) {
   const chunk = (name, body) => {
     const named = Buffer.concat([Buffer.from(name), body])
     const out = Buffer.alloc(named.length + 8)
@@ -459,10 +464,23 @@ function qrPng(text) {
     return out
   }
   const head = Buffer.alloc(13)
-  head.writeUInt32BE(side * 12, 0)
-  head.writeUInt32BE(side * 12, 4)
+  head.writeUInt32BE(width, 0)
+  head.writeUInt32BE(height, 4)
   head[8] = 8
+  head[9] = kind
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))])
+}
+// Стикер для проверки: круг цвета color на прозрачном; solid — тот же круг на белом листе
+function discPng(width, height, color, solid = false) {
+  const rows = []
+  const radius = Math.min(width, height) / 2.2
+  for (let y = 0; y < height; y++) {
+    const row = Buffer.alloc(1 + width * 4, solid ? 255 : 0)
+    row[0] = 0
+    for (let x = 0; x < width; x++) if ((x - width / 2) ** 2 + (y - height / 2) ** 2 < radius ** 2) row.set([...color, 255], 1 + x * 4)
+    rows.push(row)
+  }
+  return png(width, height, 6, rows)
 }
 
 const STORE = '/storage/emulated/0/'
@@ -516,8 +534,9 @@ async function main() {
   // Разрешение ставить приложения переживает и новую сборку, и очистку, а часть 15 смотрит, как Kot его просит. Менять его
   // надо здесь, до запуска: с переменой Android закрывает Kot
   shell(`appops set ${APP} REQUEST_INSTALL_PACKAGES default`)
-  // Окно о чужой упавшей программе, оставшееся с прошлого раза, закрыло бы собой Kot
-  shell('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS', { quiet: true })
+  // Окно о чужой упавшей программе, оставшееся с прошлого раза, закрыло бы собой Kot. Сразу после загрузки телефона
+  // команда, бывает, не возвращается: дольше её не ждём
+  shell('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS', { quiet: true, timeout: 20000 })
   const left = screen().find((one) => one.id === 'android:id/aerr_close')
   if (left !== undefined) shell('input tap ' + middle(left).join(' '))
 
@@ -850,9 +869,20 @@ async function main() {
       check('скорость меняется', (await see({ id: 'voice-speed', text: '1,5×' }, 5000)) !== null)
     })
 
+    // Назад до списка чатов: после части 2 (--only) открыт чат, а то и клавиатура над ним
+    const toChats = async () => {
+      for (let i = 0; i < 3 && !screen().some((one) => one.id === 'settings-button'); i++) await back()
+    }
+    // Чат с Барсиком: прежняя часть могла оставить открытым другой, например «Сохранённые»
+    const toPeer = async () => {
+      await toChats()
+      await tap({ exact: 'Барсик' })
+      await need('chat')
+    }
+
     await part(5, 'Группа', async () => {
       const group = await pc('groups.create', { title: 'Дачные коты', people: [address] })
-      await back()
+      await toChats()
       check('приглашение в группу видно в списке', (await see({ text: 'Дачные коты' }, 30000)) !== null)
       await tap({ text: 'Дачные коты' })
       check('сначала спрашивают согласия', (await see('group-invite')) !== null && screen().every((one) => one.id !== 'message-input'))
@@ -1202,8 +1232,7 @@ async function main() {
     })
 
     await part(10, 'Код-пароль', async () => {
-      // После части 2 (--only 10) открыт чат, а то и клавиатура над ним: назад до списка чатов
-      for (let i = 0; i < 3 && !screen().some((one) => one.id === 'settings-button'); i++) await back()
+      await toChats()
       await tap('settings-button')
       await pick('open-passcode')
       await type('passcode-new', '2580')
@@ -1241,6 +1270,16 @@ async function main() {
       shell('am force-stop ' + APP)
       open()
       check('после перезапуска нужен код', (await see('unlock-input', 60000)) !== null)
+      // Двойное касание «Стереть данные» только задаёт последний вопрос: до 0.30.0 второе касание само на него отвечало.
+      // Быстрая команда касания есть с Android 12; прежняя запускается дольше, чем длится двойное касание
+      if (Number(android) >= 12) {
+        await tap('forgot')
+        const at = middle(await need('erase')).join(' ')
+        shell(`cmd input tap ${at}; cmd input tap ${at}`)
+        await h.sleep(4000)
+        check('двойное касание «Стереть данные» ничего не стёрло', screen().some((one) => one.id === 'erase-confirm') && screen().some((one) => one.id === 'unlock-input'))
+        await tap({ exact: 'Отмена' })
+      }
       // Кнопку не нажимаем: код набран целиком — Kot проверяет его сам
       await type('unlock-input', '1111')
       check('неверный код не подходит', (await see('unlock-error', 30000)) !== null)
@@ -1723,8 +1762,7 @@ async function main() {
 
     await part(16, 'Ссылки, превью и набор стикеров', async () => {
       const last = async () => (await feed(chat.id)).at(-1)
-      // Одни части до этой оставляют чат открытым, другие — список чатов
-      if ((await see('chat', 1500)) === null) await tap({ exact: 'Барсик' })
+      await toPeer()
       // В браузер Kot отдаёт только адрес: важно, что именно этот. Открылось ли окно выбора или сам браузер — всё равно
       const opened = async (address) => h.until(async () => shell('dumpsys activity activities | grep -E "dat=https?://"', { quiet: true }).includes(address), 15000)
       // Браузер открывается не сразу, и лишнее «Назад» увело бы Kot из чата: вместо него Kot просто зовут на экран
@@ -1780,7 +1818,7 @@ async function main() {
 
     await part(17, 'Свои гифки', async () => {
       const last = async () => (await feed(chat.id)).at(-1)
-      if ((await see('chat', 1500)) === null) await tap({ exact: 'Барсик' })
+      await toPeer()
       // Плитка гифки: testID — «gif-» и её место в журнале «Сохранённых»
       const tiles = () => screen().filter((one) => /^gif-[0-9a-f]+:\d+$/.test(one.id) && visible(one))
       const press = (node, long = false) => shell(long ? `input swipe ${middle(node).join(' ')} ${middle(node).join(' ')} 700` : 'input tap ' + middle(node).join(' '))
@@ -1840,6 +1878,103 @@ async function main() {
       shot('67-убрать')
       await tap('gif-remove-confirm')
       check('убранной в панели больше нет', await h.until(async () => tiles().length === 1, 20000))
+      await back()
+      await gone('stickers', 5000)
+    })
+
+    await part(23, 'Свои стикеры', async () => {
+      const OWN = '🐱 Свой стикер'
+      // Стикер из коллекции в ленте. Встроенный описан с названием: «Стикер «Привет»»
+      const STICKER = { id: 'message-sticker', desc: 'Стикер' }
+      const last = async () => (await feed(chat.id)).at(-1)
+      await toPeer()
+      // Плитка стикера: testID — «own-sticker-» и его место в журнале «Сохранённых»
+      const tiles = () => screen().filter((one) => /^own-sticker-[0-9a-f]+:\d+$/.test(one.id) && visible(one))
+      const press = (node, long = false) => shell(long ? `input swipe ${middle(node).join(' ')} ${middle(node).join(' ')} 700` : 'input tap ' + middle(node).join(' '))
+      const bytesOf = async (pos) => Buffer.from((await pc('picture.read', { id: chat.id, pos })).data, 'base64')
+      const openShelf = async () => {
+        if ((await see('own-sticker-grid', 1500)) !== null) return
+        if ((await see('stickers', 500)) === null) await tap('stickers-button')
+        await tap('shelf-stickers')
+        await need('own-sticker-grid')
+      }
+      const fromGallery = async (bytes, name) => {
+        put(bytes, 'DCIM/Camera/' + name + '.png')
+        await h.sleep(1000)
+        await openShelf()
+        await tap('own-sticker-add')
+        await choosePhoto(name)
+      }
+      // На компьютер пришло новое, и это стикер: картинка скачана
+      const came = (after) => h.until(async () => { const one = await last(); return one.pos > after && one.mine === false && one.text === OWN && one.image !== null && one.image.state === 'ready' }, 60000)
+
+      await openShelf()
+      check('пока своих нет, вкладка говорит, как их добавить', (await see('own-sticker-empty', 5000)) !== null)
+      await back()
+
+      const disc = discPng(400, 300, [232, 60, 60])
+      await pc('stickers.add', { data: disc.toString('base64'), width: 400, height: 300 })
+      const [mine] = await pc('stickers.list')
+      await pc('stickers.send', { id: chat.id, chat: mine.chat, pos: mine.pos, reply: null })
+      const sticker = await need(STICKER, 40000)
+      check('стикер собеседника стоит без подписи', !screen().some((one) => one.text.includes('Свой стикер')))
+      await h.sleep(1500)
+      shot('68-свой-стикер')
+      // Угол рисунка прозрачный: там фон чата, а посередине — сам рисунок
+      const [left, top, right, bottom] = sticker.box
+      const inside = pixel([Math.round((left + right) / 2), Math.round((top + bottom) / 2)])
+      const corner = pixel([left + 6, top + 6])
+      check('рисунок виден, а прозрачное в нём прозрачно', inside[0] > 190 && inside[1] < 110 && !(corner[0] > 190 && corner[1] < 110) && corner.some((value) => value > 40), JSON.stringify([inside, corner]))
+
+      await tap(STICKER)
+      check('нажатие предлагает добавить его к себе', (await see('take-sticker-add', 8000)) !== null)
+      await h.sleep(1200)
+      shot('69-добавить-к-себе')
+      await tap('take-sticker-add')
+      await openShelf()
+      check('стикер встал в свои', await h.until(async () => tiles().length === 1, 20000))
+      await h.sleep(1200)
+      shot('70-свои-стикеры')
+      const sent = (await last()).pos
+      press(tiles()[0])
+      check('нажатие отправило его: на компьютере та же картинка', (await came(sent)) && (await bytesOf((await last()).pos)).equals(disc))
+
+      // Из галереи: уменьшается, прозрачное остаётся; без прозрачного — JPEG
+      await fromGallery(discPng(900, 600, [40, 120, 220]), 'kot-blue')
+      check('картинка из галереи легла в свои', await h.until(async () => tiles().length === 2, 30000))
+      let before = (await last()).pos
+      press(tiles()[0])
+      await came(before)
+      const small = await bytesOf((await last()).pos)
+      const seen = (await last()).image
+      check('она уменьшена до 512 и осталась прозрачной', seen.mime === 'image/png' && seen.width === 512 && seen.height === 341 && small[25] === 6, JSON.stringify([seen.mime, seen.width, seen.height, small[25]]))
+      await fromGallery(discPng(300, 300, [40, 160, 80], true), 'kot-green')
+      await h.until(async () => tiles().length === 3, 30000)
+      before = (await last()).pos
+      press(tiles()[0])
+      await came(before)
+      check('рисунок без прозрачного ушёл в JPEG', (await last()).image.mime === 'image/jpeg', (await last()).image.mime)
+      shot('71-три-стикера')
+
+      // Стикер уже свой: по нажатию — все свои
+      await back()
+      await gone('stickers', 5000)
+      await tap(STICKER)
+      check('стикер, который уже есть, открывает свои', (await see('own-stickers', 8000)) !== null && (await h.until(async () => tiles().length === 3, 10000)))
+      await h.sleep(1200)
+      shot('72-уже-свой')
+      await back()
+
+      await hold(STICKER)
+      check('в меню — «В мои стикеры», а «Изменить» и «Копировать текст» нет', (await see('menu-keep-sticker', 5000)) !== null && !screen().some((one) => one.id === 'menu-edit' || one.id === 'menu-copy' || one.id === 'menu-keep-gif'))
+      await back()
+
+      await openShelf()
+      await h.until(async () => tiles().length === 3, 10000)
+      press(tiles()[0], true)
+      check('долгое нажатие спрашивает, убрать ли', (await see('own-sticker-remove-menu')) !== null)
+      await tap('own-sticker-remove-confirm')
+      check('убранного в панели больше нет', await h.until(async () => tiles().length === 2, 20000))
       await back()
       await gone('stickers', 5000)
     })

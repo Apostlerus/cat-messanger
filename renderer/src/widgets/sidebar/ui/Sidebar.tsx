@@ -223,7 +223,7 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
         {offerSaved && <SavedRow onOpen={onSaved} />}
         {chats.length === 0 && !waiting && (
           <Text tone="muted" className={s.note} data-testid="chat-list-empty">
-            {t('Чатов пока нет. Новый чат и вход по приглашению — в меню слева вверху.')}
+            {t('Чатов пока нет')}
           </Text>
         )}
         {chats.length > 0 && !searching && inTab.length === 0 && !offerSaved && (

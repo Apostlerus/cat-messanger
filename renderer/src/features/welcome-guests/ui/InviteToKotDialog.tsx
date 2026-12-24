@@ -36,7 +36,7 @@ export function InviteToKotDialog({ onClose }: { onClose: () => void }) {
                 {t('Отключить приглашение? По нему больше никто не попросится, а просьбы без ответа пропадут. Чаты с теми, кого вы приняли, останутся.')}
               </Text>
               <DialogActions>
-                <Button variant="soft" onClick={() => setStopping(false)}>
+                <Button variant="soft" autoFocus onClick={() => setStopping(false)}>
                   {t('Оставить')}
                 </Button>
                 <Button variant="danger" data-testid="kot-invite-stop-yes" disabled={busy} onClick={() => run(stopKotInvite, () => setStopping(false))}>

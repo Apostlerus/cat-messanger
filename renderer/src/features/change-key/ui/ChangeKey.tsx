@@ -36,7 +36,7 @@ export function ChangeKey({ chat, canChange }: Props) {
             <Button size="s" data-testid="chat-key-confirm" disabled={busy} onClick={() => run(() => changeChatKey(chat.id), () => setConfirm(false))}>
               {t('Сменить')}
             </Button>
-            <Button variant="soft" size="s" disabled={busy} onClick={() => setConfirm(false)}>
+            <Button variant="soft" autoFocus size="s" disabled={busy} onClick={() => setConfirm(false)}>
               {t('Отмена')}
             </Button>
           </Row>
