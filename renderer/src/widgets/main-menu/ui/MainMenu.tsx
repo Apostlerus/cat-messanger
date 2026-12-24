@@ -1,11 +1,9 @@
 import { type UpdateInfo } from '@/features/apply-update'
 import { AvatarButton, PresenceButton } from '@/features/edit-profile'
 import { ThemeMenuItem } from '@/features/switch-theme'
-import { ViewerCard, type Profile } from '@/entities/viewer'
-import { CopyButton } from '@/shared/clipboard'
+import { MyAddressLine, ViewerCard, type Profile } from '@/entities/viewer'
 import { t } from '@/shared/lang'
-import { ShowQrButton } from '@/shared/qr'
-import { AddPersonIcon, Code, Drawer, GroupIcon, InviteIcon, Label, MenuItem, MenuMark, NewChatIcon, PhoneIcon, Row, SettingsIcon, Text, type ThemeChoice } from '@/shared/ui'
+import { AddPersonIcon, Drawer, GroupIcon, InviteIcon, MenuItem, MenuMark, NewChatIcon, PhoneIcon, SettingsIcon, Text, type ThemeChoice } from '@/shared/ui'
 import s from './MainMenu.module.css'
 
 interface Props {
@@ -37,7 +35,8 @@ interface Props {
   onAvatar: (file: File) => void
 }
 
-// Меню слева: кто я, мой адрес и всё, что не относится к одному чату.
+// Меню слева: кто я, мой адрес и всё, что не относится к одному чату. Все пункты видны и в самом маленьком окне:
+// поэтому адрес здесь — строка с кнопками, а знаками он показан в «Настройки» → «Профиль».
 // Закрывается нажатием мимо него и клавишей Esc
 export function MainMenu({
   instance,
@@ -64,24 +63,7 @@ export function MainMenu({
         {profile !== null && <PresenceButton state={profile.state} />}
       </ViewerCard>
 
-      <div className={s.address}>
-        <Label>{t('Мой адрес')}</Label>
-        <Code data-testid="my-address">{profile === null ? '…' : profile.address}</Code>
-        {profile !== null && (
-          <Row>
-            <CopyButton text={profile.address} label={t('Скопировать')} testId="my-address-copy" />
-            <ShowQrButton
-              text={profile.address}
-              title={t('Мой адрес')}
-              hint={t('На другом устройстве: «Новый чат» → «Сканировать QR». Адрес не секрет: по нему вам только напишут.')}
-              testId="my-address-qr"
-            />
-          </Row>
-        )}
-        <Text tone="muted" className={s.hint}>
-          {t('Чтобы вам написали, передайте адрес собеседнику.')}
-        </Text>
-      </div>
+      <MyAddressLine profile={profile} />
 
       <nav className={s.items}>
         <MenuItem icon={<NewChatIcon />} label={t('Новый чат')} data-testid="new-chat-button" disabled={revoked} onClick={onNew} />

@@ -24,12 +24,12 @@
 
   /* Главный цвет: ссылки, значки в работе, кнопки */
   --color-accent: #3390ec;
-  --color-accent-fill: #3390ec;
+  --color-accent-fill: #1477d8;
   --color-accent-soft: rgb(51 144 236 / 12%);
   --color-on-accent: #ffffff;
 
   /* Выбранная строка списка */
-  --color-selected: #3390ec;
+  --color-selected: #1477d8;
   --color-on-selected: #ffffff;
 
   /* Пузыри сообщений: чужие (in) и свои (out); meta — время и галочки в пузыре */
@@ -184,7 +184,7 @@
   --color-hover: #202b36;
 
   --color-accent: #64b5ef;
-  --color-accent-fill: #2f8bd8;
+  --color-accent-fill: #247ac2;
   --color-accent-soft: rgb(100 181 239 / 14%);
   --color-on-accent: #ffffff;
 
@@ -235,11 +235,11 @@
   --color-hover: #f5efe5;
 
   --color-accent: #94640f;
-  --color-accent-fill: #a2711a;
+  --color-accent-fill: #9d6d19;
   --color-accent-soft: rgb(162 113 26 / 13%);
   --color-on-accent: #ffffff;
 
-  --color-selected: #a2711a;
+  --color-selected: #9d6d19;
   --color-on-selected: #ffffff;
 
   --color-bubble-in: #ffffff;

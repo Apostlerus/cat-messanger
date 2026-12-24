@@ -34,7 +34,8 @@ interface Props {
   onClose: () => void
 }
 
-// Меню сообщения: реакции строкой котов, ниже — ответить, исправить, скопировать, удалить (у кого — спросит окно).
+// Меню сообщения: реакции строкой котов, ниже по порядку — ответить, скопировать, исправить, отложить в «Сохранённые»,
+// что можно сделать с картинкой, кто прочитал и последним удалить (у кого — спросит окно).
 // «Прочитали» не закрывает меню, а показывает на его месте, кто и когда
 export function MessageMenu({ chatId, entry, x, y, canWrite, onReact, onReply, onEdit, onRemove, people, onKeep, onKeepOwn, onDraw, onError, onClose }: Props) {
   const [reading, setReading] = useState(false)
@@ -81,25 +82,24 @@ export function MessageMenu({ chatId, entry, x, y, canWrite, onReact, onReply, o
         </MenuTiles>
       )}
       {canWrite && <MenuItem icon={<ReplyIcon />} label={t('Ответить', { context: 'сообщение' })} data-testid="menu-reply" onClick={act(onReply)} />}
+      {entry.text !== '' && (editable(entry) || (entry.card !== null && entry.card.kind !== 'secret')) && (
+        <MenuItem icon={<CopyIcon />} label={t('Копировать текст')} data-testid="menu-copy" onClick={act(() => void copyToClipboard(entry.text))} />
+      )}
+      {shown && <MenuItem icon={<CopyIcon />} label={t('Копировать картинку')} data-testid="menu-copy-picture" onClick={withPicture(copyPicture)} />}
       {canWrite && entry.mine && (editable(entry) || entry.card !== null) && (
         <MenuItem icon={<PencilIcon />} label={t('Изменить')} data-testid="menu-edit" onClick={act(onEdit)} />
       )}
+      {onKeep !== undefined && <MenuItem icon={<BookmarkIcon />} label={t('В сохранённые')} data-testid="menu-keep" onClick={act(onKeep)} />}
       {canWrite && onDraw !== undefined && shown && !sticker && entry.image?.mime !== 'image/gif' && (
         <MenuItem icon={<BrushIcon />} label={t('Дорисовать')} data-testid="menu-draw" onClick={act(onDraw)} />
       )}
-      {onKeep !== undefined && <MenuItem icon={<BookmarkIcon />} label={t('В сохранённые')} data-testid="menu-keep" onClick={act(onKeep)} />}
       {onKeepOwn !== undefined && shown && sticker && (
         <MenuItem icon={<StickerIcon />} label={t('В мои стикеры')} data-testid="menu-keep-sticker" onClick={act(() => onKeepOwn('stickers'))} />
       )}
       {onKeepOwn !== undefined && shown && !sticker && entry.image?.mime === 'image/gif' && (
         <MenuItem icon={<GifIcon />} label={t('В гифки')} data-testid="menu-keep-gif" onClick={act(() => onKeepOwn('gifs'))} />
       )}
-      {entry.text !== '' && (editable(entry) || (entry.card !== null && entry.card.kind !== 'secret')) && (
-        <MenuItem icon={<CopyIcon />} label={t('Копировать текст')} data-testid="menu-copy" onClick={act(() => void copyToClipboard(entry.text))} />
-      )}
-      {shown && <MenuItem icon={<CopyIcon />} label={t('Копировать картинку')} data-testid="menu-copy-picture" onClick={withPicture(copyPicture)} />}
       {shown && <MenuItem icon={<DownloadIcon />} label={t('Сохранить картинку как…')} data-testid="menu-save-picture" onClick={withPicture(savePicture)} />}
-      <MenuItem icon={<TrashIcon />} label={t('Удалить…')} data-testid="menu-remove" onClick={act(onRemove)} />
       {entry.read !== null && people !== null && (
         <MenuItem icon={<DoubleCheckIcon size={24} />} label={t('Прочитали: {count}', { count: entry.read.count })} data-testid="menu-readers" onClick={() => setReading(true)} />
       )}
@@ -108,6 +108,7 @@ export function MessageMenu({ chatId, entry, x, y, canWrite, onReact, onReply, o
           {entry.read.at === null ? t('Прочитано') : t('Прочитано: {moment}', { moment: formatMoment(entry.read.at) })}
         </Text>
       )}
+      <MenuItem icon={<TrashIcon />} label={t('Удалить…')} data-testid="menu-remove" onClick={act(onRemove)} />
     </ContextMenu>
   )
 }

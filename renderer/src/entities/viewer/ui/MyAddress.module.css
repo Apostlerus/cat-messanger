@@ -1,0 +1,18 @@
+/* Ниже в настройках стоит следующее поле: от кнопок его отделяет столько же, сколько разделы друг от друга */
+.whole {
+  margin-bottom: 18px;
+}
+
+/* Строка под шапкой меню. Высота та же и пока адреса ещё нет */
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: calc(var(--size-control) + var(--space-xs));
+  padding: 0 var(--space-m) var(--space-xs) 20px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.label {
+  flex: 1;
+}

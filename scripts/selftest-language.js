@@ -92,7 +92,9 @@ module.exports = async function languagePass({ report, launch, create, stop, q, 
   report.check('русских надписей в разделах нет', left.length === 0, left.join(' ; '))
   await section('update')
   const notes = await vera.eval(`({ latest: ${q('update-notes')}.textContent, older: document.querySelectorAll('[data-testid="update-older-version"]').length })`)
-  report.check('заметки о выпусках — английские, и о всех прежних версиях тоже', !/[а-я]/i.test(notes.latest) && notes.older > 30, notes.older + ' ' + notes.latest.slice(0, 80))
+  // Подпись, с которой свой стикер видят прежние версии, — часть формата: она русская и в английской заметке
+  const own = notes.latest.replace('🐱 Свой стикер', '')
+  report.check('заметки о выпусках — английские, и о всех прежних версиях тоже', !/[а-я]/i.test(own) && notes.older > 30, notes.older + ' ' + notes.latest.slice(0, 80))
   const chosen = () => vera.eval(`(document.querySelector('[data-testid="settings-language"][aria-checked="true"]') || { dataset: {} }).dataset.choice`)
   await section('look')
   report.check('отмечено «как в системе»', (await chosen()) === 'system')

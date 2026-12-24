@@ -78,7 +78,11 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 - **A double click no longer erases your data.** On the lock screen, “Forgot your passcode?” → “Erase data”, the second click answered “Yes, erase forever” at once. It was the same on the phone. Now the last question needs a separate answer, and so do all dangerous buttons.
 - **Menus and windows work from the keyboard.** The arrow keys move through a menu, Tab stays inside the open window, and Esc closes only the top one. You can see what is selected, and the cursor then returns to the input field.
 - **Newcomers have something to click.** While there are no chats, the window on the computer offers “I have an invite” and “Invite to Kot”.
-- **Times, ticks and hints are easier to see** in all four themes and on the phone.
+- **Times, ticks and hints are easier to see** in all four themes and on the phone. Buttons and counters are darker, so the white on them is easier to read.
+- **You can turn on “Do not disturb” and lock Kot from the tray:** right-click the manul next to the clock. The mode also shows in the manul’s tooltip. It is the same status as the one under your name in the menu: the people you talk to see it, and all your devices share it.
+- **“New chat” is next to the search.** The button for a new tab now has a tab icon instead of a plus.
+- **In the chat and message menus, what you use often is at the top** (on the computer for now). Calls have moved down, and “Notifications…” shows what is selected.
+- **The ≡ menu fits in a small window too.** Your address there is down to “Copy” and a QR code; the whole of it is now in “Settings” → “Profile”. The reminder about a device that has been silent for long is a single line.
 - **GIFs in the panel no longer overlap,** and the last note in “Saved” no longer disappears from the chat list when you add many GIFs in a row.
 - **Small things:** a “Change photo” button in the profile, avatar letters are taken only from words, you can go on typing after clearing the search, and the smiley panel fits in a low window.
 

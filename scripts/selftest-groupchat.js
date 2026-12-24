@@ -360,15 +360,15 @@ module.exports = async function groupChatPass({ report, launch, create, stop, q,
     const groupMenu = await menuAt(b, GROUP)
     await b.shot('6-b-chat-menu')
     report.check(
-      'меню группы: позвонить, сведения, закрепить, уведомления, во вкладку, прочитано, выйти; видео нет',
-      groupMenu.join() === 'chat-menu-call,chat-menu-info,chat-menu-pin,chat-menu-notify,chat-menu-tabs,chat-menu-read,chat-menu-leave',
+      'меню группы: прочитано, закрепить, уведомления, во вкладку, сведения, позвонить, выйти; видео нет',
+      groupMenu.join() === 'chat-menu-read,chat-menu-pin,chat-menu-notify,chat-menu-tabs,chat-menu-info,chat-menu-call,chat-menu-leave',
       groupMenu.join()
     )
     await b.click('chat-menu-read')
     const read = await waitList(b, (l) => l.counts.groups === 0)
     report.check('«Отметить прочитанным» — счётчик пропал, а открыт по-прежнему чат с Анной', read.counts.groups === 0 && read.rows.find((r) => r.group).unread === 0 && !(await b.has('chat-menu')))
     const annaMenu = await menuAt(b, toAnna)
-    report.check('меню чата на двоих: позвонить, видеозвонок, сведения, закрепить, уведомления, во вкладку', annaMenu.join() === 'chat-menu-call,chat-menu-video,chat-menu-info,chat-menu-pin,chat-menu-notify,chat-menu-tabs', annaMenu.join())
+    report.check('меню чата на двоих: закрепить, уведомления, во вкладку, сведения, позвонить, видеозвонок', annaMenu.join() === 'chat-menu-pin,chat-menu-notify,chat-menu-tabs,chat-menu-info,chat-menu-call,chat-menu-video', annaMenu.join())
     await b.click('chat-menu-pin')
     const pinned = await waitList(b, (l) => l.rows.length > 0 && l.rows[0].pinned)
     report.check('«Закрепить вверху»: чат с Анной встал первым, у него булавка', pinned.rows[0].peer === address.h1 && pinned.rows[0].mark, JSON.stringify(pinned.rows))

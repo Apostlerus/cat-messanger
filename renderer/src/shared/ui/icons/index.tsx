@@ -516,6 +516,15 @@ export const TabsIcon = ({ size }: Props) => (
   </Icon>
 )
 
+// Страница с одним ярлычком и плюсом: новая вкладка. Просто плюс читался как «новый чат»
+export const NewTabIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M3.5 9V6.5A1.5 1.5 0 0 1 5 5h5a1.5 1.5 0 0 1 1.5 1.5V9" />
+    <path d="M3.5 9H19a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z" />
+    <path d="M12 11.6v5.3M9.35 14.25h5.3" />
+  </Icon>
+)
+
 // Перечёркнутый глаз: спрятать вкладку
 export const HideIcon = ({ size }: Props) => (
   <Icon size={size}>

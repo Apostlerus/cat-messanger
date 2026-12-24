@@ -19,5 +19,8 @@ export const NOTIFY_HINT = t('Выбор действует на всех ваш
 // Упоминания бывают только в группе
 export const notifyOptions = (chat: ChatInfo) => (isGroup(chat) ? [ALL, MENTIONS, NONE] : [ALL, NONE])
 
+// Что выбрано, теми же словами, что в окне выбора: строка под «Уведомления…» в меню чата
+export const notifyLevel = (chat: ChatInfo) => notifyOptions(chat).find((option) => option.level === chat.notify)?.title ?? ALL.title
+
 // Что выбрано, коротко: подсказка у значка в списке чатов
 export const notifyTitle = (chat: ChatInfo) => (chat.notify === 'none' ? t('Без уведомлений') : chat.notify === 'mentions' ? t('Уведомления, только когда зовут') : t('Уведомления обо всём'))

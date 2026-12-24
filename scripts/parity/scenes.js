@@ -1050,6 +1050,7 @@ const SCENES = [
   { name: 'menu-revoked', state: (s) => (s.profile.revoked = 'done'), steps: [menu] },
 
   { name: 'dialog-new', steps: [menu, click('new-chat-button')] },
+  { name: 'dialog-new-beside-search', twin: 'dialog-new', steps: [click('sidebar-new-chat')] },
   { name: 'dialog-new-filled', steps: [menu, click('new-chat-button'), type('new-chat-address', BORIS), type('new-chat-name', 'Боря')] },
   { name: 'dialog-new-created', steps: [menu, click('new-chat-button'), type('new-chat-address', BORIS), click('new-chat-submit')] },
   { name: 'dialog-new-error', state: (s) => (s.fail['chats.create'] = 'Это не адрес: в нём должно быть 52 знака'), steps: [menu, click('new-chat-button'), type('new-chat-address', 'abc'), click('new-chat-submit')] },
@@ -1156,6 +1157,7 @@ const SCENES = [
   { name: 'devices-revoked-self', state: (s) => ((s.profile.revoked = 'done'), (s.devices.devices[0].revoke = 'done'), (s.devices.devices[0].account = 'revoked')), steps: [...settings('devices')] },
   { name: 'account-waiting-dark', state: (s) => ((s.devices.accountReady = false), (s.devices.devices = []), (s.profile.accountReady = false), (s.chats = [])), theme: 'dark', steps: [] },
   { name: 'reminder-two', state: (s) => ((s.devices.devices[1].silent = true), (s.devices.devices[1].seen = NOON - 30 * DAY)) },
+  { name: 'reminder-long-name', size: [720, 480], state: (s) => s.devices.devices.filter((device) => device.silent).forEach((device) => (device.name = 'Старый ноутбук на даче, второй этаж')) },
   { name: 'reminder-none', state: (s) => (s.devices.devices = s.devices.devices.filter((device) => !device.silent)) },
 
   // Чат готов, но собеседник ещё не вошёл: приглашение над лентой; и чат без сообщений
@@ -1588,6 +1590,9 @@ const SCENES = [
   { name: 'chat-menu', steps: chatMenu(1) },
   { name: 'chat-menu-dark', theme: 'dark', steps: chatMenu(1) },
   { name: 'chat-menu-group', state: group(), steps: chatMenu(0) },
+  // Под «Уведомления…» написано, что выбрано у этого чата
+  { name: 'chat-menu-mentions-only', state: withQuiet, steps: chatMenu(1) },
+  { name: 'chat-menu-min', size: [720, 480], state: withQuiet, steps: chatMenu(5) },
   { name: 'chat-menu-waiting', steps: chatMenu(4) },
   { name: 'chat-menu-pin', steps: [...chatMenu(1), click('chat-menu-pin')] },
   { name: 'chat-menu-pin-refused', state: (s) => (s.fail['chats.pin'] = 'Чат не закреплён: запись не прошла'), steps: [...chatMenu(1), click('chat-menu-pin'), `await t.wait('chat-menu-error')`] },

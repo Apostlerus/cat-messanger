@@ -11,7 +11,7 @@ import { ThemeChooser } from '@/features/switch-theme'
 import { BannerSwitch, SoundSettings } from '@/features/tune-sounds'
 import { type DeviceList } from '@/entities/device'
 import { type LockSettings } from '@/entities/identity'
-import { type Profile } from '@/entities/viewer'
+import { MyAddress, type Profile } from '@/entities/viewer'
 import { t } from '@/shared/lang'
 import {
   CameraIcon,
@@ -94,6 +94,8 @@ export function SettingsDialog({ section: first, profile, devices, attention, lo
               <>
                 <AvatarPicker profile={profile} />
                 <RenameSelfForm name={profile.name} />
+                <SectionHeading>{t('Мой адрес')}</SectionHeading>
+                <MyAddress profile={profile} />
                 <AboutForm about={profile.about} />
                 <SectionHeading>{t('Состояние')}</SectionHeading>
                 <PresenceChooser state={profile.state} />

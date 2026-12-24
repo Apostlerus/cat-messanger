@@ -50,7 +50,7 @@ export function CreateChatDialog({ onClose, onCreated }: Props) {
               autoFocus
               spellCheck={false}
               value={address}
-              placeholder={t('52 знака: собеседник видит свой адрес у себя в меню')}
+              placeholder={t('52 знака: у собеседника в меню, «Мой адрес»')}
               onChange={(evt) => setAddress(evt.target.value)}
             />
           </Field>

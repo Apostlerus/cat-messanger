@@ -66,7 +66,7 @@ export const tabUnread = (chats: ChatInfo[], entry: TabEntry) => chatsInTab(chat
 // Что пишет пустая вкладка
 export function emptyTabText(entry: TabEntry) {
   if (entry.id === 'groups') return t('Групп пока нет. Новая группа — в меню слева вверху.')
-  if (entry.id === 'personal') return t('Чатов на двоих пока нет. Новый чат — в меню слева вверху.')
+  if (entry.id === 'personal') return t('Чатов на двоих пока нет. Новый чат — кнопка рядом с поиском.')
   if (entry.custom !== null && entry.custom.unread) return t('Здесь всё прочитано.')
   return t('Во вкладке пока нет чатов. Добавить — правой кнопкой по чату → «Во вкладку…» или по самой вкладке → «Изменить вкладку…».')
 }

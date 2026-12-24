@@ -8,15 +8,17 @@ interface Props {
   text: string
   label: string
   variant?: ButtonProps['variant']
+  size?: ButtonProps['size']
   testId?: string
 }
 
 // Кнопка, которая кладёт текст в буфер обмена и ненадолго пишет «Скопировано»
-export function CopyButton({ text, label, variant = 'soft', testId }: Props) {
+export function CopyButton({ text, label, variant = 'soft', size, testId }: Props) {
   const [done, setDone] = useState(false)
   return (
     <Button
       variant={variant}
+      size={size}
       data-testid={testId}
       onClick={async () => {
         await copyToClipboard(text)

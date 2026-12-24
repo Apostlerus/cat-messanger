@@ -29,7 +29,7 @@ import {
 import { SilentDevicesNotice, type DeviceInfo } from '@/entities/device'
 import { WaitingAccountNotice, type Profile } from '@/entities/viewer'
 import { t } from '@/shared/lang'
-import { Bar, cx, IconButton, ListHeading, LockIcon, MenuIcon, PlusIcon, Tab, Tabs, Text } from '@/shared/ui'
+import { Bar, cx, IconButton, ListHeading, LockIcon, MenuIcon, NewChatIcon, NewTabIcon, Tab, Tabs, Text } from '@/shared/ui'
 import { useChatTab } from '../model/useChatTab'
 import s from './Sidebar.module.css'
 
@@ -56,17 +56,19 @@ interface Props {
   // Открыть найденное сообщение: чат и место в его ленте
   onOpenMessage: (chatId: string, pos: number) => void
   onMenu: () => void
+  // «Новый чат»: по адресу собеседника
+  onNew: () => void
   onDevices: () => void
   // Заблокировать приложение; null — код-пароль не задан, и блокировать нечем
   onLock: (() => void) | null
 }
 
-// Левая колонка: кнопка меню, поиск, замок, вкладки и список чатов. Всё остальное (адрес, устройства, новый чат) —
-// в меню. Вкладки — «Все», «Личные», «Группы» и свои (core/tabs.js); «Все» всегда первая, остальные можно
+// Левая колонка: кнопка меню, поиск, «Новый чат», замок, вкладки и список чатов. Всё остальное (адрес, группы,
+// приглашения, настройки) — в меню. Вкладки — «Все», «Личные», «Группы» и свои (core/tabs.js); «Все» всегда первая, остальные можно
 // переставить мышью, а у вкладки по правой кнопке — меню. Поиск находит и чаты по названию, и сообщения в
 // переписке, во всех чатах, какая бы вкладка ни была открыта: на время поиска вкладок нет, а список делится на
 // «Чаты» и «Сообщения». Правая кнопка мыши на чате открывает его меню
-export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoked, calling, onSelect, onSaved, onGuest, onChatAction, onOpenMessage, onMenu, onDevices, onLock }: Props) {
+export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoked, calling, onSelect, onSaved, onGuest, onChatAction, onOpenMessage, onMenu, onNew, onDevices, onLock }: Props) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useChatTab()
   const row = tabRow(tabs)
@@ -148,6 +150,9 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
           <MenuIcon />
         </IconButton>
         <ChatSearchField value={query} onChange={setQuery} />
+        <IconButton label={t('Новый чат')} disabled={revoked} data-testid="sidebar-new-chat" onClick={onNew}>
+          <NewChatIcon />
+        </IconButton>
         {onLock !== null && (
           <IconButton label={t('Заблокировать (Ctrl+L)')} data-testid="lock-button" onClick={onLock}>
             <LockIcon />
@@ -206,7 +211,7 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
           </Tabs>
           <span className={s.tabAdd}>
             <IconButton label={t('Новая вкладка')} size="s" disabled={own >= MAX_TABS} data-testid="tab-new" onClick={() => setTabsDialog({ view: 'edit', id: null })}>
-              <PlusIcon />
+              <NewTabIcon size={20} />
             </IconButton>
           </span>
         </div>

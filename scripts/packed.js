@@ -220,7 +220,7 @@ class Packed {
   // update-section — раздел «Обновление» (с 0.17.0)
   async menu(testId) {
     await this.openMenu()
-    const section = { 'my-name-button': 'profile', 'devices-button': 'devices', 'passcode-button': 'passcode', 'update-section': 'update' }[testId]
+    const section = { 'my-name-button': 'profile', 'my-address': 'profile', 'devices-button': 'devices', 'passcode-button': 'passcode', 'update-section': 'update' }[testId]
     if (section === undefined) return this.click(testId)
     await this.click('settings-button')
     await this.waitFor(`!!document.querySelector('[data-testid="settings-tab"][data-section="${section}"]')`, 'раздел настроек ' + section)
@@ -236,11 +236,12 @@ class Packed {
     await this.waitFor(`!${q('dialog')}`, 'настройки закрыты')
   }
 
-  // Адрес лежит в меню. Пока профиль не загружен, на его месте стоит многоточие: ждём сам адрес
+  // Адрес целиком показан в настройках, в разделе «Профиль». Пока профиль не загружен, его там нет: ждём
   async address() {
-    await this.openMenu()
-    const address = await this.waitFor(`(() => { const t = (${q('my-address')} || {}).textContent || ''; return t.length === 52 && t })()`, 'адрес в меню', 60000)
-    await this.closeMenu()
+    await this.menu('my-address')
+    const address = await this.waitFor(`(() => { const t = (${q('my-address')} || {}).textContent || ''; return t.length === 52 && t })()`, 'адрес в профиле', 60000)
+    await this.click('dialog-close')
+    await this.waitFor(`!${q('dialog')}`, 'настройки закрыты')
     return address
   }
 

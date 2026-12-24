@@ -306,9 +306,13 @@ const gate = new Session({
     toasts.cover()
     notices.clear()
     previews.clear()
+    trayFresh()
     return loadPage()
   },
-  onunlock: () => notices.seen(),
+  onunlock() {
+    notices.seen()
+    trayFresh()
+  },
   onerase() {
     toasts.clear()
     notices.reset()
@@ -317,6 +321,9 @@ const gate = new Session({
     coreAlive = false
     callStage = null
     news = NO_NEWS
+    // От стёртой личности на значке не должно остаться ни числа, ни режима
+    stateBefore = 'online'
+    setUnread(0, false)
   }
 })
 
@@ -398,6 +405,7 @@ function startWorker() {
       if (message.event === 'call') onCall(message.data)
       if (message.event === 'reminders') toasts.update(message.data.due)
       if (message.event === 'chats' || message.event === 'guests') notices.soon()
+      if (message.event === 'profile') readState().catch(() => {})
       if (message.event === 'update') {
         // Пока качается Electron, событий много: в журнал идёт только смена состояния
         const same = news.state === message.data.state && news.version === message.data.version
@@ -468,6 +476,7 @@ function onCall(call) {
     awake = null
   }
   if (call.stage === 'ended') screenShare.forget()
+  trayFresh()
   // Окно спрятано в трей, а звонят: показываем его, не отнимая клавиатуру у того, чем человек занят
   if (call.stage === 'incoming' && win && !win.isDestroyed() && !win.isVisible() && tray !== null && !args.hidden) win.showInactive()
   if (win && !win.isDestroyed() && !args.hidden) win.flashFrame(call.stage === 'incoming' && !win.isFocused())
@@ -524,6 +533,7 @@ async function bootWith(secret) {
   judgeUpdate()
   log('адрес ' + profile.address)
   selftestSend({ event: 'booted', profile })
+  noteState(profile.state)
   notices.begin(since)
 }
 
@@ -537,6 +547,7 @@ async function start() {
   gate.recover()
   startWorker()
   await gate.open()
+  trayFresh()
 }
 
 // ------------------------------------------------------------------ обновление приложения
@@ -607,8 +618,9 @@ ipcMain.handle('update', (evt, action) => gate.turn(() => updateAction(String(ac
 // ------------------------------------------------------------------ первый запуск, код-пароль и блокировка
 
 // Что значит каждое действие — в electron/session.js
-ipcMain.handle('setup', (evt, action, payload) => gate.setup(action, payload))
-ipcMain.handle('lock', (evt, action, payload) => gate.lockAction(action, payload))
+// После каждого меню у значка может стать другим: появилась личность, задали или убрали код
+ipcMain.handle('setup', (evt, action, payload) => gate.setup(action, payload).finally(trayFresh))
+ipcMain.handle('lock', (evt, action, payload) => gate.lockAction(action, payload).finally(trayFresh))
 ipcMain.handle('secret', (evt, action, payload) => gate.secret(action, payload))
 
 // ------------------------------------------------------------------ окно
@@ -733,8 +745,8 @@ async function createWindow() {
 // ------------------------------------------------------------------ трей
 
 // Значок манула в трее (в Windows — область уведомлений). Пока он есть, крестик окна не закрывает Kot,
-// а прячет: сообщения приходят, звонки звонят. Щелчок по значку возвращает окно, в его меню
-// «Открыть Kot» и «Выйти». Есть непрочитанное — у манула красная точка, число в подсказке.
+// а прячет: сообщения приходят, звонки звонят. Щелчок по значку возвращает окно, в его меню «Открыть Kot»,
+// «Не беспокоить», «Заблокировать» и «Выйти». Есть непрочитанное — у манула кружок с числом, оно же в подсказке.
 // Самопроверке (--hidden) трей не нужен, у неё крестик закрывает приложение; --tray его всё же включает.
 // Прячет только крестик (и win.close() главного процесса): window.close() из страницы Electron
 // выполняет сразу, события close не будет. Этим пользуются проверки собранного приложения: так они его закрывают
@@ -764,15 +776,63 @@ function createTray() {
   tray.on('click', showWindow)
 }
 
+// Меню значка два. Полное — пока Kot открыт. Короткое — пока он заперт или личности ещё нет: состояние видят
+// собеседники, и менять его должен тот, кто знает код. Оба держим, а не собираем на каждую перемену: меню могли
+// раскрыть как раз сейчас. Меняются в нём только отметка и то, можно ли заблокировать (trayFresh)
+let trayMenus = null
 function trayMenu() {
   if (tray === null) return
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: t('Открыть Kot'), click: showWindow },
+  const first = () => [{ label: t('Открыть Kot'), click: showWindow }, { type: 'separator' }]
+  const last = () => ({ label: t('Выйти'), click: () => app.quit() })
+  trayMenus = {
+    full: Menu.buildFromTemplate([
+      ...first(),
+      // То же состояние, что в меню окна под именем: одно на все свои устройства. Поэтому «Состояние», а не «Без звука»
+      { id: 'quiet', type: 'checkbox', label: t('Состояние «Не беспокоить»'), click: switchQuiet },
+      { id: 'lock', label: t('Заблокировать'), click: () => gate.turn(() => gate.lockNow()) },
       { type: 'separator' },
-      { label: t('Выйти'), click: () => app.quit() }
-    ])
-  )
+      last()
+    ]),
+    short: Menu.buildFromTemplate([...first(), last()])
+  }
+  trayFresh()
+}
+
+// Какое меню у значка сейчас и что в нём отмечено. Звонок не заблокировать, а без код-пароля и нечем.
+// В Linux рабочий стол держит копию меню: перемены он увидит, только если отдать его заново
+function trayFresh() {
+  if (trayMenus === null) return
+  const { full, short } = trayMenus
+  full.getMenuItemById('quiet').checked = unreadQuiet
+  full.getMenuItemById('lock').visible = lock.enabled
+  full.getMenuItemById('lock').enabled = !calling()
+  trayMenus.now = gate.stage === 'ready' && !lock.locked ? full : short
+  tray.setContextMenu(trayMenus.now)
+}
+
+// Меню словами, для самопроверки: «✓» — отмечен, «×» — нажать нельзя
+const trayText = () =>
+  (trayMenus === null ? [] : trayMenus.now.items).filter((item) => item.visible).map((item) => (item.type === 'separator' ? '—' : (item.checked ? '✓ ' : '') + item.label + (item.enabled ? '' : ' ×')))
+
+// Состояние узнаём у ядра, а не у окна: меняют его и здесь, и на другом своём устройстве, и пока Kot заперт.
+// Последнее, кроме «Не беспокоить», помним: к нему возвращает снятая в трее отметка
+let stateBefore = 'online'
+function noteState(state) {
+  if (state !== 'dnd') stateBefore = state
+  setUnread(unread, state === 'dnd')
+}
+const readState = async () => noteState((await call('profile')).state)
+
+// «Не беспокоить» из трея. Идёт через те же ворота, что и просьбы окна: Kot мог закрыться кодом, пока меню раскрыто
+async function switchQuiet() {
+  const { ok, error } = await gate.withCore(async () => {
+    const { state } = await call('profile')
+    await call('profile.update', { state: state === 'dnd' ? stateBefore : 'dnd' })
+    await readState()
+  })
+  if (!ok) log('состояние из трея не сменилось: ' + error)
+  // Щелчок уже поставил или снял отметку сам: ставим ту, что верна
+  trayFresh()
 }
 
 function showWindow() {
@@ -783,14 +843,14 @@ function showWindow() {
   win.focus()
 }
 
-// Сколько непрочитанных сообщений во всех чатах и стоит ли «Не беспокоить»: присылает окно
+// Сколько непрочитанных сообщений во всех чатах (присылает окно) и стоит ли «Не беспокоить» (сообщает ядро)
 function setUnread(count, quiet) {
   const next = Number.isInteger(count) && count > 0 ? count : 0
-  const hush = quiet === true
-  if (next === unread && hush === unreadQuiet) return
+  if (next === unread && quiet === unreadQuiet) return
   unread = next
-  unreadQuiet = hush
+  unreadQuiet = quiet
   showUnread()
+  trayFresh()
 }
 
 // Что должно быть на значке, помним и без него: значок, созданный позже, возьмёт это отсюда
@@ -798,14 +858,16 @@ function showUnread() {
   const image = unread > 0 ? trayBadge(unread, unreadQuiet) : 'tray'
   const changed = image !== trayState.image
   trayState.image = image
-  trayState.tooltip = unread > 0 ? t('{title} — непрочитанных: {count}', { title: trayTitle, count: unread }) : trayTitle
+  // «Не беспокоить» видно и без непрочитанного: забытый режим объясняет, почему Kot молчит
+  const title = unreadQuiet ? t('{title} · Не беспокоить', { title: trayTitle }) : trayTitle
+  trayState.tooltip = unread > 0 ? t('{title} — непрочитанных: {count}', { title, count: unread }) : title
   if (badge !== null) badge.set(unread > 0 ? image : null, unread)
   if (tray === null) return
   if (changed) tray.setImage(trayFile(image))
   tray.setToolTip(trayState.tooltip)
 }
-ipcMain.on('unread', (evt, count, quiet) => {
-  if (win && !win.isDestroyed() && evt.sender === win.webContents) setUnread(count, quiet)
+ipcMain.on('unread', (evt, count) => {
+  if (win && !win.isDestroyed() && evt.sender === win.webContents) setUnread(count, unreadQuiet)
 })
 
 function trayHint() {
@@ -881,13 +943,15 @@ function listenSelftest() {
         reply({ ok: true, value: lock.locked })
       } else if (message.cmd === 'tray') {
         // Значок в трее и окно: есть ли значок, что на нём и есть ли такой файл, спрятано ли окно.
-        // message.image — спросить про файл другого значка (unread-9plus и т. п.): лежат ли все в сборке
+        // message.image — спросить про файл другого значка (unread-9plus и т. п.): лежат ли все в сборке.
+        // message.press — нажать пункт меню: quiet или lock; menu в ответе — что в меню сейчас
+        if (typeof message.press === 'string') trayMenus.full.getMenuItemById(message.press).click()
         const alive = win !== null && !win.isDestroyed()
         const exists = fs.existsSync(trayFile(typeof message.image === 'string' ? message.image : trayState.image))
         // taskbar — кружок на кнопке в панели задач: какой он и сколько в его картинке точек
         const shown = badge === null || badge.name === null ? null : badge.image(badge.name)
         const taskbar = shown === null ? null : { image: badge.name, size: shown.getSize().width, empty: shown.isEmpty() }
-        reply({ ok: true, value: { tray: tray !== null, taskbar, ...trayState, unread, quiet: unreadQuiet, exists, visible: alive && win.isVisible(), destroyed: !alive } })
+        reply({ ok: true, value: { tray: tray !== null, taskbar, ...trayState, unread, quiet: unreadQuiet, menu: trayText(), exists, visible: alive && win.isVisible(), destroyed: !alive } })
       } else if (message.cmd === 'toasts') {
         // Напоминания: какие уведомления сейчас показаны. click и action — нажать на уведомление или на его кнопку
         const shown = testToasts.filter((toast) => toast.open)

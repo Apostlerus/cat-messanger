@@ -175,6 +175,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
           openChat(id)
         }}
         onMenu={() => setMenu(true)}
+        onNew={() => open('new')}
         onDevices={() => openSettings('devices')}
         onLock={lock.enabled ? lock.lock : null}
       />

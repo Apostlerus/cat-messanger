@@ -74,7 +74,7 @@ const LATE_MS = 2000
 // Порог молчания своего устройства во втором проходе: секунды вместо 14 дней
 const SILENT_MS = 12000
 // Пункты меню, которые с 0.15.0 стали разделами окна настроек
-const SETTINGS_SECTIONS = { 'my-name-button': 'profile', 'devices-button': 'devices', 'passcode-button': 'passcode' }
+const SETTINGS_SECTIONS = { 'my-name-button': 'profile', 'my-address': 'profile', 'devices-button': 'devices', 'passcode-button': 'passcode' }
 const usePublic = process.argv.includes('--public')
 // Только третий, четвёртый или пятый проход, без первых двух
 const onlyGroup = process.argv.includes('group')
@@ -193,7 +193,7 @@ class Instance {
     return this.eval(`!!${q(testId)}`)
   }
 
-  // Адрес, устройства, новый чат и остальное лежат в меню слева вверху: его открывают кнопкой, как человек
+  // Новый чат, группы, приглашения и настройки лежат в меню слева вверху: его открывают кнопкой, как человек
   async openMenu() {
     if (await this.has('menu')) return
     await this.click('menu-button')
@@ -230,6 +230,15 @@ class Instance {
     if (!(await this.has('theme-list'))) await this.click('theme-button')
     await this.clickSel(`[data-testid="theme-option"][data-choice="${choice}"]`)
     await this.waitFor(`document.documentElement.dataset.theme !== undefined && (${q('theme-button')} || {}).dataset?.choice === '${choice}'`, 'тема ' + choice)
+  }
+
+  // Свой адрес целиком: он в настройках, в разделе «Профиль». Пока окно не получило сведений о личности, его там нет
+  async address() {
+    await this.menu('my-address')
+    const address = await this.waitFor(`((text) => text.length === 52 && text)((${q('my-address')} || {}).textContent || '')`, 'адрес в профиле')
+    await this.click('dialog-close')
+    await this.waitFor(`!${q('dialog')}`, 'настройки закрыты')
+    return address
   }
 
   // Прочесть надпись из меню
@@ -751,14 +760,13 @@ async function main() {
     report.step('1. Первый запуск: создаётся личность, окно показывает адрес')
     let a = launch('a')
     const firstProfile = await create(a)
-    // Адрес лежит в меню. Пока профиль не загружен, на его месте стоит многоточие: ждём сам адрес
     await a.openMenu()
-    const firstAddress = await a
-      .waitFor(`(() => { const t = (${q('my-address')} || {}).textContent || ''; return t.length === 52 && t })()`, 'адрес в окне')
-      .catch(() => '')
+    const inMenu = await a.eval(`({ copy: !!${q('my-address-copy')}, qr: !!${q('my-address-qr')}, whole: !!${q('my-address')} })`)
     await a.closeMenu()
+    const firstAddress = await a.address().catch(() => '')
     report.check('экземпляр А запустился, окно открылось', true)
-    report.check('в меню показан адрес из 52 знаков', firstAddress.length === 52 && firstAddress === firstProfile.address, firstAddress)
+    report.check('в профиле показан адрес из 52 знаков', firstAddress.length === 52 && firstAddress === firstProfile.address, firstAddress)
+    report.check('в меню у «Моего адреса» кнопки «Скопировать» и QR, а самого адреса нет', inMenu.copy && inMenu.qr && !inMenu.whole, JSON.stringify(inMenu))
     report.check('секрет личности лежит зашифрованным файлом', fs.existsSync(path.join(DATA, 'app-selftest-a', 'identity.secret')))
     const secretBytes = fs.readFileSync(path.join(DATA, 'app-selftest-a', 'identity.secret'))
     report.check('в файле секрета нет открытого текста', !secretBytes.toString('latin1').includes('mnemonic'))
@@ -2887,7 +2895,7 @@ async function main() {
       JSON.stringify(painted)
     )
     const themeMarked = await a.eval(`[...document.querySelectorAll('[data-testid="theme-option"][aria-checked="true"]')].map((el) => el.dataset.choice).join()`)
-    report.check('меню после выбора остаётся открытым, отмечена выбранная тема, справа от «Тема» её название', (await a.has('menu')) && (await a.has('my-address')) && (await a.has('settings-button')) && themeMarked === 'busya' && (await current()) === 'Буся', themeMarked)
+    report.check('меню после выбора остаётся открытым, отмечена выбранная тема, справа от «Тема» её название', (await a.has('menu')) && (await a.has('my-address-copy')) && (await a.has('settings-button')) && themeMarked === 'busya' && (await current()) === 'Буся', themeMarked)
 
     await a.eval(`${q('menu')}.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
     const menuClosedByClick = await a.waitFor(`!${q('menu')}`, 'меню закрыто', 5000).catch(() => false)
@@ -3387,6 +3395,36 @@ async function main() {
     const trayOf = () => a.command({ cmd: 'tray' })
     const trayFirst = await trayOf()
     report.check('у Kot значок в трее, в подсказке имя', trayFirst.tray && trayFirst.image === 'tray' && trayFirst.tooltip === 'Kot: selftest-a' && trayFirst.unread === 0, JSON.stringify(trayFirst))
+    // Меню значка: состояние то же, что в меню окна, и меняется отсюда же. Код-пароля нет — блокировать нечем
+    const stateInWindow = async () => {
+      await a.openMenu()
+      const state = await a.eval(`(${q('menu-presence')} || { dataset: {} }).dataset.state`)
+      await a.closeMenu()
+      return state
+    }
+    report.check(
+      'в меню значка: открыть, состояние «Не беспокоить», выйти',
+      trayFirst.menu.join('; ') === 'Открыть Kot; —; Состояние «Не беспокоить»; —; Выйти',
+      trayFirst.menu.join('; ')
+    )
+    await a.command({ cmd: 'tray', press: 'quiet' })
+    const hushed = await waitValue(async () => {
+      const state = await trayOf()
+      return state.quiet && state
+    }, 10000).catch(() => null)
+    const hushedWindow = await waitValue(async () => (await stateInWindow()) === 'dnd', 10000).catch(() => false)
+    report.check(
+      '«Не беспокоить» из трея: в меню отметка, в подсказке режим, то же состояние в окне',
+      hushed !== null && hushed.menu.includes('✓ Состояние «Не беспокоить»') && hushed.tooltip === 'Kot: selftest-a · Не беспокоить' && hushed.image === 'tray' && hushedWindow === true,
+      JSON.stringify(hushed) + ' ' + hushedWindow
+    )
+    await a.command({ cmd: 'tray', press: 'quiet' })
+    const loudTray = await waitValue(async () => {
+      const state = await trayOf()
+      return !state.quiet && state
+    }, 10000).catch(() => null)
+    const loudWindow = await waitValue(async () => (await stateInWindow()) === 'online', 10000).catch(() => false)
+    report.check('сняли — вернулось прежнее «В сети», подсказка снова просто имя', loudTray !== null && loudTray.tooltip === 'Kot: selftest-a' && !loudTray.menu.join().includes('✓') && loudWindow === true, JSON.stringify(loudTray) + ' ' + loudWindow)
     // Окно закрывают, как крестиком: главный процесс просит его закрыться. Из страницы так нельзя —
     // window.close() Electron выполняет сразу, без события close. В трей ушло — никто в него не смотрит
     // Чат с Б открыт: прочитанным сообщение станет, когда в окно снова посмотрят
@@ -4037,7 +4075,11 @@ async function main() {
     const bodyText = 'document.body.innerText'
     const ctrlL = `document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyL', key: 'д', ctrlKey: true, bubbles: true, cancelable: true }))`
     const secretFile = path.join(DATA, 'app-selftest-a', 'identity.secret')
-    a = launch('a')
+    // Меню значка в трее: что в нём, пока Kot открыт, заперт и пока идёт звонок
+    const trayMenu = async (press) => (await a.command({ cmd: 'tray', press })).menu.join('; ')
+    const WHOLE = 'Открыть Kot; —; Состояние «Не беспокоить»; Заблокировать; —; Выйти'
+    const SHUT = 'Открыть Kot; —; Выйти'
+    a = launch('a', ['--tray'])
     b = launch('b')
     await Promise.all([a.ready, b.ready])
     await a.clickSel(chatItem(profileB.address))
@@ -4126,6 +4168,8 @@ async function main() {
     const busyNotice = await a.waitFor(`(${q('lock-notice')} || {}).textContent`, 'отказ во время звонка').catch(() => '')
     const heldOpen = !(await a.idle(5 * 60 * 60)) && (await a.has('call-panel'))
     report.check('во время звонка приложение не блокируется ни клавишами, ни само', /завершите звонок/.test(busyNotice) && heldOpen, busyNotice)
+    const trayBusy = await trayMenu()
+    report.check('и из трея: «Заблокировать» не нажать', trayBusy === WHOLE.replace('Заблокировать', 'Заблокировать ×'), trayBusy)
     await a.click('call-end')
     await a.waitPanel(noPanel, 8000)
     await b.waitPanel((p) => p === null || p.stage === 'ended', 8000)
@@ -4138,6 +4182,12 @@ async function main() {
     await a.unlock(CODE)
     // Клавиши действуют с того мига, как окно узнало, что код включён: тогда же появляется и кнопка
     await a.waitFor(`!!${q('lock-button')}`, 'кнопка «Заблокировать»')
+    const trayBefore = await trayMenu('lock')
+    const trayShut = (await a.waitLocked()) && (await trayMenu())
+    report.check('«Заблокировать» в трее закрывает Kot; у запертого там только «Открыть» и «Выйти»', trayBefore === WHOLE && trayShut === SHUT, trayBefore + ' → ' + trayShut)
+    await a.unlock(CODE)
+    await a.waitFor(`!!${q('lock-button')}`, 'кнопка «Заблокировать»')
+    report.check('открыли — меню в трее снова полное', (await trayMenu()) === WHOLE)
     await a.eval(ctrlL)
     report.check('Ctrl+L блокирует и в русской раскладке', await a.waitLocked())
     await a.type('unlock-input', CODE.slice(0, -1))
@@ -4162,13 +4212,14 @@ async function main() {
     await a.waitFor(`!!${q('passcode-on')}`, 'код сменён')
     await stop(a)
 
-    a = launch('a')
+    a = launch('a', ['--tray'])
     const underLock = await a.ready
     report.check('после перезапуска приложение ждёт кода, ядро не запущено', underLock === null && a.stage === 'locked' && (await a.waitLocked()))
+    report.check('и меню в трее короткое', (await trayMenu()) === SHUT)
     await b.send('А ещё не открыли')
     report.check('прежний код больше не подходит', (await a.unlock(CODE)) === 'Неверный код-пароль')
     const refusal = await a.unlock('1234567')
-    const sameAddress = await a.menuText('my-address')
+    const sameAddress = await a.address()
     report.check('новый код открывает, адрес тот же', refusal === null && sameAddress === profileA.address, refusal || sameAddress)
     await a.clickSel(chatItem(profileB.address))
     report.check('и связь есть: сообщение дошло после ввода кода', (await a.waitMessage('А ещё не открыли', {}, 60000)) !== null)
@@ -4183,7 +4234,8 @@ async function main() {
     await a.waitFor(`!!${q('passcode-new')}`, 'код выключен')
     await a.click('dialog-close')
     await a.openMenu()
-    report.check('код выключен: блокировать больше нечем', !(await a.has('lock-button')) && (await a.idle(6 * 60 * 60)) === false)
+    const trayFree = await trayMenu()
+    report.check('код выключен: блокировать больше нечем', !(await a.has('lock-button')) && (await a.idle(6 * 60 * 60)) === false && trayFree === WHOLE.replace('Заблокировать; ', ''), trayFree)
     await stop(a)
     a = launch('a')
     const openAgain = await a.ready
@@ -4223,8 +4275,7 @@ async function main() {
     report.check('данные стёрты, приложение предлагает начать заново', restarted === true && !leftFiles.some((name) => name.startsWith('identity')), leftFiles.join(', '))
     await a.click('setup-create')
     await a.waitFor(`!!${q('app')}`, 'окно после стирания')
-    await a.openMenu()
-    const reborn = await a.waitFor(`(() => { const t = (${q('my-address')} || {}).textContent || ''; return t.length === 52 && t })()`, 'новый адрес')
+    const reborn = await a.address()
     report.check('новая личность создана, приложение работает', reborn !== profileA.address && (await a.chats()).length === 0, reborn)
     await stop(a)
 
@@ -4290,7 +4341,7 @@ async function main() {
     await w.ready
     report.check('после перезапуска приложение ждёт кода', w.stage === 'locked' && (await w.waitLocked()))
     report.check('чужой код не подходит', (await w.unlock('сова 11')) === 'Неверный код-пароль')
-    report.check('свой открывает, адрес тот же', (await w.unlock('сова 22')) === null && (await w.menuText('my-address')) === weakProfile.address)
+    report.check('свой открывает, адрес тот же', (await w.unlock('сова 22')) === null && (await w.address()) === weakProfile.address)
     await w.click('lock-button').catch(() => {})
     if (!(await w.waitLocked(3000))) {
       await w.openMenu()
@@ -4314,7 +4365,7 @@ async function main() {
     await w.type('pair-response', await b.text('attest-response'))
     await w.click('pair-submit')
     await w.waitFor(`!!${q('app')}`, 'второе устройство открылось', 60000)
-    report.check('вторым устройством подключается так же, адрес общий', (await w.menuText('my-address')) === profileB.address)
+    report.check('вторым устройством подключается так же, адрес общий', (await w.address()) === profileB.address)
     await stop(w)
     w = launch('w', weak)
     await w.ready
@@ -4331,7 +4382,6 @@ async function main() {
     const silent = ['--silent-ms', String(SILENT_MS)]
     const dataOf = (name, file) => path.join(DATA, 'app-selftest-' + name, file)
     const stateIs = (state) => `(${q('chat-state')} || { dataset: {} }).dataset.state === '${state}'`
-    const addressShown = `(() => { const t = (${q('my-address')} || {}).textContent || ''; return t.length === 52 && t })()`
 
     report.step('10. Первое устройство и собеседник переписываются до подключения второго')
     let a1 = launch('a1', silent)
@@ -4448,10 +4498,8 @@ async function main() {
     const profileA2 = await a2.booted
     report.check('у второго устройства тот же адрес', profileA2.address === profileA1.address)
     report.check('ключ устройства у него свой', profileA2.device !== profileA1.device && profileA2.device === (await a2.eval(`window.bridge.request('profile').then((r) => r.result.device)`)))
-    await a2.openMenu()
-    const addressA2 = await a2.waitFor(addressShown, 'адрес в окне второго устройства').catch(() => '')
-    await a2.closeMenu()
-    report.check('его меню показывает этот адрес', addressA2 === profileA1.address)
+    const addressA2 = await a2.address().catch(() => '')
+    report.check('его профиль показывает этот адрес', addressA2 === profileA1.address)
     report.check(
       'заготовка убрана, секрет устройства записан',
       !fs.existsSync(dataOf('a2', 'identity.pending')) && fs.existsSync(dataOf('a2', 'identity.secret'))

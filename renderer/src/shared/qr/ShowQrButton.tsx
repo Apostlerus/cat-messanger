@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { t } from '@/shared/lang'
-import { Button, Dialog, DialogActions, QrIcon, Text } from '@/shared/ui'
+import { Button, Dialog, DialogActions, IconButton, QrIcon, Text } from '@/shared/ui'
 import { QrCode } from './QrCode'
 import s from './Qr.module.css'
 
@@ -11,18 +11,26 @@ interface Props {
   title: string
   // Пояснение под кодом: кому его показывать и что тот должен нажать
   hint: string
+  // Один значок без подписи: в тесной строке
+  compact?: boolean
   testId?: string
 }
 
 // Кнопка «QR-код»: открывает окно с крупным QR-кодом строки. Его читают камерой или со снимка экрана
-export function ShowQrButton({ text, title, hint, testId }: Props) {
+export function ShowQrButton({ text, title, hint, compact = false, testId }: Props) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button variant="soft" className={s.button} data-testid={testId} onClick={() => setOpen(true)}>
-        <QrIcon size={18} />
-        {t('QR-код')}
-      </Button>
+      {compact ? (
+        <IconButton label={t('QR-код')} tone="accent" data-testid={testId} onClick={() => setOpen(true)}>
+          <QrIcon size={22} />
+        </IconButton>
+      ) : (
+        <Button variant="soft" className={s.button} data-testid={testId} onClick={() => setOpen(true)}>
+          <QrIcon size={18} />
+          {t('QR-код')}
+        </Button>
+      )}
       {open && (
         <Dialog title={title} onClose={() => setOpen(false)}>
           <div className={s.show} data-testid="qr-show">

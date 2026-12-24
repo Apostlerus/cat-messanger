@@ -106,6 +106,7 @@ export {
   ChevronUpIcon,
   PlusIcon,
   TabsIcon,
+  NewTabIcon,
   HideIcon,
   BookmarkIcon,
   GifIcon,
