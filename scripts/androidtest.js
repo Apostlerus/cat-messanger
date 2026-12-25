@@ -56,12 +56,14 @@ const FACE = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PT
 const failed = []
 let passed = 0
 
-function adb(args, { input, binary = false, quiet = false, timeout } = {}) {
+function adb(args, { input, binary = false, quiet = false, timeout = args[0] === 'exec-out' ? 30000 : undefined } = {}) {
   const run = () => spawnSync(ADB, [...(serial === null ? [] : ['-s', serial]), ...args], { input, timeout, maxBuffer: 64 * 1024 * 1024 })
   let result = run()
   // Сервер adb один на все эмуляторы, и когда проверок сразу несколько, вызов изредка до него не достучится.
-  // Телефон такой команды не получил: её можно повторить
-  for (let i = 0; i < 3 && result.status !== 0 && String(result.stderr).includes('cannot connect to daemon'); i++) {
+  // Телефон такой команды не получил: её можно повторить. А снимок экрана или файл (exec-out) изредка не отдаётся
+  // вовсе: его читают заново, на телефоне от этого ничего не меняется
+  const again = () => (args[0] === 'exec-out' && result.error?.code === 'ETIMEDOUT') || (result.status !== 0 && String(result.stderr).includes('cannot connect to daemon'))
+  for (let i = 0; i < 3 && again(); i++) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)
     result = run()
   }

@@ -156,6 +156,15 @@ const pullSteps = {
 }
 ipcRenderer.on('edge', (evt, step, ...args) => pullSteps[step](...args))
 
+// Где файл лежит на диске. Пустая строка — нигде: его вставили из буфера обмена
+const placeOf = (file) => {
+  try {
+    return webUtils.getPathForFile(file)
+  } catch {
+    return ''
+  }
+}
+
 contextBridge.exposeInMainWorld('bridge', {
   // Имя экземпляра и версия приложения
   info: () => ipcRenderer.invoke('info'),
@@ -194,13 +203,9 @@ contextBridge.exposeInMainWorld('bridge', {
   // Файл, который человек выбрал или бросил на окно. Путь к нему знает только этот файл и главный процесс:
   // окно получает ярлык { ticket, name, size }. result null — у файла нет места на диске (его вставили из буфера)
   offerFile: (file) => {
-    let where = ''
-    try {
-      where = webUtils.getPathForFile(file)
-    } catch {
-      where = ''
-    }
-    if (!where) return Promise.resolve({ ok: true, result: null })
-    return ipcRenderer.invoke('files-offer', where)
-  }
+    const where = placeOf(file)
+    return where === '' ? Promise.resolve({ ok: true, result: null }) : ipcRenderer.invoke('files-offer', where)
+  },
+  // Есть ли у файла место на диске. Самого пути окно не узнаёт
+  onDisk: (file) => placeOf(file) !== ''
 })

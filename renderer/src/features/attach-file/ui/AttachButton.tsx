@@ -4,27 +4,27 @@ import { AttachIcon, IconButton } from '@/shared/ui'
 
 interface Props {
   disabled: boolean
-  // Человек выбрал файл
-  onPick: (file: File) => void
+  // Человек выбрал один или несколько файлов
+  onPick: (files: File[]) => void
 }
 
-// Скрепка слева от поля ввода: открывает выбор файла. Подходит любой файл до 2 ГБ, картинка уходит картинкой
+// Скрепка слева от поля ввода: открывает выбор файлов. Подходит любой файл до 2 ГБ, картинка уходит картинкой
 export function AttachButton({ disabled, onPick }: Props) {
   const file = useRef<HTMLInputElement>(null)
 
-  const onFile = (evt: ChangeEvent<HTMLInputElement>) => {
-    const picked = evt.target.files !== null && evt.target.files.length > 0 ? evt.target.files[0] : null
+  const onFiles = (evt: ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(evt.target.files ?? [])
     // Поле очищаем: иначе тот же файл второй раз подряд не выбрать
     evt.target.value = ''
-    if (picked !== null) onPick(picked)
+    if (picked.length > 0) onPick(picked)
   }
 
   return (
     <>
-      <IconButton label={t('Приложить картинку или файл')} data-testid="picture-button" disabled={disabled} onClick={() => file.current !== null && file.current.click()}>
+      <IconButton label={t('Приложить картинки или файлы')} data-testid="picture-button" disabled={disabled} onClick={() => file.current !== null && file.current.click()}>
         <AttachIcon />
       </IconButton>
-      <input ref={file} type="file" hidden data-testid="picture-input" onChange={onFile} />
+      <input ref={file} type="file" multiple hidden data-testid="picture-input" onChange={onFiles} />
     </>
   )
 }

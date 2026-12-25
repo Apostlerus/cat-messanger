@@ -3,6 +3,7 @@
 // Хранит и передаёт картинки ядро (core/pictures.js). Окно делает то, чего ядро не умеет:
 // открывает картинку, узнаёт её размеры в точках и при необходимости уменьшает.
 import { type PictureDraft } from '@/entities/message'
+import { onDisk } from '@/shared/api'
 import { t } from '@/shared/lang'
 
 // Какие файлы можно выбрать. WebP принимается, но уходит уже как JPEG
@@ -18,6 +19,8 @@ const MAX_SIDE = 2048
 // PNG крупнее этого уходит как JPEG: так отправляются снимки с камеры, сохранённые в PNG
 const PNG_LIMIT = 2 * 1024 * 1024
 const JPEG_QUALITY = 0.85
+// Сторона маленькой картинки в точках: вдвое больше места, которое ей отведено, ради чётких экранов
+const THUMB_SIDE = 136
 
 // Картинка, подготовленная к отправке
 export interface PreparedPicture extends PictureDraft {
@@ -25,6 +28,9 @@ export interface PreparedPicture extends PictureDraft {
   size: number
   // Адрес data: для предпросмотра
   url: string
+  // То же, но маленький квадрат из середины. Когда картинок много, показывать все целиком дорого: каждая
+  // разворачивается в памяти в полный размер
+  thumb: string
   // Картинку пришлось уменьшить
   reduced: boolean
 }
@@ -44,6 +50,17 @@ function draw(bitmap: ImageBitmap, width: number, height: number, background: st
   }
   context.drawImage(bitmap, 0, 0, width, height)
   return canvas
+}
+
+function thumbOf(bitmap: ImageBitmap): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = THUMB_SIDE
+  const context = canvas.getContext('2d')
+  if (context === null) throw new Error(FAILED)
+  const side = Math.min(bitmap.width, bitmap.height)
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, THUMB_SIDE, THUMB_SIDE)
+  return canvas.toDataURL('image/webp', JPEG_QUALITY)
 }
 
 const encode = (canvas: HTMLCanvasElement, mime: string, quality?: number) =>
@@ -101,7 +118,7 @@ export async function preparePicture(file: File): Promise<PreparedPicture> {
     if (blob.size > MAX_BYTES) throw new Error(t('Картинка и после сжатия больше 8 МБ'))
     const mime = blob.type
     const data = await toBase64(blob)
-    return { data, mime, width, height, size: blob.size, url: 'data:' + mime + ';base64,' + data, reduced }
+    return { data, mime, width, height, size: blob.size, url: 'data:' + mime + ';base64,' + data, thumb: thumbOf(bitmap), reduced }
   } finally {
     bitmap.close()
   }
@@ -113,26 +130,44 @@ export const fileToBase64 = (file: Blob) => toBase64(file)
 // Картинка ли это, которую окно умеет подготовить
 export const isPicture = (file: File) => TYPES.includes(file.type)
 
-// Файл из буфера обмена: снимок экрана или файл, скопированный в Проводнике. Картинка — первой. null — файла там нет
-export function fileFromClipboard(data: DataTransfer): File | null {
+// Файлы из буфера обмена: снимок экрана или то, что скопировали в Проводнике. Рядом с файлом с диска программы иногда
+// кладут его же картинкой, без места на диске: это не второе вложение
+export function filesFromClipboard(data: DataTransfer): File[] {
   const files = Array.from(data.files)
-  return files.find((item) => item.type.startsWith('image/')) ?? files[0] ?? null
+  const real = files.length > 1 ? files.filter(onDisk) : []
+  return real.length > 0 ? real : files
 }
 
-// Что тащат над окном: картинку, другой файл или вовсе не файл (например, выделенный текст — его поле ввода примет само).
-// Пока файл не отпустили, окно видит только его тип, и то не всегда: файл неизвестного типа считается просто файлом
-export type Dragged = 'picture' | 'file' | null
-export function draggedKind(data: DataTransfer): Dragged {
+// Как сортирует Проводник: числа по величине, латиница раньше кириллицы. Русский порядок в браузере — наоборот
+const names = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+type Order = (a: File, b: File) => number
+const byName: Order = (a, b) => names.compare(a.name, b.name)
+// В каком ещё порядке файлы бывают в папке: от новых к старым, от старых к новым, по имени с конца
+const FOLDER_ORDERS: Order[] = [byName, (a, b) => b.lastModified - a.lastModified, (a, b) => a.lastModified - b.lastModified, (a, b) => byName(b, a)]
+
+// Стоят ли файлы в таком порядке. Одинаковые ни о чём не говорят: нужна хоть одна пара разных
+function standBy(order: Order, files: File[]): boolean {
+  const steps = files.slice(1).map((file, i) => order(files[i], file))
+  return steps.every((step) => step <= 0) && steps.some((step) => step < 0)
+}
+
+// Файлы в том порядке, в каком они лежат в папке. Windows ставит первым тот, на который нажали последним или за который
+// тащили: десять снимков подряд ушли бы, начиная с десятого. Остальные идут как в папке, и по ним видно, куда вернуть
+// первый. Когда их всего два, видеть не по чему: встают по имени
+export function asInFolder(files: File[]): File[] {
+  const order = files.length === 2 ? byName : FOLDER_ORDERS.find((one) => standBy(one, files.slice(1)))
+  return order === undefined ? files : [...files].sort(order)
+}
+
+// Что тащат над окном: сколько файлов и картинка ли это. null — не файл (например, выделенный текст: его поле ввода
+// примет само). Пока файл не отпустили, окно видит только его тип, и то не всегда: файл неизвестного типа считается
+// просто файлом
+export interface Dragged {
+  kind: 'picture' | 'file'
+  count: number
+}
+export function draggedFiles(data: DataTransfer): Dragged | null {
   if (!Array.from(data.types).includes('Files')) return null
   const files = Array.from(data.items).filter((item) => item.kind === 'file')
-  if (files.some((item) => TYPES.includes(item.type))) return 'picture'
-  return 'file'
-}
-
-// Какие из брошенных файлов приложить: Kot отправляет по одному, первой берётся картинка, если она есть.
-// rest — сколько файлов осталось неприложенными
-export function fileFromDrop(data: DataTransfer): { file: File | null; rest: number } {
-  const files = Array.from(data.files)
-  const file = files.find((one) => TYPES.includes(one.type)) ?? files[0] ?? null
-  return { file, rest: Math.max(0, files.length - 1) }
+  return { kind: files.some((item) => TYPES.includes(item.type)) ? 'picture' : 'file', count: Math.max(1, files.length) }
 }

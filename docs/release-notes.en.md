@@ -72,8 +72,10 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 
 ### 0.31.0 — 26 December 2026
 
+- **Several photos and files at once,** up to 30, on the computer and on the phone. Pick them together, and on the computer you can also drag or paste them. They line up above the message field, and a cross removes the ones you don't need. Each goes as its own message, with your text as the caption of the first.
+- **On the computer, what you attached doesn't get lost.** Enter won't send the text without a picture that is still being prepared. If something didn't go through, the attachments and the text come back to the message field, even if you are already in another chat, and Kot says why.
+- **Two new smileys in “ICQ style”:** the shy one blushes and twirls a finger, the one in love has turned pink and sends hearts. By hand: `*SHY*` and `*LOVE*`. The phone and older versions show the code.
 - **Pinch to zoom photos on the phone.** A double tap brings the spot you tapped closer, another one shows the whole photo again. Move a zoomed photo with one finger.
-- **Several photos and files at once.** On the phone you can pick up to 30 in the gallery or among your files. They line up above the message field, and a cross removes the ones you don't need. Each goes as its own message, with your text as the caption of the first.
 - **“Share” from other apps.** On the phone you can hand a photo, file, text or link straight to a chat: “Share” → “Kot” → who gets it. Nothing goes by itself: everything waits in the message field until you tap “Send”.
 - **You can set your avatar from the phone too:** your circle at the top left → “Choose a photo”. Move and zoom the picture under the circle. An animation up to 2 MB stays animated.
 - **Tabs above the chat list can be set up on the phone too:** with the button at the end of their row, a long press on a tab, or “Add to tab…” in the chat menu. You can create your own, reorder them, and hide a ready-made one.

@@ -129,7 +129,7 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
         {speak ? (
           <IconButton name="Mic" label={t('Записать голосовое')} testID="voice-record" color={c.accent} disabled={message.busy} onPress={() => void voice.start()} />
         ) : (
-          <IconButton name={editing ? 'Check' : 'Send'} label={editing ? t('Сохранить') : t('Отправить')} testID="send" color={c.accent} disabled={message.empty || message.busy || attach.waiting > 0} onPress={() => void message.send()} />
+          <IconButton name={editing ? 'Check' : 'Send'} label={editing ? t('Сохранить') : t('Отправить')} testID="send" color={c.accent} disabled={message.empty || message.busy || (attach.waiting > 0 && !editing)} onPress={() => void message.send()} />
         )}
       </View>
       {attaching && (

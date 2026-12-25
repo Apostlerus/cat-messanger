@@ -57,10 +57,18 @@ const PAL = {
   O: '#ff7b1c', // оранжевое
   E: '#f3eedc', // бумага
   L: '#fffbe6', // свет
-  // Красный и зелёный варианты освещения
+  q: '#ff6f61', // румянец гуще
+  Q: '#ff4d6d',
+  m: '#b03a5e', // контур розового на свету
+  // Та же голова в других тонах: красная, зелёная, персиковая и коралловая (краснеет), розовая
   r1: '#ffe9b1', r2: '#ffa268', r3: '#ff6340', r4: '#fa422d', r5: '#ec292b', r6: '#cf203a', r7: '#a51b38',
-  g1: '#ffffcd', g2: '#e5fc74', g3: '#c1eb46', g4: '#a4dc35', g5: '#7abd3e', g6: '#52a248', g7: '#31723a'
+  g1: '#ffffcd', g2: '#e5fc74', g3: '#c1eb46', g4: '#a4dc35', g5: '#7abd3e', g6: '#52a248', g7: '#31723a',
+  e1: '#fff3c4', e2: '#ffd98a', e3: '#ffbd62', e4: '#ffa351', e5: '#ff8a49', e6: '#ee6c3f', e7: '#cb5033',
+  o1: '#ffe6d6', o2: '#ffb9a0', o3: '#ff9584', o4: '#ff7b74', o5: '#f86466', o6: '#df4a57', o7: '#b5324a',
+  p1: '#fff4f8', p2: '#ffd9e8', p3: '#ffbad5', p4: '#ffa0c4', p5: '#fb84b1', p6: '#ea659b', p7: '#c4447c'
 }
+// Тон: приставка к цветам заливки, контур, контур на свету
+const TONES = { yellow: ['', 'K', 'k'], red: ['r', 'K', 'K'], green: ['g', 'K', 'K'], peach: ['e', 'K', 'K'], coral: ['o', 'K', 'K'], pink: ['p', 'M', 'm'] }
 
 class Frame {
   constructor(w, h) {
@@ -95,7 +103,7 @@ const HEAD = [3, 5, 6, 7, 8, 8, 9, 9, 9, 9]
 // Свет несимметричный, на лбу — блик, под подбородком — узкая полоса отражённого света.
 const GLINT = ['....2222', '..211122', '.21122..', '.122....', '22......']
 function drawHead(f, tone) {
-  const prefix = { yellow: '', red: 'r', green: 'g' }[tone]
+  const [prefix, dark, lit] = TONES[tone]
   for (let y = -9; y <= 9; y++) {
     const row = 9 - Math.abs(y)
     const half = HEAD[row]
@@ -103,8 +111,7 @@ function drawHead(f, tone) {
       const edge = row === 0 || Math.abs(x) >= Math.min(half, HEAD[row - 1] + 1)
       const d = Math.hypot(x + 1.3, y + 2.4)
       const fill = d > 10.6 ? 7 : d > 9.5 ? 6 : d > 8.1 ? 5 : d > 6.5 ? 4 : d > 4 ? 3 : 2
-      const rim = tone === 'yellow' && x + 2 * y < -6 ? 'k' : 'K'
-      f.put(f.ax + x, f.ay + y, edge ? rim : prefix + fill)
+      f.put(f.ax + x, f.ay + y, edge ? (x + 2 * y < -6 ? lit : dark) : prefix + fill)
     }
   }
   const light = GLINT.map((row) => [...row].map((c) => (c === '.' ? c : prefix + c)))
@@ -133,12 +140,15 @@ function paths(f) {
   return [...runs].map(([c, d]) => `<path fill="${PAL[c]}" d="${d.join('')}"/>`).join('')
 }
 
+// Слои лежат друг на друге, у каждого свой круг кадров: лицо краснеет медленно, а рука на нём крутится быстро
+const svg = (layers, w, h) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" shape-rendering="crispEdges">` + layers.map((frames) => layer(frames, w, h)).join('') + '</svg>\n'
+
 // frames: [[Frame, мс]]. Один кадр — без анимации. Иначе точки, одинаковые во всех кадрах, рисуются один раз
 // подложкой, а каждый кадр — группа только со своими точками, видна в своё время, по кругу. Так голова,
 // которая не двигается, не повторяется в каждом кадре, и файл втрое меньше
-function svg(frames, w, h) {
-  const head = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" shape-rendering="crispEdges">`
-  if (frames.length === 1) return head + paths(frames[0][0]) + '</svg>\n'
+function layer(frames, w, h) {
+  if (frames.length === 1) return paths(frames[0][0])
   const base = new Frame(w, h)
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -166,7 +176,7 @@ function svg(frames, w, h) {
     const anim = `<animate attributeName="visibility" values="${values}" keyTimes="${times}" calcMode="discrete" dur="${(total / 1000).toFixed(3)}s" repeatCount="indefinite"/>`
     return `<g visibility="${start}">${anim}${paths(own(fr))}</g>`
   })
-  return head + paths(base) + out.join('') + '</svg>\n'
+  return paths(base) + out.join('')
 }
 
 // ------------------------------------------------------------------ части колобка
@@ -183,6 +193,7 @@ const EYE = {
   in: eye(3, 4),
   out: eye(1, 3),
   mid: eye(2, 3),
+  down: eye(2, 4),
   up: eye(3, 1),
   upout: eye(1, 2),
   side: eye(1, 3),
@@ -343,14 +354,13 @@ function plate(f, str, x, y, { ink = 'R', paper = 'W', frame = 'R', pad = 2 } = 
 const range = (n) => Array.from({ length: n }, (_, i) => i)
 
 // ------------------------------------------------------------------ смайлики
-// [id, код в панели, подпись, как набрать (регулярное выражение без своих групп), кадры [кадр, мс], ширина, высота].
-// Порядок — как в панели: сначала лица, потом действия
+// [id, код в панели, подпись, как набрать (регулярное выражение без своих групп), кадры [кадр, мс]; если есть слой
+// поверх со своим кругом кадров, то и его кадры]. Порядок — как в панели: сначала лица, потом действия
 
 const SMILEYS = []
-const add = (id, code, title, pattern, frames) => {
-  const w = frames[0][0].w
-  const h = frames[0][0].h
-  SMILEYS.push({ id, code, title, pattern, frames, w, h })
+const add = (id, code, title, pattern, ...layers) => {
+  const { w, h } = layers[0][0][0]
+  SMILEYS.push({ id, code, title, pattern, layers, w, h })
 }
 
 function face(eyesL, mouth, { eyesR = eyesL, tone } = {}) {
@@ -551,6 +561,39 @@ add('skeptic', ':/', 'Сомневаюсь', ':-?[/\\\\]', [
 }
 
 {
+  // Стесняшка: лицо краснеет всё сильнее, а пальчик у рта всё крутится. Рука — отдельный слой: за один круг лица
+  // она делает пять своих
+  const size = { w: 26, h: 23 }
+  const CHEEKS = [['rrr.', '.r..'], ['rrrr', 'rqqr', '.rr.'], ['qqqq', 'qQQq', '.qq.'], ['QQQQ', 'QRRQ', '.QQ.']]
+  const shy = (left, right, red, smile) => {
+    const f = new Kol({ ...size, tone: ['yellow', 'yellow', 'peach', 'coral'][red] })
+    f.eyes(left, right)
+    f.at(smile ? ['D...D', '.DDD.'] : ['..DD', 'DD..'], -5, 4)
+    f.at(CHEEKS[red], -8, red === 0 ? 1 : 0)
+    f.at(flip(CHEEKS[red]), 5, red === 0 ? 1 : 0)
+    return f
+  }
+  const finger = (dx, dy) => {
+    const f = new Frame(size.w, size.h)
+    f.sprite(['.KKKKK....', 'K22233KKK.', 'K23333344K', '.KKKK3445K', '...K44556K', '....KKKKK.'], 12 + dx, 13 + dy)
+    return f
+  }
+  const ring = [[0, 1], [1, 0], [2, 0], [3, 1], [2, 2], [1, 2]]
+  add(
+    'shy', '*SHY*', 'Стесняюсь', '\\*SHY\\*',
+    [
+      [shy('in', 'down', 0, false), 760],
+      [shy('shut', 'shut', 1, false), 110],
+      [shy('mid', 'mid', 1, true), 640],
+      [shy('down', 'in', 2, false), 700],
+      [shy('shut', 'shut', 3, true), 1000],
+      [shy('in', 'down', 2, false), 290]
+    ],
+    ring.map(([dx, dy]) => [finger(dx, dy), 700 / 6])
+  )
+}
+
+{
   const angel = (hy) => {
     const f = new Kol({ h: 25, cy: 14.5 })
     f.eyes(hy === 2 ? 'near' : 'up', hy === 2 ? 'side' : 'up')
@@ -665,6 +708,46 @@ add('skeptic', ':/', 'Сомневаюсь', ':-?[/\\\\]', [
     [love(true), 400],
     [love(false), 250]
   ])
+}
+
+{
+  // Весь розовый, и по бокам одно за другим взлетают сердечки: у щеки маленькие, над головой большие, там и тают
+  const size = { w: 31, h: 26 }
+  const pink = (shut, blush) => {
+    const f = new Kol({ ...size, cx: 15.5, cy: 16.5, tone: 'pink' })
+    if (shut) f.eyes('shut')
+    else f.at(['.DDD...DDD.', 'D...D.D...D'], -5, -3)
+    f.mouth('smile')
+    f.cheeks(0, blush)
+    return f
+  }
+  const tiny = ['H.H', 'HHH', '.H.']
+  const large = ['.MM.MM.', 'MhHMHHM', 'MHHHHHM', '.MHHHM.', '..MHM..', '...M...']
+  const fading = ['.hh.hh.', 'h..h..h', 'h.....h', '.h...h.', '..h.h..', '...h...']
+  const way = [
+    [3, 17, tiny], [2, 15, tiny], [0, 13, HEART_S], [0, 11, HEART_S], [1, 9, HEART_S], [1, 7, HEART_S],
+    [0, 5, large], [1, 3, large], [2, 2, large], [2, 1, large], [3, 0, fading], null
+  ]
+  const hearts = (k) => {
+    const f = new Frame(size.w, size.h)
+    for (const [shift, right] of [[0, false], [way.length / 2, true]]) {
+      const step = way[(k + shift) % way.length]
+      if (step === null) continue
+      const [x, y, rows] = step
+      f.sprite(rows, right ? size.w - rows[0].length - x : x, y)
+    }
+    return f
+  }
+  add(
+    'hearts', '*LOVE*', 'Пускаю сердечки', '\\*LOVE\\*',
+    [
+      [pink(false, 'H'), 1000],
+      [pink(false, 'Q'), 440],
+      [pink(true, 'H'), 880],
+      [pink(true, 'Q'), 320]
+    ],
+    way.map((_, k) => [hearts(k), 110])
+  )
 }
 
 add('grin', '*GRIN*', 'Во все зубы', '\\*GRIN\\*', [
@@ -1394,7 +1477,7 @@ function writeAll() {
   fs.mkdirSync(OUT, { recursive: true })
   const names = new Set(SMILEYS.map(({ id }) => id + '.svg'))
   for (const name of fs.readdirSync(OUT)) if (name.endsWith('.svg') && !names.has(name)) fs.unlinkSync(path.join(OUT, name))
-  for (const { id, frames, w, h } of SMILEYS) fs.writeFileSync(path.join(OUT, id + '.svg'), svg(frames, w, h))
+  for (const { id, layers, w, h } of SMILEYS) fs.writeFileSync(path.join(OUT, id + '.svg'), svg(layers, w, h))
 
   // Таблица в icq.ts — между строками-метками; остальное в файле не трогается
   const source = fs.readFileSync(TABLE, 'utf8')
@@ -1414,12 +1497,12 @@ function writeSheet(file) {
   const frame = (fr, w, h) =>
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w * 3}" height="${h * 3}" shape-rendering="crispEdges" style="background:#fff;margin:1px">${paths(fr)}</svg>`
   const cards = SMILEYS.map(
-    ({ id, code, title, frames, w, h }) =>
+    ({ id, code, title, layers, w, h }) =>
       `<div style="background:#fff;border-radius:8px;padding:6px 8px;margin:4px;display:inline-block;vertical-align:top">` +
       `<div><b>${code}</b> ${title}</div>` +
       `<div style="margin:4px 0"><img src="${src(id)}" width="${w}" height="${h}" style="vertical-align:middle"> ` +
       `<img src="${src(id)}" width="${w * 2}" height="${h * 2}" style="vertical-align:middle;image-rendering:pixelated"></div>` +
-      `<div>${frames.map(([fr]) => frame(fr, w, h)).join('')}</div></div>`
+      `<div>${layers.flat().map(([fr]) => frame(fr, w, h)).join('')}</div></div>`
   )
   fs.writeFileSync(file, `<!doctype html><meta charset="utf-8"><body style="font:12px sans-serif;background:#e9edf1;margin:8px">${cards.join('')}</body>`)
   console.log('лист: ' + file)

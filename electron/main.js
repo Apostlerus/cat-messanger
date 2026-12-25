@@ -985,6 +985,12 @@ function listenSelftest() {
         if (!nodeId) throw new Error(t('Нет поля {selector}', { selector: message.selector }))
         await dbg.sendCommand('DOM.setFileInputFiles', { nodeId, files: message.files })
         reply({ ok: true })
+      } else if (message.cmd === 'drag') {
+        // Тащить над окном файлы с диска, как из Проводника: type — dragEnter, dragOver, drop или dragCancel
+        const dbg = win.webContents.debugger
+        if (!dbg.isAttached()) dbg.attach('1.3')
+        await dbg.sendCommand('Input.dispatchDragEvent', { type: message.type, x: message.x, y: message.y, data: { items: [], files: message.files, dragOperationsMask: 1 } })
+        reply({ ok: true })
       } else if (message.cmd === 'before') {
         // Код, который страница выполнит раньше своего, и страница заново. Так ей переставляют часы (scripts/clock.js)
         const dbg = win.webContents.debugger

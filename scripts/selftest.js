@@ -28,6 +28,7 @@
 // Проход 9, два экземпляра: русский и английский, см. scripts/selftest-language.js.
 // Проход 10, один экземпляр: новогоднее оформление, см. scripts/selftest-newyear.js. В остальных оно выключено:
 // иначе с 23 декабря по 9 января окно было бы другим.
+// Проход 11, два экземпляра: несколько вложений сразу, см. scripts/selftest-attach.js.
 //
 // Запуск: npm run selftest
 //   npm run selftest -- group       только групповой звонок;
@@ -37,6 +38,7 @@
 //   npm run selftest -- links       только ссылки, превью и набор стикеров;
 //   npm run selftest -- language    только два языка;
 //   npm run selftest -- newyear     только новогоднее оформление;
+//   npm run selftest -- attach      только несколько вложений сразу;
 //   по умолчанию экземпляры ищут друг друга через свои, местные узлы DHT: интернет не нужен;
 //   npm run selftest -- --public   через общую сеть Holepunch, как в обычной работе.
 require('../core/guard')
@@ -69,6 +71,7 @@ const guestsPass = require('./selftest-guests')
 const linksPass = require('./selftest-links')
 const languagePass = require('./selftest-language')
 const newYearPass = require('./selftest-newyear')
+const attachPass = require('./selftest-attach')
 
 const ROOT = path.join(__dirname, '..')
 const DATA = path.join(ROOT, '.data')
@@ -90,6 +93,7 @@ const onlyGuests = process.argv.includes('guests')
 const onlyLinks = process.argv.includes('links')
 const onlyLanguage = process.argv.includes('language')
 const onlyNewYear = process.argv.includes('newyear')
+const onlyAttach = process.argv.includes('attach')
 
 const q = (testId) => `document.querySelector('[data-testid="${testId}"]')`
 const sel = (selector) => `document.querySelector(${JSON.stringify(selector)})`
@@ -707,7 +711,7 @@ async function main() {
   const report = createReport('Самопроверка приложения: чат на двоих, имена, второе устройство, отзыв')
 
   // Каждый прогон начинается с чистых данных: личности создаются заново
-  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'app-selftest-w', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...savedPass.NAMES, ...roomPass.NAMES, ...guestsPass.NAMES, ...linksPass.NAMES, ...languagePass.NAMES, ...newYearPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
+  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'app-selftest-w', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...savedPass.NAMES, ...roomPass.NAMES, ...guestsPass.NAMES, ...linksPass.NAMES, ...languagePass.NAMES, ...newYearPass.NAMES, ...attachPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
     fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
   }
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -769,8 +773,8 @@ async function main() {
     process.exit(report.finish() === 0 ? 0 : 1)
   }
 
-  if (onlyGroup || onlyGroupChat || onlyRoom || onlySaved || onlyGuests || onlyLinks || onlyLanguage || onlyNewYear) {
-    await runGroup(onlyNewYear ? newYearPass : onlyLanguage ? languagePass : onlyLinks ? linksPass : onlyGuests ? guestsPass : onlySaved ? savedPass : onlyRoom ? roomPass : onlyGroup ? groupPass : groupChatPass).catch(fail)
+  if (onlyGroup || onlyGroupChat || onlyRoom || onlySaved || onlyGuests || onlyLinks || onlyLanguage || onlyNewYear || onlyAttach) {
+    await runGroup(onlyAttach ? attachPass : onlyNewYear ? newYearPass : onlyLanguage ? languagePass : onlyLinks ? linksPass : onlyGuests ? guestsPass : onlySaved ? savedPass : onlyRoom ? roomPass : onlyGroup ? groupPass : groupChatPass).catch(fail)
     return finish()
   }
 
@@ -1153,8 +1157,8 @@ async function main() {
     await a.clickSel(emojiItem(':)'))
     const pickedIcq = await fieldState(a)
     report.check(
-      'во вкладке «Как в аське» 60 колобков; выбранный встаёт в поле картинкой через пробел, в значении — «:)»',
-      icqTiles.length === 60 && icqTiles[0] === ':)' && icqTiles.includes('*WALL*') && icqTiles.includes('*ТОРМОЗ*') && icqTiles.includes('<3') && pickedIcq.value === 'Привет :) ' && pickedIcq.pics.join() === ':)',
+      'во вкладке «Как в аське» 62 колобка; выбранный встаёт в поле картинкой через пробел, в значении — «:)»',
+      icqTiles.length === 62 && icqTiles[0] === ':)' && icqTiles.includes('*SHY*') && icqTiles.includes('*LOVE*') && icqTiles.includes('*WALL*') && icqTiles.includes('*ТОРМОЗ*') && icqTiles.includes('<3') && pickedIcq.value === 'Привет :) ' && pickedIcq.pics.join() === ':)',
       JSON.stringify(pickedIcq) + ' / ' + icqTiles.length
     )
     // Набор по буквам: «:D» в поле сразу картинка. Ctrl+Z возвращает его текстом, и картинкой он уже не станет
@@ -1649,10 +1653,10 @@ async function main() {
 
     await drag(a, ['flat'], 'dragenter', 'feed')
     await dropShown(a, 'picture')
-    const dropTaken = await drag(a, ['text', 'flat'], 'drop', 'zone')
+    const dropTaken = await drag(a, ['flat'], 'drop', 'zone')
     const droppedDraft = await waitDraft(a)
     report.check(
-      'брошенная картинка встаёт над полем так же, как выбранная; из нескольких файлов берётся картинка',
+      'брошенная картинка встаёт над полем так же, как выбранная',
       dropTaken === true && droppedDraft !== null && droppedDraft.width === 800 && (await dropHidden(a)),
       JSON.stringify(droppedDraft)
     )
@@ -4933,6 +4937,7 @@ async function main() {
     await runGroup(linksPass)
     await runGroup(languagePass)
     await runGroup(newYearPass)
+    await runGroup(attachPass)
     report.note('снимки окон: ' + SHOTS)
   } catch (err) {
     fail(err)

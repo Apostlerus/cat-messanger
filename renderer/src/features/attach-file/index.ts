@@ -1,6 +1,7 @@
-// Приложить к сообщению картинку или файл: выбрать скрепкой, вставить из буфера обмена или бросить на чат мышью,
+// Приложить к сообщению картинки и файлы: выбрать скрепкой, вставить из буфера обмена или бросить на чат мышью,
 // подготовить и показать над полем ввода
-export { fileFromClipboard, type PreparedPicture } from './lib/prepare'
+export { useAttachments } from './logic'
+export { filesFromClipboard, type PreparedPicture } from './lib/prepare'
 export { useAttachDraft, type AttachDraft } from './model/useAttachDraft'
 export { AttachButton } from './ui/AttachButton'
 export { AttachDraftBar } from './ui/AttachDraftBar'

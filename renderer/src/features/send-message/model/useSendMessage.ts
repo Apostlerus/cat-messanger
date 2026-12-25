@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { onCoreEvent } from '@/shared/api'
+import { t } from '@/shared/lang'
 import { collections, editMessage, sendAttachment, sendText, stickerText, type CollectionKind, type FeedEntry, type OutgoingAttachment, type OwnPicture, type Sticker } from '@/entities/message'
 import { useLinkPreview } from './useLinkPreview'
 
@@ -9,10 +10,29 @@ export interface ComposeTarget {
   entry: FeedEntry
 }
 
+// То, что не ушло: набранное, на что отвечали, вложения и почему не вышло
+interface Unsent {
+  text: string
+  target: ComposeTarget | null
+  attachments: OutgoingAttachment[]
+  why: string
+}
+
+// Пока уходит тридцать фотографий, человек может перейти в другой чат, а Kot — запереться. Не ушедшее возвращается в поле
+// того же чата, даже если его успели закрыть и открыть заново, а закрытого чата ждёт здесь
+const opened = new Map<string, (unsent: Unsent) => void>()
+const unsentIn = new Map<string, Unsent>()
+
+function giveBack(chatId: string, unsent: Unsent) {
+  const take = opened.get(chatId)
+  if (take === undefined) unsentIn.set(chatId, unsent)
+  else take(unsent)
+}
+
 interface Options<A extends OutgoingAttachment> {
   chatId: string
   // Картинки и файлы, выбранные к отправке, и как их убрать или вернуть. Каждая уходит своим сообщением, а текст поля —
-  // подписью к первой. Окно прикладывает по одной, телефон — сразу несколько
+  // подписью к первой
   attachments: A[]
   setAttachments: (change: (now: A[]) => A[]) => void
   // Отправка началась
@@ -44,6 +64,27 @@ export function useSendMessage<A extends OutgoingAttachment>({ chatId, attachmen
   const [target, setTarget] = useState<ComposeTarget | null>(null)
   // Что было набрано до начала правки: после неё оно вернётся в поле
   const draft = useRef<string | null>(null)
+
+  // Не ушло: набранное возвращается в поле, если человек не начал писать другое, а вложения встают перед новыми.
+  // Правит в это время другое сообщение — набранное вернётся после правки
+  const takeBack = useRef((_: Unsent) => {})
+  takeBack.current = (unsent) => {
+    onError(unsent.why)
+    if (draft.current === null) setText((now) => (now === '' ? unsent.text : now))
+    else if (draft.current === '') draft.current = unsent.text
+    setTarget((now) => now ?? unsent.target)
+    setAttachments((now) => [...(unsent.attachments as A[]), ...now])
+  }
+  useEffect(() => {
+    const take = (unsent: Unsent) => takeBack.current(unsent)
+    opened.set(chatId, take)
+    const waiting = unsentIn.get(chatId)
+    unsentIn.delete(chatId)
+    if (waiting !== undefined) take(waiting)
+    return () => {
+      if (opened.get(chatId) === take) opened.delete(chatId)
+    }
+  }, [chatId])
 
   // Правка кончилась (ушла или её отменили): в поле возвращается прежний набор
   const leave = () => {
@@ -109,12 +150,16 @@ export function useSendMessage<A extends OutgoingAttachment>({ chatId, attachmen
       }
       await onSent()
     } catch (err) {
-      onError((err as Error).message)
-      // Не ушло: набранное возвращается в поле, если человек не начал писать другое, а вложения — те, что остались
-      if (gone === 0) setText((now) => (now === '' ? typed : now))
-      if (gone < attached.length) {
-        setAttachments((now) => [...attached.slice(gone), ...now])
-        if (gone > 0) await onSent().catch(() => {})
+      const why = (err as Error).message
+      if (aim?.kind === 'edit') {
+        onError(why)
+        setText((now) => (now === '' ? typed : now))
+      } else if (gone === 0) giveBack(chatId, { text: typed, target: aim, attachments: attached, why })
+      else {
+        // Дальше неудачи не идём: порядок остаётся тем, в каком выбирали
+        const rest = attached.slice(gone)
+        giveBack(chatId, { text: '', target: null, attachments: rest, why: rest.length === 0 ? why : t('Ушло {gone} из {count}. {why}', { gone, count: attached.length, why }) })
+        await onSent().catch(() => {})
       }
     } finally {
       ticket.current = null

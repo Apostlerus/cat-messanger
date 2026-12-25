@@ -10,6 +10,7 @@
 
 .error {
   padding: 6px var(--space-l);
+  overflow-wrap: anywhere;
 }
 
 .composer {

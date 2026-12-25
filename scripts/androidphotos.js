@@ -119,10 +119,18 @@ function outside(kit) {
       } else await mark(names)
       await tap({ text: 'Share' })
     },
-    toKot: async () => {
-      const node = await need({ exact: 'Kot' }, 20000)
-      await h.sleep(800)
-      return node
+    // Отдать выбранное Kot: он в списке программ, который показала система. Пока список выезжает и догружается, нажатие
+    // изредка теряется: не открылось — нажимаем ещё раз, как сделал бы человек. name — под каким именем снять список
+    toKot: async (name) => {
+      for (let i = 0; i < 3; i++) {
+        const node = i === 0 ? await need({ exact: 'Kot' }, 20000) : await see({ exact: 'Kot' }, 3000)
+        if (node === null) return false
+        await h.sleep(800)
+        if (i === 0 && name !== undefined) kit.shot(name)
+        press(node)
+        if ((await see('give', 10000)) !== null) return true
+      }
+      return false
     }
   }
 }
@@ -157,8 +165,11 @@ async function several(kit) {
   put(note, 'Download/Notes.txt')
   await toPeer()
 
-  // Ответ и текст уходят с первым вложением
-  await hold({ text: 'Привет, телефон' })
+  // Ответ и текст уходят с первым вложением. Отвечают на свежее сообщение: старые прежние части увели за край экрана
+  await pc('msg.send', { id: chat.id, text: 'Пришли фото с дачи' })
+  await need({ id: 'message-text', text: 'Пришли фото с дачи' }, 40000)
+  await h.sleep(800)
+  await hold({ id: 'message-text', text: 'Пришли фото с дачи' })
   await tap('menu-reply')
   await attach('gallery')
   await photos(['kot-blue', 'kot-red', 'kot-green'])
@@ -222,7 +233,7 @@ async function several(kit) {
 
 async function given(kit) {
   const { APP, STORE, shell, screen, see, need, gone, tap, type, key, back, check, shot, visible, put, scan, png, apiLevel, pc, chat, feed, toPeer, toChats, open, pick, lower, keyboard } = kit
-  const { press, came, last, copies, mark, share, toKot } = outside(kit)
+  const { came, last, copies, mark, share, toKot } = outside(kit)
   const LINK = 'https://kot.example/manul?a=1&b=2'
   // Так текстом делятся браузер и другие программы: заголовок страницы идёт темой
   const send = (text) => shell(`am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '${text}' --es android.intent.extra.SUBJECT 'Манул' -n ${APP}/.MainActivity`)
@@ -271,10 +282,7 @@ async function given(kit) {
       put(pdf, 'Download/2024.pdf')
       put(plainPng(png, PAINTS['kot-red'].size, PAINTS['kot-red'].color), 'Download/kot-red.png')
       await share(['2024.pdf', 'kot-red.png'])
-      const target = await toKot()
-      shot('94-список-программ')
-      press(target)
-      check('Kot есть в списке программ, и говорит, сколько ему отдали', (await see('give', 20000)) !== null && (await see({ exact: '2 файла' }, 2000)) !== null)
+      check('Kot есть в списке программ, и говорит, сколько ему отдали', (await toKot('94-список-программ')) && (await see({ exact: '2 файла' }, 2000)) !== null)
       await toBarsik()
       check('оба стоят над полем ввода, картинка — картинкой', (await see({ id: 'attach-words', text: '2 вложения' }, 20000)) !== null && (await see({ exact: '2024.pdf' }, 1000)) !== null && screen().filter((one) => one.id === 'attach-thumb').length === 1)
       shot('95-отдали-два')
@@ -287,8 +295,7 @@ async function given(kit) {
 
       // Один файл отдают иначе, чем несколько. Кладём его себе
       await share(['2024.pdf'])
-      press(await toKot())
-      await need('give', 20000)
+      await toKot()
       await tap('give-saved')
       check('«Сохранённые» открылись, файл ждёт отправки', (await see({ exact: '2024.pdf' }, 20000)) !== null && (await see('attach-draft', 2000)) !== null)
       await tap('send')
@@ -302,8 +309,7 @@ async function given(kit) {
       scan('Download/Many')
       await h.sleep(3000)
       await share(null, 'Many', 'Beside.txt')
-      press(await toKot())
-      check('отдали 32 файла: Kot берёт первые 30', (await see('give', 20000)) !== null && (await see({ exact: '30 файлов' }, 2000)) !== null)
+      check('отдали 32 файла: Kot берёт первые 30', (await toKot()) && (await see({ exact: '30 файлов' }, 2000)) !== null)
       await toBarsik()
       check('и говорит об этом', (await see({ id: 'attach-words', text: '30 вложений' }, 30000)) !== null && (await see({ text: 'За раз уходит не больше 30 вложений' }, 2000)) !== null)
       await h.sleep(500)

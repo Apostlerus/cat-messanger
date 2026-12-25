@@ -61,6 +61,7 @@ interface Bridge {
   links(action: string, payload?: unknown): Promise<Reply>
   notices(action: string, payload?: unknown): Promise<Reply>
   offerFile(file: File): Promise<Reply>
+  onDisk(file: File): boolean
 }
 
 const native = (window as unknown as { bridge: Bridge }).bridge
@@ -115,3 +116,6 @@ export interface OfferedFile {
   size: number
 }
 export const offerFile = async (file: File) => unwrap<OfferedFile | null>(await native.offerFile(file))
+
+// Лежит ли файл на диске. Снимок экрана из буфера обмена — не лежит
+export const onDisk = (file: File) => native.onDisk(file)

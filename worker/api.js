@@ -11,11 +11,28 @@ const { createSecret, createPairing, pairingRequest, finishPairing } = require('
 const { sealSecret, unsealSecret } = require('../core/passcode')
 const { t } = require('../core/lang')
 
-// Файл с диска кусками по 64 КБ
+// Файл с диска кусками по 64 КБ. Между выбором и отправкой его могли убрать или занять: человеку об этом говорят слова,
+// а не код ошибки системы
 async function openFile(file) {
-  const stat = await fs.promises.stat(file)
+  const stat = await fs.promises.stat(file).catch((err) => {
+    throw unreadable(file, err)
+  })
   if (!stat.isFile()) throw new Error(t('Это не файл'))
-  return { chunks: fs.createReadStream(file, { highWaterMark: 64 * 1024 }), size: stat.size }
+  return { chunks: readFile(file), size: stat.size }
+}
+
+async function* readFile(file) {
+  try {
+    yield* fs.createReadStream(file, { highWaterMark: 64 * 1024 })
+  } catch (err) {
+    throw unreadable(file, err)
+  }
+}
+
+function unreadable(file, err) {
+  const name = path.basename(file)
+  if (err.code === 'ENOENT') return new Error(t('Файла «{name}» больше нет на прежнем месте: его перенесли или удалили', { name }))
+  return new Error(t('Файл «{name}» не удалось прочитать: возможно, он занят другой программой', { name }))
 }
 
 // Переливает блоки файла в поток и закрывает его. Не вышло (кончилось место) — ошибка, а не вечное ожидание

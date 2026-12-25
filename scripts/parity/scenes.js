@@ -785,6 +785,36 @@ const chooseFile = (id, width, height) => `
   t.q(${JSON.stringify(id)}).files = data.files
   t.q(${JSON.stringify(id)}).dispatchEvent(new Event('change', { bubbles: true }))
 `
+// Несколько вложений разом через выбор файлов. Число — картинка с таким оттенком, строка — файл с таким именем;
+// «Пусто» в имени — файл без единого байта, его Kot не возьмёт
+/** @type {(what: (number | string)[]) => Step} */
+const attachSeveral = (what) => `{
+  const data = new DataTransfer()
+  for (const [i, one] of ${JSON.stringify(what)}.entries()) {
+    if (typeof one === 'string') {
+      data.items.add(new File([new Uint8Array(one.includes('Пусто') ? 0 : 1300000)], one, { type: 'application/octet-stream' }))
+      continue
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = i % 3 === 1 ? 400 : 640
+    canvas.height = i % 3 === 2 ? 640 : 480
+    const ctx = canvas.getContext('2d')
+    const fill = ctx.createLinearGradient(0, 0, canvas.width, canvas.height)
+    fill.addColorStop(0, 'hsl(' + one + ' 70% 68%)')
+    fill.addColorStop(1, 'hsl(' + (one + 60) + ' 60% 42%)')
+    ctx.fillStyle = fill
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+    data.items.add(new File([blob], 'IMG_' + String(i + 1).padStart(2, '0') + '.png', { type: 'image/png' }))
+  }
+  t.q('picture-input').files = data.files
+  t.q('picture-input').dispatchEvent(new Event('change', { bubbles: true }))
+  await t.wait('attach-drafts')
+  while (t.q('attach-drafts').dataset.waiting !== '0') await new Promise((resolve) => setTimeout(resolve, 30))
+}`
+const MIXED = [205, 28, 120, 330, 'Договор аренды на 2027 год.pdf', 'Смета.xlsx']
+const MANY = Array.from({ length: 33 }, (unused, i) => (i * 37) % 360)
+
 // Файл, вставленный в поле сообщения: места на диске у него нет, окно читает его само
 const pasteFile = `
   const data = new DataTransfer()
@@ -1741,6 +1771,28 @@ const SCENES = [
     ]
   },
   { name: 'picture-chosen', steps: [openChat(0), chooseFile('picture-input', 320, 200), `await t.wait('picture-draft')`] },
+  // Несколько вложений сразу
+  { name: 'attach-several', steps: [openChat(0), attachSeveral(MIXED), type('composer-input', 'Фото с объекта и бумаги')] },
+  { name: 'attach-several-dark', theme: 'dark', steps: [openChat(0), attachSeveral(MIXED)] },
+  { name: 'attach-several-manul', steps: [...manul, openChat(0), attachSeveral(MIXED)] },
+  { name: 'attach-several-hover', steps: [openChat(0), attachSeveral(MIXED), { hover: ['attach-draw', 1] }] },
+  { name: 'attach-several-min-size', size: [720, 480], steps: [openChat(0), attachSeveral(MANY)] },
+  { name: 'attach-several-many', steps: [openChat(0), attachSeveral(MANY)] },
+  { name: 'attach-several-refused', steps: [openChat(0), attachSeveral([205, 28, 'Пусто.txt', 'Пустой отчёт с очень длинным именем файла.docx', 'Смета.xlsx'])] },
+  { name: 'attach-several-cleared', twin: 'chat-alice', steps: [openChat(0), attachSeveral(MIXED), click('attach-clear')] },
+  { name: 'attach-several-one-left', steps: [openChat(0), attachSeveral([205, 28]), click('attach-remove', 0)] },
+  {
+    name: 'attach-several-drop',
+    steps: [
+      openChat(0),
+      `{
+        const data = new DataTransfer()
+        for (const name of ['Смета.pdf', 'Договор.pdf', 'План.png']) data.items.add(new File(['1'], name, { type: name.endsWith('png') ? 'image/png' : 'application/pdf' }))
+        t.q('feed').dispatchEvent(new DragEvent('dragenter', { dataTransfer: data, bubbles: true, cancelable: true }))
+        await t.wait('picture-drop-text')
+      }`
+    ]
+  },
   { name: 'voice-feed', state: withVoice, steps: [openChat(0)] },
   { name: 'voice-feed-dark', state: withVoice, theme: 'dark', steps: [openChat(0)] },
   { name: 'voice-feed-busya', state: withVoice, steps: [...busya, openChat(0)] },

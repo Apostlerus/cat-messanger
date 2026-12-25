@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { GroupInviteNotice } from '@/features/answer-invite'
-import { AttachButton, AttachDraftBar, AttachDropZone, fileFromClipboard, useAttachDraft } from '@/features/attach-file'
+import { AttachButton, AttachDraftBar, AttachDropZone, filesFromClipboard, useAttachDraft, type AttachDraft } from '@/features/attach-file'
 import { ChangeKey } from '@/features/change-key'
 import { type ChatAction } from '@/features/chat-actions'
 import { DrawButton, DrawDialog } from '@/features/draw-picture'
@@ -64,6 +64,13 @@ const CLOSED: Partial<Record<ChatInfo['state'], string>> = {
   removed: t('Вас исключили из группы')
 }
 
+// Поле ввода, когда набранное станет подписью
+const CAPTION = {
+  picture: t('Подпись к картинке'),
+  file: t('Подпись к файлу'),
+  several: t('Подпись к первому')
+}
+
 // Что сказать в пустой ленте
 const EMPTY = t('Сообщений пока нет.')
 const EMPTY_SAVED = t('Пишите сюда заметки самому себе. Список дел, напоминание и пароль — кнопкой «+». Сообщение из другого чата — правой кнопкой по нему.')
@@ -87,8 +94,9 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const [menu, setMenu] = useState<{ entry: FeedEntry; x: number; y: number } | null>(null) // меню сообщения
   const [removing, setRemoving] = useState<FeedEntry | null>(null) // «Удалить сообщение?»: какое
   const [flash, setFlash] = useState<number | null>(null) // к этому месту ленты только что перешли
-  // Открыто окно рисования: base — картинка под рисунком или null — чистый лист
-  const [drawing, setDrawing] = useState<{ base: string | null } | null>(null)
+  // Открыто окно рисования: base — картинка под рисунком или null — чистый лист; over — рисуют на приложенной, и готовый
+  // рисунок встанет на её место
+  const [drawing, setDrawing] = useState<{ base: string | null; over: AttachDraft | null } | null>(null)
   const input = useRef<EmojiFieldHandle>(null)
   // Чат «Сохранённые»: окошко карточки и код-пароль, который открывает пароли
   const saved = isSaved(chat)
@@ -102,7 +110,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   const lastPos = feed.entries.length > 0 ? feed.entries[feed.entries.length - 1].pos : null
   const markSeen = useMarkRead(chat.id, lastPos, scroll.stick, covered)
 
-  // Выбранная картинка или файл встаёт над полем ввода. Уходит по «Отправить», текст поля становится подписью
+  // Выбранные картинки и файлы встают над полем ввода. Уходят по «Отправить», текст поля становится подписью
   const attach = useAttachDraft({
     onError: setError,
     onReady: () => {
@@ -111,9 +119,8 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   })
   const message = useSendMessage({
     chatId: chat.id,
-    // Окно прикладывает по одному. Не ушло, а человек уже выбрал другое — остаётся выбранное позже
-    attachments: attach.draft === null ? [] : [attach.draft],
-    setAttachments: (change) => attach.setDraft((now) => change(now === null ? [] : [now]).at(-1) ?? null),
+    attachments: attach.drafts,
+    setAttachments: attach.setDrafts,
     onStart: () => {
       setPicker(false)
       scroll.stick.current = true
@@ -121,6 +128,10 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
     onSent: feed.reload,
     onError: setError
   })
+  // Своё сообщение, которое сейчас правят. Приложенное к новому ждёт в стороне, пока правка не кончится
+  const editing = message.target?.kind === 'edit' ? message.target.entry : null
+  // Сколько всего приложено, вместе с тем, что ещё готовится
+  const attached = attach.drafts.length + attach.waiting
   // Голосовое: пока оно пишется, вместо поля ввода — строка записи. Если отвечали на сообщение, голосовое и есть ответ
   const voice = useVoiceRecorder({
     chatId: chat.id,
@@ -240,7 +251,6 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   }
   const startEdit = (entry: FeedEntry) => {
     if (entry.card !== null) return cards.change(entry)
-    attach.setDraft(null)
     message.edit(entry)
     input.current?.focus()
   }
@@ -249,13 +259,12 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
     if (scroll.update()) markSeen()
   }
 
-  // Картинку или файл можно вставить из буфера обмена: снимок экрана или файл, скопированный в Проводнике
+  // Картинки и файлы можно вставить из буфера обмена: снимок экрана или то, что скопировали в Проводнике
   const onPaste = (evt: ClipboardEvent<HTMLDivElement>) => {
-    const picked = fileFromClipboard(evt.clipboardData)
-    if (picked === null) return
+    const picked = filesFromClipboard(evt.clipboardData)
+    if (picked.length === 0) return
     evt.preventDefault()
-    if (message.target?.kind === 'edit') return
-    attach.attach(picked)
+    if (editing === null) void attach.attach(picked)
   }
 
   const onKeyDown = (evt: KeyboardEvent<HTMLDivElement>) => {
@@ -268,7 +277,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
     if (evt.key === 'Escape' && picker) setPicker(false)
     else if (evt.key === 'Escape' && message.target !== null) message.cancel()
     // Стрелка вверх в пустом поле — исправить своё последнее сообщение
-    if (evt.key === 'ArrowUp' && message.text === '' && message.target === null && attach.draft === null && canWrite) {
+    if (evt.key === 'ArrowUp' && message.text === '' && message.target === null && attached === 0 && canWrite) {
       const last = [...feed.entries].reverse().find((entry) => entry.event === null && entry.mine && entry.removed === null)
       if (last !== undefined && (editable(last) || last.card !== null)) {
         evt.preventDefault()
@@ -304,15 +313,14 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
     } else if (canCall) onCall(ask.action === 'video')
     // Только новая просьба: остальное читается таким, какое оно сейчас
   }, [ask?.n])
-  const editing = message.target?.kind === 'edit' ? message.target.entry : null
+  // К чему набранное станет подписью
+  const captioned = editing !== null ? (editing.image !== null ? 'picture' : editing.file !== null ? 'file' : null) : attached > 1 ? 'several' : (attach.drafts[0]?.kind ?? null)
   const placeholder = canWrite
-    ? attach.draft?.kind === 'picture' || (editing !== null && editing.image !== null)
-      ? t('Подпись к картинке')
-      : attach.draft?.kind === 'file' || (editing !== null && editing.file !== null)
-        ? t('Подпись к файлу')
-        : saved
-          ? t('Заметка себе…')
-          : t('Написать сообщение…')
+    ? captioned !== null
+      ? CAPTION[captioned]
+      : saved
+        ? t('Заметка себе…')
+        : t('Написать сообщение…')
     : revoked || chat.state === 'revoked'
       ? t('Устройство отозвано')
       : group === null
@@ -323,21 +331,15 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   // Дорисовать на картинке из ленты: её байты уже на этом устройстве, окно берёт их у ядра
   const drawOn = (entry: FeedEntry) => {
     loadPicture(chat.id, entry).then(
-      (url) => (url === null ? setError(t('Картинки ещё нет на этом устройстве')) : setDrawing({ base: url })),
+      (url) => (url === null ? setError(t('Картинки ещё нет на этом устройстве')) : setDrawing({ base: url, over: null })),
       (err: Error) => setError(err.message)
     )
   }
-  const dropBlocked = !canWrite
-    ? placeholder
-    : message.target?.kind === 'edit'
-      ? t('Пока правите сообщение, ничего не приложить')
-      : attach.preparing
-        ? t('Предыдущий файл ещё готовится')
-        : recording
-          ? t('Сначала закончите голосовое')
-          : null
+  const dropBlocked = !canWrite ? placeholder : editing !== null ? t('Пока правите сообщение, ничего не приложить') : recording ? t('Сначала закончите голосовое') : null
   // На месте «Отправить» — микрофон: отправлять нечего, ничего не выбрано и сообщение не правится
-  const showMic = message.empty && attach.draft === null && message.target?.kind !== 'edit' && !message.busy
+  const showMic = message.empty && attached === 0 && editing === null && !message.busy
+  // Выбранное ещё готовится: текст без него не уходит
+  const early = attach.preparing && editing === null
 
   return (
     <section className={s.root} data-testid="chat" data-chat-id={chat.id}>
@@ -431,14 +433,15 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           onCancel={message.cancel}
         />
       )}
-      {attach.draft !== null && (
-        <AttachDraftBar draft={attach.draft} onRemove={() => attach.setDraft(null)} onDraw={canWrite ? (url) => setDrawing({ base: url }) : undefined} />
+      {editing === null && canWrite && (
+        <AttachDraftBar drafts={attach.drafts} waiting={attach.waiting} onRemove={attach.remove} onClear={attach.clear} onDraw={(over, base) => setDrawing({ base, over })} />
       )}
       {message.preview !== null && canWrite && <LinkPreviewBar preview={message.preview} onRefuse={message.refusePreview} />}
       {message.writing !== null && (
         <Bar edge="top" className={s.writing} data-testid="file-writing">
           <Text as="span" tone="muted" size="s">
             {t('Файл готовится к отправке: {done} из {total}', { done: formatSize(message.writing.done), total: formatSize(message.writing.total) })}
+            {message.writing.queue > 0 && t('. Ждут очереди: {queue}', { queue: message.writing.queue })}
           </Text>
           <Meter label={t('Файл готовится к отправке')} value={message.writing.done / Math.max(1, message.writing.total)} className={s.writingMeter} />
         </Bar>
@@ -453,24 +456,26 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         ) : (
           <>
             {saved && <NewCardButton disabled={!canWrite} onPick={cards.create} />}
-            <AttachButton disabled={!canWrite || attach.preparing || message.target?.kind === 'edit'} onPick={(file) => attach.attach(file)} />
-            <DrawButton disabled={!canWrite || attach.preparing || message.target?.kind === 'edit'} onClick={() => setDrawing({ base: null })} />
+            <AttachButton disabled={!canWrite || editing !== null} onPick={attach.attach} />
+            <DrawButton disabled={!canWrite || editing !== null} onClick={() => setDrawing({ base: null, over: null })} />
             <MessageField
               ref={input}
               value={message.text}
               disabled={!canWrite}
               placeholder={placeholder}
               onChange={message.setText}
-              onSubmit={message.send}
+              onSubmit={() => {
+                if (!early) void message.send()
+              }}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
               onCaret={mention.onCaret}
             />
             <EmojiButton open={picker} onOpenChange={setPicker} onPick={insertEmoji} onSticker={message.sendSticker} onOwn={message.sendOwn} disabled={!canWrite} />
             {showMic ? (
-              <VoiceButton disabled={!canWrite || attach.preparing} onClick={voice.start} />
+              <VoiceButton disabled={!canWrite} onClick={voice.start} />
             ) : (
-              <SendButton disabled={!canWrite || message.busy || attach.preparing || message.empty} onClick={message.send} />
+              <SendButton disabled={!canWrite || message.busy || early || message.empty} onClick={message.send} />
             )}
           </>
         )}
@@ -505,14 +510,14 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
           onClose={() => setRemoving(null)}
         />
       )}
-      <AttachDropZone blocked={dropBlocked} onPick={(file, rest) => attach.attach(file, rest)} />
+      <AttachDropZone blocked={dropBlocked} onPick={attach.attach} />
       {drawing !== null && (
         <DrawDialog
           base={drawing.base}
           onClose={() => setDrawing(null)}
           onDone={(file) => {
             setDrawing(null)
-            void attach.attach(file)
+            void attach.attachDrawing(file, drawing.over)
           }}
         />
       )}

@@ -1,38 +1,37 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { t } from '@/shared/lang'
+import { plural, t } from '@/shared/lang'
 import { cx, Text } from '@/shared/ui'
-import { draggedKind, fileFromDrop, type Dragged } from '../lib/prepare'
+import { draggedFiles, type Dragged } from '../lib/prepare'
 import s from './AttachDropZone.module.css'
 
 interface Props {
   // Почему сейчас ничего не приложить, словами для человека; null — можно
   blocked: string | null
-  // rest — сколько ещё файлов бросили вместе с этим
-  onPick: (file: File, rest: number) => void
+  onPick: (files: File[]) => void
 }
 
-// Что сказать, пока файл держат над чатом
-const SAY: Record<Exclude<Dragged, null>, string> = {
-  picture: t('Отпустите, чтобы приложить картинку'),
-  file: t('Отпустите, чтобы приложить файл')
+// Что сказать, пока файлы держат над чатом
+function say({ kind, count }: Dragged): string {
+  if (count > 1) return t('Отпустите, чтобы приложить {files}', { files: plural(count, '{n} файл|{n} файла|{n} файлов') })
+  return kind === 'picture' ? t('Отпустите, чтобы приложить картинку') : t('Отпустите, чтобы приложить файл')
 }
 
-// Картинку или файл можно бросить мышью на любое место чата: на ленту, шапку или поле ввода.
+// Картинки и файлы можно бросить мышью на любое место чата: на ленту, шапку или поле ввода.
 // Зона ставится внутрь чата последней и ждёт, когда над ним появится файл. Тогда она накрывает чат подсказкой
 // и сама ловит бросок. Выделенный текст сюда не попадает: его по-прежнему принимает поле ввода
 export function AttachDropZone({ blocked, onPick }: Props) {
   const zone = useRef<HTMLDivElement>(null)
-  const [dragged, setDragged] = useState<Dragged>(null)
+  const [dragged, setDragged] = useState<Dragged | null>(null)
 
   useEffect(() => {
     const chat = zone.current?.parentElement
     if (!chat) return
     const enter = (evt: globalThis.DragEvent) => {
       if (evt.dataTransfer === null) return
-      const kind = draggedKind(evt.dataTransfer)
-      if (kind === null) return
+      const files = draggedFiles(evt.dataTransfer)
+      if (files === null) return
       evt.preventDefault()
-      setDragged(kind)
+      setDragged(files)
     }
     chat.addEventListener('dragenter', enter)
     return () => chat.removeEventListener('dragenter', enter)
@@ -46,9 +45,8 @@ export function AttachDropZone({ blocked, onPick }: Props) {
   const drop = (evt: DragEvent<HTMLDivElement>) => {
     evt.preventDefault()
     setDragged(null)
-    if (blocked !== null) return
-    const { file, rest } = fileFromDrop(evt.dataTransfer)
-    if (file !== null) onPick(file, rest)
+    const files = Array.from(evt.dataTransfer.files)
+    if (blocked === null && files.length > 0) onPick(files)
   }
 
   const tone = blocked !== null ? 'muted' : 'accent'
@@ -57,7 +55,7 @@ export function AttachDropZone({ blocked, onPick }: Props) {
       ref={zone}
       className={cx(s.root, dragged !== null && s.shown, tone === 'accent' && s.ready)}
       data-testid="picture-drop"
-      data-dragged={dragged ?? undefined}
+      data-dragged={dragged?.kind}
       data-blocked={blocked !== null}
       onDragOver={over}
       onDragLeave={() => setDragged(null)}
@@ -65,7 +63,7 @@ export function AttachDropZone({ blocked, onPick }: Props) {
     >
       {dragged !== null && (
         <Text as="div" size="l" weight="medium" tone={tone} className={s.text} data-testid="picture-drop-text">
-          {blocked ?? SAY[dragged]}
+          {blocked ?? say(dragged)}
         </Text>
       )}
     </div>

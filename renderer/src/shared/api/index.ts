@@ -7,6 +7,7 @@ export {
   noticesRequest,
   offerFile,
   onCoreEvent,
+  onDisk,
   reportUnread,
   request,
   screenRequest,

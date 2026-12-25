@@ -235,6 +235,8 @@
   "Непрочитанных: {count}": "Unread: {count}",
   "файл": "file",
   "Файл не удалось прочитать": "The file could not be read",
+  "Файла «{name}» больше нет на прежнем месте: его перенесли или удалили": "“{name}” is no longer where it was: it was moved or deleted",
+  "Файл «{name}» не удалось прочитать: возможно, он занят другой программой": "“{name}” could not be read: another program may be using it",
   "Папку целиком не отправить: только файлы": "A whole folder can't be sent: files only",
   "Файл больше 2 ГБ не отправляется": "Files over 2 GB can't be sent",
   "Файл больше не выбран: выберите его ещё раз": "The file is no longer selected: choose it again",
