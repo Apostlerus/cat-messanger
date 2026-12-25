@@ -1,18 +1,18 @@
 # Kot: roadmap
 
-As of 25.12.2026. Future versions have no dates.
+As of 25 December 2026. Future versions have no dates.
 
 ## Now: version 0.30.0
 
-It is ready, and the checks have passed.
+Released on 25 December 2026 for Windows, Linux and Android. [Download it from GitHub](https://github.com/Apostlerus/cat-messanger/releases/latest).
 
-- **A New Year look** from 23 December to 9 January. Done.
-- **Your own stickers:** from a file or from the ones people send you. Done.
-- **Before you delete a message, you see who will lose it.** Done.
-- **Frequent actions come first in menus.** Done.
-- **Menus and dialogs work from the keyboard; Do not disturb and the lock are in the icon by the clock.** Done.
-- **Phone:** settings in plain sight, search without clutter, large text on every screen, calls with the phone on its side. Done.
-- **The invitation says where to download Kot.** Done.
+- **A New Year look** from 23 December to 9 January.
+- **Your own stickers:** from a file or from the ones people send you.
+- **Before you delete a message, you see who will lose it.**
+- **Frequent actions come first in menus.**
+- **Menus and dialogs work from the keyboard; Do not disturb and the lock are in the icon by the clock.**
+- **Phone:** settings in plain sight, search without clutter, large text on every screen, calls with the phone on its side.
+- **The invitation says where to download Kot.**
 
 ## Next: the phone catches up with the computer
 
@@ -39,7 +39,7 @@ Each of these steps first needs an answer from the last column.
 
 ## Already there
 
-People now have 0.29.0 for Windows, Linux and Android. What each version brought is in the [release notes](release-notes.en.md).
+What each version brought is in the [release notes](release-notes.en.md).
 
 Kot has not had an independent security audit yet.
 

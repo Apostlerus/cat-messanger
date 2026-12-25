@@ -3,13 +3,21 @@ import { useCallback, useRef } from 'react'
 import { BackHandler } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import { type NativeStackNavigationProp, type NativeStackScreenProps } from '@react-navigation/native-stack'
+import { type Given } from '~/shared/native'
 
 export type Screens = {
-  Chats: undefined
+  // tab — вкладка, которую открыть: её только что завели
+  Chats: { tab?: string } | undefined
   // pos — место в ленте, к которому сразу перейти (сообщение нашли поиском, нажали на напоминание). asked — когда
-  // просили: чат может быть уже открыт, и к тому же сообщению просят перейти ещё раз
-  Chat: { id: string; pos?: number; asked?: number }
+  // просили: чат может быть уже открыт, и к тому же сообщению просят перейти ещё раз. given — что отдала сюда другая
+  // программа
+  Chat: { id: string; pos?: number; asked?: number; given?: Given }
+  // Другая программа отдала что-то через «Поделиться»: в какой чат
+  Give: { given: Given }
   ChatInfo: { id: string }
+  // Все вкладки по порядку и правка одной: id — null, если это новая, chat — ключ чата, для которого её заводят
+  Tabs: undefined
+  Tab: { id: string | null; chat?: string }
   // Позвать людей в группу
   GroupInvite: { id: string }
   NewChat: undefined

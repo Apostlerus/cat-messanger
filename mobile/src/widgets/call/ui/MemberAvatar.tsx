@@ -3,7 +3,7 @@ import { type MemberLook } from '@/widgets/call'
 import { type CallMember } from '@/entities/call'
 import { ChatAvatar, PersonAvatar } from '~/entities/chat'
 import { useKot } from '~/entities/messenger'
-import { usePhoto } from '@/shared/api'
+import { OwnAvatar } from '~/entities/viewer'
 import { Avatar, useColors } from '~/shared/ui'
 
 interface Props {
@@ -18,11 +18,10 @@ interface Props {
 export function MemberAvatar({ member, look, size, active }: Props) {
   const c = useColors()
   const { profile } = useKot()
-  const mine = usePhoto(member.me && profile !== null ? profile.avatar : null)
   return (
     <View style={{ padding: 2, borderWidth: 2, borderRadius: size, borderColor: active ? c.successFill : 'transparent' }}>
       {member.me ? (
-        <Avatar seed={profile === null ? null : profile.address} name={profile === null ? '' : profile.name} size={size} photo={mine} />
+        <OwnAvatar profile={profile} size={size} />
       ) : look.person !== null ? (
         <PersonAvatar person={look.person} size={size} />
       ) : look.chat !== null ? (

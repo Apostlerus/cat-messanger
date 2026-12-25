@@ -22,8 +22,18 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
   ask(channel: string, method: string, params: string): Promise<string>
   copy(text: string): Promise<void>
   paste(): Promise<string>
-  // Выбрать к отправке: gallery — фото и видео, camera — снять, file — любой файл. Ответ — текст JSON, null — передумали
+  // Выбрать к отправке: gallery — фото и видео, camera — снять, file — любые файлы. Ответы — тексты JSON (Picked.kt):
+  // choose — ярлыки выбранного, prepare — что под ярлыком. forget — под этим ярлыком больше ничего не нужно
+  choose(kind: string): Promise<string>
+  prepare(ticket: string): Promise<string>
+  forget(ticket: string): void
+  // Картинка для своей гифки (picture) или стикера (sticker): текст JSON, null — передумали
   pick(kind: string): Promise<string | null>
+  // Новая аватарка (Portrait.kt): выбрать картинку из галереи (picture) или снять (camera), вырезать из неё квадрат,
+  // отпустить. Ответы — тексты JSON, null — передумали
+  portraitOpen(kind: string): Promise<string | null>
+  portraitCut(x: number, y: number, side: number): Promise<string>
+  portraitDrop(): void
   // QR-код с картинки из галереи: null — передумали, пустая строка — кода на ней нет
   readQr(): Promise<string | null>
   // «Поделиться» текстом; rows — клетки QR-кода строками из 0 и 1: тогда уходит картинка с кодом, а текст — под ней
@@ -51,6 +61,8 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
   chooseLanguage(choice: string): Promise<boolean>
   // Что просит открыть нажатое уведомление: чат и сообщение в нём
   opened(): { id: string; msg: string | null } | null
+  // Что отдала другая программа через «Поделиться»: текст JSON (Given.kt), null — ничего
+  given(): string | null
   // Поменять день (date) или час (time) у времени at в миллисекундах; null — передумали
   pickMoment(kind: string, at: number, dark: boolean): Promise<number | null>
   // Запретить снимки экрана
@@ -76,6 +88,16 @@ export default requireNativeModule<KotCore>('KotCore')
 // Живой вид с камеры, который ищет QR-код. Камера работает, пока он на экране
 type Said = (event: { nativeEvent: { text: string } }) => void
 export const ScannerView: ComponentType<ViewProps & { onRead: Said; onFail: Said }> = requireNativeView('KotCore', 'ScannerView')
+
+// Картинка под пальцами: увеличить двумя, подвинуть одним, приблизить и вернуть двойным нажатием. Внутри — Image во весь
+// вид (contain), picture — размеры картинки. frame — сторона квадрата посередине, который в картинке выбирают: какой
+// её кусок в нём сейчас, говорит onCrop. onTap — нажали, а картинка не увеличена
+export interface Square {
+  x: number
+  y: number
+  side: number
+}
+export const ZoomView: ComponentType<ViewProps & { picture: [number, number]; frame?: number; onTap?: () => void; onCrop?: (event: { nativeEvent: Square }) => void }> = requireNativeView('KotCore', 'ZoomView')
 
 // Картинка звонка: which — remote (собеседник) или own (своя камера). whole — показать кадр целиком, а не заполнить рамку
 export const CallView: ComponentType<ViewProps & { which: 'remote' | 'own'; mirror?: boolean; whole?: boolean }> = requireNativeView('KotCore', 'CallView')

@@ -55,7 +55,7 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
   useEffect(() => tracked.current(message.text, caret), [message.text, caret])
   const editing = target?.kind === 'edit'
   // Нечего отправлять — на месте «Отправить» микрофон
-  const speak = message.empty && !editing && !attach.preparing && writing === null
+  const speak = message.empty && !editing && attach.waiting === 0 && writing === null
   return (
     <View>
       {target !== null && (
@@ -72,13 +72,14 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
           <IconButton name="Close" label={t('Отменить')} testID="target-cancel" onPress={message.cancel} />
         </View>
       )}
-      {!editing && (attach.preparing || attach.draft !== null) && <AttachDraftBar draft={attach.preparing ? null : attach.draft} onRemove={() => attach.setDraft(null)} />}
+      {!editing && (attach.waiting > 0 || attach.drafts.length > 0) && <AttachDraftBar drafts={attach.drafts} waiting={attach.waiting} onRemove={attach.remove} onClear={attach.clear} />}
       {!recording && !stickers && <MentionList options={mention.options} onPick={mention.pick} />}
       {message.preview !== null && <LinkPreviewBar preview={message.preview} onRefuse={message.refusePreview} />}
       {writing !== null && (
         <View style={[s.writing, { borderColor: c.border }]} testID="file-writing">
           <Text size="s" tone="muted">
             {t('Готовим файл к отправке: {done} из {total}', { done: formatSize(writing.done), total: formatSize(writing.total) })}
+            {writing.queue > 0 && t('. Ждут очереди: {queue}', { queue: writing.queue })}
           </Text>
           <View style={[s.track, { backgroundColor: c.accentSoft }]}>
             <View style={[s.done, { backgroundColor: c.accent, width: `${(writing.done / writing.total) * 100}%` }]} />
@@ -118,7 +119,7 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
             name={onCard === undefined ? 'Attach' : 'Plus'}
             label={onCard === undefined ? t('Приложить картинку или файл') : t('Список дел, напоминание, пароль или файл')}
             testID="attach-button"
-            disabled={message.busy || attach.preparing}
+            disabled={message.busy || attach.waiting > 0}
             onPress={() => {
               Keyboard.dismiss()
               setAttaching(true)
@@ -128,7 +129,7 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
         {speak ? (
           <IconButton name="Mic" label={t('Записать голосовое')} testID="voice-record" color={c.accent} disabled={message.busy} onPress={() => void voice.start()} />
         ) : (
-          <IconButton name={editing ? 'Check' : 'Send'} label={editing ? t('Сохранить') : t('Отправить')} testID="send" color={c.accent} disabled={message.empty || message.busy || attach.preparing} onPress={() => void message.send()} />
+          <IconButton name={editing ? 'Check' : 'Send'} label={editing ? t('Сохранить') : t('Отправить')} testID="send" color={c.accent} disabled={message.empty || message.busy || attach.waiting > 0} onPress={() => void message.send()} />
         )}
       </View>
       {attaching && (

@@ -70,6 +70,16 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 
 ## By version
 
+### 0.31.0 — 26 December 2026
+
+- **Pinch to zoom photos on the phone.** A double tap brings the spot you tapped closer, another one shows the whole photo again. Move a zoomed photo with one finger.
+- **Several photos and files at once.** On the phone you can pick up to 30 in the gallery or among your files. They line up above the message field, and a cross removes the ones you don't need. Each goes as its own message, with your text as the caption of the first.
+- **“Share” from other apps.** On the phone you can hand a photo, file, text or link straight to a chat: “Share” → “Kot” → who gets it. Nothing goes by itself: everything waits in the message field until you tap “Send”.
+- **You can set your avatar from the phone too:** your circle at the top left → “Choose a photo”. Move and zoom the picture under the circle. An animation up to 2 MB stays animated.
+- **Tabs above the chat list can be set up on the phone too:** with the button at the end of their row, a long press on a tab, or “Add to tab…” in the chat menu. You can create your own, reorder them, and hide a ready-made one.
+- **Ten photos in a row ring once,** not ten times: on the phone and on the computer.
+- **On the phone there is no longer an empty strip between the message field and the keyboard.**
+
 ### 0.30.0 — 25 December 2026
 
 - **A New Year look.** From 23 December to 9 January, chats have string lights, snow and a winter background, a different one for each theme. Where no chat is open, on the lock screen and at the first start, a manul in a Santa hat peeks out. On 10 January Kot goes back to normal by itself, and it dresses up again next year.

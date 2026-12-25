@@ -44,6 +44,16 @@ class Files {
     return null
   }
 
+  // Отправить выбранную картинку: она уже уменьшена и лежит у системы под таким же ярлыком, а ядру нужны сами байты
+  async sendPicture({ ticket, ...params }) {
+    const { fd } = await this.ask('file.open', { ticket: String(ticket) })
+    const chunks = []
+    for await (const chunk of fs.createReadStream(null, { fd, highWaterMark: 64 * 1024 })) chunks.push(chunk)
+    await this.call('picture.send', { ...params, data: b4a.toString(b4a.concat(chunks), 'base64') })
+    await this.ask('file.forget', { ticket })
+    return null
+  }
+
   // Записать в «Загрузки» или в галерею: fill пишет в открытый поток. Ответ — под каким именем легло
   async _save(where, name, fill) {
     const { fd, uri } = await this.ask('file.create', { where, name })

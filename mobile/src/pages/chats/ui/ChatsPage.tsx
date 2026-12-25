@@ -11,6 +11,7 @@ import { useChatTab } from '@/widgets/sidebar'
 import { t } from '@/shared/lang'
 import { UpdateNotice } from '~/features/apply-update'
 import { GatherSheet } from '~/features/call'
+import { TabMenu } from '~/features/chat-tabs'
 import { Hat, Midnight } from '~/features/new-year'
 import { ReminderNotice } from '~/features/saved-notes'
 import { OnlineNotice } from '~/features/stay-online'
@@ -18,13 +19,14 @@ import { GuestsNotice } from '~/features/welcome-guests'
 import { gatherTalk, useCall } from '~/entities/call'
 import { ChatAvatar, ChatRow } from '~/entities/chat'
 import { useKot } from '~/entities/messenger'
+import { OwnAvatar } from '~/entities/viewer'
 import { useBack, type ScreenProps } from '~/shared/nav'
 import { Avatar, BAR_GROWTH, Counter, ErrorText, Header, IconButton, Input, MenuRow, Notice, Sheet, Text, useColors } from '~/shared/ui'
 import { ChatMenu } from './ChatMenu'
 
 // Список чатов: поиск, вкладки и сами чаты. Поиск находит и чаты, и сообщения во всех чатах, поэтому вкладок при нём
 // нет. Нет и полос с просьбами: с открытой клавиатурой они заняли бы место найденного
-export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
+export function ChatsPage({ navigation, route }: ScreenProps<'Chats'>) {
   const c = useColors()
   const insets = useSafeAreaInsets()
   const { profile, chats, tabs, peers, fatal } = useKot()
@@ -32,6 +34,7 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useChatTab()
   const [menu, setMenu] = useState<string | null>(null)
+  const [tabMenu, setTabMenu] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [gathering, setGathering] = useState(false)
   const { calling } = useCall()
@@ -45,8 +48,18 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
     return navigation.addListener('focus', read)
   }, [navigation])
 
+  // Завели новую вкладку: открываем её. Сама она придёт от ядра чуть позже
+  const made = route.params?.tab
+  useEffect(() => {
+    if (made === undefined) return
+    setTab(made)
+    navigation.setParams({ tab: undefined })
+  }, [made])
+
   const row = tabRow(tabs)
   const current = row.find((entry) => entry.id === tab) ?? row[0]
+  const tabMenuEntry = tabMenu === null ? null : (row.find((entry) => entry.id === tabMenu) ?? null)
+  const editTab = (id: string | null) => navigation.navigate('Tab', { id })
   const asked = searching ? query : ''
   const shown = searching ? filterChats(chats, asked) : chatsInTab(chats, current)
   const search = useMessageSearch(asked)
@@ -89,7 +102,7 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
         <Header
           left={
             <Pressable testID="me-button" accessibilityRole="button" accessibilityLabel={t('Профиль')} android_ripple={{ color: c.shadow, borderless: true, radius: 24 }} style={s.me} onPress={() => navigation.navigate('Profile')}>
-              <Avatar seed={profile === null ? null : profile.address} name={profile === null ? '' : profile.name} size={36} />
+              <OwnAvatar profile={profile} size={36} />
             </Pressable>
           }
           middle={
@@ -123,7 +136,7 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
               const fresh = tabUnread(chats, entry)
               const chosen = entry.id === current.id
               return (
-                <Pressable key={entry.id} testID="tab" accessibilityRole="tab" accessibilityState={{ selected: chosen }} onPress={() => setTab(entry.id)} style={[s.tab, chosen && { borderColor: c.accent }]}>
+                <Pressable key={entry.id} testID="tab" accessibilityRole="tab" accessibilityState={{ selected: chosen }} onPress={() => setTab(entry.id)} onLongPress={() => setTabMenu(entry.id)} style={[s.tab, chosen && { borderColor: c.accent }]}>
                   <Text size="s" weight="medium" tone={chosen ? 'accent' : 'muted'}>
                     {entry.label}
                   </Text>
@@ -131,6 +144,7 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
                 </Pressable>
               )
             })}
+            <IconButton size={46} name="Tabs" label={t('Настроить вкладки')} testID="tabs-button" onPress={() => navigation.navigate('Tabs')} />
           </ScrollView>
         </View>
       )}
@@ -187,7 +201,13 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
             asked.trim() === '' ? (
               waiting ? undefined : (
                 <Text tone="muted" style={s.empty}>
-                  {chats.length === 0 ? t('Чатов пока нет. Нажмите «+»: там можно пригласить человека в Kot или войти по его приглашению.') : current.custom !== null && current.custom.unread ? t('Здесь всё прочитано.') : t('В этой вкладке пока нет чатов.')}
+                  {chats.length === 0
+                    ? t('Чатов пока нет. Нажмите «+»: там можно пригласить человека в Kot или войти по его приглашению.')
+                    : current.custom === null
+                      ? t('В этой вкладке пока нет чатов.')
+                      : current.custom.unread
+                        ? t('Здесь всё прочитано.')
+                        : t('Во вкладке пока нет чатов. Добавить: подержите чат и нажмите «Во вкладку…» или подержите саму вкладку и нажмите «Изменить вкладку…».')}
                 </Text>
               )
             ) : found.length === 0 && search.fresh ? (
@@ -236,7 +256,18 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
         </Sheet>
       )}
       {gathering && <GatherSheet chats={chats} present={[]} adding={false} onGather={gatherTalk} onClose={() => setGathering(false)} />}
-      {menuChat !== null && <ChatMenu chat={menuChat} canWrite={canWriteIn(menuChat, revoked)} onInfo={() => navigation.navigate('ChatInfo', { id: menuChat.id })} onClose={() => setMenu(null)} />}
+      {menuChat !== null && (
+        <ChatMenu
+          chat={menuChat}
+          canWrite={canWriteIn(menuChat, revoked)}
+          tab={searching ? null : current.custom}
+          layout={tabs}
+          onInfo={() => navigation.navigate('ChatInfo', { id: menuChat.id })}
+          onNewTab={(key) => navigation.navigate('Tab', { id: null, chat: key })}
+          onClose={() => setMenu(null)}
+        />
+      )}
+      {tabMenuEntry !== null && tabs !== null && <TabMenu entry={tabMenuEntry} layout={tabs} onEdit={editTab} onList={() => navigation.navigate('Tabs')} onClose={() => setTabMenu(null)} />}
     </View>
   )
 }

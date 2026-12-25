@@ -14,11 +14,13 @@ import { useBackdrops } from '~/features/new-year'
 import { ChatPage } from '~/pages/chat'
 import { ChatInfoPage, GroupInvitePage } from '~/pages/chat-info'
 import { ChatsPage } from '~/pages/chats'
+import { GivePage } from '~/pages/give'
 import { LockPage } from '~/pages/lock'
 import { InviteToKotPage, JoinChatPage, NewChatPage, NewGroupPage } from '~/pages/new-chat'
 import { BackgroundPage, DevicesPage, LookPage, PasscodePage, ProfilePage, SettingsPage, UpdatePage } from '~/pages/settings'
 import { SetupPage } from '~/pages/setup'
-import { askedToOpen, askNotices, hideRecents, isOnline, setOnline } from '~/shared/native'
+import { TabPage, TabsPage } from '~/pages/tabs'
+import { askedToOpen, askNotices, hideRecents, isOnline, setOnline, takeGiven, toast } from '~/shared/native'
 import { type Screens } from '~/shared/nav'
 import { Pill, Sides, ThemeProvider, useColors, Wallpaper } from '~/shared/ui'
 
@@ -78,6 +80,20 @@ async function openAsked() {
   if (navigation.isReady()) navigation.navigate('Chat', { id: asked.id, pos: pos ?? undefined, asked: Date.now() })
 }
 
+// В другой программе нажали «Поделиться» и выбрали Kot: спросить, в какой чат
+function openGiven() {
+  if (!navigation.isReady()) return
+  const given = takeGiven()
+  if (given === null) return
+  if (given.text === '' && given.tickets.length === 0) toast(t('В том, чем вы поделились, нет ни текста, ни файлов'))
+  else navigation.navigate('Give', { given })
+}
+
+const openWanted = () => {
+  void openAsked()
+  openGiven()
+}
+
 function Messenger() {
   const c = useColors()
 
@@ -86,7 +102,7 @@ function Messenger() {
     if (isOnline() !== false) setOnline(true)
     void askNotices()
     return onCoreEvent(({ event }) => {
-      if ((event as string) === 'open' && navigation.isReady()) void openAsked()
+      if ((event as string) === 'open' && navigation.isReady()) openWanted()
     })
   }, [])
 
@@ -98,12 +114,15 @@ function Messenger() {
             <CallTop>
               <NavigationContainer
                 ref={navigation}
-                onReady={() => void openAsked()}
+                onReady={openWanted}
                 theme={{ ...DefaultTheme, dark: c.dark, colors: { ...DefaultTheme.colors, background: c.bg, card: c.bg, text: c.text, border: c.border, primary: c.accent } }}
               >
                 <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
                   <Stack.Screen name="Chats" component={ChatsPage} />
                   <Stack.Screen name="Chat" component={ChatPage} getId={({ params }) => params.id} />
+                  <Stack.Screen name="Give" component={GivePage} />
+                  <Stack.Screen name="Tabs" component={TabsPage} />
+                  <Stack.Screen name="Tab" component={TabPage} />
                   <Stack.Screen name="ChatInfo" component={ChatInfoPage} />
                   <Stack.Screen name="GroupInvite" component={GroupInvitePage} />
                   <Stack.Screen name="NewChat" component={NewChatPage} />

@@ -1,5 +1,5 @@
 import { filesRequest, request } from '@/shared/api'
-import { type FeedPage, type FoundPage, type MessageReader, type OutgoingAttachment, type PictureDraft, type PreviewDraft, type RemoveScope } from '../model/types'
+import { type FeedPage, type FoundPage, type MessageReader, type OutgoingAttachment, type PictureDraft, type PictureTicket, type PreviewDraft, type RemoveScope } from '../model/types'
 
 // Последние limit записей ленты чата; before — место, раньше которого читать
 export const readFeed = (id: string, limit: number, before: number | null = null) => request<FeedPage>('feed.read', { id, limit, before })
@@ -17,8 +17,8 @@ export const sendText = (id: string, text: string, reply: number | null = null, 
 
 // В ядро уходят только четыре поля картинки, что бы ещё ни лежало в переданном объекте:
 // у подготовленной картинки рядом лежит её адрес data: для предпросмотра, а это те же байты второй раз
-export const sendPicture = (id: string, picture: PictureDraft, text: string, reply: number | null = null) =>
-  request<null>('picture.send', { id, data: picture.data, mime: picture.mime, width: picture.width, height: picture.height, text, reply })
+export const sendPicture = (id: string, picture: PictureDraft | PictureTicket, text: string, reply: number | null = null) =>
+  request<null>('picture.send', { id, ...('ticket' in picture ? { ticket: picture.ticket } : { data: picture.data }), mime: picture.mime, width: picture.width, height: picture.height, text, reply })
 
 // Новый текст своего сообщения на месте pos
 export const editMessage = (id: string, pos: number, text: string) => request<null>('msg.edit', { id, pos, text })

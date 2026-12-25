@@ -19,13 +19,15 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** Мост к окну на React Native. Всё, что окно может попросить у программы, идёт через ask. */
 class KotCoreModule : Module() {
   private val context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
-  private lateinit var picker: AppContextActivityResultLauncher<Choice, Uri?>
-  private var asked: Bundle? = null
+  private lateinit var picker: AppContextActivityResultLauncher<Choice, List<Uri>>
+  @Volatile private var asked: Bundle? = null
+  @Volatile private var given: JSONObject? = null
 
   override fun definition() = ModuleDefinition {
     Name("KotCore")
@@ -51,8 +53,8 @@ class KotCoreModule : Module() {
     }
     RegisterActivityContracts { picker = registerForActivityResult(PickContract()) { _, _ -> } }
     OnNewIntent { intent ->
-      // Окно могло быть заперто кодом и события не услышать: просьба ждёт, пока он не спросит сам (opened)
-      asked = Notices.take(intent) ?: return@OnNewIntent
+      // Окно могло быть заперто кодом и события не услышать: просьба ждёт, пока он не спросит сам (opened, given)
+      if (Given.has(intent)) given = Given.take(intent) else asked = Notices.take(intent) ?: return@OnNewIntent
       sendEvent("message", mapOf("json" to "{\"event\":\"open\",\"data\":null}"))
     }
 
@@ -60,8 +62,29 @@ class KotCoreModule : Module() {
     AsyncFunction("copy") { text: String -> Clip.write(context, text, false) }
     AsyncFunction("paste") { -> Clip.read(context) ?: "" }
 
-    // Выбрать картинку или файл к отправке; null — передумали
-    AsyncFunction("pick") Coroutine { kind: String -> pick(kind) }
+    // Выбрать к отправке картинки и файлы, хоть сразу несколько. Ответ — ярлыки, и готовят выбранное по одному (prepare):
+    // окно видит, как идёт дело. Ненужное забывают (forget)
+    AsyncFunction("choose") Coroutine { kind: String -> choose(kind).toString() }
+    AsyncFunction("prepare") Coroutine { ticket: String -> withContext(Dispatchers.IO) { Picked.prepare(context, ticket).toString() } }
+    Function("forget") { ticket: String -> Picked.forget(ticket) }
+
+    // Картинка для своей гифки (picture) или своего стикера (sticker); null — передумали
+    AsyncFunction("pick") Coroutine { kind: String ->
+      val uri = ask(kind, null).firstOrNull()
+      if (uri == null) null else withContext(Dispatchers.IO) { Picked.own(context, kind, uri).toString() }
+    }
+
+    // Новая аватарка: выбрать картинку (null — передумали), вырезать квадрат, отпустить
+    AsyncFunction("portraitOpen") Coroutine { kind: String -> portrait(kind)?.toString() }
+    AsyncFunction("portraitCut") Coroutine { x: Int, y: Int, side: Int -> withContext(Dispatchers.IO) { Portrait.cut(context, x, y, side).toString() } }
+    Function("portraitDrop") { -> Portrait.drop() }
+
+    // Картинка под пальцами. picture — её размеры, frame — сторона квадрата, который в ней выбирают
+    View(ZoomView::class) {
+      Events("onTap", "onCrop")
+      Prop("picture") { view: ZoomView, size: List<Float> -> view.picture(size) }
+      Prop("frame") { view: ZoomView, side: Float -> view.frame(side) }
+    }
 
     // QR-код: живой вид с камеры, который его ищет, и чтение с картинки. null — передумали, "" — кода на ней нет
     View(ScannerView::class) { Events("onRead", "onFail") }
@@ -123,6 +146,12 @@ class KotCoreModule : Module() {
       asked = null
       open
     }
+    // Что отдала другая программа через «Поделиться»; null — ничего
+    Function("given") { ->
+      val gift = given ?: Given.first(appContext.currentActivity)
+      given = null
+      gift?.toString()
+    }
 
     // День или час напоминания
     AsyncFunction("pickMoment") Coroutine { kind: String, at: Double, dark: Boolean ->
@@ -163,25 +192,34 @@ class KotCoreModule : Module() {
     Function("askUnrestricted") { -> askUnrestricted() }
   }
 
-  private suspend fun choose(kind: String, shot: String?): Uri? =
+  /** Окно выбора самой системы. Пусто — человек передумал. */
+  private suspend fun ask(kind: String, shot: String?): List<Uri> =
     try {
       picker.launch(Choice(kind, shot))
     } catch (_: ActivityNotFoundException) {
       throw IllegalStateException(if (kind == "camera") Words.say("На телефоне нет программы камеры", "This phone has no camera app") else Words.say("На телефоне нет программы для выбора файлов", "This phone has no app for choosing files"))
     }
 
-  private suspend fun pick(kind: String): String? {
+  /** Снимок камеры, который не понадобился, убираем сразу; нужный — когда он готов (Picked.prepare, Portrait.drop). */
+  private suspend fun choose(kind: String): JSONObject {
     val shot = if (kind == "camera") Picked.shot(context) else null
-    try {
-      val uri = choose(kind, shot?.path) ?: return null
-      return withContext(Dispatchers.IO) { Picked.take(context, kind, uri).toString() }
-    } finally {
+    val uris = ask(kind, shot?.path)
+    if (uris.isEmpty()) shot?.delete()
+    return Picked.offer(uris, kind, shot)
+  }
+
+  private suspend fun portrait(kind: String): JSONObject? {
+    val shot = if (kind == "camera") Picked.shot(context) else null
+    val uri = ask(if (shot == null) "picture" else kind, shot?.path).firstOrNull()
+    if (uri == null) {
       shot?.delete()
+      return null
     }
+    return withContext(Dispatchers.IO) { Portrait.open(context, uri, shot) }
   }
 
   private suspend fun readQr(): String? {
-    val uri = choose("picture", null) ?: return null
+    val uri = ask("picture", null).firstOrNull() ?: return null
     return withContext(Dispatchers.Default) { Qr.read(context, uri) ?: "" }
   }
 

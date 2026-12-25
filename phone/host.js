@@ -377,7 +377,11 @@ class Host {
       case 'update':
         return gate.turn(() => this.updateAction(String(method)))
       case 'request':
-        return gate.request(method, params, (name, sent) => (name === 'file.send' ? this.files.send(sent) : this.call(name, sent)))
+        return gate.request(method, params, (name, sent) => {
+          if (name === 'file.send') return this.files.send(sent)
+          if (name === 'picture.send' && sent.ticket !== undefined) return this.files.sendPicture(sent)
+          return this.call(name, sent)
+        })
       case 'files':
         return gate.withCore(() => this.files.action(method, params))
       // Открывает ссылку само окно: для этого ядро не нужно

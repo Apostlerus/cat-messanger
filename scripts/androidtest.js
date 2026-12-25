@@ -7,10 +7,12 @@
 //     --on emulator-N   какой эмулятор, если запущено несколько
 //     --only 4,7        только эти части (первые две идут всегда); 14 — большой файл и настоящая запись — идёт только так,
 //                       и эмулятор для неё нужен с -no-audio
-//                       11 (второе устройство) и 12 («Сохранённые») идут тоже только так и отдельно от 15, 16, 17, 21 и 23
+//                       11 (второе устройство), 12 («Сохранённые») и 31 (пароли в них) идут тоже только так и отдельно от 15, 16, 17, 21 и 23
 //                       15 меняет стоящий Kot на другую версию и потому идёт последней; 16 (ссылки), 17 (свои гифки) и 18 (упоминания) — перед ней
 //                       22 — звонки с двумя окнами Kot на этом компьютере: до неё нужен npm run build
 //                       25 — новогоднее оформление: переставляет часы эмулятора и возвращает их; кусками — KOT_NEWYEAR=look,lock,night
+//                       26–30 (несколько фото сразу, «Поделиться» в Kot, картинка под пальцами и аватарка, вкладки) — androidphotos.js;
+//                       27, 28 и 30 можно кусками, например KOT_PIECES=many,lock
 //     --scene           эмулятор запущен с -camera-back virtualscene: в части 13 QR-код вешают на стену нарисованной
 //                       комнаты, и Kot читает его камерой. Без этого проверяется только, что вид с камеры открылся
 //
@@ -31,6 +33,7 @@ const h = require('../test/helpers')
 const { phone: fakePhone } = require('../test/fakephone')
 const { Publisher } = require('./release/publisher')
 const calls = require('./androidcalls')
+const photos = require('./androidphotos')
 const { KEYTOOL, ALIAS } = require('./release/apkkey')
 
 const ROOT = path.join(__dirname, '..')
@@ -71,8 +74,8 @@ const shell = (command, options) => adb(['shell', command], options)
 const step = (title) => console.log('\n' + title)
 // Часть проверки. С --only 7 или --only 4,7 идут только названные: первые две нужны всем остальным
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',').map(Number) : null
-// Части 11 и 12 делают телефон вторым устройством Барсика. Чата с ним самим там уже нет, а частям из WITH_PEER он нужен
-const SECOND = [11, 12]
+// Части 11, 12 и 31 делают телефон вторым устройством Барсика. Чата с ним самим там уже нет, а частям из WITH_PEER он нужен
+const SECOND = [11, 12, 31]
 const WITH_PEER = [15, 16, 17, 21, 23]
 async function part(number, title, run) {
   if (only === null ? SECOND.includes(number) : !only.includes(number)) return
@@ -101,12 +104,22 @@ const UNESCAPE = { '&quot;': '"', '&apos;': "'", '&lt;': '<', '&gt;': '>', '&amp
 const plain = (text) => text.replace(/&(quot|apos|lt|gt|amp|#10);/g, (code) => UNESCAPE[code])
 
 // Пока на экране идут часы или снег, uiautomator не отвечает: он ждёт секунду тишины. Для таких экранов свой читатель
-// (ScreenDump.java): собираем его здесь же и кладём на эмулятор. on = false — снова uiautomator
+// (ScreenDump.java). on = false — снова uiautomator
 let quick = false
-let built = false
 function reader(on) {
   quick = on
-  if (!on || built) return
+  if (on) tools()
+}
+// Одним или двумя пальцами: Fingers.java
+function fingers(...args) {
+  tools()
+  return shell(TOOLS + 'Fingers ' + args.map((one) => (typeof one === 'number' ? Math.round(one) : one)).join(' ')).trim()
+}
+// То и другое собираем здесь же и кладём на эмулятор
+const TOOLS = 'CLASSPATH=/system/framework/uiautomator.jar:/data/local/tmp/kot-reader.jar app_process /system/bin '
+let built = false
+function tools() {
+  if (built) return
   const java = path.join(path.dirname(KEYTOOL), 'java.exe')
   const sdk = path.join(path.dirname(ADB), '..')
   const newest = (dir) => path.join(sdk, dir, fs.readdirSync(path.join(sdk, dir)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop())
@@ -118,16 +131,16 @@ function reader(on) {
     const { status, stdout, stderr } = spawnSync(command, args, { encoding: 'utf8' })
     if (status !== 0) throw new Error(path.basename(command) + ': ' + stdout + stderr)
   }
-  run(path.join(path.dirname(KEYTOOL), 'javac.exe'), ['-encoding', 'UTF-8', '-nowarn', '-source', '11', '-target', '11', '-cp', library, '-d', out, path.join(__dirname, 'ScreenDump.java')])
-  run(java, ['-cp', path.join(newest('build-tools'), 'lib', 'd8.jar'), 'com.android.tools.r8.D8', '--min-api', '29', '--lib', library, '--output', path.join(out, 'reader.jar'), path.join(out, 'ScreenDump.class')])
+  run(path.join(path.dirname(KEYTOOL), 'javac.exe'), ['-encoding', 'UTF-8', '-nowarn', '-source', '11', '-target', '11', '-cp', library, '-d', out, path.join(__dirname, 'ScreenDump.java'), path.join(__dirname, 'Fingers.java')])
+  const classes = fs.readdirSync(out).filter((name) => name.endsWith('.class')).map((name) => path.join(out, name))
+  run(java, ['-cp', path.join(newest('build-tools'), 'lib', 'd8.jar'), 'com.android.tools.r8.D8', '--min-api', '29', '--lib', library, '--output', path.join(out, 'reader.jar'), ...classes])
   adb(['push', path.join(out, 'reader.jar'), '/data/local/tmp/kot-reader.jar'])
   built = true
 }
 
 // Всё, что сейчас на экране: { id, text, desc, box, enabled, checked }
 function screen() {
-  const read = 'CLASSPATH=/system/framework/uiautomator.jar:/data/local/tmp/kot-reader.jar app_process /system/bin ScreenDump 2>/dev/null'
-  const xml = shell(quick ? read : 'rm -f /sdcard/kot-ui.xml; uiautomator dump /sdcard/kot-ui.xml >/dev/null 2>&1; cat /sdcard/kot-ui.xml', { quiet: true })
+  const xml = shell(quick ? TOOLS + 'ScreenDump 2>/dev/null' : 'rm -f /sdcard/kot-ui.xml; uiautomator dump /sdcard/kot-ui.xml >/dev/null 2>&1; cat /sdcard/kot-ui.xml', { quiet: true })
   const nodes = [...xml.matchAll(/<node ([^>]*)>/g)].map(([, attrs]) => {
     const of = (name) => plain((new RegExp(' ' + name + '="([^"]*)"').exec(' ' + attrs) || ['', ''])[1])
     const box = (/\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(of('bounds')) || [0, 0, 0, 0, 0]).slice(1).map(Number)
@@ -393,9 +406,22 @@ async function toKot() {
 }
 
 // Чужие окна: выбор фото, камера и обзор файлов у каждой версии Android свои
+
+// Снимок в галерее или в «Файлах»; null — нет такого. Крупным шрифтом или на боку подпись под плиткой уходит за край:
+// тогда листает понемногу
+async function inGallery(what) {
+  const [width, height] = shown()
+  for (let i = 0; i < 4; i++) {
+    const node = await either(what, i === 0 ? 8000 : 2500)
+    if (node !== null) return node
+    shell(`input swipe ${Math.round(width / 2)} ${Math.round(height * 0.75)} ${Math.round(width / 2)} ${Math.round(height * 0.45)} 400`)
+    await h.sleep(800)
+  }
+  return null
+}
 // name — что выбрать. С Android 13 галерея имён не говорит: там берётся первое, то есть последнее по времени
 async function choosePhoto(name) {
-  const node = await either([{ text: ' taken on' }, { text: name }], 20000)
+  const node = await inGallery([{ text: ' taken on' }, { text: name }])
   if (node === null) throw new Error('В галерее не видно ' + name + '. Чистый Android 10 помнит, что фотографий или видео нет, до перезагрузки: adb reboot')
   shell('input tap ' + middle(node).join(' '))
   await h.sleep(1000)
@@ -637,7 +663,7 @@ const configure = (options) => shell(`run-as ${APP} sh -c 'mkdir -p files && cat
 
 async function main() {
   if (only !== null && only.some((one) => SECOND.includes(one)) && only.some((one) => WITH_PEER.includes(one))) {
-    throw new Error('Части 11 и 12 не идут в одном прогоне с ' + WITH_PEER.join(', ') + ': после них телефон — второе устройство, и чата с Барсиком на нём нет')
+    throw new Error('Части 11, 12 и 31 не идут в одном прогоне с ' + WITH_PEER.join(', ') + ': после них телефон — второе устройство, и чата с Барсиком на нём нет')
   }
   const android = pickDevice()
   console.log('Android ' + android + ', ' + serial)
@@ -856,7 +882,9 @@ async function main() {
       put(video, 'DCIM/Camera/kot-video.webm')
       await attach('gallery')
       await choosePhoto('kot-video')
-      check('видео из галереи встаёт к отправке файлом', (await see('attach-draft', 20000)) !== null && (await see({ text: '.webm' }, 10000)) !== null && (await gone('attach-thumb', 1000)))
+      check('видео из галереи встаёт к отправке файлом', (await see('attach-draft', 20000)) !== null && (await see({ text: '.webm' }, 10000)) !== null)
+      check('и виден его кадр', (await see('attach-thumb', 3000)) !== null)
+      shot('8ж-видео')
       await tap('send')
       check('видео дошло', await h.until(async () => { const one = await last(); return one.file !== null && one.file.size === video.length && one.file.state === 'ready' }, 60000), JSON.stringify((await last()).file))
 
@@ -1239,7 +1267,7 @@ async function main() {
       await pick('open-profile')
       await type('profile-name', 'Pushok')
       key('BACK')
-      await tap('profile-save')
+      await pick('profile-save')
       check('имя с телефона узнал компьютер', await h.until(async () => JSON.stringify(await pc('chats.list')).includes('Pushok'), 30000))
       shot('11б-профиль')
       await back()
@@ -1440,7 +1468,8 @@ async function main() {
       shot('16-второе')
     })
 
-    await part(12, '«Сохранённые»', async () => {
+    // «Сохранённые» на телефоне — те же, что на компьютере: для частей 12 и 31
+    const notes = async () => {
       const { id: saved } = await pc('saved.open')
       if (!paired) await pair()
       const card = async (words) => (await feed(saved)).find((one) => one.card !== null && one.text.includes(words))
@@ -1461,6 +1490,11 @@ async function main() {
         await tap({ exact: 'Сохранённые' }, 60000)
         await need('message-input')
       }
+      return { saved, card, state, now, add, ring, toSaved }
+    }
+
+    await part(12, '«Сохранённые»', async () => {
+      const { saved, card, state, now, add, ring, toSaved } = await notes()
       // «Завтра в 9:00» — по часам телефона, а у эмулятора они могут стоять по другому поясу, чем у компьютера
       const zone = /([+-])(\d\d)(\d\d)/.exec(shell('date +%z'))
       const shift = (zone[1] === '-' ? -1 : 1) * (Number(zone[2]) * 60 + Number(zone[3])) * 60000
@@ -1471,7 +1505,7 @@ async function main() {
       if ((await either(['chats', 'chat'], 60000)).id === 'chat') await back()
       const home = await pc('tabs.save', { tab: { id: null, name: 'Дом', chats: [], personal: false, groups: false, unread: false } })
       await tap({ exact: 'Дом' }, 60000)
-      check('вкладка, созданная пустой, пустая и на телефоне', (await see({ text: 'В этой вкладке пока нет чатов' })) !== null && screen().every((one) => one.id !== 'chat-item'))
+      check('вкладка, созданная пустой, пустая и на телефоне', (await see({ text: 'Во вкладке пока нет чатов. Добавить:' })) !== null && screen().every((one) => one.id !== 'chat-item'))
       await pc('tabs.remove', { id: home })
       check('на компьютере её удалили — на телефоне снова все чаты', (await see('chat-item', 60000)) !== null && !screen().some((one) => one.text === 'Дом'))
 
@@ -1680,8 +1714,10 @@ async function main() {
       shell('input keyevent KEYCODE_WAKEUP')
       shell('wm dismiss-keyguard')
       await h.sleep(3000)
+    })
 
-      // Пароль
+    await part(31, 'Пароли в «Сохранённых» и замок', async () => {
+      const { saved, card, state, add, toSaved } = await notes()
       await toSaved()
       await tap('attach-button')
       await tap('card-new-secret')
@@ -2261,8 +2297,7 @@ async function main() {
       const setState = async (state) => {
         await toSettings()
         await tap('open-profile')
-        await reach('state-' + state)
-        await tap('state-' + state)
+        await pick('state-' + state)
         await h.sleep(1000)
         await back()
       }
@@ -2705,6 +2740,13 @@ async function main() {
         if (own !== 'null') shell('settings put global auto_time ' + own)
       }
     })
+
+    const kit = { APP, STORE, root, chat, computer, pc, feed, configure, bootstrap, address, shell, adb, screen, see, gone, either, need, tap, hold, pick, reveal, roll, scroll, type, keyboard, lower, key, back, turn, shown, density, systemBar, buttons, covered, squeezed, check, shot, notices, open, toKot, points, pixel, middle, visible, media, put, scan, png, apiLevel, reader, fingers, pid, kill, cameraFalls, takePhoto, choosePhoto, inGallery, fromCamera, allow, toChats, toPeer }
+    await part(26, 'Несколько фото и файлов сразу', () => photos.several(kit))
+    await part(27, '«Поделиться» в Kot', () => photos.given(kit))
+    await part(28, 'Картинка под пальцами и своя аватарка', () => photos.zooming(kit))
+    await part(29, 'Вкладки чатов', () => photos.tabs(kit))
+    await part(30, 'Новые экраны: крупный шрифт и телефон на боку', () => photos.cramped(kit))
 
     if (only !== null && only.includes(14)) await part(14, 'Большой файл и настоящая запись', async () => {
       const last = async () => (await feed(chat.id)).at(-1)

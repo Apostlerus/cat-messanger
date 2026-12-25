@@ -8,6 +8,7 @@ import { IconButton } from './Button'
 import { Text } from './Text'
 import { useColors, useTheme, type Backdrop } from './theme/theme'
 import { radius, size } from './theme/tokens'
+import { useBottomInset } from './useBottomInset'
 
 // Обои под лентой: перелив темы и сетка точек, как на компьютере, а в праздник — праздничный фон
 export function Wallpaper({ children, style, ...rest }: ViewProps) {
@@ -131,17 +132,23 @@ export function Header({ title, onBack, left, children, middle }: { title?: stri
   )
 }
 
-// Обычный экран: полоса сверху и прокручиваемое содержимое, которое не прячется под клавиатурой
-export function Page({ title, onBack, children, testID }: { title: string; onBack?: () => void; children: ReactNode; testID?: string }) {
+// Обычный экран: полоса сверху и прокручиваемое содержимое, которое не прячется под клавиатурой. footer — кнопка внизу:
+// стоит на месте, каким бы длинным ни был экран
+export function Page({ title, onBack, children, footer, testID }: { title: string; onBack?: () => void; children: ReactNode; footer?: ReactNode; testID?: string }) {
   const c = useColors()
-  const insets = useSafeAreaInsets()
+  const bottom = useBottomInset()
   return (
     <View testID={testID} style={[s.fill, { backgroundColor: c.bg }]}>
       <Header title={title} onBack={onBack} />
       <KeyboardAvoidingView behavior="padding" style={s.fill}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 24 }]}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.content, { paddingBottom: footer === undefined ? bottom + 24 : 24 }]}>
           {children}
         </ScrollView>
+        {footer !== undefined && (
+          <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
+            <View style={[s.foot, { paddingBottom: bottom + 10 }]}>{footer}</View>
+          </View>
+        )}
       </KeyboardAvoidingView>
     </View>
   )
@@ -192,6 +199,7 @@ const s = StyleSheet.create({
   bar: { minHeight: size.bar, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, paddingVertical: 4 },
   title: { flex: 1, marginLeft: 12 },
   content: { padding: 16, paddingTop: 8, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  foot: { gap: 6, paddingTop: 10, paddingHorizontal: 16, width: '100%', maxWidth: 640, alignSelf: 'center' },
   notice: { padding: 14, gap: 6, borderBottomWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   pill: { alignSelf: 'center', borderRadius: radius.l, paddingHorizontal: 11, paddingVertical: 4, marginVertical: 6, maxWidth: '88%' },
   code: { borderRadius: radius.s, padding: 10 }

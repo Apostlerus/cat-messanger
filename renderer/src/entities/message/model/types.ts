@@ -57,6 +57,14 @@ export interface PictureDraft {
   height: number
 }
 
+// То же на телефоне: байты остаются у системы под ярлыком, и ядро берёт их само, когда сообщение уходит
+export interface PictureTicket {
+  ticket: string
+  mime: string
+  width: number
+  height: number
+}
+
 // Файл, выбранный к отправке (с 0.17.0). ticket — ярлык главного процесса на файл с места на диске;
 // data — байты строкой base64 у небольшого файла, у которого места на диске нет (его вставили из буфера обмена)
 export interface FileDraft {
@@ -68,7 +76,7 @@ export interface FileDraft {
 }
 
 // Что уходит вместе с сообщением: картинка или файл
-export type OutgoingAttachment = { kind: 'picture'; picture: PictureDraft } | { kind: 'file'; file: FileDraft }
+export type OutgoingAttachment = { kind: 'picture'; picture: PictureDraft | PictureTicket } | { kind: 'file'; file: FileDraft }
 
 // На какое сообщение ответ: каким оно было, когда отвечали
 export interface ReplyInfo {

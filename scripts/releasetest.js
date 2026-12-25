@@ -178,6 +178,16 @@ async function main() {
     report.check('Kot в Linux получил свою сборку той же версии', (await ready(penguin, '1.1.0')) && own('penguin') === 'Kot,linux.node,package.json,version' && own('user') === 'Kot.exe,package.json,version,win32.node', own('penguin'))
     await stop(serving)
 
+    // Окно раздачи закрыли случайно: команда оборвалась на полуслове (stop убивает её, не спрашивая). Выпускать заново
+    // не нужно, раздачу продолжает отдельная команда. Этот Kot во время выпуска был выключен
+    writePackage({ version: '1.0.0' })
+    const late = await install('late')
+    writePackage({ version: '1.1.0' })
+    serving = start(['serve'])
+    report.check('окно раздачи закрыли: release:serve раздаёт ту же версию дальше и пароля не просит', (await says(serving, /Раздаю версию 1\.1\.0/)) && !/Пароль/i.test(serving.text), tail(serving))
+    report.check('и её получает Kot, который не успел', await ready(late, '1.1.0'))
+    await stop(serving)
+
     report.step('3. Основной ключ украден: замена')
     run = await command(['switch', path.join(DIR, 'нет.key')], [SPARE])
     report.check('без файла запасного ключа замены нет', run.code === 1 && readPackage().releaseKey === first, tail(run))

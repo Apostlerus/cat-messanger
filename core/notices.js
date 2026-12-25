@@ -13,6 +13,9 @@
 // по рукам, и просить могут сразу многие. Пока Kot закрыт код-паролем, уведомление не говорит, кто и что написал.
 // При «Не беспокоить» компьютер молчит: число видно на значке. На телефоне такого значка нет, а состояние одно на все
 // свои устройства, поэтому там уведомление есть, но без звука и плашки (silent).
+// Сообщения приходят и пачкой: несколько фото, отправленных сразу, — это несколько сообщений. О первом сказано тут же, а
+// дальше то же уведомление меняется раз в PAUSE и не звонит заново (again): Android отбросил бы слишком частые правки, и
+// в нём осталось бы не последнее сообщение.
 const { t } = require('./lang')
 const stickers = require('./stickertext')
 
@@ -20,6 +23,8 @@ const HIDDEN = 'hidden'
 // Имя уведомления о просьбах; оно же вместо чата: по нему окно открывает список, где просьбы и стоят
 const GUESTS = 'guests'
 const LONG = 300
+// Не чаще этого меняется одно уведомление, в миллисекундах
+const PAUSE = 2000
 
 const short = (address) => address.slice(0, 6) + '…' + address.slice(-4)
 const nameOf = (person) => person.contactName || person.name || short(person.address)
@@ -53,12 +58,15 @@ class Notices {
   // locked    закрыт ли Kot код-паролем. Код уже набран верно, а Kot ещё открывается — не закрыт
   // quiet     () — не показывать ли уведомлений совсем
   // silent    () — показывать ли их без звука
-  constructor({ list, guests, ask, hidden, locked, quiet = async () => false, silent = async () => false, onerror }) {
-    Object.assign(this, { list, guests, ask, hidden, locked, quiet, silent, onerror })
+  // pause     не чаще какого времени менять одно уведомление. Проверкам долго ждать незачем
+  constructor({ list, guests, ask, hidden, locked, quiet = async () => false, silent = async () => false, pause = PAUSE, onerror }) {
+    Object.assign(this, { list, guests, ask, hidden, locked, quiet, silent, pause, onerror })
     this.since = null // с какого времени ядро работает; null — ещё не поднялось, и список чатов неполон
     this.known = null // чат -> { waits, notify }: сколько уже учтено и при каком выборе; null — список ещё не читали
     this.asked = null // о чьих просьбах уже сказано: адреса; null — ещё не читали
     this.shown = new Set()
+    this.told = new Map() // уведомление -> когда его показали в последний раз
+    this.timer = null // ждёт, когда можно будет сменить показанное только что
     this.running = null
     this.again = false
   }
@@ -114,15 +122,28 @@ class Notices {
     const came = guests.filter((guest) => !asked.has(guest.address))
     if ((fresh.length === 0 && came.length === 0) || (await this.quiet())) return
     const how = (await this.silent()) ? { silent: true } : {}
+    // Рано менять показанное только что — эти чаты и просьбы остаются новостью до следующего раза
+    const keep = (chats, guests) => {
+      for (const chat of chats) this.known.set(chat.id, known(chat))
+      for (const guest of guests) this.asked.delete(guest.address)
+    }
     if (this.locked()) {
       const text = fresh.length === 0 ? t('Вас просят начать чат. Введите код, чтобы посмотреть') : t('Новое сообщение. Введите код, чтобы прочитать')
-      await this._show(HIDDEN, { chat: '', title: 'Kot', text, count: 0, ...how })
+      if (this._early(HIDDEN)) keep(fresh, came)
+      else await this._show(HIDDEN, { chat: '', title: 'Kot', text, count: 0, ...how })
       return
     }
-    if (came.length > 0) await this._show(GUESTS, { chat: GUESTS, ...guestsText(guests), count: guests.length, ...how })
+    if (came.length > 0) {
+      if (this._early(GUESTS)) keep([], came)
+      else await this._show(GUESTS, { chat: GUESTS, ...guestsText(guests), count: guests.length, ...how })
+    }
     for (const chat of fresh) {
       const invited = chat.state === 'invited'
       if (!invited && (chat.news === null || chat.news.mine)) continue
+      if (this._early(chat.id)) {
+        keep([chat], [])
+        continue
+      }
       await this._show(chat.id, {
         chat: chat.id,
         title: titleOf(chat),
@@ -133,13 +154,31 @@ class Notices {
     }
   }
 
+  // Это уведомление показали только что. Когда его можно будет сменить, посмотрим на чаты ещё раз
+  _early(id) {
+    const left = (this.told.get(id) ?? -Infinity) + this.pause - Date.now()
+    if (left <= 0) return false
+    if (this.timer === null) {
+      this.timer = setTimeout(() => {
+        this.timer = null
+        this.soon()
+      }, left)
+      this.timer.unref?.()
+    }
+    return true
+  }
+
   async _show(id, params) {
+    // Ненамного позже, чем было можно, — это та же пачка
+    const again = Date.now() - (this.told.get(id) ?? -Infinity) < this.pause * 1.5
     this.shown.add(id)
-    await this.ask('notice.show', { kind: 'message', tag: id, ...params })
+    this.told.set(id, Date.now())
+    await this.ask('notice.show', { kind: 'message', tag: id, ...params, ...(again ? { again } : {}) })
   }
 
   async _hide(id) {
     this.shown.delete(id)
+    this.told.delete(id)
     await this.ask('notice.hide', { kind: 'message', tag: id })
   }
 
@@ -151,6 +190,9 @@ class Notices {
   // Kot закрыли код-паролем или стёрли данные: прежние уведомления с текстом уходят с экрана, и напоминания тоже
   async clear() {
     this.shown.clear()
+    this.told.clear()
+    clearTimeout(this.timer)
+    this.timer = null
     await this.ask('notice.clear', {})
   }
 

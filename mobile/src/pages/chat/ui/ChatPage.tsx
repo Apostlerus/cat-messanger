@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AppState, FlatList, Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, View, type TextInputInstance } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useMissedCalls } from '@/features/mention-people'
 import { useToggleReaction } from '@/features/message-actions'
 import { useCardEditor } from '@/features/saved-notes'
@@ -20,8 +19,9 @@ import { CardScreen, ReminderNotice, SecretGateScreen } from '~/features/saved-n
 import { ChatAvatar } from '~/entities/chat'
 import { stopVoice } from '~/entities/message'
 import { useChat, useKot } from '~/entities/messenger'
+import { toast, type Given } from '~/shared/native'
 import { type ScreenProps } from '~/shared/nav'
-import { BAR_GROWTH, Button, ErrorText, Header, IconButton, Notice, Page, Pill, Row, Text, useColors, Wallpaper } from '~/shared/ui'
+import { BAR_GROWTH, Button, ErrorText, Header, IconButton, Notice, Page, Pill, Row, Text, useBottomInset, useColors, Wallpaper } from '~/shared/ui'
 import { MessageBubble } from '~/widgets/message'
 import { useSeekMessage } from '../model/useSeekMessage'
 import { Composer } from './Composer'
@@ -58,14 +58,37 @@ export function ChatPage({ navigation, route }: ScreenProps<'Chat'>) {
       </Page>
     )
   }
-  return <Chat key={chat.id} chat={chat} jump={route.params.pos ?? null} asked={route.params.asked ?? 0} onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.replace('Chats'))} onInfo={() => navigation.navigate('ChatInfo', { id: chat.id })} />
+  return <Chat key={chat.id} chat={chat} jump={route.params.pos ?? null} asked={route.params.asked ?? 0} given={route.params.given ?? null} onTaken={() => navigation.setParams({ given: undefined })} onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.replace('Chats'))} onInfo={() => navigation.navigate('ChatInfo', { id: chat.id })} />
 }
 
-function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: number | null; asked: number; onBack: () => void; onInfo: () => void }) {
+interface ChatProps {
+  chat: ChatInfo
+  jump: number | null
+  asked: number
+  // Что отдала сюда другая программа; onTaken — забрали
+  given: Given | null
+  onTaken: () => void
+  onBack: () => void
+  onInfo: () => void
+}
+
+function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) {
   const c = useColors()
-  const insets = useSafeAreaInsets()
+  const floor = useBottomInset()
   const { profile } = useKot()
-  const [error, setError] = useState<string | null>(null)
+  const [error, setErrorHere] = useState<string | null>(null)
+  // Из чата можно уйти, пока сообщения ещё отправляются. Об отказе человек тогда узнаёт там, где он сейчас
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
+  const setError = useCallback((text: string | null) => {
+    if (here.current) setErrorHere(text)
+    else if (text !== null) toast(text)
+  }, [])
   const [menu, setMenu] = useState<FeedEntry | null>(null)
   const [picture, setPicture] = useState<{ entry: FeedEntry; url: string } | null>(null)
   // Нажали на стикер: показан весь его набор
@@ -103,7 +126,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
   }
 
   const attach = useAttachDraft(setError)
-  const message = useSendMessage({ chatId: chat.id, attachment: attach.draft, setAttachment: attach.setDraft, onStart: toBottom, onSent: feed.reload, onError: setError })
+  const message = useSendMessage({ chatId: chat.id, attachments: attach.drafts, setAttachments: attach.setDrafts, onStart: toBottom, onSent: feed.reload, onError: setError })
   const voice = useVoiceRecorder({
     chatId: chat.id,
     replyTo: () => (message.target?.kind === 'reply' ? message.target.entry.pos : null),
@@ -201,6 +224,15 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
   const react = useCallback((entry: FeedEntry, cat: string, mine: boolean) => void toggle(entry.pos, cat, mine), [toggle])
   const openPicture = useCallback((entry: FeedEntry, url: string) => setPicture({ entry, url }), [])
   const focus = () => setTimeout(() => input.current?.focus(), 50)
+  // Поделились сюда из другой программы: файлы встают к отправке, текст — в поле, после набранного
+  useEffect(() => {
+    if (given === null) return
+    onTaken()
+    if (message.target?.kind === 'edit') message.cancel()
+    if (given.text !== '') message.setText((now) => (now.trim() === '' ? given.text : now.trimEnd() + '\n' + given.text))
+    setError(given.cut ? t('Текст длиннее одного сообщения: взято его начало.') : null)
+    void attach.take(given.tickets, given.left)
+  }, [given])
 
   const closed = revoked || chat.state === 'revoked' ? t('Устройство отозвано') : group === null ? t('Писать можно будет после входа в чат') : (CLOSED[chat.state] ?? t('Нужно обновить Kot'))
 
@@ -291,7 +323,7 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
               )}
             </Scene>
           </Wallpaper>
-          <View style={{ backgroundColor: c.bg, paddingBottom: insets.bottom }}>
+          <View style={{ backgroundColor: c.bg, paddingBottom: floor }}>
             {error !== null && (
               <Pressable onPress={() => setError(null)} style={s.error}>
                 <ErrorText testID="chat-error">{error}</ErrorText>

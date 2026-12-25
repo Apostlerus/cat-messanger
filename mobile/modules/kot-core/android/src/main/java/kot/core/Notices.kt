@@ -52,7 +52,7 @@ internal object Notices {
 
   /**
    * notice: kind, tag, title, text и silent — без звука; у сообщения — chat и count, у напоминания — id чата, msg, at
-   * и подписи кнопок actions.
+   * и подписи кнопок actions. again — вслед за прежним, из той же пачки: пока то на экране, второй раз не звоним.
    */
   @Synchronized
   fun show(context: Context, notice: JSONObject) {
@@ -82,6 +82,7 @@ internal object Notices {
         .setCategory(kind.category)
         .setNumber(notice.optInt("count"))
         .setAutoCancel(true)
+        .setOnlyAlertOnce(notice.optBoolean("again"))
         .setContentIntent(open(context, chat, msg))
     // Так молчит и NotificationCompat: звенеть за всю группу поручено общему уведомлению, а его нет
     if (silent) builder.setGroup("silent").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)

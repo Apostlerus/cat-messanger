@@ -3157,6 +3157,16 @@ async function main() {
       await a.waitMessage('Звук: окно спрятано')
       await a.waitFor(`Number(document.documentElement.dataset.soundCount || 0) > ${heard}`, 'звук сообщения', 5000).catch(() => false)
       report.check('окно спрятано: новое сообщение звучит выбранным звуком', (await soundCount()) === heard + 1 && (await soundLast()) === 'message:meow', await soundLast())
+      // Несколько фото, отправленных сразу, приходят отдельными сообщениями: это одна новость, и звук один
+      await sleep(1600)
+      heard = await soundCount()
+      for (let i = 1; i <= 5; i++) {
+        await b.send('Звук: пачка ' + i)
+        await a.waitMessage('Звук: пачка ' + i)
+        await sleep(400)
+      }
+      await sleep(800)
+      report.check('несколько сообщений подряд звучат один раз', (await soundCount()) === heard + 1, 'звуков ' + ((await soundCount()) - heard))
       await sleep(1600)
       heard = await soundCount()
       await a.send('Звук: своё не звучит')

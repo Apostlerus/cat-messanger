@@ -83,16 +83,16 @@ export function CheckLine({ checked, disabled = false, onChange, onLongPress, ch
 
 interface CheckRowProps {
   // Слева: кружок человека
-  leading: ReactNode
+  leading?: ReactNode
   label: string
-  hint: string
+  hint?: string
   checked: boolean
   disabled?: boolean
   onChange: (on: boolean) => void
   testID?: string
 }
 
-// Выбор из списка людей: кружок, имя, пояснение и отметка справа. Нажимается вся строка
+// Выбор из списка: кружок, если это человек, имя, пояснение и отметка справа. Нажимается вся строка
 export function CheckRow({ leading, label, hint, checked, disabled = false, onChange, testID }: CheckRowProps) {
   const c = useColors()
   return (
@@ -109,9 +109,11 @@ export function CheckRow({ leading, label, hint, checked, disabled = false, onCh
       {leading}
       <View style={s.grow}>
         <Text numberOfLines={1}>{label}</Text>
-        <Text size="s" tone="muted">
-          {hint}
-        </Text>
+        {hint !== undefined && (
+          <Text size="s" tone="muted">
+            {hint}
+          </Text>
+        )}
       </View>
       <View style={[s.box, { borderColor: checked ? c.accentFill : c.textMuted }, checked && { backgroundColor: c.accentFill }]}>{checked && <Icon name="Check" color={c.onAccent} size={18} />}</View>
     </Pressable>

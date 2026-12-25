@@ -3,6 +3,7 @@ import { STATES } from '@/features/edit-profile'
 import { renameSelf, updateProfile, type Profile } from '@/entities/viewer'
 import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
+import { AvatarPicker } from '~/features/edit-avatar'
 import { useKot } from '~/entities/messenger'
 import { type ScreenProps } from '~/shared/nav'
 import { Button, ErrorText, Field, Heading, Input, OptionRow, Page, Row, SwitchRow, Text } from '~/shared/ui'
@@ -27,6 +28,7 @@ function Form({ profile }: { profile: Profile }) {
 
   return (
     <>
+      <AvatarPicker profile={profile} />
       <Field label={t('Ваше имя')} hint={t('Его увидят собеседники. Имя ничего не доказывает: доказывает адрес')}>
         <Input testID="profile-name" value={name} maxLength={64} placeholder={t('Как вас зовут')} onChangeText={setName} />
       </Field>

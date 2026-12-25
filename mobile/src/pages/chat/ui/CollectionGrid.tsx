@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet } from 'react-native'
 import { collections, useCollection, type CollectionKind, type OwnPicture } from '@/entities/message'
 import { t } from '@/shared/lang'
-import { pickAttachment } from '~/shared/native'
+import { pickOwnPicture } from '~/shared/native'
 import { Icon, MenuRow, Sheet, Text, useColors } from '~/shared/ui'
 import { CollectionTile } from './CollectionTile'
 
@@ -37,9 +37,9 @@ const LOOKS: Record<CollectionKind, { mark: string; empty: string; add: string; 
 // Картинка из галереи. Гифку телефон отдаёт как есть, а другую картинку перерисовал бы в JPEG: такая не гифка.
 // Стикер уменьшен, прозрачный фон у него цел (Pictures.kt). null — человек передумал
 async function fromGallery(kind: CollectionKind) {
-  const picked = await pickAttachment(kind === 'gifs' ? 'picture' : 'sticker')
+  const picked = await pickOwnPicture(kind === 'gifs' ? 'picture' : 'sticker')
   if (picked === null) return null
-  if (kind === 'gifs' && picked.kind === 'file' && picked.file.mime === 'image/gif') throw new Error(t('Гифка больше 8 МБ: такие не добавляются'))
+  if (kind === 'gifs' && picked.kind === 'file' && picked.mime === 'image/gif') throw new Error(t('Гифка больше 8 МБ: такие не добавляются'))
   if (picked.kind !== 'picture' || (kind === 'gifs' && picked.picture.mime !== 'image/gif')) throw new Error(t('Это не гифка: подходят только файлы GIF'))
   return picked.picture
 }

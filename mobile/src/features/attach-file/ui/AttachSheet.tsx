@@ -19,9 +19,9 @@ export function AttachSheet({ onPick, onClose, children }: Props) {
   return (
     <Sheet onClose={onClose} testID="attach-sheet">
       {children}
-      <MenuRow icon="Image" label={t('Фото или видео')} note={t('Фото уменьшится, место съёмки из него уберётся')} testID="attach-gallery" onPress={pick('gallery')} />
+      <MenuRow icon="Image" label={t('Фото или видео')} note={t('Можно сразу несколько. Фото уменьшатся, место съёмки из них уберётся')} testID="attach-gallery" onPress={pick('gallery')} />
       <MenuRow icon="Photo" label={t('Снять фото')} testID="attach-camera" onPress={pick('camera')} />
-      <MenuRow icon="File" label={t('Файл')} note={t('Уйдёт как есть, до 2 ГБ')} testID="attach-file" onPress={pick('file')} />
+      <MenuRow icon="File" label={t('Файл')} note={t('Можно сразу несколько. Уйдут как есть, до 2 ГБ каждый')} testID="attach-file" onPress={pick('file')} />
     </Sheet>
   )
 }

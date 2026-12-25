@@ -123,7 +123,8 @@ const page = {
     const c = canvas.getContext('2d')
     c.drawImage(bitmap, 0, 0)
     const at = (x, y) => Array.from(c.getImageData(Math.round(x * bitmap.width), Math.round(y * bitmap.height), 1, 1).data.slice(0, 3))
-    return { width: bitmap.width, height: bitmap.height, corners: [at(0.05, 0.05), at(0.95, 0.05), at(0.05, 0.95), at(0.95, 0.95)] }
+    // left — вдоль левого края сверху вниз
+    return { width: bitmap.width, height: bitmap.height, corners: [at(0.05, 0.05), at(0.95, 0.05), at(0.05, 0.95), at(0.95, 0.95)], left: Array.from({ length: 50 }, (_, i) => at(0.05, (i + 0.5) / 50)) }
   }
 }
 

@@ -7,11 +7,12 @@ import { appInfo } from '@/shared/api'
 import { t } from '@/shared/lang'
 import { updateTitle } from '~/features/apply-update'
 import { useKot } from '~/entities/messenger'
+import { OwnAvatar } from '~/entities/viewer'
 import { CopyButton } from '~/shared/clipboard'
 import { isOnline, isUnrestricted, noticesAllowed } from '~/shared/native'
 import { type ScreenProps } from '~/shared/nav'
 import { ShowQrButton } from '~/shared/qr'
-import { Avatar, Code, Heading, MenuRow, Page, Row, Text, THEME_TITLES, useTheme } from '~/shared/ui'
+import { Code, Heading, MenuRow, Page, Row, Text, THEME_TITLES, useTheme } from '~/shared/ui'
 
 // Настройки: кто я, мой адрес и разделы
 export function SettingsPage({ navigation }: ScreenProps<'Settings'>) {
@@ -47,7 +48,7 @@ export function SettingsPage({ navigation }: ScreenProps<'Settings'>) {
   return (
     <Page title={t('Настройки')} onBack={navigation.goBack} testID="settings">
       <View style={s.me}>
-        <Avatar seed={profile === null ? null : profile.address} name={profile === null ? '' : profile.name} size={72} />
+        <OwnAvatar profile={profile} size={72} />
         <View style={s.fill}>
           <Text size="xl" weight="bold" numberOfLines={1}>
             {profile === null ? '…' : profile.name || t('Без имени')}
@@ -71,10 +72,11 @@ export function SettingsPage({ navigation }: ScreenProps<'Settings'>) {
       )}
 
       <View style={s.list}>
-        <MenuRow icon="Person" label={t('Профиль')} note={t('Имя, о себе, состояние')} testID="open-profile" onPress={() => navigation.navigate('Profile')} />
+        <MenuRow icon="Person" label={t('Профиль')} note={t('Аватарка, имя, о себе, состояние')} testID="open-profile" onPress={() => navigation.navigate('Profile')} />
         <MenuRow icon="Devices" label={t('Мои устройства')} note={silent > 0 ? t('Давно молчат: {silent}', { silent }) : devices === null ? undefined : t('Всего: {count}', { count: devices.devices.filter((one) => one.revoke === null).length })} testID="open-devices" onPress={() => navigation.navigate('Devices')} />
         <MenuRow icon="Lock" label={t('Код-пароль')} note={locked === null ? undefined : locked ? t('Включён') : t('Выключен')} testID="open-passcode" onPress={() => navigation.navigate('Passcode')} />
         <MenuRow icon="Bell" label={t('Уведомления и работа в фоне')} note={calls} testID="open-background" onPress={() => navigation.navigate('Background')} />
+        <MenuRow icon="Tabs" label={t('Вкладки чатов')} note={t('Какие показывать над списком и в каком порядке')} testID="open-tabs" onPress={() => navigation.navigate('Tabs')} />
         <MenuRow icon="Palette" label={t('Оформление')} note={THEME_TITLES[choice]} testID="open-look" onPress={() => navigation.navigate('Look')} />
         <MenuRow icon="Download" label={t('Обновление')} note={updateTitle(info) ?? t('Новее версии нет')} testID="open-update" onPress={() => navigation.navigate('Update')} />
       </View>

@@ -20,7 +20,9 @@ module.exports = {
       versionCode,
       // Копия данных на другом телефоне писала бы в базы от имени этого. Второй телефон подключают как своё устройство
       allowBackup: false,
-      adaptiveIcon: { foregroundImage: './assets/adaptive.png', backgroundColor: '#bdd6a9' }
+      adaptiveIcon: { foregroundImage: './assets/adaptive.png', backgroundColor: '#bdd6a9' },
+      // Kot есть в «Поделиться» других программ: текст, ссылка, фото и любые файлы, по одному и по нескольку (Given.kt)
+      intentFilters: ['SEND', 'SEND_MULTIPLE'].map((action) => ({ action, category: 'DEFAULT', data: { mimeType: '*/*' } }))
     },
     // Короткие пути ~/ и @/ разбирает metro.config.js: по tsconfig.json вышло бы, что react — это его типы
     experiments: { tsconfigPaths: false },

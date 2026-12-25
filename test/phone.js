@@ -225,6 +225,31 @@ module.exports = async function (report) {
   const more = await then([talk('тихий', start + 9, 4), list[1]])
   report.check('а о новом скажет', more === 'show|тихий|слова', more)
 
+  // Несколько фото, отправленных сразу, приходят отдельными сообщениями: звонить о каждом незачем, а сказать надо о последнем
+  let pack = []
+  const chimes = []
+  const crowd = new Notices({ guests: async () => [], list: async () => pack, ask: async (what, { tag, text = '', count, again }) => void chimes.push([what.slice(7), tag, text, count, again === true].join('|')), hidden: () => true, locked: () => false, pause: 300, onerror: (err) => chimes.push(err.message) })
+  await crowd.begin(start)
+  const photo = (n) => talk('фото', start + 10 + n, n, false, { news: { ...talk('фото', start + 10 + n).last, text: 'фото ' + n } })
+  for (let n = 1; n <= 6; n++) {
+    pack = [photo(n)]
+    await crowd.soon()
+  }
+  report.check('пачка сообщений: о первом сказано сразу, об остальных пока нет', chimes.join() === 'show|фото|фото 1|1|false', chimes.join())
+  await h.until(() => chimes.length > 1, 3000)
+  await h.sleep(400)
+  report.check('потом то же уведомление говорит о последнем и второй раз не звонит', chimes.join() === 'show|фото|фото 1|1|false,show|фото|фото 6|6|true', chimes.join())
+  await h.sleep(300)
+  pack = [photo(7)]
+  await crowd.soon()
+  report.check('а следующее, спустя время, снова звонит', chimes.at(-1) === 'show|фото|фото 7|7|false', chimes.join())
+  pack = [photo(8)]
+  await crowd.soon()
+  pack = [talk('фото', start + 20, 0)]
+  await crowd.soon()
+  await h.sleep(400)
+  report.check('прочитали раньше, чем уведомление сменилось, — оно ушло и не вернулось', chimes.at(-1) === 'hide|фото|||false' && chimes.length === 4, chimes.join())
+
   report.step('5. Просьбы о чате по приглашению в Kot')
   const c = phone(folder('c'), options)
   await c.host.start()
@@ -255,6 +280,7 @@ module.exports = async function (report) {
     hidden: () => true,
     locked: () => covered,
     quiet: async () => still,
+    pause: 0,
     onerror: (err) => said.push(err.message)
   })
   await many.begin(start)
@@ -320,6 +346,21 @@ module.exports = async function (report) {
   report.check('картинка сохраняется в галерею с расширением по её виду', shot.path === 'Kot 2026-12-20.png' && b4a.equals(fs.readFileSync(path.join(b.system.outside, 'pictures', 'Kot', shot.path)), png))
   ok(await b.ask('files', 'sharePicture', { id: idB, pos: picture.pos, name: 'Kot 2026-12-20' }))
   report.check('картинкой можно поделиться', b.system.shown.length === 3 && b4a.equals(fs.readFileSync(b.system.shown[2].path), png))
+
+  // Выбранные в галерее картинки уже лежат у системы: окно называет ярлык, а байты берёт сам Kot
+  const ready2 = path.join(folder('выбранное'), 'готовая.png')
+  fs.writeFileSync(ready2, png)
+  for (const ticket of ['первая', 'вторая', 'чужая']) a.system.picked.set(ticket, ready2)
+  ok(await a.ask('request', 'picture.send', { id: chat.id, ticket: 'первая', mime: 'image/png', width: 1, height: 1, text: 'две сразу' }))
+  ok(await a.ask('request', 'picture.send', { id: chat.id, ticket: 'вторая', mime: 'image/png', width: 1, height: 1, text: '' }))
+  const pair = async () => ok(await b.ask('request', 'feed.read', { id: idB })).entries.filter((m) => m.image !== null && m.image.state === 'ready').slice(1)
+  await h.until(async () => (await pair()).length === 2, 40000)
+  const both2 = await pair()
+  report.check('картинки по ярлыкам дошли по порядку, подпись у первой', both2.map((m) => m.text).join('|') === 'две сразу|', both2.map((m) => m.text).join('|'))
+  const same = ok(await b.ask('request', 'picture.read', { id: idB, pos: both2[1].pos }))
+  report.check('и байты в них те самые', same !== null && same.data === b4a.toString(png, 'base64'))
+  report.check('ядро отказало — картинка остаётся выбранной, а отправленные отпущены', (await a.ask('request', 'picture.send', { id: 'нет такого', ticket: 'чужая', mime: 'image/png', width: 1, height: 1, text: '' })).ok === false && [...a.system.picked.keys()].join() === 'чужой чат,чужая', [...a.system.picked.keys()].join())
+  report.check('ярлык забыт — отказ понятными словами', (await a.ask('request', 'picture.send', { id: chat.id, ticket: 'первая', mime: 'image/png', width: 1, height: 1, text: '' })).error === 'Файл больше не выбран: выберите его ещё раз')
 
   report.step('7. Превью ссылок')
   const site = 'https://kot.example/cat'

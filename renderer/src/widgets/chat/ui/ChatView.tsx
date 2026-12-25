@@ -111,8 +111,9 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
   })
   const message = useSendMessage({
     chatId: chat.id,
-    attachment: attach.draft,
-    setAttachment: attach.setDraft,
+    // Окно прикладывает по одному. Не ушло, а человек уже выбрал другое — остаётся выбранное позже
+    attachments: attach.draft === null ? [] : [attach.draft],
+    setAttachments: (change) => attach.setDraft((now) => change(now === null ? [] : [now]).at(-1) ?? null),
     onStart: () => {
       setPicker(false)
       scroll.stick.current = true

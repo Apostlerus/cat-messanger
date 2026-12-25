@@ -2,27 +2,60 @@
 import { ask } from './bridge'
 import { PermissionsAndroid, Platform, ToastAndroid } from 'react-native'
 import { t } from '@/shared/lang'
-import KotCore, { CallView, ScannerView, type RecordState, type VoiceEvent } from '../../../modules/kot-core'
+import KotCore, { CallView, ScannerView, ZoomView, type RecordState, type Square, type VoiceEvent } from '../../../modules/kot-core'
 
-export { CallView as CallVideo, ScannerView, type RecordState, type VoiceEvent }
+export { CallView as CallVideo, ScannerView, ZoomView, type RecordState, type Square, type VoiceEvent }
 
 export const pasteText = () => KotCore.paste()
 
 // Короткое слово внизу экрана: что получилось
 export const toast = (text: string) => ToastAndroid.show(text, ToastAndroid.SHORT)
 
-// Выбранное к отправке. Картинка уже уменьшена и без сведений о месте съёмки; у файла — ярлык, под которым его
-// отправит ядро. null — человек передумал
-// picture — только картинка из галереи: гифка приходит как есть. sticker — она же для своих стикеров: уменьшена, а
-// прозрачный фон цел; не подходит — отказ (pages/chat/ui/CollectionGrid.tsx)
-export type PickKind = 'gallery' | 'camera' | 'file' | 'picture' | 'sticker'
+// Выбранное к отправке. Картинка уже уменьшена и без сведений о месте съёмки. Сами байты остаются у системы под ярлыком
+// ticket: ядро возьмёт их, когда сообщение уходит. thumb — маленькая картинка, JPEG строкой base64
+export type PickKind = 'gallery' | 'camera' | 'file'
 export type Picked =
-  | { kind: 'picture'; picture: { data: string; mime: string; width: number; height: number; size: number; reduced: boolean } }
-  | { kind: 'file'; file: { name: string; size: number; mime: string; ticket: string; data: null } }
-export async function pickAttachment(kind: PickKind): Promise<Picked | null> {
+  | { kind: 'picture'; picture: { ticket: string; mime: string; width: number; height: number; size: number; reduced: boolean; thumb: string } }
+  | { kind: 'file'; file: { name: string; size: number; mime: string; ticket: string; data: null; thumb: string | null } }
+
+// Сколько отправляется за один раз (Picked.kt)
+export const MOST_PICKED = 30
+
+// Выбрать, хоть сразу несколько. Ответ — ярлыки, пусто — человек передумал; left — сколько выбрано сверх MOST_PICKED.
+// Готовят выбранное по одному: prepareAttachment
+export async function chooseAttachments(kind: PickKind): Promise<{ tickets: string[]; left: number }> {
   if (kind === 'camera' && !(await allowCamera())) throw new Error(NO_CAMERA)
+  return JSON.parse(await KotCore.choose(kind))
+}
+export const prepareAttachment = async (ticket: string): Promise<Picked> => JSON.parse(await KotCore.prepare(ticket))
+export const forgetAttachment = (ticket: string) => KotCore.forget(ticket)
+
+// Картинка для своих гифок и стикеров: сразу с байтами. Гифка приходит как есть, у стикера цел прозрачный фон. file —
+// для своей коллекции она не годится; null — человек передумал
+export type OwnPicked = { kind: 'picture'; picture: { data: string; mime: string; width: number; height: number } } | { kind: 'file'; mime: string }
+export async function pickOwnPicture(kind: 'picture' | 'sticker'): Promise<OwnPicked | null> {
   const picked = await KotCore.pick(kind)
   return picked === null ? null : JSON.parse(picked)
+}
+
+// Новая аватарка: выбрать картинку, вырезать из неё квадрат (он в точках самого файла), отпустить её. Размеры — у файла,
+// data — чем его показать. flattened — анимация больше 2 МБ, останется первый кадр. null — человек передумал
+export interface Portrait {
+  data: string
+  mime: string
+  width: number
+  height: number
+  animated: boolean
+  flattened: boolean
+}
+export const portrait = {
+  async open(from: 'gallery' | 'camera'): Promise<Portrait | null> {
+    if (from === 'camera' && !(await allowCamera())) throw new Error(NO_CAMERA)
+    const opened = await KotCore.portraitOpen(from === 'camera' ? from : 'picture')
+    return opened === null ? null : JSON.parse(opened)
+  },
+  cut: async ({ x, y, side }: Square): Promise<{ data: string; mime: string; width: number; height: number; crop: Square | null }> => JSON.parse(await KotCore.portraitCut(Math.round(x), Math.round(y), Math.round(side))),
+  drop: () => KotCore.portraitDrop()
 }
 
 // Камера: для снимка и для QR-кода
@@ -89,6 +122,19 @@ export const openCallScreen = () => KotCore.openCallScreen()
 
 // Что просит открыть нажатое уведомление: чат и, если это напоминание, сообщение в нём. Отвечает один раз
 export const askedToOpen = () => KotCore.opened()
+
+// Что отдала другая программа через «Поделиться»: текст и ярлыки файлов, которые ещё надо готовить (prepareAttachment).
+// left — сколько файлов не поместилось, cut — текст длиннее сообщения, взято его начало. null — ничего не отдавали
+export interface Given {
+  text: string
+  tickets: string[]
+  left: number
+  cut: boolean
+}
+export function takeGiven(): Given | null {
+  const given = KotCore.given()
+  return given === null ? null : JSON.parse(given)
+}
 
 // Поменять у времени at день или час в окошке самого Android. null — человек передумал
 export const pickMoment = (kind: 'date' | 'time', at: number, dark: boolean) => KotCore.pickMoment(kind, at, dark)

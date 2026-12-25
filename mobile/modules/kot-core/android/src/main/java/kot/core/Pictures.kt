@@ -34,18 +34,31 @@ internal object Pictures {
   private const val STICKER_BYTES = 2 * 1024 * 1024
   private const val STICKER_SIDE = 512
   private const val STICKER_QUALITY = 90
+  /** Короткая сторона картинки в полоске над полем ввода, в точках. */
+  const val THUMB_SIDE = 240
 
-  /** Картинка из файла, уже уменьшенная до side. kind и размеры — какими они были в файле. */
-  private class Opened(val bitmap: Bitmap, val kind: String, val width: Int, val height: Int)
+  /** Картинка, готовая к отправке. thumb — она же маленькая, строкой base64. */
+  class Ready(val bytes: ByteArray, val mime: String, val width: Int, val height: Int, val reduced: Boolean, val thumb: String?) {
+    /** Что о ней знает окно; сами байты — только если их просят (whole). */
+    fun json(whole: Boolean): JSONObject {
+      val json = JSONObject().put("mime", mime).put("width", width).put("height", height).put("size", bytes.size).put("reduced", reduced)
+      return if (whole) json.put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)) else json
+    }
+  }
+
+  /** Картинка из файла, уже уменьшенная до side. kind, animated и размеры — какими они были в файле. */
+  private class Opened(val bitmap: Bitmap, val kind: String, val animated: Boolean, val width: Int, val height: Int)
 
   private fun open(context: Context, uri: Uri, side: Int): Opened {
     val size = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0
     check(size <= MAX_SOURCE) { Words.say("Картинка больше 64 МБ", "The picture is over 64 MB") }
     var kind = ""
+    var animated = false
     var width = 0
     var height = 0
     val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
       kind = info.mimeType
+      animated = info.isAnimated
       width = info.size.width
       height = info.size.height
       decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -54,29 +67,56 @@ internal object Pictures {
       val scale = min(1f, side.toFloat() / max(width, height))
       if (scale < 1) decoder.setTargetSize(max(1, (width * scale).roundToInt()), max(1, (height * scale).roundToInt()))
     }
-    return Opened(bitmap, kind, width, height)
+    return Opened(bitmap, kind, animated, width, height)
   }
 
-  /** Файл как есть: у движущейся картинки от перерисовки остался бы один кадр. */
-  private fun whole(context: Context, uri: Uri) = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-
-  /** Картинка для своего стикера: небольшая, прозрачный фон цел. У снимка его нет, и он уходит как JPEG. */
-  fun sticker(context: Context, uri: Uri): JSONObject {
-    val opened = try {
-      open(context, uri, STICKER_SIDE)
+  /** То же, но если файл не картинка, отказ словами. */
+  private fun mustOpen(context: Context, uri: Uri, side: Int) =
+    try {
+      open(context, uri, side)
     } catch (_: ImageDecoder.DecodeException) {
       throw IllegalStateException(Words.say("Файл не открывается как картинка", "The file does not open as a picture"))
     }
+
+  /** Картинка, чтобы показать её окну: bytes и mime — уменьшенная копия, остальное — о самом файле. */
+  class Shown(val bytes: ByteArray, val mime: String, val kind: String, val animated: Boolean, val width: Int, val height: Int)
+
+  fun show(context: Context, uri: Uri): Shown {
+    val opened = mustOpen(context, uri, MAX_SIDE)
+    try {
+      val clear = clear(opened.bitmap)
+      return Shown(if (clear) encode(opened.bitmap, Bitmap.CompressFormat.PNG) else jpeg(opened.bitmap), if (clear) "image/png" else "image/jpeg", opened.kind, opened.animated, opened.width, opened.height)
+    } finally {
+      opened.bitmap.recycle()
+    }
+  }
+
+  /** Файл как есть: у движущейся картинки от перерисовки остался бы один кадр. null — он больше, чем most байтов. */
+  fun whole(context: Context, uri: Uri, most: Int): ByteArray? {
+    val out = ByteArrayOutputStream()
+    context.contentResolver.openInputStream(uri)!!.use { input ->
+      val buffer = ByteArray(1 shl 16)
+      while (true) {
+        val count = input.read(buffer)
+        if (count < 0) return out.toByteArray()
+        if (out.size() + count > most) return null
+        out.write(buffer, 0, count)
+      }
+    }
+  }
+
+  /** Картинка для своего стикера: небольшая, прозрачный фон цел. У снимка его нет, и он уходит как JPEG. */
+  fun sticker(context: Context, uri: Uri): Ready {
+    val opened = mustOpen(context, uri, STICKER_SIDE)
     val bitmap = opened.bitmap
     try {
       if (opened.kind == "image/gif") {
-        val bytes = whole(context, uri)
-        check(bytes.size <= STICKER_BYTES) { Words.say("GIF больше 2 МБ: такой стикер не добавляется", "The GIF is over 2 MB: a sticker this big can't be added") }
-        return draft(bytes, opened.kind, opened.width, opened.height, false)
+        val bytes = whole(context, uri, STICKER_BYTES) ?: throw IllegalStateException(Words.say("GIF больше 2 МБ: такой стикер не добавляется", "The GIF is over 2 MB: a sticker this big can't be added"))
+        return Ready(bytes, opened.kind, opened.width, opened.height, false, null)
       }
       val clear = clear(bitmap)
       val bytes = if (clear) encode(bitmap, Bitmap.CompressFormat.PNG) else jpeg(bitmap, STICKER_QUALITY)
-      return draft(bytes, if (clear) "image/png" else "image/jpeg", bitmap.width, bitmap.height, bitmap.width < opened.width)
+      return Ready(bytes, if (clear) "image/png" else "image/jpeg", bitmap.width, bitmap.height, bitmap.width < opened.width, null)
     } finally {
       bitmap.recycle()
     }
@@ -93,31 +133,38 @@ internal object Pictures {
     return false
   }
 
-  fun prepare(context: Context, uri: Uri): JSONObject {
+  /** Картинка для сообщения. */
+  fun prepare(context: Context, uri: Uri): Ready {
     val opened = open(context, uri, MAX_SIDE)
     val bitmap = opened.bitmap
     val kind = opened.kind
     try {
       if (kind == "image/gif") {
-        val bytes = whole(context, uri)
-        check(bytes.size <= MAX_BYTES) { Words.say("GIF больше 8 МБ", "The GIF is over 8 MB") }
-        return draft(bytes, kind, opened.width, opened.height, false)
+        val bytes = whole(context, uri, MAX_BYTES) ?: throw IllegalStateException(Words.say("GIF больше 8 МБ", "The GIF is over 8 MB"))
+        return Ready(bytes, kind, opened.width, opened.height, false, thumb(bitmap))
       }
       val reduced = bitmap.width < opened.width
       val png = if (kind == "image/png") encode(bitmap, Bitmap.CompressFormat.PNG).takeIf { it.size <= PNG_LIMIT } else null
-      if (png != null) return draft(png, "image/png", bitmap.width, bitmap.height, reduced)
+      if (png != null) return Ready(png, "image/png", bitmap.width, bitmap.height, reduced, thumb(bitmap))
       val jpeg = jpeg(bitmap)
       check(jpeg.size <= MAX_BYTES) { Words.say("Картинка и после сжатия больше 8 МБ", "The picture is over 8 MB even when compressed") }
-      return draft(jpeg, "image/jpeg", bitmap.width, bitmap.height, reduced)
+      return Ready(jpeg, "image/jpeg", bitmap.width, bitmap.height, reduced, thumb(bitmap))
     } finally {
       bitmap.recycle()
     }
   }
 
+  /** Она же маленькая: столько видно в полоске над полем ввода. */
+  fun thumb(bitmap: Bitmap): String {
+    val scale = min(1f, THUMB_SIDE.toFloat() / min(bitmap.width, bitmap.height))
+    val small = if (scale < 1) Bitmap.createScaledBitmap(bitmap, max(1, (bitmap.width * scale).roundToInt()), max(1, (bitmap.height * scale).roundToInt()), true) else bitmap
+    return Base64.encodeToString(jpeg(small), Base64.NO_WRAP)
+  }
+
   /** Картинка в JPEG: ею же готовится превью ссылки (Web.kt). */
   fun jpeg(bitmap: Bitmap, quality: Int = QUALITY) = encode(if (bitmap.hasAlpha()) onWhite(bitmap) else bitmap, Bitmap.CompressFormat.JPEG, quality)
 
-  private fun encode(bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int = QUALITY) =
+  fun encode(bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int = QUALITY) =
     ByteArrayOutputStream().also { check(bitmap.compress(format, quality, it)) { Words.say("Картинку не удалось обработать", "The picture could not be processed") } }.toByteArray()
 
   /** У JPEG прозрачности нет: под прозрачные места кладётся белый лист. */
@@ -129,13 +176,4 @@ internal object Pictures {
     }
     return sheet
   }
-
-  private fun draft(bytes: ByteArray, mime: String, width: Int, height: Int, reduced: Boolean) =
-    JSONObject()
-      .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))
-      .put("mime", mime)
-      .put("width", width)
-      .put("height", height)
-      .put("size", bytes.size)
-      .put("reduced", reduced)
 }

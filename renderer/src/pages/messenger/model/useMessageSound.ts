@@ -3,7 +3,8 @@ import { type ChatInfo, type NotifyLevel } from '@/entities/chat'
 import { isWatching } from '@/shared/lib'
 import { playSound } from '@/shared/sound'
 
-// Чаще этого звук сообщения не повторяется: пачка пришедших разом сообщений звучит один раз, в миллисекундах
+// Пришло вслед за прежним раньше, чем через столько миллисекунд, — это та же пачка, и звучит она один раз: несколько
+// фото, отправленных сразу, приходят отдельными сообщениями
 const GAP = 1500
 
 interface Known {
@@ -19,7 +20,7 @@ interface Known {
 export function useMessageSound(chats: ChatInfo[], activeId: string | null, covered: boolean, muted: boolean) {
   // Последнее известное сообщение каждого чата: по нему видно, что пришло новое. И при каком выборе уведомлений
   const seen = useRef<Map<string, Known> | null>(null)
-  const playedAt = useRef(0)
+  const cameAt = useRef(0)
   // Что открыто сейчас: эффект ниже не должен срабатывать от смены чата, только от новых сообщений
   const view = useRef({ activeId, covered, muted })
   view.current = { activeId, covered, muted }
@@ -47,8 +48,8 @@ export function useMessageSound(chats: ChatInfo[], activeId: string | null, cove
     const front = isWatching()
     const inView = (chat: ChatInfo) => front && !view.current.covered && (chat.id === view.current.activeId || chat.formerly.includes(view.current.activeId ?? ''))
     if (fresh.every(inView)) return
-    if (Date.now() - playedAt.current < GAP) return
-    playedAt.current = Date.now()
-    playSound('message')
+    const since = Date.now() - cameAt.current
+    cameAt.current = Date.now()
+    if (since >= GAP) playSound('message')
   }, [chats])
 }
