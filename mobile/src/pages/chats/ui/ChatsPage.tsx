@@ -11,6 +11,7 @@ import { useChatTab } from '@/widgets/sidebar'
 import { t } from '@/shared/lang'
 import { UpdateNotice } from '~/features/apply-update'
 import { GatherSheet } from '~/features/call'
+import { Hat, Midnight } from '~/features/new-year'
 import { ReminderNotice } from '~/features/saved-notes'
 import { OnlineNotice } from '~/features/stay-online'
 import { GuestsNotice } from '~/features/welcome-guests'
@@ -93,9 +94,12 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
           }
           middle={
             <View style={s.name}>
-              <Text size="2xl" weight="bold" numberOfLines={1} maxFontSizeMultiplier={BAR_GROWTH}>
-                Kot
-              </Text>
+              <View style={s.title}>
+                <Text size="2xl" weight="bold" numberOfLines={1} maxFontSizeMultiplier={BAR_GROWTH}>
+                  Kot
+                </Text>
+                <Hat />
+              </View>
               <Text size="2xs" tone="muted" numberOfLines={2} maxFontSizeMultiplier={BAR_GROWTH} testID="peers">
                 {peers > 0 ? t('на связи: {peers}', { peers }) : t('никого на связи')}
               </Text>
@@ -131,78 +135,81 @@ export function ChatsPage({ navigation }: ScreenProps<'Chats'>) {
         </View>
       )}
 
-      <FlatList
-        ref={list}
-        data={shown}
-        keyExtractor={(chat) => chat.id}
-        keyboardShouldPersistTaps="handled"
-        // Листают найденное — клавиатура уступает ему место
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 90 }}
-        renderItem={({ item }) => <ChatRow chat={item} twin={twin(item)} quiet={quiet} onPress={open} onLongPress={hold} />}
-        // Просьбы листаются вместе с чатами: при крупном шрифте или когда телефон на боку, полоса над списком заняла бы
-        // весь экран, и до чатов было бы не добраться
-        ListHeaderComponent={
-          searching ? undefined : (
-            <>
-              <View onLayout={onNotices}>
-                {revoked && (
-                  <Notice>
-                    <Text>{t('Это устройство отозвано: писать с него нельзя, а новые сообщения сюда не приходят.')}</Text>
-                  </Notice>
+      <View style={s.fill}>
+        <Midnight />
+        <FlatList
+          ref={list}
+          data={shown}
+          keyExtractor={(chat) => chat.id}
+          keyboardShouldPersistTaps="handled"
+          // Листают найденное — клавиатура уступает ему место
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={{ paddingBottom: insets.bottom + 90 }}
+          renderItem={({ item }) => <ChatRow chat={item} twin={twin(item)} quiet={quiet} onPress={open} onLongPress={hold} />}
+          // Просьбы листаются вместе с чатами: при крупном шрифте или когда телефон на боку, полоса над списком заняла бы
+          // весь экран, и до чатов было бы не добраться
+          ListHeaderComponent={
+            searching ? undefined : (
+              <>
+                <View onLayout={onNotices}>
+                  {revoked && (
+                    <Notice>
+                      <Text>{t('Это устройство отозвано: писать с него нельзя, а новые сообщения сюда не приходят.')}</Text>
+                    </Notice>
+                  )}
+                  {waiting && (
+                    <Notice tone="accent" testID="waiting-account">
+                      <Text weight="bold">{t('Ждём ваши чаты')}</Text>
+                      <Text size="s" tone="muted">
+                        {t('Они придут с другого вашего устройства. Оставьте его включённым, пока список не появится.')}
+                      </Text>
+                    </Notice>
+                  )}
+                  {!revoked && <GuestsNotice />}
+                  <UpdateNotice />
+                  {!revoked && <OnlineNotice />}
+                </View>
+                {current.id === 'all' && tabs !== null && !waiting && !revoked && !chats.some(isSaved) && (
+                  <Pressable accessibilityRole="button" android_ripple={{ color: c.shadow }} style={s.saved} onPress={saved}>
+                    <Avatar seed={null} name={SAVED_TITLE} size={54} icon="Bookmark" />
+                    <View style={s.fill}>
+                      <Text weight="medium">{SAVED_TITLE}</Text>
+                      <Text size="s" tone="muted">
+                        {SAVED_HINT}
+                      </Text>
+                    </View>
+                  </Pressable>
                 )}
-                {waiting && (
-                  <Notice tone="accent" testID="waiting-account">
-                    <Text weight="bold">{t('Ждём ваши чаты')}</Text>
-                    <Text size="s" tone="muted">
-                      {t('Они придут с другого вашего устройства. Оставьте его включённым, пока список не появится.')}
-                    </Text>
-                  </Notice>
-                )}
-                {!revoked && <GuestsNotice />}
-                <UpdateNotice />
-                {!revoked && <OnlineNotice />}
-              </View>
-              {current.id === 'all' && tabs !== null && !waiting && !revoked && !chats.some(isSaved) && (
-                <Pressable accessibilityRole="button" android_ripple={{ color: c.shadow }} style={s.saved} onPress={saved}>
-                  <Avatar seed={null} name={SAVED_TITLE} size={54} icon="Bookmark" />
-                  <View style={s.fill}>
-                    <Text weight="medium">{SAVED_TITLE}</Text>
-                    <Text size="s" tone="muted">
-                      {SAVED_HINT}
-                    </Text>
-                  </View>
-                </Pressable>
-              )}
-            </>
-          )
-        }
-        ListEmptyComponent={
-          asked.trim() === '' ? (
-            waiting ? undefined : (
-              <Text tone="muted" style={s.empty}>
-                {chats.length === 0 ? t('Чатов пока нет. Нажмите «+»: там можно пригласить человека в Kot или войти по его приглашению.') : current.custom !== null && current.custom.unread ? t('Здесь всё прочитано.') : t('В этой вкладке пока нет чатов.')}
-              </Text>
+              </>
             )
-          ) : found.length === 0 && search.fresh ? (
-            <Text tone="muted" style={s.empty}>
-              {t('Ничего не найдено')}
-            </Text>
-          ) : undefined
-        }
-        ListFooterComponent={
-          found.length === 0 ? undefined : (
-            <View>
-              <Text size="s" tone="muted" style={s.found}>
-                {t('Сообщения')}
+          }
+          ListEmptyComponent={
+            asked.trim() === '' ? (
+              waiting ? undefined : (
+                <Text tone="muted" style={s.empty}>
+                  {chats.length === 0 ? t('Чатов пока нет. Нажмите «+»: там можно пригласить человека в Kot или войти по его приглашению.') : current.custom !== null && current.custom.unread ? t('Здесь всё прочитано.') : t('В этой вкладке пока нет чатов.')}
+                </Text>
+              )
+            ) : found.length === 0 && search.fresh ? (
+              <Text tone="muted" style={s.empty}>
+                {t('Ничего не найдено')}
               </Text>
-              {found.map((one) => (
-                <FoundRow key={one.chatId + ':' + one.pos} one={one} chat={chats.find((chat) => chat.id === one.chatId || chat.formerly.includes(one.chatId)) ?? null} onOpen={(chat) => navigation.navigate('Chat', { id: chat.id, pos: one.pos })} />
-              ))}
-            </View>
-          )
-        }
-      />
+            ) : undefined
+          }
+          ListFooterComponent={
+            found.length === 0 ? undefined : (
+              <View>
+                <Text size="s" tone="muted" style={s.found}>
+                  {t('Сообщения')}
+                </Text>
+                {found.map((one) => (
+                  <FoundRow key={one.chatId + ':' + one.pos} one={one} chat={chats.find((chat) => chat.id === one.chatId || chat.formerly.includes(one.chatId)) ?? null} onOpen={(chat) => navigation.navigate('Chat', { id: chat.id, pos: one.pos })} />
+                ))}
+              </View>
+            )
+          }
+        />
+      </View>
 
       {!searching && !revoked && (
         <View style={[s.plus, { bottom: insets.bottom + 18 }]}>
@@ -274,6 +281,7 @@ const s = StyleSheet.create({
   fill: { flex: 1 },
   me: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   name: { flex: 1, marginLeft: 8 },
+  title: { alignSelf: 'flex-start' },
   error: { padding: 12 },
   tabs: { paddingHorizontal: 10 },
   tab: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 46, paddingHorizontal: 12, borderBottomWidth: 3, borderColor: 'transparent' },

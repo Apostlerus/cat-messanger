@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { type ChatInfo, type NotifyLevel } from '@/entities/chat'
+import { isWatching } from '@/shared/lib'
 import { playSound } from '@/shared/sound'
 
 // Чаще этого звук сообщения не повторяется: пачка пришедших разом сообщений звучит один раз, в миллисекундах
@@ -43,7 +44,7 @@ export function useMessageSound(chats: ChatInfo[], activeId: string | null, cove
       return news.at > known(previous, chat)
     })
     if (fresh.length === 0 || view.current.muted) return
-    const front = document.visibilityState === 'visible' && document.hasFocus()
+    const front = isWatching()
     const inView = (chat: ChatInfo) => front && !view.current.covered && (chat.id === view.current.activeId || chat.formerly.includes(view.current.activeId ?? ''))
     if (fresh.every(inView)) return
     if (Date.now() - playedAt.current < GAP) return

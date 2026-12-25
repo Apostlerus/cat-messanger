@@ -70,13 +70,35 @@
   background-size: var(--wallpaper-pattern-size), cover;
 }
 
-/* Во всё окно, содержимое посередине: первый запуск */
-.wallpaperCentered {
-  display: grid;
-  place-items: center;
+/* Во всё окно: первый запуск и замок */
+.wallpaperPage {
+  display: flex;
+  flex-direction: column;
   height: 100%;
+}
+
+/* ---------------------------------------------------------------- Middle */
+
+/* Строка над содержимым и строка под ним поровну делят свободное место. Тому, что стоит над ним, места мало —
+   содержимое опускается, а когда не хватает и этого, всё вместе прокручивается */
+.middle {
+  flex: 1;
+  display: grid;
+  grid-template-rows: 1fr auto minmax(0, 1fr);
+  justify-items: center;
+  min-height: 0;
   padding: var(--space-xl);
   overflow-y: auto;
+}
+
+.middle > * {
+  grid-row: 2;
+}
+
+.middle > .middleAbove {
+  position: relative;
+  grid-row: 1;
+  align-self: end;
 }
 
 /* ---------------------------------------------------------------- Stage */

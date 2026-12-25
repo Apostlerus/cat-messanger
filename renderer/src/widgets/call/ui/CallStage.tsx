@@ -128,7 +128,7 @@ export function CallStage({ chat, chats, state, session, onAdd, onScreen }: Prop
           </Popover>
         )}
         {grouped && <CallFaces state={state} chats={chats} />}
-        <CallControls state={state} session={session} onVideo onAdd={onAdd} onScreen={onScreen}>
+        <CallControls className={s.controls} state={state} session={session} onVideo onAdd={onAdd} onScreen={onScreen}>
           <IconButton
             label={t('Микрофон и камера')}
             tone={settings ? 'accent' : 'scrim'}

@@ -271,6 +271,7 @@ const lock = new Lock({
   strong: async () => !(args.selftest && args.weak) && secretfile.strong()
 })
 let testIdle = null // самопроверка подставляет свой счётчик: сколько секунд никого нет
+let testBefore = null // и код, который страница выполняет раньше своего
 
 // Пароли чата «Сохранённые»: открываются код-паролем на 5 минут. В самопроверке буфер обмена подставной:
 // настоящий она не трогает
@@ -983,6 +984,15 @@ function listenSelftest() {
         const { nodeId } = await dbg.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: message.selector })
         if (!nodeId) throw new Error(t('Нет поля {selector}', { selector: message.selector }))
         await dbg.sendCommand('DOM.setFileInputFiles', { nodeId, files: message.files })
+        reply({ ok: true })
+      } else if (message.cmd === 'before') {
+        // Код, который страница выполнит раньше своего, и страница заново. Так ей переставляют часы (scripts/clock.js)
+        const dbg = win.webContents.debugger
+        if (!dbg.isAttached()) dbg.attach('1.3')
+        await dbg.sendCommand('Page.enable')
+        if (testBefore !== null) await dbg.sendCommand('Page.removeScriptToEvaluateOnNewDocument', { identifier: testBefore })
+        testBefore = (await dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: message.code })).identifier
+        await loadPage()
         reply({ ok: true })
       } else if (message.cmd === 'quit') {
         reply({ ok: true })

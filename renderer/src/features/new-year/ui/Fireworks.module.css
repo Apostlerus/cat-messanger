@@ -1,0 +1,76 @@
+/* Высоты считаются от места, где идёт снег (Scene): cqh — сотая его часть */
+.shot {
+  position: absolute;
+  top: calc(var(--y) * 1cqh);
+  left: calc(var(--x) * 1%);
+}
+
+.rocket,
+.burst {
+  position: absolute;
+  opacity: 0;
+  animation-fill-mode: both;
+}
+
+.rocket {
+  left: -1.5px;
+  width: 3px;
+  height: 30px;
+  animation-name: rise;
+  animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1);
+}
+
+.burst {
+  top: calc(var(--size) / -2);
+  left: calc(var(--size) / -2);
+  width: var(--size);
+  height: var(--size);
+  background-size: 100% 100%;
+  animation-name: burst;
+  animation-timing-function: cubic-bezier(0.12, 0.75, 0.3, 1);
+}
+
+/* В системе выключены анимации: вспышек во всё окно человек не хочет */
+@media (prefers-reduced-motion: reduce) {
+  .shot {
+    display: none;
+  }
+}
+
+@keyframes rise {
+  0% {
+    opacity: 0;
+    transform: translateY(calc((100 - var(--y)) * 1cqh));
+  }
+
+  15%,
+  92% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+@keyframes burst {
+  0% {
+    opacity: 0;
+    transform: scale(0.04);
+  }
+
+  5% {
+    opacity: 1;
+  }
+
+  52% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(16px) scale(1.05);
+  }
+}

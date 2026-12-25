@@ -1,6 +1,6 @@
 // Набор для окна телефона. Цвета, размеры и значки приходят из набора компьютера (scripts/phonekit.js),
 // а части экрана здесь свои: React Native не знает ни CSS, ни элементов страницы
-export { ThemeProvider, THEME_TITLES, font, useColors, useTheme, type ThemeChoice } from './theme/theme'
+export { ThemeProvider, THEME_TITLES, font, useColors, useTheme, type Backdrops, type ThemeChoice } from './theme/theme'
 export { radius, size, space, type Colors } from './theme/tokens'
 export { Icon } from './icons/Icon'
 export { type IconName } from './icons/drawings'

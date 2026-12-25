@@ -4,6 +4,7 @@ import { eraseDevice, isWhole, unlock, type Ring, type SetupState } from '@/enti
 import { onCoreEvent } from '@/shared/api'
 import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
+import { Peek, Winter } from '~/features/new-year'
 import { Button, CardPage, ErrorText, Icon, Input, Row, Text, Title, useColors } from '~/shared/ui'
 
 interface Props {
@@ -42,7 +43,7 @@ export function LockPage({ state, onState }: Props) {
     if (isWhole(code, state.length)) check(code)
   }
   return (
-    <CardPage testID="lock">
+    <CardPage testID="lock" behind={<Winter />} above={(free) => <Peek free={free} />}>
       <View style={{ alignSelf: 'center' }}>
         <Icon name="Lock" size={44} color={c.accent} />
       </View>

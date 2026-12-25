@@ -1,0 +1,9 @@
+/* В низком окне манул меньше: место нужнее карточке. Лапы лежат на её крае, поэтому он рисуется поверх неё */
+.manul {
+  --width: clamp(82px, 36cqh - 91px, 168px);
+
+  position: relative;
+  display: block;
+  width: var(--width);
+  user-select: none;
+}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { cancelPairing, createIdentity, finishPairing, startPairing, type SetupState } from '@/entities/identity'
 import { t } from '@/shared/lang'
 import { useAction, type RunAction } from '@/shared/lib'
+import { Peek, Winter } from '~/features/new-year'
 import { CopyButton } from '~/shared/clipboard'
 import { pasteText } from '~/shared/native'
 import { ScanQrButton, ShowQrButton } from '~/shared/qr'
@@ -16,7 +17,7 @@ interface Props {
 export function SetupPage({ state, onState }: Props) {
   const { busy, error, run } = useAction()
   return (
-    <CardPage testID="setup">
+    <CardPage testID="setup" behind={<Winter />} above={(free) => <Peek free={free} />}>
       <Title>Kot</Title>
       {state.stage === 'pairing' ? (
         <Pairing request={state.request ?? ''} busy={busy} run={run} onState={onState} />

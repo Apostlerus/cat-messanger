@@ -106,7 +106,8 @@ export function MessengerPage({ info }: { info: AppInfo }) {
   const silent = silentDevices(devices)
   const revoked = profile !== null && profile.revoked !== null
   // Начать ещё не с кем: чаты прочитаны (вместе с вкладками), а их нет. Подключённое устройство своих чатов ещё ждёт
-  const fresh = tabs !== null && profile !== null && profile.accountReady && !revoked && chats.every(isSaved)
+  const ready = tabs !== null && profile !== null
+  const fresh = ready && profile.accountReady && !revoked && chats.every(isSaved)
   // Чат, в котором звонят. Он может быть и не открыт
   const callChat = chats.find((chat) => chat.id === call.chatId) ?? null
   const calling = call.opening || (call.call !== null && call.call.stage !== 'ended')
@@ -218,7 +219,7 @@ export function MessengerPage({ info }: { info: AppInfo }) {
               onSaved={openSavedChat}
             />
           ) : (
-            <EmptyChat first={fresh} address={profile === null ? '' : profile.address} onJoin={() => open('join')} onInvite={() => open('invite')} />
+            <EmptyChat first={fresh} ready={ready} address={profile === null ? '' : profile.address} covered={covered} onJoin={() => open('join')} onInvite={() => open('invite')} />
           )}
         </div>
         {covered && (

@@ -6,7 +6,8 @@ const { app, BrowserWindow, ipcMain, nativeTheme } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { ROOT } = require('./args')
-const { base } = require('./scenes')
+const { base, NOW } = require('./scenes')
+const { clock, until } = require('../clock')
 const { CHANNELS, NAMES, SINGLE, Unknown, answer, nameOf } = require('./core')
 const { NOISE } = require('./compare')
 
@@ -200,6 +201,7 @@ async function pullEdge(win) {
 async function shoot(scene, side, index, target, language, edge) {
   const state = base()
   state.language = language
+  state.shift = until(scene.day || NOW)
   if (scene.state) scene.state(state)
   const calls = []
   const problems = []
@@ -229,15 +231,17 @@ async function shoot(scene, side, index, target, language, edge) {
   })
   const run = (code) => win.webContents.executeJavaScript(code, true)
   try {
+    // Часы страницы переставляются раньше, чем выполнится её код. Отладчик на окне, которое ещё ничего не открывало, виснет
+    await win.loadURL('about:blank')
+    win.webContents.debugger.attach('1.3')
+    await win.webContents.debugger.sendCommand('Page.enable')
+    await win.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: clock(state.shift) })
     await win.loadFile(index)
     // Как в самопроверке: без анимации (в скрытом окне она застывает на первом кадре); и без мигающей черты ввода
     await win.webContents.insertCSS('*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }')
     // Скрытое окно ввода не держит, и :focus-visible в нём не срабатывает: рамки у выбранного с клавиатуры на снимке нет.
     // focused — окно считает, что ввод у него
-    if (scene.focused === true) {
-      win.webContents.debugger.attach('1.3')
-      await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
-    }
+    if (scene.focused === true) await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
     let ready = scene.starting === true
     for (let i = 0; i < 100 && !ready; i++) {
       ready = await run(`document.querySelector('[data-testid="app"], [data-testid="setup"], [data-testid="lock"]') !== null`)

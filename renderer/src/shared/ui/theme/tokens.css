@@ -344,10 +344,18 @@
   --wallpaper-edge: var(--wallpaper-theme-edge);
 }
 
-[data-wallpaper='theme'] {
-  --wallpaper: var(--wallpaper-theme);
+/* Точки названы у каждого фона, где они есть: иначе его образец в настройках взял бы узор нынешнего фона окна */
+[data-wallpaper='theme'],
+[data-wallpaper='sea'],
+[data-wallpaper='sunset'],
+[data-wallpaper='lavender'],
+[data-wallpaper='mint'] {
   --wallpaper-pattern: radial-gradient(var(--wallpaper-dot) 1.5px, transparent 1.7px);
   --wallpaper-pattern-size: 22px 22px;
+}
+
+[data-wallpaper='theme'] {
+  --wallpaper: var(--wallpaper-theme);
 }
 
 [data-wallpaper='sea'] {

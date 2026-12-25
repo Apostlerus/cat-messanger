@@ -1,11 +1,12 @@
 # Kot: roadmap
 
-As of 24.12.2026. Future versions have no dates.
+As of 25.12.2026. Future versions have no dates.
 
 ## Now: version 0.30.0
 
-It is ready. It ships after a full round of checks.
+It is ready, and the checks have passed.
 
+- **A New Year look** from 23 December to 9 January. Done.
 - **Your own stickers:** from a file or from the ones people send you. Done.
 - **Before you delete a message, you see who will lose it.** Done.
 - **Frequent actions come first in menus.** Done.

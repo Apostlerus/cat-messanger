@@ -15,6 +15,7 @@ import { CallButtons, GoingNotice } from '~/features/call'
 import { useVoiceRecorder } from '~/features/record-voice'
 import { EraseSheet } from '~/features/manage-group'
 import { MissedCalls } from '~/features/mention-people'
+import { Scene } from '~/features/new-year'
 import { CardScreen, ReminderNotice, SecretGateScreen } from '~/features/saved-notes'
 import { ChatAvatar } from '~/entities/chat'
 import { stopVoice } from '~/entities/message'
@@ -238,55 +239,57 @@ function Chat({ chat, jump, asked, onBack, onInfo }: { chat: ChatInfo; jump: num
               }}
               onClose={missed.clear}
             />
-            <FlatList
-              ref={list}
-              inverted
-              data={rows}
-              testID="feed"
-              keyExtractor={({ entry }) => String(entry.pos)}
-              contentContainerStyle={s.feed}
-              keyboardShouldPersistTaps="handled"
-              // Пока читают раннее, новое снизу ленту не сдвигает
-              maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: NEAR }}
-              onContentSizeChange={() => {
-                if (Date.now() >= chase.current) return
-                chase.current = Date.now() + CHASE
-                list.current?.scrollToOffset({ offset: 0, animated: true })
-              }}
-              onScrollBeginDrag={() => {
-                chase.current = 0
-                stop()
-              }}
-              onScroll={({ nativeEvent }) => {
-                bottom.current = nativeEvent.contentOffset.y < NEAR || Date.now() < chase.current
-                setAway(!bottom.current)
-                if (bottom.current) markSeen()
-              }}
-              scrollEventThrottle={64}
-              onEndReachedThreshold={1}
-              onEndReached={() => feed.hasEarlier && feed.showEarlier()}
-              {...seeking}
-              renderItem={({ item: { entry, day, head, tail } }) => (
-                <View>
-                  {day !== null && <Pill>{day}</Pill>}
-                  {entry.event !== null ? (
-                    <Pill>{eventText(entry.event, entry.author, group === null ? [] : group.people)}</Pill>
-                  ) : (
-                    <MessageBubble entry={entry} chatId={chat.id} head={head} tail={tail} author={authorOf(entry)} nameOf={nameOf} flash={flash === entry.pos} ticked={!saved} onMenu={setMenu} onQuote={quote} onReact={react} onOpenPicture={openPicture} onSticker={setSticker} ensure={cards.gate.ensure} onCard={canWrite ? editCard : undefined} />
-                  )}
+            <Scene>
+              <FlatList
+                ref={list}
+                inverted
+                data={rows}
+                testID="feed"
+                keyExtractor={({ entry }) => String(entry.pos)}
+                contentContainerStyle={s.feed}
+                keyboardShouldPersistTaps="handled"
+                // Пока читают раннее, новое снизу ленту не сдвигает
+                maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: NEAR }}
+                onContentSizeChange={() => {
+                  if (Date.now() >= chase.current) return
+                  chase.current = Date.now() + CHASE
+                  list.current?.scrollToOffset({ offset: 0, animated: true })
+                }}
+                onScrollBeginDrag={() => {
+                  chase.current = 0
+                  stop()
+                }}
+                onScroll={({ nativeEvent }) => {
+                  bottom.current = nativeEvent.contentOffset.y < NEAR || Date.now() < chase.current
+                  setAway(!bottom.current)
+                  if (bottom.current) markSeen()
+                }}
+                scrollEventThrottle={64}
+                onEndReachedThreshold={1}
+                onEndReached={() => feed.hasEarlier && feed.showEarlier()}
+                {...seeking}
+                renderItem={({ item: { entry, day, head, tail } }) => (
+                  <View>
+                    {day !== null && <Pill>{day}</Pill>}
+                    {entry.event !== null ? (
+                      <Pill>{eventText(entry.event, entry.author, group === null ? [] : group.people)}</Pill>
+                    ) : (
+                      <MessageBubble entry={entry} chatId={chat.id} head={head} tail={tail} author={authorOf(entry)} nameOf={nameOf} flash={flash === entry.pos} ticked={!saved} onMenu={setMenu} onQuote={quote} onReact={react} onOpenPicture={openPicture} onSticker={setSticker} ensure={cards.gate.ensure} onCard={canWrite ? editCard : undefined} />
+                    )}
+                  </View>
+                )}
+              />
+              {rows.length === 0 && (
+                <View style={s.empty} pointerEvents="none">
+                  <Pill>{saved ? t('Пишите сюда заметки самому себе.') : chat.state === 'invited' ? t('Переписка появится, когда вступите.') : t('Сообщений пока нет.')}</Pill>
                 </View>
               )}
-            />
-            {rows.length === 0 && (
-              <View style={s.empty} pointerEvents="none">
-                <Pill>{saved ? t('Пишите сюда заметки самому себе.') : chat.state === 'invited' ? t('Переписка появится, когда вступите.') : t('Сообщений пока нет.')}</Pill>
-              </View>
-            )}
-            {away && (
-              <View style={[s.down, { backgroundColor: c.bg }]}>
-                <IconButton name="ChevronDown" label={t('К последним сообщениям')} onPress={toBottom} />
-              </View>
-            )}
+              {away && (
+                <View style={[s.down, { backgroundColor: c.bg }]}>
+                  <IconButton name="ChevronDown" label={t('К последним сообщениям')} onPress={toBottom} />
+                </View>
+              )}
+            </Scene>
           </Wallpaper>
           <View style={{ backgroundColor: c.bg, paddingBottom: insets.bottom }}>
             {error !== null && (

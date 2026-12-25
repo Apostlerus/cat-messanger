@@ -6,16 +6,20 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.Chronometer
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Space
 import android.widget.TextView
 import org.json.JSONObject
@@ -34,6 +38,7 @@ class KotCallActivity : Activity() {
   private lateinit var talking: View
   private lateinit var mute: Button
   private lateinit var speaker: Button
+  private lateinit var page: View
   private val density by lazy { resources.displayMetrics.density }
   private val locked
     get() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
@@ -61,6 +66,12 @@ class KotCallActivity : Activity() {
   override fun onStop() {
     KotCallService.watcher = null
     super.onStop()
+  }
+
+  // Телефон повернули: поля вокруг кнопок теперь другие
+  override fun onConfigurationChanged(now: Configuration) {
+    super.onConfigurationChanged(now)
+    page.requestApplyInsets()
   }
 
   private fun asked(intent: Intent) {
@@ -140,10 +151,27 @@ class KotCallActivity : Activity() {
     ringing =
       row(button(Words.say("Отклонить", "Decline"), RED) { KotCallService.press("decline") }, button(Words.say("Ответить", "Answer"), GREEN) { accept() })
     talking = column(row(mute, speaker), row(button(Words.say("Завершить", "Hang up"), RED) { KotCallService.press("hangup") }, button(Words.say("Открыть Kot", "Open Kot"), OFF) { openKot() }))
-    return column(Space(this).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) }, name, status, clock, Space(this).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 2f) }, ringing, talking).apply {
+    page = column(Space(this).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) }, name, status, clock, Space(this).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 2f) }, ringing, talking)
+    page.setOnApplyWindowInsetsListener { _, insets -> insets.also(::margins) }
+    // На совсем маленьком экране с крупным шрифтом всё не помещается: тогда экран листается
+    return ScrollView(this).apply {
+      isFillViewport = true
       setBackgroundColor(BACK)
-      setPadding(dp(20), dp(48), dp(20), dp(56))
+      addView(page)
     }
+  }
+
+  // Поля вокруг. На боку высоты мало, поэтому сверху и снизу они узкие, а кнопки Android стоят сбоку. С Android 15 окно
+  // лежит и под ними, а раньше система сама его туда не пускает
+  private fun margins(insets: WindowInsets) {
+    val lying = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val bars = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()) else null
+    page.setPadding(
+      dp(20) + (bars?.left ?: 0),
+      if (lying) dp(8) + (bars?.top ?: 0) else dp(48),
+      dp(20) + (bars?.right ?: 0),
+      if (lying) dp(8) + (bars?.bottom ?: 0) else dp(56)
+    )
   }
 
   private fun TextView.style(size: Float, color: Int) {
@@ -160,8 +188,11 @@ class KotCallActivity : Activity() {
     for (view in views) if (view.layoutParams == null) addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)) else addView(view)
   }
 
+  // Кнопки ряда одной высоты и растут вместе с надписью: на небольшом экране или с крупным шрифтом она в две строки.
+  // По первой строке ряд их не ровняет: двухстрочная съехала бы вниз, и низ у неё срезался бы
   private fun row(vararg views: View) = LinearLayout(this).apply {
-    for (view in views) addView(view, LinearLayout.LayoutParams(0, dp(60), 1f).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
+    isBaselineAligned = false
+    for (view in views) addView(view, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
   }
 
   private fun button(label: String, color: Int, press: () -> Unit) = Button(this).apply {
@@ -169,6 +200,8 @@ class KotCallActivity : Activity() {
     textSize = 15f
     isAllCaps = false
     stateListAnimator = null
+    minHeight = dp(60)
+    setPadding(dp(6), dp(8), dp(6), dp(8))
     setTextColor(Color.WHITE)
     paint(this, color)
     setOnClickListener { press() }

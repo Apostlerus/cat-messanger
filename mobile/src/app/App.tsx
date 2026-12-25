@@ -10,6 +10,7 @@ import { t } from '@/shared/lang'
 import { CallScreen, CallTop } from '~/widgets/call'
 import { CallProvider } from '~/entities/call'
 import { MessengerProvider } from '~/entities/messenger'
+import { useBackdrops } from '~/features/new-year'
 import { ChatPage } from '~/pages/chat'
 import { ChatInfoPage, GroupInvitePage } from '~/pages/chat-info'
 import { ChatsPage } from '~/pages/chats'
@@ -25,9 +26,10 @@ const Stack = createNativeStackNavigator<Screens>()
 const navigation = createNavigationContainerRef<Screens>()
 
 export function App() {
+  const backdrops = useBackdrops()
   return (
     <SafeAreaProvider>
-      <ThemeProvider>
+      <ThemeProvider backdrops={backdrops}>
         <Root />
       </ThemeProvider>
     </SafeAreaProvider>

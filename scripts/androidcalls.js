@@ -95,6 +95,15 @@ class Window {
     })()`)
   }
 
+  // Что видно на компьютере, когда звонок не дошёл: сам звонок, на связи ли телефон и что пошло не так
+  about() {
+    return this.eval(`(() => {
+      const text = (id) => (document.querySelector('[data-testid="' + id + '"]') || {}).textContent
+      const state = ${q('chat-state')}
+      return { call: text('call-panel') || text('call-stage'), error: text('call-error'), chat: state && state.dataset.state, shown: state && state.textContent }
+    })()`)
+  }
+
   async wait(test, ms = 25000) {
     const till = Date.now() + ms
     for (;;) {
@@ -127,7 +136,7 @@ module.exports = async function calls({ bootstrap, address, tools }) {
     const least = Math.round((Math.min(...shown()) / 412) * 58)
     return { ok: boxes.every(([left, , right], i) => right - left >= least && (i === 0 || left >= boxes[i - 1][2])), text: JSON.stringify(boxes) }
   }
-  const { reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, either, middle, pick, turn, buttons, shown, covered, squeezed } = tools
+  const { reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, pick, turn, buttons, shown, covered, squeezed, allow, refuse } = tools
   const deny = (name) => shell(`pm revoke ${tools.APP} android.permission.${name}`, { quiet: true })
   const grant = (name) => shell(`pm grant ${tools.APP} android.permission.${name}`)
   // Последний замер телефона: по одному на соединение
@@ -154,6 +163,10 @@ module.exports = async function calls({ bootstrap, address, tools }) {
     }
     return false
   }
+  const lostOnce = () => {
+    const lines = shell('logcat -d -s Kot:W').split('\n').filter((line) => line.includes('показываю снова'))
+    if (lines.length > 0) console.log('       (Android терял уведомление о звонке, Kot показал его снова: ' + lines.length + ')')
+  }
   // Сколько на экране точек такого цвета, доля от всех
   const share = ([r, g, b]) => {
     const { data } = points()
@@ -171,18 +184,9 @@ module.exports = async function calls({ bootstrap, address, tools }) {
   }
   // Разрешает всё, о чём спросит Android; возвращает, сколько раз он спросил
   const allowBoth = async () => {
-    const buttons = [{ text: 'While using the app' }, { text: 'Only while using' }, { exact: 'ALLOW' }, { exact: 'Allow' }]
-    const message = () => screen().filter((node) => /permission_message$/.test(node.id)).map((node) => node.text).join()
-    for (let i = 0; i < 2; i++) {
-      const node = await either(buttons, 5000)
-      if (node === null) return i
-      const asked = message()
-      shell('input tap ' + middle(node).join(' '))
-      // Окно закрывается не сразу: без этого одно и то же посчиталось бы дважды
-      await h.until(() => message() !== asked, 8000)
-      await h.sleep(600)
-    }
-    return 2
+    let times = 0
+    while (times < 2 && (await allow(5000))) times++
+    return times
   }
 
   // Свои папки у каждого эмулятора: проверка может идти на нескольких сразу
@@ -357,29 +361,70 @@ module.exports = async function calls({ bootstrap, address, tools }) {
     // ---- входящий: телефон заперт
     if (piece('lock')) {
       key('HOME')
+      // Сменилось оформление Android — и Android 16 теряет первое уведомление о звонке. Проще всего сменить кнопки внизу
+      // экрана. Терять система может только то оформление, что уже держит в памяти, поэтому сначала короткий звонок
+      const three = buttons(false)
       shell('locksettings set-pin 1111', { quiet: true })
       try {
+        await h.sleep(2000)
+        await one.click('call-button')
+        const seen = await h.until(() => notices().some((note) => note.buttons.length >= 2), 20000)
+        await one.click('call-end')
+        await one.wait(ended)
+        check('позвонили и передумали: уведомление пришло и ушло', seen && (await h.until(() => !notices().some((note) => note.buttons.length >= 2), 10000)))
+        await one.wait((panel) => panel === null, 15000)
         shell('input keyevent KEYCODE_SLEEP')
+        buttons(true)
         await h.sleep(3000)
         await one.click('call-button')
         const lit = await h.until(() => /mWakefulness=Awake/.test(shell('dumpsys power')), 20000)
         const over = await h.until(() => /KotCallActivity/.test(shell('dumpsys activity activities | grep -i resumed')), 10000)
-        check('телефон заперт: экран зажёгся, звонок поверх замка', lit && over)
+        check('телефон заперт: экран зажёгся, звонок поверх замка', lit && over, JSON.stringify({ lit, over, computer: await one.about(), notices: notices() }))
         await need({ text: 'Ответить' })
         await h.sleep(1000)
         shot('67-поверх-замка')
+        lostOnce()
         await tap({ text: 'Ответить' })
         check('ответили, не отпирая', talking(await one.wait(talking)))
         await h.sleep(1500)
         check('и телефон слышно', (await one.hears([PHONE]))[0].length === 1 && (await phoneHears(1)))
         check('замок не снят', /mDreamingLockscreen=true|isKeyguardShowing=true|KeyguardShowing=true|mShowing=true|showing=true/.test(shell('dumpsys window; dumpsys trust; dumpsys activity activities | grep -i keyguard')))
-        shot('68-разговор-поверх-замка')
+        // Этот экран рисует сам Android, а не React Native: общих кнопок и отступов у него нет, поэтому смотрим отдельно
+        const labels = ['Выключить микрофон', 'Динамик', 'Завершить', 'Открыть Kot']
+        const level = (place, name) => {
+          const lost = covered(labels.map((exact) => ({ exact })))
+          const nodes = screen()
+          const [mute, speaker, end, kot] = labels.map((label) => (nodes.find((node) => node.text === label) ?? { box: [] }).box)
+          const even = (a, b) => a.length === 4 && a[1] === b[1] && a[3] === b[3]
+          check(place + ': кнопки видны целиком, а в ряду одной высоты', lost.length === 0 && even(mute, speaker) && even(end, kot), JSON.stringify({ lost, mute, speaker, end, kot }))
+          shot(name)
+        }
+        level('поверх замка', '68-разговор-поверх-замка')
+        buttons(false)
+        await h.sleep(2000)
+        await tap({ exact: 'Выключить микрофон' })
+        const off = (await see({ exact: 'Включить микрофон' }, 10000)) !== null
+        await tap({ exact: 'Включить микрофон' })
+        check('оформление Android сменилось посреди разговора: микрофон выключается и включается', off && (await see({ exact: 'Выключить микрофон' }, 10000)) !== null)
+        lostOnce()
+        buttons(true)
+        await turn(1)
+        level('на боку', '68-замок-на-боку')
+        await turn(0)
+        shell('settings put system font_scale 1.5')
+        await h.sleep(4000)
+        level('с крупным шрифтом', '68-замок-крупный')
+        await turn(1)
+        level('с крупным шрифтом на боку', '68-замок-крупный-на-боку')
+        await turn(0)
         shell('input keyevent KEYCODE_SLEEP')
         await h.sleep(5000)
         check('экран погас, разговор идёт', (await one.hears([PHONE]))[0].length === 1)
         await one.click('call-end')
         await one.wait(ended)
       } finally {
+        shell('settings put system font_scale 1.0')
+        shell('settings put system user_rotation 0')
         // Сначала отпереть, потом снять ПИН: иначе Android 10 оставляет на экране набор кода, которого уже нет
         shell('input keyevent KEYCODE_WAKEUP')
         shell('wm dismiss-keyguard')
@@ -390,6 +435,7 @@ module.exports = async function calls({ bootstrap, address, tools }) {
         shell('locksettings clear --old 1111', { quiet: true })
         shell('input keyevent KEYCODE_WAKEUP')
         shell('wm dismiss-keyguard')
+        buttons(three)
         await h.sleep(1500)
       }
     }
@@ -475,8 +521,7 @@ module.exports = async function calls({ bootstrap, address, tools }) {
       await need('chats', 60000)
       await tap({ text: 'Рыжик' })
       await tap('call-button')
-      const no = await either([{ text: 'Don’t allow' }, { text: "Don't allow" }, { exact: 'DENY' }, { exact: 'Deny' }], 10000)
-      if (no !== null) shell('input tap ' + middle(no).join(' '))
+      await refuse(10000)
       check('без микрофона сказано, почему не позвонить', (await see({ id: 'call-error', text: 'микрофон' }, 10000)) !== null)
       shot('72-нет-микрофона')
       await tap('call-done')
@@ -484,6 +529,9 @@ module.exports = async function calls({ bootstrap, address, tools }) {
     }
     if (piece('code')) {
       // ---- Kot закрыт кодом: кто звонит, не видно, ответить можно после кода
+      // Прежний кусок мог оставить Kot свёрнутым или с открытым чатом
+      open()
+      await h.until(() => screen().some((one) => one.id === 'chats' || one.id === 'chat'), 30000)
       await toChats()
       await tap('settings-button')
       await pick('open-passcode')
@@ -501,6 +549,8 @@ module.exports = async function calls({ bootstrap, address, tools }) {
       await one.click('call-button')
       const ring = () => notices().find((note) => note.buttons.length >= 2)
       check('Kot закрыт кодом: звонок слышно, но имени в уведомлении нет', (await h.until(() => ring() !== undefined, 20000)) && !JSON.stringify(notices()).includes('Рыжик'), JSON.stringify(notices()))
+      // Плашка выезжает не сразу
+      await h.sleep(4000)
       shot('73-под-кодом')
       open()
       await need('unlock-input', 20000)

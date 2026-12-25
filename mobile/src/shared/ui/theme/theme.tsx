@@ -16,23 +16,45 @@ export const THEME_TITLES: Record<ThemeChoice, string> = {
 
 const KEY = 'messenger.theme'
 
+// Праздничный фон вместо фона темы: перелив и рисунок, которым замощено всё место. Угол — как в CSS
+export interface Backdrop {
+  angle: number
+  stops: [color: string, at: number][]
+  line: string
+  ink: { color: string; opacity: number }
+  stroke: number
+  tile: [width: number, height: number]
+}
+export type Backdrops = Record<Theme, Backdrop>
+
 function stored(): ThemeChoice {
   const value = localStorage.getItem(KEY)
   return value !== null && value in THEMES ? (value as Theme) : 'system'
 }
 
-const Context = createContext<{ colors: Colors; choice: ThemeChoice; choose: (choice: ThemeChoice) => void } | null>(null)
+interface Value {
+  // Какая тема сейчас: «как в системе» здесь уже светлая или тёмная
+  theme: Theme
+  colors: Colors
+  backdrop: Backdrop | null
+  choice: ThemeChoice
+  choose: (choice: ThemeChoice) => void
+}
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
+const Context = createContext<Value | null>(null)
+
+export function ThemeProvider({ backdrops = null, children }: { backdrops?: Backdrops | null; children: ReactNode }) {
   const [choice, setChoice] = useState<ThemeChoice>(stored)
   const system = useColorScheme()
-  const colors = THEMES[choice === 'system' ? (system === 'dark' ? 'dark' : 'light') : choice]
+  const theme = choice === 'system' ? (system === 'dark' ? 'dark' : 'light') : choice
+  const colors = THEMES[theme]
+  const backdrop = backdrops === null ? null : backdrops[theme]
   const choose = useCallback((next: ThemeChoice) => {
     if (next === 'system') localStorage.removeItem(KEY)
     else localStorage.setItem(KEY, next)
     setChoice(next)
   }, [])
-  const value = useMemo(() => ({ colors, choice, choose }), [colors, choice, choose])
+  const value = useMemo(() => ({ theme, colors, backdrop, choice, choose }), [theme, colors, backdrop, choice, choose])
   return (
     <Context.Provider value={value}>
       <StatusBar barStyle={colors.dark ? 'light-content' : 'dark-content'} />

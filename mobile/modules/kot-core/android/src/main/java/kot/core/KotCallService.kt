@@ -12,7 +12,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import org.json.JSONObject
 
@@ -59,6 +61,8 @@ class KotCallService : Service() {
     private const val RING = 6
     private const val MISSED = 7
     private const val CAMERA = "camera"
+
+    private val main = Handler(Looper.getMainLooper())
 
     /** Что сейчас со звонком; null — ничего. Смотрит и экран поверх замка. */
     @Volatile var about: JSONObject? = null
@@ -108,10 +112,35 @@ class KotCallService : Service() {
       val stage = stageOf(now)
       about = if (stage == null) null else now
       val manager = context.getSystemService(NotificationManager::class.java)
-      if (stage == "incoming" && !now.optBoolean("front")) manager.notify(RING, ring(context, now)) else manager.cancel(RING)
+      if (stage == "incoming" && !now.optBoolean("front")) {
+        val notice = ring(context, now)
+        post(manager, RING, notice)
+        main.postDelayed({ insist(manager, now, notice) }, 300)
+      } else manager.cancel(RING)
       if (stage == "missed") manager.notify(MISSED, missed(context, now)) else manager.cancel(MISSED)
-      if (running && stage != null) manager.notify(TALK, talk(context))
+      if (running && stage != null) post(manager, TALK, talk(context))
       watcher?.invoke()
+    }
+
+    /**
+     * После смены обоев, темы или кнопок Android 16 теряет первое уведомление о звонке: система перечитывает оформление
+     * Kot и спотыкается на собственной проверке прав. Второе такое же проходит. Об уведомлении службы она говорит
+     * ошибкой, а о входящем молчит (в журнале «Cannot fix notification»): телефон звонил бы с тёмным экраном.
+     */
+    private fun post(manager: NotificationManager, id: Int, notice: Notification) =
+      try {
+        manager.notify(id, notice)
+      } catch (err: SecurityException) {
+        Log.w("Kot", "звонок: уведомление не принято, показываю снова", err)
+        manager.notify(id, notice)
+      }
+
+    /** Входящий так и не показан — показать ещё раз. За это время его могли принять, отклонить или увидеть в самом Kot. */
+    @Synchronized
+    private fun insist(manager: NotificationManager, now: JSONObject, notice: Notification) {
+      if (about !== now || manager.activeNotifications.any { it.id == RING }) return
+      Log.w("Kot", "звонок: уведомление потерялось, показываю снова")
+      post(manager, RING, notice)
     }
 
     private fun channel(context: Context, id: String, name: String, importance: Int): String {

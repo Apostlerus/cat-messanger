@@ -27,6 +27,7 @@ const zlib = require('zlib')
  * @typedef {object} State
  * @property {AppInfo} info
  * @property {'ru' | 'en'} language  язык окна
+ * @property {number} shift  на сколько миллисекунд часы страницы не совпадают с настоящими: сцена живёт в свой день
  * @property {SetupState} setup
  * @property {boolean} hang  главный процесс не отвечает: окно остаётся на экране запуска
  * @property {Profile} profile
@@ -158,7 +159,7 @@ const entryAt = (state, { id, pos }) => (state.feeds[id] || []).find((entry) => 
 
 // Звонок, каким ядро отдаёт его в ответ на «позвонить»: дальше его ведут события сцены
 /** @returns {CallInfo} */
-const dialled = (state, more) => ({ id: 'call1', chatId: 'c1', outgoing: true, video: false, stage: 'calling', reason: null, at: Date.now(), canGroup: true, group: null, ...state.call, ...more })
+const dialled = (state, more) => ({ id: 'call1', chatId: 'c1', outgoing: true, video: false, stage: 'calling', reason: null, at: Date.now() + state.shift, canGroup: true, group: null, ...state.call, ...more })
 
 // Команды ядра: те же, что главный процесс пропускает из окна (WINDOW_METHODS в electron/methods.js)
 /** @satisfies {Answers} */
@@ -338,7 +339,7 @@ const LOCK = {
 /** @satisfies {Answers} */
 const SECRET = {
   state: (state) => state.secrets,
-  open: (state) => Object.assign(state.secrets, { until: Date.now() + 5 * 60 * 1000 }),
+  open: (state) => Object.assign(state.secrets, { until: Date.now() + state.shift + 5 * 60 * 1000 }),
   read: (state) => state.secret,
   copy: () => ({ wipe: 30000 })
 }

@@ -1,0 +1,12 @@
+/* Манул и карточка вместе чуть выше середины: на глаз она там и есть */
+.root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 54px;
+}
+
+.card {
+  padding: 18px 28px;
+  text-align: center;
+}

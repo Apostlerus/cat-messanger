@@ -7,8 +7,10 @@
 //     --on emulator-N   какой эмулятор, если запущено несколько
 //     --only 4,7        только эти части (первые две идут всегда); 14 — большой файл и настоящая запись — идёт только так,
 //                       и эмулятор для неё нужен с -no-audio
+//                       11 (второе устройство) и 12 («Сохранённые») идут тоже только так и отдельно от 15, 16, 17, 21 и 23
 //                       15 меняет стоящий Kot на другую версию и потому идёт последней; 16 (ссылки), 17 (свои гифки) и 18 (упоминания) — перед ней
 //                       22 — звонки с двумя окнами Kot на этом компьютере: до неё нужен npm run build
+//                       25 — новогоднее оформление: переставляет часы эмулятора и возвращает их; кусками — KOT_NEWYEAR=look,lock,night
 //     --scene           эмулятор запущен с -camera-back virtualscene: в части 13 QR-код вешают на стену нарисованной
 //                       комнаты, и Kot читает его камерой. Без этого проверяется только, что вид с камеры открылся
 //
@@ -69,8 +71,11 @@ const shell = (command, options) => adb(['shell', command], options)
 const step = (title) => console.log('\n' + title)
 // Часть проверки. С --only 7 или --only 4,7 идут только названные: первые две нужны всем остальным
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',').map(Number) : null
+// Части 11 и 12 делают телефон вторым устройством Барсика. Чата с ним самим там уже нет, а частям из WITH_PEER он нужен
+const SECOND = [11, 12]
+const WITH_PEER = [15, 16, 17, 21, 23]
 async function part(number, title, run) {
-  if (only !== null && !only.includes(number)) return
+  if (only === null ? SECOND.includes(number) : !only.includes(number)) return
   step(number + '. ' + title)
   await run()
 }
@@ -95,12 +100,13 @@ function hostAddress() {
 const UNESCAPE = { '&quot;': '"', '&apos;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&', '&#10;': '\n' }
 const plain = (text) => text.replace(/&(quot|apos|lt|gt|amp|#10);/g, (code) => UNESCAPE[code])
 
-// Пока на экране идут часы, uiautomator не отвечает: он ждёт секунду тишины. Для таких экранов свой читатель
+// Пока на экране идут часы или снег, uiautomator не отвечает: он ждёт секунду тишины. Для таких экранов свой читатель
 // (ScreenDump.java): собираем его здесь же и кладём на эмулятор. on = false — снова uiautomator
 let quick = false
+let built = false
 function reader(on) {
   quick = on
-  if (!on) return
+  if (!on || built) return
   const java = path.join(path.dirname(KEYTOOL), 'java.exe')
   const sdk = path.join(path.dirname(ADB), '..')
   const newest = (dir) => path.join(sdk, dir, fs.readdirSync(path.join(sdk, dir)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop())
@@ -115,16 +121,17 @@ function reader(on) {
   run(path.join(path.dirname(KEYTOOL), 'javac.exe'), ['-encoding', 'UTF-8', '-nowarn', '-source', '11', '-target', '11', '-cp', library, '-d', out, path.join(__dirname, 'ScreenDump.java')])
   run(java, ['-cp', path.join(newest('build-tools'), 'lib', 'd8.jar'), 'com.android.tools.r8.D8', '--min-api', '29', '--lib', library, '--output', path.join(out, 'reader.jar'), path.join(out, 'ScreenDump.class')])
   adb(['push', path.join(out, 'reader.jar'), '/data/local/tmp/kot-reader.jar'])
+  built = true
 }
 
-// Всё, что сейчас на экране: { id, text, desc, box, on }
+// Всё, что сейчас на экране: { id, text, desc, box, enabled, checked }
 function screen() {
   const read = 'CLASSPATH=/system/framework/uiautomator.jar:/data/local/tmp/kot-reader.jar app_process /system/bin ScreenDump 2>/dev/null'
   const xml = shell(quick ? read : 'rm -f /sdcard/kot-ui.xml; uiautomator dump /sdcard/kot-ui.xml >/dev/null 2>&1; cat /sdcard/kot-ui.xml', { quiet: true })
   const nodes = [...xml.matchAll(/<node ([^>]*)>/g)].map(([, attrs]) => {
     const of = (name) => plain((new RegExp(' ' + name + '="([^"]*)"').exec(' ' + attrs) || ['', ''])[1])
     const box = (/\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(of('bounds')) || [0, 0, 0, 0, 0]).slice(1).map(Number)
-    return { id: of('resource-id'), text: of('text'), desc: of('content-desc'), box, enabled: of('enabled') === 'true' }
+    return { id: of('resource-id'), text: of('text'), desc: of('content-desc'), box, enabled: of('enabled') === 'true', checked: of('checked') === 'true' }
   })
   // Занятый компьютер: у эмулятора не успевают ответить сама система или домашний экран, и их окно встаёт поверх Kot.
   // Про Kot такое окно значило бы ошибку
@@ -198,15 +205,19 @@ async function need(what, ms) {
   }
   return node
 }
+// Версия Android так, как её считает система: 29 — десятая, 36 — шестнадцатая
+let version = null
+const apiLevel = () => (version ??= Number(shell('getprop ro.build.version.sdk')))
 // Настройки открывает кнопка в шапке, и там же всплывают уведомления: пока такое закрывается, нажатие достаётся ему.
 // Кому оно досталось, Android с 11-го пишет в журнал событий. Не Kot — нажимаем ещё раз
-const tookByNotice = () => /Interaction with: \[\w+ NotificationShade/.test(shell('logcat -b events -d -s input_interaction | tail -1', { quiet: true }))
+// Android 10 об этом молчит, там видно только, что настройки не открылись
+const tookByNotice = async () => (apiLevel() < 30 ? !(await gone('settings-button', 4000)) : /Interaction with: \[\w+ NotificationShade/.test(shell('logcat -b events -d -s input_interaction | tail -1', { quiet: true })))
 async function tap(what, ms) {
   for (let i = 0; i < 4; i++) {
     const [x, y] = middle(await need(what, ms))
     shell(`input tap ${x} ${y}`)
     await h.sleep(350)
-    if (what !== 'settings-button' || !tookByNotice()) return
+    if (what !== 'settings-button' || !(await tookByNotice())) return
     await h.sleep(1000)
   }
 }
@@ -239,6 +250,9 @@ async function pick(id) {
   }
   await tap(id)
 }
+// Клавиатура на экране. Выезжает она не сразу, а на занятом эмуляторе и через несколько секунд: до этого кнопки рядом с
+// полем стоят на прежнем месте, и нажатие по нему достанется уже ей
+const keyboard = () => h.until(() => shell('dumpsys window InputMethod', { quiet: true }).includes('isVisible=true'), 10000)
 // Набирает латиницу и знаки: другого input не умеет
 // Длинную строку (приглашение, ответ на связку) сверяет с полем: на только что запущенном эмуляторе adb иногда теряет
 // знаки. Тогда стирает набранное и набирает снова
@@ -246,6 +260,7 @@ async function type(what, text) {
   for (let attempt = 1; ; attempt++) {
     const part = attempt === 1 ? 100 : 25 // не вышло сразу — кусками покороче: эмулятор занят
     await tap(what)
+    await keyboard()
     for (let at = 0; at < text.length; at += part) shell("input text '" + text.slice(at, at + part).replace(/ /g, '%s').replace(/'/g, "'\\''") + "'")
     await h.sleep(300)
     if (text.length < 40) return
@@ -278,7 +293,7 @@ async function turn(side) {
 }
 // Где на экране кнопки Android: [слева, сверху, справа, снизу]. Когда телефон лежит, они встают сбоку
 function systemBar() {
-  if (Number(shell('getprop ro.build.version.sdk')) >= 30) {
+  if (apiLevel() >= 30) {
     const frame = /InsetsSource id=\S+ type=navigationBars frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(shell('dumpsys window'))
     return frame === null ? [0, 0, 0, 0] : frame.slice(1).map(Number)
   }
@@ -295,13 +310,13 @@ function buttons(three) {
   shell('cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.' + (three ? 'threebutton' : 'gestural'), { quiet: true })
   return before
 }
-// Что из этого стоит под кнопками Android, за краем экрана или вовсе не показано
+// Что из этого стоит под кнопками Android, за краем экрана или вовсе не показано. Ищет по testID или, как see(), по надписи
 function covered(ids) {
   const [width, height] = shown()
   const bar = systemBar()
   const nodes = screen()
   return ids.filter((id) => {
-    const node = nodes.find((one) => one.id === id && visible(one))
+    const node = nodes.find((one) => matches(one, id) && visible(one))
     if (node === undefined) return true
     const [left, top, right, bottom] = node.box
     const under = Math.min(right, bar[2]) - Math.max(left, bar[0]) > 4 && Math.min(bottom, bar[3]) - Math.max(top, bar[1]) > 4
@@ -405,11 +420,13 @@ async function chooseFile(name) {
   }
   await tap({ text: name })
 }
-// false — программа камеры упала сама, до снимка: так бывает у эмулятора Android 10
-async function takePhoto() {
+// Сколько раз падала программа камеры. Android пишет это в журнал событий, а на экране после падения бывает и пусто
+const cameraFalls = () => (shell('logcat -b events -d -s am_crash', { quiet: true }).match(/com\.android\.camera2/g) || []).length
+// false — программа камеры упала сама, до снимка: так бывает у эмулятора Android 10. falls — сколько раз она падала прежде
+async function takePhoto(falls) {
   await h.sleep(4000)
   shot('8ж-камера')
-  if (/launcher/.test(shell('dumpsys window | grep mCurrentFocus'))) return false
+  if (cameraFalls() > falls) return false
   for (let i = 0; i < 6; i++) {
     const node = await either([{ id: 'android:id/aerr_close' }, { text: 'While using the app' }, { text: 'ONLY WHILE USING' }, { exact: 'ALLOW' }, { exact: 'Allow' }, { exact: 'NEXT' }, { id: 'com.android.camera2:id/shutter_button' }, { text: 'Shutter' }], 20000)
     if (node === null) throw new Error('Камера не открылась')
@@ -424,16 +441,24 @@ async function takePhoto() {
   shell('input tap ' + middle(done).join(' '))
   return true
 }
-// true — разрешение спрашивали
-async function allow() {
-  const node = await either([{ text: 'While using the app' }, { text: 'Only while using' }, { exact: 'ALLOW' }, { exact: 'Allow' }], 15000)
-  if (node !== null) shell('input tap ' + middle(node).join(' '))
-  return node !== null
+// Ответ на вопрос Android о разрешении; false — он не спросил. Пока окно с вопросом выезжает, нажатие система
+// отбрасывает, и вопрос остаётся на экране: тогда жмём ещё раз
+async function answer(list, ms) {
+  const asked = () => screen().filter((one) => /permission_message$/.test(one.id)).map((one) => one.text).join()
+  let node = await either(list, ms)
+  if (node === null) return false
+  const about = asked()
+  for (let i = 0; i < 4 && node !== null; i++) {
+    shell('input tap ' + middle(node).join(' '))
+    if (about === '' || (await h.until(() => asked() !== about, 3000))) break
+    node = await either(list, 1000)
+  }
+  // Следом может прийти и второй вопрос
+  await h.sleep(600)
+  return true
 }
-async function refuse() {
-  const node = await either([{ text: 'Don’t allow' }, { text: "Don't allow" }, { exact: 'DENY' }, { exact: 'Deny' }], 15000)
-  if (node !== null) shell('input tap ' + middle(node).join(' '))
-}
+const allow = (ms = 15000) => answer([{ text: 'While using the app' }, { text: 'Only while using' }, { exact: 'ALLOW' }, { exact: 'Allow' }], ms)
+const refuse = (ms = 15000) => answer([{ text: 'Don’t allow' }, { text: "Don't allow" }, { exact: 'DENY' }, { exact: 'Deny' }], ms)
 
 // Держит ли Kot связь: работает ли служба с постоянным уведомлением
 const pid = () => shell('pidof ' + APP, { quiet: true }).trim()
@@ -460,7 +485,12 @@ async function otherNetwork(fn) {
 
 // Образцы делает и чужое разбирает Chromium (scripts/androidmedia.js)
 function media(...args) {
-  const result = spawnSync(electron, [path.join(__dirname, 'androidmedia.js'), ...args, '--user-data-dir=' + path.join(ROOT, '.data', 'android', 'electron')], { encoding: 'utf8', timeout: 60000 })
+  // Своя папка у каждого эмулятора: на двух сразу Chromium мешал бы сам себе. Занятый компьютер изредка не даёт ему
+  // начать вовсе, тогда пробуем ещё раз
+  const own = '--user-data-dir=' + path.join(ROOT, '.data', 'android', 'electron-' + (serial ?? 'phone'))
+  const run = () => spawnSync(electron, [path.join(__dirname, 'androidmedia.js'), ...args, own], { encoding: 'utf8', timeout: 60000 })
+  let result = run()
+  if (result.error?.code === 'ETIMEDOUT') result = run()
   if (result.status !== 0) throw new Error('androidmedia ' + args[0] + ': ' + (result.error ? result.error.message : result.stderr))
   return args[0] === 'make' ? null : JSON.parse(result.stdout)
 }
@@ -572,7 +602,7 @@ function put(bytes, to) {
   scan(to)
 }
 function scan(file) {
-  if (Number(shell('getprop ro.build.version.sdk')) >= 30) shell('content call --uri content://media --method scan_volume --arg external_primary')
+  if (apiLevel() >= 30) shell('content call --uri content://media --method scan_volume --arg external_primary')
   else shell(`am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file://${STORE}${encodeURI(file)}'`)
 }
 const take = (from) => adb(['exec-out', `cat '${STORE}${from}'`], { binary: true })
@@ -594,7 +624,9 @@ function fresh(bootstrap) {
   shell('pm clear ' + APP)
   // Разрешение работать, пока телефон лежит, стирание данных не отнимает: оно осталось бы от прошлого прогона
   shell('dumpsys deviceidle whitelist -' + APP)
-  if (Number(shell('getprop ro.build.version.sdk')) >= 33) shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`)
+  if (apiLevel() >= 33) shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`)
+  // День для Kot обычный, когда бы проверку ни запустили: новогоднее оформление смотрит часть 25
+  shell(`run-as ${APP} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/kot.xml'`, { input: `<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n    <string name="kot.newyear">off</string>\n</map>\n` })
   // Порог опоздания как у людей, а сеть своя
   configure({ bootstrap, tone: 440 })
 }
@@ -604,6 +636,9 @@ function fresh(bootstrap) {
 const configure = (options) => shell(`run-as ${APP} sh -c 'mkdir -p files && cat > files/test.json'`, { input: JSON.stringify({ systemLanguage: 'ru', ...options }) })
 
 async function main() {
+  if (only !== null && only.some((one) => SECOND.includes(one)) && only.some((one) => WITH_PEER.includes(one))) {
+    throw new Error('Части 11 и 12 не идут в одном прогоне с ' + WITH_PEER.join(', ') + ': после них телефон — второе устройство, и чата с Барсиком на нём нет')
+  }
   const android = pickDevice()
   console.log('Android ' + android + ', ' + serial)
   shots = path.join(shots, android)
@@ -826,9 +861,10 @@ async function main() {
       check('видео дошло', await h.until(async () => { const one = await last(); return one.file !== null && one.file.size === video.length && one.file.state === 'ready' }, 60000), JSON.stringify((await last()).file))
 
       // Снимок камерой
+      const falls = cameraFalls()
       await attach('camera')
       check('первый раз Kot спрашивает о камере', await allow())
-      if (await takePhoto()) {
+      if (await takePhoto(falls)) {
         check('снимок камерой встал над полем ввода', (await see({ text: 'Картинка ' }, 30000)) !== null)
         await tap('attach-remove')
         check('вложение можно убрать', await gone('attach-draft', 5000))
@@ -1417,7 +1453,8 @@ async function main() {
       const ring = (text) => h.until(() => notices().some((one) => one.text === text), 150000)
       const toSaved = async () => {
         open()
-        for (let i = 0; i < 4 && (await either(['chats', 'chat'], 20000)).id === 'chat'; i++) {
+        // Сюда приходят и сразу после того, как Kot закрыла система: на занятом компьютере он поднимается полминуты
+        for (let i = 0; i < 4 && (await either(['chats', 'chat'], 60000))?.id === 'chat'; i++) {
           if (screen().some((one) => one.text === 'Сохранённые')) return
           await back()
         }
@@ -2301,6 +2338,8 @@ async function main() {
     })
 
     await part(21, 'Язык', async () => {
+      // Часть 20 оставляет Kot свёрнутым
+      open()
       // Русские надписи на экране, кроме чужих слов: имени, букв в его кружке, сообщений и названия языка
       const russian = () => screen().filter((one) => visible(one) && !/^[А-ЯЁ]{1,2}$/.test(one.text) && /[а-яё]/i.test(one.text + one.desc) && !/Барсик|Русский|как в системе|Мяу|Манул, он же|Привет|Перед сном|Пока ты спал/i.test(one.text + one.desc) && !/message|chat-row|chat-item/.test(one.id)).map((one) => one.text || one.desc)
       const choose = async (id) => {
@@ -2497,6 +2536,176 @@ async function main() {
       check('всё вернули — Kot на месте', (await see('chats', 30000)) !== null && (await roll('chat-item')) !== null)
     })
 
+    // Оформление решает, какой сегодня день, по часам телефона: они здесь переставляются, а в конце возвращаются.
+    // Куски друг от друга не зависят: KOT_NEWYEAR=look,lock,night
+    await part(25, 'Новогоднее оформление', async () => {
+      const wanted = (process.env.KOT_NEWYEAR || 'look,lock,night').split(',')
+      const own = shell('settings get global auto_time').trim()
+      const zone = shell('date +%z').trim().replace(/(\d\d)$/, ':$1')
+      const setTime = (ms) => shell('cmd alarm set-time ' + ms)
+      // at — '2026-12-31T23:59:30', по местному времени телефона
+      const clock = (at) => {
+        shell('settings put global auto_time 0')
+        setTime(Date.parse(at + zone))
+      }
+      // Kot запускается заново уже в этот день
+      const live = async (at) => {
+        shell('am force-stop ' + APP)
+        clock(at)
+        open()
+        await need('chats', 60000)
+        await need({ exact: 'Барсик' }, 30000)
+      }
+      const winter = () => screen().some((one) => one.id === 'new-year-hat')
+      const recall = (name) => (new RegExp(`name="${name}">([^<]*)<`).exec(shell(`run-as ${APP} cat shared_prefs/kot.xml`)) || [])[1]
+      const openLook = async () => {
+        await toChats()
+        await tap('settings-button')
+        await pick('open-look')
+        await need('theme-system')
+      }
+      // Кадр ленты без шапки телефона: в ней свои часы
+      const frame = () => {
+        const png = adb(['exec-out', 'screencap'], { binary: true })
+        const [width, height] = [png.readUInt32LE(0), png.readUInt32LE(4)]
+        const line = width * 4
+        const start = png.length - line * height
+        return png.subarray(start + line * Math.round(height * 0.14), start + line * Math.round(height * 0.8))
+      }
+      // Новый чат открыт, и в нём идёт снег: пока fn смотрит на экран, читает его ScreenDump.java. uiautomator ждал бы
+      // тишины, то есть пока снег не повиснет
+      const inSnow = async (fn) => {
+        reader(true)
+        try {
+          await tap({ exact: 'Барсик' })
+          await fn()
+          await toChats()
+        } finally {
+          reader(false)
+        }
+      }
+      const looks = async () => {
+        shot('85-оформление')
+        await toChats()
+        check('на «Kot» шапка', winter())
+        shot('85-список')
+        await inSnow(async () => {
+          await need('message-text')
+          await h.sleep(1000)
+          const falling = [frame()]
+          await h.sleep(1000)
+          falling.push(frame())
+          shot('85-чат')
+          check('в чате идёт снег', !falling[0].equals(falling[1]))
+          await hold({ text: 'Hello from the phone' })
+          check('нажатия достаются сообщениям, а не снегу', (await see('message-menu', 5000)) !== null)
+          await back()
+          await h.sleep(10000)
+          const lying = [frame()]
+          shell(`dumpsys gfxinfo ${APP} reset`)
+          await h.sleep(2500)
+          const drawn = Number((/Total frames rendered: (\d+)/.exec(shell('dumpsys gfxinfo ' + APP)) || [])[1])
+          lying.push(frame())
+          shot('85-чат-снег-повис')
+          check('через десять секунд снег повис, и экран не рисуется вовсе', lying[0].equals(lying[1]) && drawn <= 1, 'кадров за 2,5 секунды: ' + drawn)
+        })
+        for (const theme of ['dark', 'manul', 'busya']) {
+          await openLook()
+          await tap('theme-' + theme)
+          await toChats()
+          await inSnow(async () => {
+            await need('message-text')
+            await h.sleep(2000)
+            shot('85-чат-' + theme)
+          })
+        }
+        await openLook()
+        await tap('theme-system')
+        await reveal('new-year-snow')
+        check('снег выключен, и Kot это запомнил', !(await need('new-year-snow')).checked && (await h.until(() => recall('kot.newyear.snow') === 'off', 5000)))
+        await reveal('new-year-snow')
+        // Крупный шрифт: шапка растёт вместе с названием
+        shell('settings put system font_scale 1.5')
+        await h.sleep(3500)
+        await need('chats', 30000)
+        await h.sleep(1500)
+        shot('85-список-крупно')
+        shell('settings put system font_scale 1.0')
+        await h.sleep(3500)
+        await toChats()
+      }
+
+      const locked = async () => {
+        await tap('settings-button')
+        await pick('open-passcode')
+        await type('passcode-new', '2580')
+        await type('passcode-repeat', '2580')
+        key('BACK')
+        await tap('passcode-submit')
+        await need('passcode-on', 30000)
+        await toChats()
+        await tap('lock-button')
+        await need('unlock-input')
+        await keyboard()
+        await h.sleep(1500)
+        shot('85-замок-с-клавиатурой')
+        await lower()
+        await h.sleep(1200)
+        const manul = await see('new-year-manul', 5000)
+        shot('85-замок')
+        check('над замком манул, целиком на экране', manul !== null && manul.box[1] > 0 && manul.box[2] <= shown()[0], JSON.stringify(manul && manul.box))
+        await type('unlock-input', '2580')
+        await need({ exact: 'Барсик' }, 60000)
+        await tap('settings-button')
+        await pick('open-passcode')
+        await tap('passcode-remove')
+        await type('passcode-current', '2580')
+        await lower()
+        await tap('passcode-submit')
+        await gone('passcode-current')
+        await toChats()
+      }
+
+      const nights = async () => {
+        await live('2026-12-31T23:59:30')
+        reader(true)
+        const before = screen().some((one) => one.id === 'fireworks')
+        const show = await see('fireworks', 60000)
+        await h.sleep(2500)
+        shot('86-салют')
+        check('в полночь 31 декабря салют начался сам', !before && show !== null)
+        check('он кончился, а оформление осталось', (await gone('fireworks', 20000)) && winter())
+        await live('2027-01-01T00:20:00')
+        check('в ту же ночь второго салюта нет', (await see('fireworks', 3000)) === null && recall('kot.newyear.show') === '2027')
+        reader(false)
+
+        await live('2027-01-09T23:59:30')
+        const last = winter()
+        check('9 января ещё праздник, а в полночь Kot сам стал обычным', last && (await gone('new-year-hat', 60000)))
+        shot('87-список-обычный')
+        await openLook()
+        check('и выключателей в настройках больше нет', !screen().some((one) => /^new-year/.test(one.id)))
+        await toChats()
+      }
+
+      try {
+        await live('2026-12-25T12:00:00')
+        check('оформление выключено — шапки на «Kot» нет', !winter())
+        await openLook()
+        await reveal('new-year-switch')
+        check('включили в «Оформлении»: рядом появился выключатель снега, и он включён', ((await see('new-year-snow', 5000)) || {}).checked === true && (await need('new-year-switch')).checked)
+        if (wanted.includes('look')) await looks()
+        else await toChats()
+        if (wanted.includes('lock')) await locked()
+        if (wanted.includes('night')) await nights()
+      } finally {
+        reader(false)
+        shell('settings put system font_scale 1.0')
+        setTime(Date.now())
+        if (own !== 'null') shell('settings put global auto_time ' + own)
+      }
+    })
+
     if (only !== null && only.includes(14)) await part(14, 'Большой файл и настоящая запись', async () => {
       const last = async () => (await feed(chat.id)).at(-1)
       const memory = () => Math.round(Number((/TOTAL(?: PSS)?:?\s+(\d+)/.exec(shell('dumpsys meminfo ' + APP)) || [0, 0])[1]) / 1024)
@@ -2538,7 +2747,7 @@ async function main() {
     })
 
     // Последней: после неё на телефоне стоит другая версия
-    await part(22, 'Звонки с Kot на компьютере', () => calls({ bootstrap, address, tools: { APP, on: serial, reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, either, middle, pick, turn, buttons, shown, covered, squeezed } }))
+    await part(22, 'Звонки с Kot на компьютере', () => calls({ bootstrap, address, tools: { APP, on: serial, reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, pick, turn, buttons, shown, covered, squeezed, allow, refuse } }))
 
     await part(15, 'Новая версия Kot', async () => {
       const pair = crypto.keyPair()
@@ -2552,7 +2761,7 @@ async function main() {
         return publisher.publish({ code, electron: '45.0.0', apks: { 'android-x64': apk }, notes, keyPair: pair })
       }
       const installed = () => (/versionName=(\S+)/.exec(shell('dumpsys package ' + APP)) || [])[1]
-      const sdk = Number(shell('getprop ro.build.version.sdk'))
+      const sdk = apiLevel()
       const before = installed()
       const size = fs.statSync(NEXT).size
       try {

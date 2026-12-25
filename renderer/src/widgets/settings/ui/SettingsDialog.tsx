@@ -5,6 +5,7 @@ import { LanguageChooser } from '@/features/choose-language'
 import { WallpaperChooser } from '@/features/choose-wallpaper'
 import { AboutForm, AvatarPicker, PresenceChooser, ReadsSwitch, SeenSwitch } from '@/features/edit-profile'
 import { PasscodePanel } from '@/features/manage-passcode'
+import { NewYearSettings } from '@/features/new-year'
 import { RenameSelfForm } from '@/features/rename-self'
 import { LinkPreviewSwitch } from '@/features/send-message'
 import { ThemeChooser } from '@/features/switch-theme'
@@ -109,6 +110,7 @@ export function SettingsDialog({ section: first, profile, devices, attention, lo
           {section === 'passcode' && (lock === null ? <Text tone="muted">{t('Загружаем…')}</Text> : <PasscodePanel settings={lock} onSettings={onLock} />)}
           {section === 'look' && (
             <>
+              <NewYearSettings />
               <SectionHeading>{t('Тема')}</SectionHeading>
               <ThemeChooser choice={theme} onChange={onTheme} />
               <SectionHeading>{t('Фон чата')}</SectionHeading>

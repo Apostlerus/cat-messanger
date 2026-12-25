@@ -26,6 +26,8 @@
 // Проход 7, три экземпляра: «Пригласить в Kot», см. scripts/selftest-guests.js.
 // Проход 8, два экземпляра: ссылки, их превью и набор стикеров, см. scripts/selftest-links.js.
 // Проход 9, два экземпляра: русский и английский, см. scripts/selftest-language.js.
+// Проход 10, один экземпляр: новогоднее оформление, см. scripts/selftest-newyear.js. В остальных оно выключено:
+// иначе с 23 декабря по 9 января окно было бы другим.
 //
 // Запуск: npm run selftest
 //   npm run selftest -- group       только групповой звонок;
@@ -34,6 +36,7 @@
 //   npm run selftest -- guests      только «Пригласить в Kot»;
 //   npm run selftest -- links       только ссылки, превью и набор стикеров;
 //   npm run selftest -- language    только два языка;
+//   npm run selftest -- newyear     только новогоднее оформление;
 //   по умолчанию экземпляры ищут друг друга через свои, местные узлы DHT: интернет не нужен;
 //   npm run selftest -- --public   через общую сеть Holepunch, как в обычной работе.
 require('../core/guard')
@@ -46,6 +49,7 @@ const createTestnet = require('hyperdht/testnet')
 const { encodeAddress } = require('../core/codec')
 const { createReport, sleep } = require('../test/helpers')
 const { SPY } = require('./selftestspy')
+const { clock, until } = require('./clock')
 
 // Ждёт, пока проверка вернёт не ложь, и отдаёт её ответ (until из test/helpers отдаёт только да или нет). Не дождались — исключение
 async function waitValue(check, timeout) {
@@ -64,6 +68,7 @@ const savedPass = require('./selftest-saved')
 const guestsPass = require('./selftest-guests')
 const linksPass = require('./selftest-links')
 const languagePass = require('./selftest-language')
+const newYearPass = require('./selftest-newyear')
 
 const ROOT = path.join(__dirname, '..')
 const DATA = path.join(ROOT, '.data')
@@ -84,9 +89,18 @@ const onlySaved = process.argv.includes('saved')
 const onlyGuests = process.argv.includes('guests')
 const onlyLinks = process.argv.includes('links')
 const onlyLanguage = process.argv.includes('language')
+const onlyNewYear = process.argv.includes('newyear')
 
 const q = (testId) => `document.querySelector('[data-testid="${testId}"]')`
 const sel = (selector) => `document.querySelector(${JSON.stringify(selector)})`
+// Код для страницы: смотрят в её окно (оно выбрано и его видно) или нет
+const watched = (on, visible = on) => `(() => {
+  document.hasFocus = () => ${on ? 'true' : 'false'}
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${visible ? 'visible' : 'hidden'}' })
+  window.dispatchEvent(new Event('${on ? 'focus' : 'blur'}'))
+  document.dispatchEvent(new Event('visibilitychange'))
+  return true
+})()`
 const chatItem = (address) => `[data-testid="chat-item"][data-peer="${address}"]`
 // Строка под названием выбранного чата в списке
 const ACTIVE_PREVIEW = '[data-testid="chat-item"][data-active="true"] [data-testid="chat-preview"]'
@@ -253,13 +267,14 @@ class Instance {
   // Окно самопроверки скрыто, а «прочитано» окно ставит, только когда в него смотрят: оно выбрано и его видно.
   // Выбрано ли окно и видно ли его, проверка говорит странице сама
   focus(on, visible = on) {
-    return this.eval(`(() => {
-      document.hasFocus = () => ${on ? 'true' : 'false'}
-      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${visible ? 'visible' : 'hidden'}' })
-      window.dispatchEvent(new Event('${on ? 'focus' : 'blur'}'))
-      document.dispatchEvent(new Event('visibilitychange'))
-      return true
-    })()`)
+    return this.eval(watched(on, visible))
+  }
+
+  // Окно заново, и живёт оно с этого момента по местному времени: '2026-12-31T23:59:50'. ready — чего на странице ждать,
+  // seen — смотрят ли в окно с самого начала
+  async clock(at, { ready = 'chat-list', seen = true } = {}) {
+    await this.command({ cmd: 'before', code: clock(until(at)) + '\n' + watched(seen) })
+    await this.waitFor(`!!${q(ready)}`, 'окно в день ' + at)
   }
 
   // Чаты так, как они нарисованы в списке
@@ -692,7 +707,7 @@ async function main() {
   const report = createReport('Самопроверка приложения: чат на двоих, имена, второе устройство, отзыв')
 
   // Каждый прогон начинается с чистых данных: личности создаются заново
-  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'app-selftest-w', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...savedPass.NAMES, ...roomPass.NAMES, ...guestsPass.NAMES, ...linksPass.NAMES, ...languagePass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
+  for (const name of ['app-selftest-a', 'app-selftest-b', 'app-selftest-a1', 'app-selftest-a2', 'app-selftest-a3', 'app-selftest-a4', 'app-selftest-p', 'app-selftest-w', ...[...groupPass.NAMES, ...groupChatPass.NAMES, ...savedPass.NAMES, ...roomPass.NAMES, ...guestsPass.NAMES, ...linksPass.NAMES, ...languagePass.NAMES, ...newYearPass.NAMES].map((name) => 'app-selftest-' + name), 'selftest']) {
     fs.rmSync(path.join(DATA, name), { recursive: true, force: true })
   }
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -706,8 +721,12 @@ async function main() {
     const instance = new Instance(name, [...net, ...extra])
     running.add(instance)
     instance.exited.then(() => running.delete(instance))
-    // По умолчанию в окно «смотрят»: открытый чат считается прочитанным. Шаг 8г это выключает
-    instance.ready.then(() => instance.focus(true)).catch(() => {})
+    // По умолчанию в окно «смотрят»: открытый чат считается прочитанным. Шаг 8г это выключает.
+    // И день для окна обычный, когда бы проверку ни запустили: новогоднее оформление проверяет свой проход
+    instance.ready
+      .then(() => instance.eval(`localStorage.setItem('kot.newyear', 'off')`))
+      .then(() => instance.focus(true))
+      .catch(() => {})
     return instance
   }
   const killer = setTimeout(() => {
@@ -750,8 +769,8 @@ async function main() {
     process.exit(report.finish() === 0 ? 0 : 1)
   }
 
-  if (onlyGroup || onlyGroupChat || onlyRoom || onlySaved || onlyGuests || onlyLinks || onlyLanguage) {
-    await runGroup(onlyLanguage ? languagePass : onlyLinks ? linksPass : onlyGuests ? guestsPass : onlySaved ? savedPass : onlyRoom ? roomPass : onlyGroup ? groupPass : groupChatPass).catch(fail)
+  if (onlyGroup || onlyGroupChat || onlyRoom || onlySaved || onlyGuests || onlyLinks || onlyLanguage || onlyNewYear) {
+    await runGroup(onlyNewYear ? newYearPass : onlyLanguage ? languagePass : onlyLinks ? linksPass : onlyGuests ? guestsPass : onlySaved ? savedPass : onlyRoom ? roomPass : onlyGroup ? groupPass : groupChatPass).catch(fail)
     return finish()
   }
 
@@ -3091,13 +3110,15 @@ async function main() {
       const allEnded = `window.checkStreams.length > 0 && window.checkStreams.every((s) => s.getTracks().every((t) => t.readyState === 'ended'))`
       await a.click('settings-camera-check')
       const preview = await a.waitFor(`(() => { const v = ${q('settings-camera-preview')}; return !!v && v.videoWidth > 0 && v.videoWidth + 'x' + v.videoHeight })()`, 'картинка с камеры', 15000).catch(() => false)
+      // Пока экран компьютера заперт, Chromium не даёт камеру никому. Объяснение окна читаем сейчас: проверка микрофона его уберёт
+      const refusal = preview ? '' : await a.eval(`(${q('call-devices-error')} || {}).textContent || ''`)
       await a.click('settings-mic-check')
       const micLive = await a.waitFor(`!!${q('settings-mic-level')}`, 'шкала микрофона', 15000).catch(() => false)
       await a.shot('2-a-settings-calls')
       await a.click('settings-camera-check')
       await a.click('settings-mic-check')
       const checksOff = await a.waitFor(`!${q('settings-camera-preview')} && !${q('settings-mic-live')}`, 'проверка закончена', 5000).catch(() => false)
-      report.check('«Проверить» показывает картинку с камеры и громкость микрофона, «Закончить» их выключает', !!preview && micLive === true && checksOff === true, String(preview))
+      report.check('«Проверить» показывает картинку с камеры и громкость микрофона, «Закончить» их выключает', !!preview && micLive === true && checksOff === true, preview || 'картинки нет: ' + refusal + '. Если экран компьютера был заперт, дело в этом')
       const endedByButton = await a.eval(allEnded)
       await a.choose('settings-camera', cameras[0])
       await a.click('settings-camera-check')
@@ -4901,6 +4922,7 @@ async function main() {
     await runGroup(guestsPass)
     await runGroup(linksPass)
     await runGroup(languagePass)
+    await runGroup(newYearPass)
     report.note('снимки окон: ' + SHOTS)
   } catch (err) {
     fail(err)

@@ -1,4 +1,4 @@
-import { type ComponentProps, type HTMLAttributes } from 'react'
+import { type ComponentProps, type HTMLAttributes, type ReactNode } from 'react'
 import { cx } from '../lib/cx'
 import s from './Surface.module.css'
 
@@ -37,13 +37,28 @@ export function Pill({ as: Tag = 'span', weight = 'medium', size = 's', classNam
 
 interface WallpaperProps extends HTMLAttributes<HTMLElement> {
   as?: 'div' | 'main'
-  // Во всё окно, содержимое посередине и с прокруткой, если не помещается
-  centered?: boolean
+  // Во всё окно; содержимое стоит столбцом
+  page?: boolean
 }
 
 // Область с обоями: фон под лентой и под первым запуском
-export function Wallpaper({ as: Tag = 'div', centered = false, className, ...rest }: WallpaperProps) {
-  return <Tag className={cx(s.wallpaper, centered && s.wallpaperCentered, className)} {...rest} />
+export function Wallpaper({ as: Tag = 'div', page = false, className, ...rest }: WallpaperProps) {
+  return <Tag className={cx(s.wallpaper, page && s.wallpaperPage, className)} {...rest} />
+}
+
+interface MiddleProps extends HTMLAttributes<HTMLDivElement> {
+  // Что стоит прямо над содержимым. Пока места хватает, посередине само содержимое, а не оба вместе
+  above?: ReactNode
+}
+
+// Содержимое посередине всего свободного места в столбце. Не помещается — прокручивается
+export function Middle({ above, className, children, ...rest }: MiddleProps) {
+  return (
+    <div className={cx(s.middle, className)} {...rest}>
+      {above !== undefined && <div className={s.middleAbove}>{above}</div>}
+      {children}
+    </div>
+  )
 }
 
 // Тёмное место под видео. Картинку, подписи и кнопки поверх неё расставляет тот, кто его показывает

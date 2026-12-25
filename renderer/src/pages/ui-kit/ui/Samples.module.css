@@ -55,6 +55,13 @@
   border-radius: var(--radius-s);
 }
 
+.middle {
+  display: flex;
+  flex-direction: column;
+  height: 220px;
+  border-radius: var(--radius-s);
+}
+
 .bar {
   gap: var(--space-s);
   padding: var(--space-s) var(--space-m);

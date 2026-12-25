@@ -1,50 +1,99 @@
-import { type ReactNode } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { Dimensions, ScrollView, StyleSheet, useWindowDimensions, View, type ViewProps } from 'react-native'
-import Svg, { Circle, Defs, LinearGradient, Pattern, Rect, Stop } from 'react-native-svg'
+import Svg, { Circle, Defs, LinearGradient, Path, Pattern, Rect, Stop } from 'react-native-svg'
 import { KeyboardAvoidingView } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { t } from '@/shared/lang'
 import { IconButton } from './Button'
 import { Text } from './Text'
-import { useColors } from './theme/theme'
+import { useColors, useTheme, type Backdrop } from './theme/theme'
 import { radius, size } from './theme/tokens'
 
-// Обои под лентой: перелив темы и сетка точек, как на компьютере
+// Обои под лентой: перелив темы и сетка точек, как на компьютере, а в праздник — праздничный фон
 export function Wallpaper({ children, style, ...rest }: ViewProps) {
-  const c = useColors()
+  const { colors: c, backdrop } = useTheme()
   const { width, height } = useWindowDimensions()
   const screen = Dimensions.get('screen')
   const side = Math.max(height, screen.height)
   return (
-    <View {...rest} style={[s.fill, { backgroundColor: c.wallpaper.stops[0][0] }, style]}>
-      <Svg width={Math.max(width, 1)} height={side} style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Defs>
-          <LinearGradient id="theme" x1="0" y1="0" x2="1" y2="1">
-            {c.wallpaper.stops.map(([color, at]) => (
-              <Stop key={at} offset={at} stopColor={color} />
-            ))}
-          </LinearGradient>
-          <Pattern id="dots" width={22} height={22} patternUnits="userSpaceOnUse">
-            <Circle cx={11} cy={11} r={1.6} fill={c.wallpaperDot} />
-          </Pattern>
-        </Defs>
-        <Rect width="100%" height="100%" fill="url(#theme)" />
-        <Rect width="100%" height="100%" fill="url(#dots)" />
-      </Svg>
+    <View {...rest} style={[s.fill, { backgroundColor: (backdrop ?? c.wallpaper).stops[0][0] }, style]}>
+      {backdrop !== null ? (
+        <Festive backdrop={backdrop} width={Math.max(width, 1)} height={side} />
+      ) : (
+        <Svg width={Math.max(width, 1)} height={side} style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Defs>
+            <LinearGradient id="theme" x1="0" y1="0" x2="1" y2="1">
+              {c.wallpaper.stops.map(([color, at]) => (
+                <Stop key={at} offset={at} stopColor={color} />
+              ))}
+            </LinearGradient>
+            <Pattern id="dots" width={22} height={22} patternUnits="userSpaceOnUse">
+              <Circle cx={11} cy={11} r={1.6} fill={c.wallpaperDot} />
+            </Pattern>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#theme)" />
+          <Rect width="100%" height="100%" fill="url(#dots)" />
+        </Svg>
+      )}
       {children}
     </View>
   )
 }
 
+const Festive = memo(function Festive({ backdrop, width, height }: { backdrop: Backdrop; width: number; height: number }) {
+  const { angle, stops, line, ink, stroke, tile } = backdrop
+  // Перелив идёт под углом, и крайние цвета приходятся ровно на углы места: так его считает и CSS
+  const turn = (angle * Math.PI) / 180
+  const reach = (Math.abs(width * Math.sin(turn)) + Math.abs(height * Math.cos(turn))) / 2
+  const [x, y, dx, dy] = [width / 2, height / 2, Math.sin(turn) * reach, -Math.cos(turn) * reach]
+  return (
+    <Svg width={width} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Defs>
+        <LinearGradient id="sky" gradientUnits="userSpaceOnUse" x1={x - dx} y1={y - dy} x2={x + dx} y2={y + dy}>
+          {stops.map(([color, at]) => (
+            <Stop key={at} offset={at} stopColor={color} />
+          ))}
+        </LinearGradient>
+        <Pattern id="drawing" width={tile[0]} height={tile[1]} patternUnits="userSpaceOnUse">
+          <Path d={line} fill="none" stroke={ink.color} strokeOpacity={ink.opacity} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" />
+        </Pattern>
+      </Defs>
+      <Rect width="100%" height="100%" fill="url(#sky)" />
+      <Rect width="100%" height="100%" fill="url(#drawing)" />
+    </Svg>
+  )
+})
+
+interface CardPageProps {
+  children: ReactNode
+  // Что лежит на обоях под карточкой
+  behind?: ReactNode
+  // Что стоит прямо над карточкой. free — сколько там места по высоте: с открытой клавиатурой его почти нет
+  above?: (free: number) => ReactNode
+  testID?: string
+}
+
 // Карточка посреди обоев: первый запуск и экран блокировки
-export function CardPage({ children, testID }: { children: ReactNode; testID?: string }) {
+export function CardPage({ children, behind, above, testID }: CardPageProps) {
   const c = useColors()
   const insets = useSafeAreaInsets()
+  const [place, setPlace] = useState(0)
+  const [card, setCard] = useState(0)
+  const [top, bottom] = [insets.top + 16, insets.bottom + 16]
   return (
     <Wallpaper testID={testID}>
+      {behind}
       <KeyboardAvoidingView behavior="padding" style={s.fill}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.center, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16, paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]}>
-          <View style={[s.card, { backgroundColor: c.bg }]}>{children}</View>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          onLayout={({ nativeEvent }) => setPlace(nativeEvent.layout.height)}
+          contentContainerStyle={[s.center, s.upwards, { paddingTop: top, paddingBottom: bottom, paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }]}
+        >
+          {/* Карточка с тенью рисуется поверх соседей. Своё место вокруг неё нужно, чтобы стоящее над ней могло на неё опереться */}
+          <View collapsable={false} style={s.place} onLayout={({ nativeEvent }) => setCard(nativeEvent.layout.height)}>
+            <View style={[s.card, { backgroundColor: c.bg }]}>{children}</View>
+          </View>
+          {above !== undefined && place > 0 && card > 0 && above(place - card - top - bottom)}
         </ScrollView>
       </KeyboardAvoidingView>
     </Wallpaper>
@@ -136,6 +185,9 @@ export function Code({ children, testID }: { children: string; testID?: string }
 const s = StyleSheet.create({
   fill: { flex: 1 },
   center: { flexGrow: 1, justifyContent: 'center' },
+  // Снизу вверх: что нарисовано позже, то и лежит поверх
+  upwards: { flexDirection: 'column-reverse', alignItems: 'center' },
+  place: { width: '100%' },
   card: { width: '100%', maxWidth: 480, alignSelf: 'center', borderRadius: radius.xl + 4, padding: 22, gap: 8, elevation: 4 },
   bar: { minHeight: size.bar, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, paddingVertical: 4 },
   title: { flex: 1, marginLeft: 12 },

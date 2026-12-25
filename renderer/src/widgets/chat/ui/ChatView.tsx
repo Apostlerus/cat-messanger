@@ -9,6 +9,7 @@ import { GroupDialog } from '@/features/manage-group'
 import { useMarkRead } from '@/features/mark-read'
 import { MentionList, MissedCalls, useMentions, useMissedCalls } from '@/features/mention-people'
 import { MessageMenu, PictureView, RemoveDialog, useToggleReaction } from '@/features/message-actions'
+import { Scene } from '@/features/new-year'
 import { EmojiButton, OwnAddedNotice, OwnStickerDialog, showOwn, StickerSetDialog } from '@/features/pick-emoji'
 import { RecordingBar, useVoiceRecorder, VoiceButton } from '@/features/record-voice'
 import { CardDialog, KeptNotice, NewCardButton, SavedCard, SecretGateDialog, useCardEditor } from '@/features/saved-notes'
@@ -368,33 +369,35 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
         onClose={missed.clear}
       />
 
-      <Feed
-        chatId={chat.id}
-        entries={feed.entries}
-        people={group === null ? [] : group.people}
-        empty={saved ? EMPTY_SAVED : group === null ? EMPTY : (NOT_YET[chat.state] ?? EMPTY)}
-        hasEarlier={feed.hasEarlier}
-        onEarlier={feed.showEarlier}
-        scroller={scroll.scroller}
-        onScroll={onScroll}
-        onOpenPicture={(entry, url) => setZoom({ entry, url })}
-        nameOf={nameOf}
-        onMenu={(entry, x, y) => setMenu({ entry, x, y })}
-        onQuote={showQuoted}
-        onSticker={setStickers}
-        onReact={(entry, cat, mine) => {
-          if (canWrite) toggleReaction(entry.pos, cat, mine)
-        }}
-        flash={flash}
-        cardOf={
-          saved
-            ? (entry) =>
-                entry.card === null ? null : (
-                  <SavedCard chatId={chat.id} pos={entry.pos} card={entry.card} canWrite={canWrite} gate={cards.gate} onEdit={() => cards.change(entry)} />
-                )
-            : undefined
-        }
-      />
+      <Scene covered={covered}>
+        <Feed
+          chatId={chat.id}
+          entries={feed.entries}
+          people={group === null ? [] : group.people}
+          empty={saved ? EMPTY_SAVED : group === null ? EMPTY : (NOT_YET[chat.state] ?? EMPTY)}
+          hasEarlier={feed.hasEarlier}
+          onEarlier={feed.showEarlier}
+          scroller={scroll.scroller}
+          onScroll={onScroll}
+          onOpenPicture={(entry, url) => setZoom({ entry, url })}
+          nameOf={nameOf}
+          onMenu={(entry, x, y) => setMenu({ entry, x, y })}
+          onQuote={showQuoted}
+          onSticker={setStickers}
+          onReact={(entry, cat, mine) => {
+            if (canWrite) toggleReaction(entry.pos, cat, mine)
+          }}
+          flash={flash}
+          cardOf={
+            saved
+              ? (entry) =>
+                  entry.card === null ? null : (
+                    <SavedCard chatId={chat.id} pos={entry.pos} card={entry.card} canWrite={canWrite} gate={cards.gate} onEdit={() => cards.change(entry)} />
+                  )
+              : undefined
+          }
+        />
+      </Scene>
 
       {error !== null && (
         <Bar edge="top" className={s.error} data-testid="chat-error">

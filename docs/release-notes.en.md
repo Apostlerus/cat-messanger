@@ -43,6 +43,7 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 **Look and settings**
 - A settings window: profile, your devices, passcode, appearance, camera and microphone, sounds, all in one place.
 - Four themes: light, dark, “Manul” and “Busya”, or the system default. A chat background: seven ready-made ones or your own picture.
+- From 23 December to 9 January, a New Year look: string lights, snow and a manul in a Santa hat. You can turn it off (0.30.0).
 - Windows notifications about messages, and for every chat a choice of what to be notified about: everything, only when you're called, or nothing (0.26.0).
 - A sound for new messages, separate ringtones for calls and video calls, and a separate volume for each sound.
 - The close button hides Kot in the tray, next to the clock: messages and calls keep arriving. The Kot icon is a manul with a red circle showing the number of unread messages. In the chat list, a chat with something new has a bold name and an envelope on its circle.
@@ -69,8 +70,13 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 
 ## By version
 
-### 0.30.0 — 24 December 2026
+### 0.30.0 — 25 December 2026
 
+- **A New Year look.** From 23 December to 9 January, chats have string lights, snow and a winter background, a different one for each theme. Where no chat is open, on the lock screen and at the first start, a manul in a Santa hat peeks out. On 10 January Kot goes back to normal by itself, and it dresses up again next year.
+- **Fireworks at midnight on 31 December,** if Kot is open. Open it later, but before one in the morning, and the fireworks will have waited for you.
+- **Your background stays yours.** If you chose another one or your own picture, only the lights and the snow are added.
+- **Don't like it? Turn it off:** “Settings” → “Appearance” → “New Year”. The whole look and the snow have separate switches. The choice applies to one device, and you see it only during the holidays.
+- **Snow falls only while you are in the Kot window,** and on the phone for the first seconds after you open a chat. It doesn't get in the way of a game or drain the battery.
 - **Your own stickers.** Smiley panel → “Stickers” → “Mine”: add a picture from a file, or from the gallery on the phone. A transparent background is kept. The stickers appear on all your devices, and you can have up to 200.
 - **You can take a sticker someone sent you:** click it → “Add to my stickers”.
 - **If the other person has an older Kot,** they see your sticker as a picture with the caption “🐱 Свой стикер”.
@@ -79,7 +85,7 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 - **Menus and windows work from the keyboard.** The arrow keys move through a menu, Tab stays inside the open window, and Esc closes only the top one. You can see what is selected, and the cursor then returns to the input field.
 - **Newcomers have something to click.** While there are no chats, the window on the computer offers “I have an invite” and “Invite to Kot”.
 - **Times, ticks and hints are easier to see** in all four themes and on the phone. Buttons and counters are darker, so the white on them is easier to read.
-- **You can turn on “Do not disturb” and lock Kot from the tray:** right-click the manul next to the clock. The mode also shows in the manul’s tooltip. It is the same status as the one under your name in the menu: the people you talk to see it, and all your devices share it.
+- **You can turn on “Do not disturb” and lock Kot from the tray:** right-click the manul next to the clock. The mode also shows in the manul's tooltip. It is the same status as the one under your name in the menu: the people you talk to see it, and all your devices share it.
 - **“New chat” is next to the search.** The button for a new tab now has a tab icon instead of a plus.
 - **In the chat and message menus, what you use often is at the top,** on the phone too. On the computer, calls have moved down. “Notifications…” shows what is selected.
 - **The invitation says where to get Kot:** instead of “ask me” it has a link to the download page.
@@ -87,9 +93,10 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 - **Search on the phone** takes the whole screen: no tabs and no reminders above the results.
 - **You can turn the phone on its side.** Android's buttons no longer cover “Send” and “Video call”, and the call screen uses the width. Tap the video to hide the buttons over it, tap again to bring them back.
 - **Android's large text** is no longer cut off: rows, headers and the captions under the call buttons grow with it. Reminders at the top scroll together with the chats and don't take their place.
+- **An incoming call no longer goes without its screen.** On Android 16, the first call after you changed the wallpaper or theme could ring with the screen dark and no notification. Now it always appears.
 - **The ≡ menu fits in a small window too.** Your address there is down to “Copy” and a QR code; the whole of it is now in “Settings” → “Profile”. The reminder about a device that has been silent for long is a single line.
 - **GIFs in the panel no longer overlap,** and the last note in “Saved” no longer disappears from the chat list when you add many GIFs in a row.
-- **Small things:** a “Change photo” button in the profile, avatar letters are taken only from words, you can go on typing after clearing the search, and the smiley panel fits in a low window.
+- **Small things:** a “Change photo” button in the profile, avatar letters are taken only from words, you can go on typing after clearing the search, the smiley panel fits in a low window, in the smallest one the video call buttons no longer touch its edges, on a locked phone the call buttons line up and no longer cut off their labels, and the samples of ready-made backgrounds in the settings show their own pattern.
 
 ### 0.29.0 — 24 December 2026
 

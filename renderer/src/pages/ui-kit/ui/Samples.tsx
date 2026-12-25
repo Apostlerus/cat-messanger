@@ -63,6 +63,7 @@ import {
   Mention,
   MenuMark,
   Meter,
+  Middle,
   MicIcon,
   MicOffIcon,
   MoonIcon,
@@ -676,6 +677,14 @@ export function Samples() {
               <DoubleCheckIcon />
             </BubbleMeta>
           </Bubble>
+        </Wallpaper>
+      </Sample>
+
+      <Sample name="Middle">
+        <Wallpaper className={s.middle}>
+          <Middle above={<Pill>above: прямо над содержимым</Pill>}>
+            <Card variant="elevated">Содержимое посередине</Card>
+          </Middle>
         </Wallpaper>
       </Sample>
 

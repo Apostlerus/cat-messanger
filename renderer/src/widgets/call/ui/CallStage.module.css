@@ -57,6 +57,11 @@
   gap: var(--space-m);
 }
 
+/* В самом маленьком окне шесть кнопок с обычными промежутками встали бы вплотную к его краям */
+.bottom .controls {
+  gap: clamp(var(--space-s), 4cqw - 20px, var(--space-l));
+}
+
 .settings {
   display: flex;
   flex-direction: column;

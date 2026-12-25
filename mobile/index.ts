@@ -2,5 +2,7 @@
 import '~/shared/native'
 import { registerRootComponent } from 'expo'
 import { App } from '~/app/App'
+import { startNewYear } from '~/features/new-year'
 
+startNewYear()
 registerRootComponent(App)

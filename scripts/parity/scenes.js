@@ -45,6 +45,7 @@
  * @property {Change} [state]
  * @property {[number, number]} [size]
  * @property {'dark'} [theme]
+ * @property {string} [day]  когда сцена происходит, если не в обычный день: '2026-12-25T14:00'
  * @property {boolean} [starting]  снимать, не дожидаясь, пока окно откроется
  * @property {boolean} [focused]  окно считает, что ввод у него: видна рамка у выбранного с клавиатуры
  * @property {Step[]} [steps]
@@ -57,12 +58,12 @@ const DAY = 24 * 60 * 60 * 1000
 const HOUR = 60 * 60 * 1000
 const MIN = 60 * 1000
 
-// Полдень сегодняшнего дня: от него отсчитаны все времена
-const NOON = (() => {
-  const date = new Date()
-  date.setHours(12, 0, 0, 0)
-  return date.getTime()
-})()
+// Когда бы сцены ни снимали, в них один и тот же день, и часы страницы показывают его же (shoot.js). День обычный:
+// у новогоднего оформления свои сцены, и у них свой день (day)
+const TODAY = '2026-03-12'
+const NOW = TODAY + 'T14:00'
+// Полдень этого дня: от него отсчитаны все времена
+const NOON = new Date(TODAY + 'T12:00').getTime()
 
 const ME = 'ymeh4k3m9x7c1o5b8n6q8wye4r7t9y1u3i5o7p9a1s3d5f7g9h1j'
 const ALICE = 'yr8f4k3m9x7c1o5b8n6q8wye4r7t9y1u3i5o7p9a1s3d5f7g3j5k'
@@ -254,6 +255,7 @@ function base() {
     info: { name: 'a', version: '0.1.0' },
     // Язык окна: его задаёт запуск (language=en), а не сцена
     language: 'ru',
+    shift: 0,
     setup: { stage: 'ready' },
     hang: false,
     profile: {
@@ -355,6 +357,9 @@ const paste = (width, height) => `
 // Приложение заблокировано; код задан, но приложение открыто
 /** @type {Change} */
 const locked = (s) => (s.setup = { stage: 'locked', ring: null })
+const firstRun = (s) => (s.setup = { stage: 'choose' })
+// Праздничный день: с 23 декабря по 9 января окно в новогоднем оформлении
+const HOLIDAY = '2026-12-25T14:00'
 /** @type {Change} */
 const lockable = (s) => (s.lock.enabled = s.secrets.enabled = true)
 // Событие от ядра
@@ -993,7 +998,7 @@ const SCENES = [
   { name: 'main-no-chats-saved', state: (s) => (withSaved(s), (s.chats = s.chats.slice(0, 1))) },
   { name: 'main-no-chats-join', state: noChats, steps: [click('start-join')] },
   { name: 'main-no-chats-invite', state: noChats, steps: [click('start-invite')] },
-  { name: 'main-no-chats-address', state: noChats, steps: [click('start-address')] },
+  { name: 'main-no-chats-address', state: noChats, steps: [holdCopied, click('start-address')] },
   { name: 'main-min-size', size: [720, 480], steps: [openChat(0)] },
   { name: 'main-large', size: [1500, 900], steps: [openChat(0)] },
 
@@ -1855,7 +1860,27 @@ const SCENES = [
   { name: 'screen-picker-dark', theme: 'dark', steps: screenPicker },
   { name: 'screen-picker-no-windows', state: (s) => (s.sources = s.sources.slice(0, 1)), steps: screenPicker },
   { name: 'screen-sharing', steps: [fakeScreen, ...screenPicker, click('screen-source', 1), `await t.wait('call-sharing')`] },
-  { name: 'screen-refused', state: (s) => (s.fail['screen.choose'] = 'Этого окна или экрана больше нет'), steps: [fakeScreen, ...screenPicker, click('screen-source', 1), `await t.wait('call-error')`] }
+  { name: 'screen-refused', state: (s) => (s.fail['screen.choose'] = 'Этого окна или экрана больше нет'), steps: [fakeScreen, ...screenPicker, click('screen-source', 1), `await t.wait('call-error')`] },
+  // Новогоднее оформление. Анимаций на снимках нет: снег стоит, салюта не видно
+  { name: 'newyear-main', day: HOLIDAY },
+  { name: 'newyear-main-dark', day: HOLIDAY, theme: 'dark' },
+  { name: 'newyear-main-min-size', day: HOLIDAY, size: [720, 480] },
+  { name: 'newyear-main-come', day: '2027-01-02T14:00' },
+  { name: 'newyear-start', day: HOLIDAY, state: noChats },
+  { name: 'newyear-start-min-size', day: HOLIDAY, size: [720, 480], state: noChats },
+  { name: 'newyear-chat', day: HOLIDAY, steps: [openChat(0)] },
+  { name: 'newyear-chat-dark', day: HOLIDAY, theme: 'dark', steps: [openChat(0)] },
+  { name: 'newyear-chat-manul', day: HOLIDAY, steps: [...pickTheme(3), openChat(0)] },
+  { name: 'newyear-chat-busya', day: HOLIDAY, steps: [...pickTheme(4), openChat(0)] },
+  { name: 'newyear-chat-large', day: HOLIDAY, size: [1600, 900], steps: [openChat(0)] },
+  { name: 'newyear-lock', day: HOLIDAY, state: locked },
+  { name: 'newyear-lock-dark', day: HOLIDAY, theme: 'dark', state: locked },
+  { name: 'newyear-lock-min-size', day: HOLIDAY, size: [720, 480], state: locked },
+  { name: 'newyear-setup', day: HOLIDAY, state: firstRun },
+  { name: 'newyear-settings', day: HOLIDAY, steps: settings('look') },
+  { name: 'newyear-settings-dry', day: HOLIDAY, steps: [openChat(0), ...settings('look'), click('new-year-snow')] },
+  { name: 'newyear-settings-off', day: HOLIDAY, steps: [openChat(0), ...settings('look'), click('new-year-switch')] },
+  { name: 'newyear-wallpaper', day: HOLIDAY, steps: [openChat(0), ...settings('look'), click('wallpaper', 1), click('dialog-close')] }
 ]
 
-module.exports = { SCENES, base }
+module.exports = { SCENES, NOW, base }

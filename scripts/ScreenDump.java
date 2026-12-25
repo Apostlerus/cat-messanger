@@ -5,7 +5,8 @@ import java.io.PrintStream;
 
 /**
  * Что сейчас на экране эмулятора, тем же XML, что и uiautomator dump, но сразу: тот ждёт секунду полной тишины,
- * а на экране звонка идут часы. Нужен scripts/androidtest.js, части 22; собирает его она же (reader).
+ * а на экране звонка идут часы, в новогоднем чате — снег. Нужен scripts/androidtest.js, частям 22 и 25; собирает его
+ * она же (reader).
  *
  * Запускается через app_process, поэтому внутренние классы Android ему доступны. Соединение берёт из самого uiautomator.
  */
@@ -41,6 +42,7 @@ public class ScreenDump {
     out.append("\" text=\"").append(safe(node.getText()));
     out.append("\" content-desc=\"").append(safe(node.getContentDescription()));
     out.append("\" enabled=\"").append(node.isEnabled());
+    out.append("\" checked=\"").append(node.isChecked());
     out.append("\" bounds=\"").append(box.toShortString()).append("\">");
     for (int i = 0; i < node.getChildCount(); i++) {
       AccessibilityNodeInfo child = node.getChild(i);
