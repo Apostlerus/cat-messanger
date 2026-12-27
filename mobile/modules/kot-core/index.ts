@@ -1,4 +1,4 @@
-import { type ComponentType } from 'react'
+import { type ComponentType, type Ref } from 'react'
 import { type ViewProps } from 'react-native'
 import { NativeModule, requireNativeModule, requireNativeView } from 'expo'
 
@@ -29,6 +29,8 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
   forget(ticket: string): void
   // Картинка для своей гифки (picture) или стикера (sticker): текст JSON, null — передумали
   pick(kind: string): Promise<string | null>
+  // Своя картинка под лентой: копия в папке Kot, ответ — её адрес, null — передумали
+  pickWallpaper(): Promise<string | null>
   // Новая аватарка (Portrait.kt): выбрать картинку из галереи (picture) или снять (camera), вырезать из неё квадрат,
   // отпустить. Ответы — тексты JSON, null — передумали
   portraitOpen(kind: string): Promise<string | null>
@@ -53,6 +55,10 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
   voiceSeek(at: number): Promise<void>
   voiceSpeed(value: number): Promise<void>
   voiceStop(): Promise<void>
+  // Эмодзи картинками (EmojiArt.kt): для каких они есть и по каким правилам их узнаёт поле ввода. codes — выражение для
+  // кодов вроде «:)», его группы стоят в том же порядке, что ids; one — для одного смайлика Юникода
+  emojiNames(): string[]
+  emojiStart(codes: string, ids: string[], one: string): void
   // Настройки этого телефона
   pref(name: string): string | null
   setPref(name: string, value: string | null): void
@@ -75,6 +81,11 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
   // Видны ли человеку уведомления о сообщениях, и настройки Android, где их включают
   noticesAllowed(): boolean
   openNotices(): void
+  // Звуки (Sounds.kt): что выбрано, выбрать, дать послушать (false — телефон сейчас без звука) и замолчать
+  sound(kind: string): string
+  chooseSound(kind: string, id: string): void
+  playSound(kind: string, id: string): boolean
+  hushSound(): void
   // Показывает ли Android звонок во весь экран, когда телефон заперт, и настройка, где это включают
   callScreenAllowed(): boolean
   openCallScreen(): void
@@ -85,8 +96,22 @@ declare class KotCore extends NativeModule<{ message: (event: { json: string }) 
 
 export default requireNativeModule<KotCore>('KotCore')
 
-// Живой вид с камеры, который ищет QR-код. Камера работает, пока он на экране
+// Поле ввода с картинками: внутри лежит обычный TextInput, а здесь то, чего он не умеет (FieldView.kt)
+export interface FieldHandle {
+  setText(text: string): Promise<void>
+  insert(piece: string, apart: boolean): Promise<void>
+  replace(from: number, to: number, piece: string): Promise<void>
+  erase(): Promise<void>
+  hideKeyboard(): Promise<void>
+  showKeyboard(): Promise<void>
+}
+// onPictures — в поле вставили картинки: given — ярлыки текстом JSON, как у choose. onFail — вставить не вышло. onReady —
+// поле построено, text — что в нём: до этого setText пропадает
 type Said = (event: { nativeEvent: { text: string } }) => void
+type FieldProps = { ref?: Ref<FieldHandle>; onPictures: (event: { nativeEvent: { given: string } }) => void; onFail: Said; onReady: Said }
+export const FieldView: ComponentType<ViewProps & FieldProps> = requireNativeView('KotCore', 'FieldView')
+
+// Живой вид с камеры, который ищет QR-код. Камера работает, пока он на экране
 export const ScannerView: ComponentType<ViewProps & { onRead: Said; onFail: Said }> = requireNativeView('KotCore', 'ScannerView')
 
 // Картинка под пальцами: увеличить двумя, подвинуть одним, приблизить и вернуть двойным нажатием. Внутри — Image во весь
@@ -98,6 +123,31 @@ export interface Square {
   side: number
 }
 export const ZoomView: ComponentType<ViewProps & { picture: [number, number]; frame?: number; onTap?: () => void; onCrop?: (event: { nativeEvent: Square }) => void }> = requireNativeView('KotCore', 'ZoomView')
+
+// Рисование пальцем (DrawView.kt). base — что под рисунком: ticket выбранной картинки или path файла, {} — чистый лист.
+// brush — толщина на листе в 1280 точек. finish — готовый рисунок ярлыком: текст JSON, как у choose
+export interface DrawHandle {
+  undo(): Promise<void>
+  redo(): Promise<void>
+  fill(color: string): Promise<void>
+  clear(): Promise<void>
+  finish(): Promise<string>
+}
+export interface Drawn {
+  done: number
+  undone: number
+  drawn: boolean
+}
+type DrawProps = {
+  ref?: Ref<DrawHandle>
+  base: { ticket?: string; path?: string }
+  eraser: boolean
+  ink: string
+  brush: number
+  onChange: (event: { nativeEvent: Drawn }) => void
+  onFail: Said
+}
+export const DrawView: ComponentType<ViewProps & DrawProps> = requireNativeView('KotCore', 'DrawView')
 
 // Картинка звонка: which — remote (собеседник) или own (своя камера). whole — показать кадр целиком, а не заполнить рамку
 export const CallView: ComponentType<ViewProps & { which: 'remote' | 'own'; mirror?: boolean; whole?: boolean }> = requireNativeView('KotCore', 'CallView')

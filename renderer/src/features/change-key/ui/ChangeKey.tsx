@@ -3,6 +3,7 @@ import { changeChatKey, chatKeyState, type ChatInfo } from '@/entities/chat'
 import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { Button, ErrorText, Label, Row } from '@/shared/ui'
+import { changeKeyQuestion } from '../lib/question'
 import s from './ChangeKey.module.css'
 
 interface Props {
@@ -27,11 +28,7 @@ export function ChangeKey({ chat, canChange }: Props) {
         </Button>
       ) : (
         <>
-          <p>
-            {t('Сменить ключ чата? Новые сообщения прочтёте только вы и собеседник. Тот, кто знает прежний ключ, например увидел ваше приглашение, прочтёт лишь написанное раньше. {more}', { more: chat.peerJoined
-              ? t('Собеседник получит новый ключ сам, ему понадобится Kot 0.5.0 или новее.')
-              : t('Приглашение тоже сменится: передайте собеседнику новое.') })}
-          </p>
+          <p>{changeKeyQuestion(chat)}</p>
           <Row>
             <Button size="s" data-testid="chat-key-confirm" disabled={busy} onClick={() => run(() => changeChatKey(chat.id), () => setConfirm(false))}>
               {t('Сменить')}

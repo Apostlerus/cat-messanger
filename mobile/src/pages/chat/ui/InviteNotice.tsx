@@ -22,6 +22,9 @@ export function InviteNotice({ chat }: { chat: ChatInfo }) {
         <CopyButton text={invite} label={t('Скопировать приглашение')} />
         <ShowQrButton text={invite} title={t('Приглашение в чат')} hint={t('На другом устройстве: «Войти по приглашению» → «Сканировать QR». Приглашение — секрет чата: показывайте код только тому, кого приглашаете.')} testID="chat-invite-qr" />
       </Row>
+      <Text size="s" tone="muted">
+        {t('Кто видел приглашение, может читать этот чат, пока вы не смените ключ в сведениях о собеседнике.')}
+      </Text>
     </Notice>
   )
 }

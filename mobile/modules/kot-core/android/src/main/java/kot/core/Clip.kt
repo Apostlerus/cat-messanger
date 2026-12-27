@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
+import java.io.File
 
 /** Буфер обмена. Пароль помечается секретным: Android не показывает его в подсказке о скопированном. */
 internal object Clip {
@@ -19,6 +20,9 @@ internal object Clip {
     }
     manager(context).setPrimaryClip(clip)
   }
+
+  /** Картинка: другой программе Android откроет её, когда человек вставит скопированное. */
+  fun picture(context: Context, path: String) = manager(context).setPrimaryClip(ClipData.newUri(context.contentResolver, "Kot", Outside.uri(context, File(path))))
 
   /** null — буфер пуст или Kot не на экране: тогда Android его не показывает, хотя стереть позволяет. */
   fun read(context: Context): String? = manager(context).primaryClip?.run { getItemAt(0)?.text?.toString() ?: "" }

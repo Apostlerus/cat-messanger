@@ -10,14 +10,14 @@ import { t } from '@/shared/lang'
 import { CallScreen, CallTop } from '~/widgets/call'
 import { CallProvider } from '~/entities/call'
 import { MessengerProvider } from '~/entities/messenger'
-import { useBackdrops } from '~/features/new-year'
+import { useFestive } from '~/features/new-year'
 import { ChatPage } from '~/pages/chat'
 import { ChatInfoPage, GroupInvitePage } from '~/pages/chat-info'
 import { ChatsPage } from '~/pages/chats'
 import { GivePage } from '~/pages/give'
 import { LockPage } from '~/pages/lock'
 import { InviteToKotPage, JoinChatPage, NewChatPage, NewGroupPage } from '~/pages/new-chat'
-import { BackgroundPage, DevicesPage, LookPage, PasscodePage, ProfilePage, SettingsPage, UpdatePage } from '~/pages/settings'
+import { BackgroundPage, DevicesPage, LookPage, NewsPage, PasscodePage, ProfilePage, SettingsPage, SoundsPage, UpdatePage } from '~/pages/settings'
 import { SetupPage } from '~/pages/setup'
 import { TabPage, TabsPage } from '~/pages/tabs'
 import { askedToOpen, askNotices, hideRecents, isOnline, setOnline, takeGiven, toast } from '~/shared/native'
@@ -28,10 +28,10 @@ const Stack = createNativeStackNavigator<Screens>()
 const navigation = createNavigationContainerRef<Screens>()
 
 export function App() {
-  const backdrops = useBackdrops()
+  const festive = useFestive()
   return (
     <SafeAreaProvider>
-      <ThemeProvider backdrops={backdrops}>
+      <ThemeProvider festive={festive}>
         <Root />
       </ThemeProvider>
     </SafeAreaProvider>
@@ -135,7 +135,9 @@ function Messenger() {
                   <Stack.Screen name="Passcode" component={PasscodePage} />
                   <Stack.Screen name="Look" component={LookPage} />
                   <Stack.Screen name="Background" component={BackgroundPage} />
+                  <Stack.Screen name="Sounds" component={SoundsPage} />
                   <Stack.Screen name="Update" component={UpdatePage} />
+                  <Stack.Screen name="News" component={NewsPage} />
                 </Stack.Navigator>
               </NavigationContainer>
             </CallTop>

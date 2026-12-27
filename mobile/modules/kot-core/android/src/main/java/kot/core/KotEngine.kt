@@ -164,6 +164,7 @@ internal object KotEngine {
             "open" -> Vault.open(params.getString("data"))
             "clipboard.read" -> Clip.read(app)
             "clipboard.write" -> Clip.write(app, params.getString("text"), params.optBoolean("secret")).let { null }
+            "clipboard.picture" -> Clip.picture(app, params.getString("path")).let { null }
             "clipboard.clear" -> Clip.clear(app).let { null }
             "notice.show" -> Notices.show(app, params).let { null }
             "notice.hide" -> Notices.hide(app, params).let { null }

@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { canEraseIn, canWriteIn, changeChatKey, chatKeyState, chatStatus, chatTitle, membersOf, personName, personOf, renameContact, type ChatInfo, type GroupInfo } from '@/entities/chat'
+import { canEraseIn, canWriteIn, chatKeyState, chatStatus, chatTitle, membersOf, personName, personOf, renameContact, type ChatInfo, type GroupInfo } from '@/entities/chat'
 import { groupRights, heirText } from '@/features/manage-group'
 import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
 import { ChatAvatar } from '~/entities/chat'
 import { useChat, useKot } from '~/entities/messenger'
+import { ChangeKey } from '~/features/change-key'
 import { EraseGroup, InvitedRow, LeaveGroup, MemberRow, RenameGroup, TakeOver } from '~/features/manage-group'
 import { CopyButton } from '~/shared/clipboard'
 import { type ScreenProps } from '~/shared/nav'
@@ -65,6 +66,9 @@ function Peer({ chat }: { chat: ChatInfo }) {
           <Row>
             <CopyButton text={chat.peer} label={t('Скопировать')} />
           </Row>
+          <Text size="s" tone="muted" style={s.hint}>
+            {t('Имя ничего не доказывает: назваться можно как угодно. Отличает человека только адрес, сверяйте его.')}
+          </Text>
         </>
       )}
       <Key chat={chat} />
@@ -125,21 +129,14 @@ function Group({ chat, group, onInvite, onLeft, onErased }: GroupProps) {
 
 // Ключ чата: когда менялся. У чата на двоих его можно сменить и вручную
 function Key({ chat }: { chat: ChatInfo }) {
-  const { busy, error, run } = useAction()
+  const { profile } = useKot()
   return (
     <>
       <Heading>{chat.group === null ? t('Ключ чата') : t('Ключ группы')}</Heading>
-      <Text size="s" tone="muted">
+      <Text size="s" tone="muted" testID="chat-key-state">
         {chatKeyState(chat)}
       </Text>
-      {chat.group === null && chat.state === 'ready' && chat.peerJoined && !chat.moving && (
-        <Row>
-          <Button variant="soft" disabled={busy} onPress={() => run(() => changeChatKey(chat.id))}>
-            {t('Сменить ключ')}
-          </Button>
-        </Row>
-      )}
-      {error !== null && <ErrorText>{error}</ErrorText>}
+      {chat.group === null && <ChangeKey chat={chat} canChange={canWriteIn(chat, profile !== null && profile.revoked !== null)} />}
     </>
   )
 }
@@ -148,5 +145,6 @@ const s = StyleSheet.create({
   head: { alignItems: 'center', gap: 6, paddingVertical: 16 },
   middle: { textAlign: 'center' },
   note: { marginVertical: 8 },
+  hint: { marginTop: 8 },
   gap: { height: 16 }
 })

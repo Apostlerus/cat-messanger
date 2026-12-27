@@ -46,6 +46,8 @@ internal class CallLine(
   private val post: (() -> Unit) -> Unit,
   private val tell: (JSONObject) -> Unit,
   private val onMic: (Boolean) -> Unit,
+  /** Кусочек звука из микрофона: слышно ли в нём хоть что-то. */
+  private val onSound: (Boolean) -> Unit,
 ) {
   private val sound =
     JavaAudioDeviceModule.builder(context)
@@ -59,6 +61,8 @@ internal class CallLine(
         if (hosted) mixer()?.fill(id, buffer, rate, channels) ?: Thread.sleep(10)
         time
       }
+      // Микрофон, пока он нужен этому соединению. Под сведёнными голосами сюда шёл бы общий звук
+      .setSamplesReadyCallback { if (!hosted) onSound(it.data.any { byte -> byte != ZERO }) }
       .setAudioRecordErrorCallback(
         object : JavaAudioDeviceModule.AudioRecordErrorCallback {
           override fun onWebRtcAudioRecordInitError(message: String) = onMic(false)
@@ -316,6 +320,7 @@ internal class CallLine(
   companion object {
     private const val TAG = "Kot"
     private const val STREAM = "kot"
+    private const val ZERO: Byte = 0
     private val PROCESSING = listOf("googEchoCancellation", "googNoiseSuppression", "googAutoGainControl", "googHighpassFilter")
     /** Те же, что у компьютера (mediaLine.ts): через них устройство узнаёт свой внешний адрес. */
     private val ICE = listOf("stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478")

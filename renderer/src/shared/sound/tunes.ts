@@ -1,5 +1,6 @@
 // Звуки Kot. Файлов нет: каждый звук считается здесь же, отсчёт за отсчётом, как нынешний звонок.
-// Расчёт не зависит от браузера, поэтому те же звуки можно посчитать и вне окна (для проверки на слух)
+// Расчёт не зависит от браузера, поэтому те же звуки можно посчитать и вне окна: телефону их пишет файлами
+// scripts/phonesounds.js
 
 import { t } from '@/shared/lang'
 
@@ -11,6 +12,8 @@ export interface Tune {
   title: string
   // Через сколько секунд звук повторяется. null — звучит один раз
   period: number | null
+  // Сколько секунд он звучит: повторяющийся — один круг
+  length: number
   // Отсчёты от -1 до 1 при частоте rate. Громкость человека к ним ещё не применена
   render: (rate: number) => Float32Array
 }
@@ -111,9 +114,10 @@ const MARIMBA: [number, number, number][] = [
 // Кошачье «мяу»: голосовые связки дают тон с обертонами, рот выделяет из них полосы (форманты).
 // Звук собран из обертонов основного тона, громкость каждого — по тому, насколько он попадает в форманты.
 // Высота тона сначала растёт, потом падает; рот открывается («и-а») и закрывается («у»)
+const MEOW = 0.77
 function meow(rate: number): Float32Array {
   const length = 0.72
-  const out = buffer(rate, length + 0.05)
+  const out = buffer(rate, MEOW)
   const count = Math.round(length * rate)
   // Точки пути: доля длительности, высота тона, первые три форманты
   const path = [
@@ -202,6 +206,7 @@ const once = (id: string, title: string, level: number, length: number, draw: (o
   id,
   title,
   period: null,
+  length,
   render: leveled(level, (rate) => {
     const out = buffer(rate, length)
     draw(out, rate)
@@ -213,6 +218,7 @@ const loop = (id: string, title: string, level: number, period: number, draw: (o
   id,
   title,
   period,
+  length: period,
   render: leveled(level, (rate) => {
     const out = buffer(rate, period)
     draw(out, rate)
@@ -234,7 +240,7 @@ const MESSAGE: Tune[] = [
     bell(out, rate, 0, 784, 0.2, 0.3, MARIMBA, 18)
     bell(out, rate, 0.16, 1047, 0.25, 0.3, MARIMBA, 16)
   }),
-  { id: 'meow', title: t('Мяу'), period: null, render: leveled(0.35, meow) }
+  { id: 'meow', title: t('Мяу'), period: null, length: MEOW, render: leveled(0.35, meow) }
 ]
 
 // Звонок и видеозвонок выбирают из одного набора; по умолчанию у них разные мелодии

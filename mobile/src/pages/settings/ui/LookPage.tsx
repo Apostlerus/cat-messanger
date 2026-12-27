@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { LANGUAGES, LANGUAGE_HINT } from '@/features/choose-language'
 import { PREVIEW_HINT, PREVIEW_LABEL, previewsOn, savePreviews } from '@/features/send-message'
 import { LANGUAGE_CHOICE, chooseLanguage, t } from '@/shared/lang'
+import { WallpaperChooser } from '~/features/choose-wallpaper'
 import { NewYearSwitches } from '~/features/new-year'
 import { type ScreenProps } from '~/shared/nav'
 import { ErrorText, Heading, OptionRow, Page, SwitchRow, Text, THEME_TITLES, useTheme, type ThemeChoice } from '~/shared/ui'
@@ -13,10 +14,13 @@ export function LookPage({ navigation }: ScreenProps<'Look'>) {
   const [error, setError] = useState<string | null>(null)
   return (
     <Page title={t('Оформление')} onBack={navigation.goBack} testID="look">
+      <NewYearSwitches />
+      <Heading>{t('Тема')}</Heading>
       {(Object.keys(THEME_TITLES) as ThemeChoice[]).map((id) => (
         <OptionRow key={id} label={THEME_TITLES[id]} selected={id === choice} testID={'theme-' + id} onPress={() => choose(id)} />
       ))}
-      <NewYearSwitches />
+      <Heading>{t('Фон чата')}</Heading>
+      <WallpaperChooser />
       <Heading>{t('Язык')}</Heading>
       {LANGUAGES.map(({ id, title }) => (
         <OptionRow

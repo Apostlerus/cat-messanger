@@ -72,6 +72,10 @@ module.exports = async function phoneCallsCheck(report) {
   report.check('микрофон выключился и включился', a.media.muted && now(a).muted && ((await press(a, 'mute')), !a.media.muted))
   a.host.media({ press: 'mute' })
   report.check('то же кнопкой на экране поверх замка', (await wait(() => a.media.muted && a.media.shown.muted)) && ((a.host.media({ press: 'mute' })), !a.media.muted))
+  a.host.media({ silent: true })
+  const hushed = now(a).silent && !now(a).muted
+  a.host.media({ silent: false })
+  report.check('Android отдаёт из микрофона тишину — окно об этом знает', hushed && !now(a).silent)
   await press(a, 'route', { to: 'speaker' })
   report.check('звук переключили в динамик', await wait(() => now(a).route === 'speaker'))
 

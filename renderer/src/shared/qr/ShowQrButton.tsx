@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { CopyButton } from '@/shared/clipboard'
 import { t } from '@/shared/lang'
 import { Button, Dialog, DialogActions, IconButton, QrIcon, Text } from '@/shared/ui'
+import { copyQr } from './copyQr'
 import { QrCode } from './QrCode'
 import s from './Qr.module.css'
 
@@ -13,11 +15,13 @@ interface Props {
   hint: string
   // Один значок без подписи: в тесной строке
   compact?: boolean
+  // Код можно взять картинкой: вставить в письмо или в другой мессенджер
+  asPicture?: boolean
   testId?: string
 }
 
 // Кнопка «QR-код»: открывает окно с крупным QR-кодом строки. Его читают камерой или со снимка экрана
-export function ShowQrButton({ text, title, hint, compact = false, testId }: Props) {
+export function ShowQrButton({ text, title, hint, compact = false, asPicture = false, testId }: Props) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -40,6 +44,7 @@ export function ShowQrButton({ text, title, hint, compact = false, testId }: Pro
             </Text>
           </div>
           <DialogActions>
+            {asPicture && <CopyButton text={text} copy={copyQr} label={t('Скопировать картинкой')} testId="qr-show-copy" />}
             <Button data-testid="qr-show-done" onClick={() => setOpen(false)}>
               {t('Готово')}
             </Button>

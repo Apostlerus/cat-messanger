@@ -1,54 +1,55 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native'
+import { Keyboard, StyleSheet, View } from 'react-native'
 import { useMentions } from '@/features/mention-people'
 import { type useSendMessage } from '@/features/send-message'
 import { type GroupPerson } from '@/entities/chat'
-import { quoteText, STICKER_SETS, type Card, type CollectionKind, type OwnPicture, type Sticker, type StickerSet } from '@/entities/message'
+import { quoteText, type Card } from '@/entities/message'
 import { t } from '@/shared/lang'
 import { formatSize } from '@/shared/lib'
 import { AttachDraftBar, AttachSheet, type AttachDraft, type useAttachDraft } from '~/features/attach-file'
 import { MentionList } from '~/features/mention-people'
 import { RecordingBar, type useVoiceRecorder } from '~/features/record-voice'
 import { NewCardRows } from '~/features/saved-notes'
+import { EmojiField, EmojiText, type EmojiFieldHandle } from '~/shared/emoji'
+import { forgetAttachment } from '~/shared/native'
 import { useBack } from '~/shared/nav'
 import { font, Icon, IconButton, Text, useColors } from '~/shared/ui'
-import { CollectionGrid } from './CollectionGrid'
+import { type usePickPanel } from '../model/usePickPanel'
 import { LinkPreviewBar } from './LinkPreviewBar'
-import { StickerGrid } from './StickerGrid'
+import { PickPanel } from './PickPanel'
 
 interface Props {
   message: ReturnType<typeof useSendMessage<AttachDraft>>
   attach: ReturnType<typeof useAttachDraft>
   voice: ReturnType<typeof useVoiceRecorder>
-  input: RefObject<TextInputInstance | null>
+  input: RefObject<EmojiFieldHandle | null>
+  // Панель смайликов. Место внизу экрана она делит с клавиатурой, поэтому знает о ней и сам экран
+  panel: ReturnType<typeof usePickPanel>
   nameOf: (address: string) => string
   // Участники группы: их зовут через «@». null — звать некого
   people: GroupPerson[] | null
   placeholder: string
+  // Рисовать: на картинке, выбранной к отправке, или, если null, на чистом листе
+  onDraw: (draft: AttachDraft | null) => void
   // Завести карточку: только в «Сохранённых»
   onCard?: (kind: Card['kind']) => void
   // Отказ текстом для человека; null снимает прежний
   onError: (text: string | null) => void
 }
 
-// Строка ввода: текст, стикеры, вложение, голосовое и отправка. Над ней — к чему относится набранное (ответ или
-// правка) и что приложено
-export function Composer({ message, attach, voice, input, nameOf, people, placeholder, onCard, onError }: Props) {
+// Строка ввода: текст, смайлики со стикерами, вложение, голосовое и отправка. Над ней — к чему относится набранное (ответ
+// или правка) и что приложено
+export function Composer({ message, attach, voice, input, panel, nameOf, people, placeholder, onDraw, onCard, onError }: Props) {
   const c = useColors()
-  const [stickers, setStickers] = useState(false)
   const [attaching, setAttaching] = useState(false)
-  useBack(stickers, () => setStickers(false))
+  useBack(panel.open, panel.close)
   // «Назад» посреди записи её останавливает, но не выбрасывает: жестом по краю экрана легко задеть случайно
   const recording = voice.phase !== 'idle'
   useBack(recording, () => (voice.held ? voice.cancel() : voice.hold()))
   const { target, writing } = message
   // Поле говорит о курсоре раньше, чем о тексте, или позже: место и текст запоминаются порознь
   const [caret, setCaret] = useState<number | null>(null)
-  const mention = useMentions(people, message.text, (start, end, piece) => {
-    message.setText(message.text.slice(0, start) + piece + message.text.slice(end))
-    // Курсор — за вставленным. Новый текст поле получит со следующей отрисовкой
-    setTimeout(() => input.current?.setSelection(start + piece.length, start + piece.length), 0)
-  })
+  const mention = useMentions(people, message.text, (start, end, piece) => input.current?.replace(start, end, piece))
   const { onCaret } = mention
   const tracked = useRef(onCaret)
   tracked.current = onCaret
@@ -66,14 +67,14 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
               {target.kind === 'edit' ? t('Правка сообщения') : t('Ответ: {name}', { name: target.entry.mine ? t('Вы') : target.entry.author === null ? t('собеседнику') : nameOf(target.entry.author) })}
             </Text>
             <Text size="s" tone="muted" numberOfLines={1}>
-              {quoteText(target.entry.text, target.entry.image !== null)}
+              <EmojiText text={quoteText(target.entry.text, target.entry.image !== null)} />
             </Text>
           </View>
           <IconButton name="Close" label={t('Отменить')} testID="target-cancel" onPress={message.cancel} />
         </View>
       )}
-      {!editing && (attach.waiting > 0 || attach.drafts.length > 0) && <AttachDraftBar drafts={attach.drafts} waiting={attach.waiting} onRemove={attach.remove} onClear={attach.clear} />}
-      {!recording && !stickers && <MentionList options={mention.options} onPick={mention.pick} />}
+      {!editing && (attach.waiting > 0 || attach.drafts.length > 0) && <AttachDraftBar drafts={attach.drafts} waiting={attach.waiting} onRemove={attach.remove} onClear={attach.clear} onDraw={onDraw} />}
+      {!recording && !panel.open && <MentionList options={mention.options} onPick={mention.pick} />}
       {message.preview !== null && <LinkPreviewBar preview={message.preview} onRefuse={message.refusePreview} />}
       {writing !== null && (
         <View style={[s.writing, { borderColor: c.border }]} testID="file-writing">
@@ -89,16 +90,12 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
       {recording && <RecordingBar voice={voice} />}
       <View style={[s.line, recording && s.hidden]}>
         <IconButton
-          name="Smile"
-          label={t('Стикеры и гифки')}
+          name={panel.open ? 'Keyboard' : 'Smile'}
+          label={panel.open ? t('Клавиатура') : t('Смайлики, стикеры и гифки')}
           testID="stickers-button"
-          color={stickers ? c.accent : undefined}
-          onPress={() => {
-            Keyboard.dismiss()
-            setStickers(!stickers)
-          }}
+          onPress={panel.toggle}
         />
-        <TextInput
+        <EmojiField
           ref={input}
           testID="message-input"
           multiline
@@ -109,7 +106,12 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
           cursorColor={c.accent}
           value={message.text}
           onChangeText={message.setText}
-          onFocus={() => setStickers(false)}
+          // К исправленному сообщению картинку не приложить
+          onPictures={({ tickets, left }) => (editing ? tickets.forEach(forgetAttachment) : void attach.take(tickets, left))}
+          onFail={onError}
+          // Коснулись поля: в нём снова набирают
+          onFocus={panel.leave}
+          onPress={panel.leave}
           onBlur={() => setCaret(null)}
           onSelectionChange={({ nativeEvent: { selection } }) => setCaret(selection.start === selection.end ? selection.end : null)}
           style={[s.input, { color: c.text, fontSize: font('m') }]}
@@ -117,7 +119,7 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
         {!editing && (
           <IconButton
             name={onCard === undefined ? 'Attach' : 'Plus'}
-            label={onCard === undefined ? t('Приложить картинку или файл') : t('Список дел, напоминание, пароль или файл')}
+            label={onCard === undefined ? t('Приложить картинки или файлы') : t('Список дел, напоминание, пароль или файл')}
             testID="attach-button"
             disabled={message.busy || attach.waiting > 0}
             onPress={() => {
@@ -129,11 +131,11 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
         {speak ? (
           <IconButton name="Mic" label={t('Записать голосовое')} testID="voice-record" color={c.accent} disabled={message.busy} onPress={() => void voice.start()} />
         ) : (
-          <IconButton name={editing ? 'Check' : 'Send'} label={editing ? t('Сохранить') : t('Отправить')} testID="send" color={c.accent} disabled={message.empty || message.busy || (attach.waiting > 0 && !editing)} onPress={() => void message.send()} />
+          <IconButton name={editing ? 'Check' : 'Send'} label={editing ? t('Сохранить') : t('Отправить')} testID="send" color={c.accent} disabled={message.empty || message.busy || (attach.preparing && !editing)} onPress={() => void message.send()} />
         )}
       </View>
       {attaching && (
-        <AttachSheet onClose={() => setAttaching(false)} onPick={(kind) => void attach.pick(kind)}>
+        <AttachSheet onClose={() => setAttaching(false)} onPick={(kind) => void attach.pick(kind)} onDraw={() => onDraw(null)}>
           {onCard !== undefined && (
             <NewCardRows
               onPick={(kind) => {
@@ -144,46 +146,15 @@ export function Composer({ message, attach, voice, input, nameOf, people, placeh
           )}
         </AttachSheet>
       )}
-      {stickers && <Stickers onPick={(sticker) => void message.sendSticker(sticker)} onOwn={(kind, one) => void message.sendOwn(kind, one)} onError={onError} />}
-    </View>
-  )
-}
-
-// Панель под полем ввода: наборы стикеров, как на компьютере, свои стикеры и свои гифки. Смайлики есть на клавиатуре телефона.
-// Открывается там, где её оставили, пока открыт Kot
-type Shelf = StickerSet | CollectionKind
-let lastShelf: Shelf = 'manul'
-
-function Stickers({ onPick, onOwn, onError }: { onPick: (sticker: Sticker) => void; onOwn: (kind: CollectionKind, one: OwnPicture) => void; onError: (text: string | null) => void }) {
-  const c = useColors()
-  const { width, height } = useWindowDimensions()
-  // Телефон на боку низкий: над панелью должны остаться поле ввода и хоть немного ленты
-  const tall = { height: Math.min(268, Math.round(height * 0.42)) }
-  const [set, setShelf] = useState<Shelf>(lastShelf)
-  const setSet = (next: Shelf) => {
-    lastShelf = next
-    setShelf(next)
-  }
-  const shelves: { id: Shelf; title: string }[] = [...STICKER_SETS, { id: 'stickers', title: t('Мои', { context: 'стикеры' }) }, { id: 'gifs', title: t('Гифки') }]
-  return (
-    <View testID="stickers" style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
-      <View style={s.sets}>
-        {shelves.map((one) => (
-          <Pressable key={one.id} testID={'shelf-' + one.id} accessibilityRole="tab" accessibilityState={{ selected: one.id === set }} onPress={() => setSet(one.id)} style={[s.set, one.id === set && { borderColor: c.accent }]}>
-            <Text size="s" weight="medium" tone={one.id === set ? 'accent' : 'muted'}>
-              {one.title}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-      {set === 'gifs' || set === 'stickers' ? (
-        <View style={[tall, s.grid]}>
-          <CollectionGrid key={set} kind={set} width={width - 16} onPick={(one) => onOwn(set, one)} onError={onError} />
-        </View>
-      ) : (
-        <ScrollView style={tall} contentContainerStyle={s.grid}>
-          <StickerGrid set={set} width={width - 16} onPick={onPick} />
-        </ScrollView>
+      {panel.shown && (
+        <PickPanel
+          height={panel.height}
+          onEmoji={(text, spaced) => input.current?.insert(text, spaced)}
+          onErase={() => input.current?.erase()}
+          onSticker={(sticker) => void message.sendSticker(sticker)}
+          onOwn={(kind, one) => void message.sendOwn(kind, one)}
+          onError={onError}
+        />
       )}
     </View>
   )
@@ -197,9 +168,5 @@ const s = StyleSheet.create({
   writing: { paddingHorizontal: 14, paddingVertical: 8, gap: 6, borderBottomWidth: StyleSheet.hairlineWidth },
   track: { height: 4, borderRadius: 2, overflow: 'hidden' },
   done: { height: 4 },
-  input: { flex: 1, maxHeight: 150, minHeight: 48, paddingVertical: 12, paddingHorizontal: 4 },
-  // Крупный шрифт: не поместились — стоят в две строки
-  sets: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 8 },
-  set: { paddingHorizontal: 14, minHeight: 40, justifyContent: 'center', borderBottomWidth: 3, borderColor: 'transparent' },
-  grid: { paddingHorizontal: 8, paddingBottom: 8 }
+  input: { maxHeight: 150, minHeight: 48, paddingVertical: 12, paddingHorizontal: 4 }
 })

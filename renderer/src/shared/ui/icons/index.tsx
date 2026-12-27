@@ -66,6 +66,22 @@ export const SmileIcon = ({ size }: Props) => (
   </Icon>
 )
 
+// Вместо панели смайликов снова клавиатура: на компьютере она всегда под рукой, значок для телефона (mobile)
+export const KeyboardIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <rect x="2.5" y="5.5" width="19" height="13" rx="2.5" />
+    <path d="M6.4 9.4v.4M10.1 9.4v.4M13.9 9.4v.4M17.6 9.4v.4M8.3 14.4h7.4" />
+  </Icon>
+)
+
+// Стереть знак перед курсором: тоже для телефона
+export const BackspaceIcon = ({ size }: Props) => (
+  <Icon size={size}>
+    <path d="M8.9 5.5h10.3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H8.9a2 2 0 0 1-1.5-.7l-4.2-4.9a1.4 1.4 0 0 1 0-1.8l4.2-4.9a2 2 0 0 1 1.5-.7Z" />
+    <path d="M11.4 9.6l4.8 4.8M16.2 9.6l-4.8 4.8" />
+  </Icon>
+)
+
 // Бумажный самолётик: отправить
 export const SendIcon = ({ size }: Props) => (
   <Icon size={size} filled>

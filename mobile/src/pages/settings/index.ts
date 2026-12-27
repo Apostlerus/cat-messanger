@@ -1,8 +1,10 @@
-// Настройки: профиль, устройства, код-пароль, оформление, работа в фоне, обновление
+// Настройки: профиль, устройства, код-пароль, оформление, работа в фоне, звуки, обновление
 export { SettingsPage } from './ui/SettingsPage'
 export { ProfilePage } from './ui/ProfilePage'
 export { DevicesPage } from './ui/DevicesPage'
 export { PasscodePage } from './ui/PasscodePage'
 export { LookPage } from './ui/LookPage'
 export { BackgroundPage } from './ui/BackgroundPage'
+export { SoundsPage } from './ui/SoundsPage'
 export { UpdatePage } from './ui/UpdatePage'
+export { NewsPage } from './ui/NewsPage'

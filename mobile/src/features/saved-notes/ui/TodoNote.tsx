@@ -3,6 +3,7 @@ import { describeTodo } from '@/features/saved-notes'
 import { tickItem, type TodoCard } from '@/entities/message'
 import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
+import { EmojiText } from '~/shared/emoji'
 import { AttachmentAction, CheckLine, ErrorText, Text } from '~/shared/ui'
 
 interface Props {
@@ -19,11 +20,11 @@ export function TodoNote({ chatId, pos, card, onEdit, onLongPress }: Props) {
   return (
     <View testID="card-todo" style={s.root}>
       <Text weight="bold" testID="card-title">
-        {card.title === '' ? t('Список дел') : card.title}
+        <EmojiText text={card.title === '' ? t('Список дел') : card.title} />
       </Text>
       {card.items.map((item) => (
-        <CheckLine key={item.id} checked={item.done} disabled={onEdit === undefined} testID="todo-item" onChange={(on) => run(() => tickItem(chatId, pos, item.id, on))} onLongPress={onLongPress}>
-          {item.text}
+        <CheckLine key={item.id} label={item.text} checked={item.done} disabled={onEdit === undefined} testID="todo-item" onChange={(on) => run(() => tickItem(chatId, pos, item.id, on))} onLongPress={onLongPress}>
+          <EmojiText text={item.text} />
         </CheckLine>
       ))}
       <View style={s.foot}>

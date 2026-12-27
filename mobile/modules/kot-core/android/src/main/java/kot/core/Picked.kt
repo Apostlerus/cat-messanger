@@ -34,20 +34,40 @@ internal object Picked {
   /** Столько отправляется за один раз. */
   const val MOST = 30
 
-  /** Выбрано, но ещё не готово. kind — откуда: gallery, camera, file или given (дала другая программа). shot — снимок камеры: после подготовки он не нужен. */
+  /**
+   * Выбрано, но ещё не готово. kind — откуда: gallery, camera, file, drawing (нарисовано), pasted (вставлено в поле) или
+   * given (дала другая программа). shot — снимок камеры, рисунок или копия вставленного: после подготовки он не нужен.
+   */
   private class Raw(val uri: Uri, val kind: String, val shot: File?)
   private class One(val uri: Uri, val name: String, val mime: String, val size: Long, val copy: File?)
 
   private val raw = ConcurrentHashMap<String, Raw>()
   private val files = ConcurrentHashMap<String, One>()
 
-  /** Куда программа камеры положит снимок. */
-  fun shot(context: Context) = File(context.cacheDir, "camera").apply { mkdirs() }.resolve(UUID.randomUUID().toString() + ".jpg")
+  /** Куда программа камеры положит снимок, а DrawView — рисунок. */
+  fun shot(context: Context, kind: String = ".jpg") = File(context.cacheDir, "camera").apply { mkdirs() }.resolve(UUID.randomUUID().toString() + kind)
+
+  /** Где лежит подготовленная картинка: на ней рисуют. */
+  fun uri(ticket: String): Uri = files[ticket]?.uri ?: throw IllegalStateException(gone())
 
   /** Ярлыки выбранному, для окна: { tickets, left }. Больше MOST за раз не отправить; left — сколько осталось лишнего. */
-  fun offer(uris: List<Uri>, kind: String, shot: File? = null): JSONObject {
+  fun offer(uris: List<Uri>, kind: String, shot: File? = null): JSONObject = offer(uris) { Raw(it, kind, shot) }
+
+  /**
+   * То же вставленному в поле: картинкам из буфера обмена, гифкам с клавиатуры. Читать их можно, только пока жива
+   * посылка с ними, поэтому копия делается сразу. Зовут не из главного потока.
+   */
+  fun pasted(context: Context, uris: List<Uri>): JSONObject =
+    offer(uris) { uri ->
+      val copy = shot(context, "")
+      val from = context.contentResolver.openInputStream(uri) ?: throw IllegalStateException(Words.say("Картинку не удалось открыть", "The picture could not be opened"))
+      from.use { input -> copy.outputStream().use { input.copyTo(it) } }
+      Raw(Uri.fromFile(copy), "pasted", copy)
+    }
+
+  private fun offer(uris: List<Uri>, take: (Uri) -> Raw): JSONObject {
     val tickets = JSONArray()
-    for (uri in uris.take(MOST)) tickets.put(UUID.randomUUID().toString().also { raw[it] = Raw(uri, kind, shot) })
+    for (uri in uris.take(MOST)) tickets.put(UUID.randomUUID().toString().also { raw[it] = take(uri) })
     return JSONObject().put("tickets", tickets).put("left", max(0, uris.size - MOST))
   }
 
@@ -60,7 +80,7 @@ internal object Picked {
     try {
       val mime = context.contentResolver.getType(one.uri) ?: ""
       val picture =
-        if (one.kind == "camera") Pictures.prepare(context, one.uri)
+        if (one.shot != null) Pictures.prepare(context, one.uri)
         else if (one.kind == "file" || !mime.startsWith("image/")) null
         // Не готовится (слишком большая, испорчена) — уйдёт файлом, как и на компьютере
         else try { Pictures.prepare(context, one.uri) } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }

@@ -4,6 +4,7 @@ import { useReminders } from '@/features/saved-notes'
 import { finishReminder, snoozeReminder, type DueReminder } from '@/entities/message'
 import { t } from '@/shared/lang'
 import { formatMoment, useAction } from '@/shared/lib'
+import { EmojiText } from '~/shared/emoji'
 import { useNav } from '~/shared/nav'
 import { AttachmentAction, ErrorText, Notice, Text } from '~/shared/ui'
 import { SnoozeSheet } from './SnoozeSheet'
@@ -47,7 +48,7 @@ function Line({ reminder, onOpen }: { reminder: DueReminder; onOpen: () => void 
       <View style={s.line}>
         <Pressable accessibilityRole="button" accessibilityHint={t('Показать в «Сохранённых»')} testID="reminder-open" onPress={onOpen} style={[s.text, { minWidth: LEAST * fontScale }]}>
           <Text weight="medium" numberOfLines={1} testID="reminder-text">
-            {reminder.text}
+            <EmojiText text={reminder.text} />
           </Text>
           <Text size="xs" tone="muted">
             {(reminder.missed ? t('пропущено: ') : '') + formatMoment(reminder.at)}

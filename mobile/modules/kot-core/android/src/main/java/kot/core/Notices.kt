@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.os.Bundle
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,9 +45,40 @@ internal object Notices {
 
   private fun remember(context: Context, rung: JSONObject) = Prefs.set(context, RUNG, if (rung.length() == 0) null else rung.toString())
 
+  /** Канал Android для этого вида. Звук у готового канала не сменить, поэтому у сообщений он на каждый звук свой. */
+  private fun channelOf(context: Context, kind: Kind): String {
+    val sound = if (kind == Kind.MESSAGE) Sounds.of(context, "message") else Sounds.USUAL
+    return if (sound == Sounds.USUAL) kind.channel else kind.channel + "." + sound
+  }
+
+  private fun newChannel(context: Context, kind: Kind): NotificationChannel {
+    val channel = NotificationChannel(channelOf(context, kind), kind.title(), NotificationManager.IMPORTANCE_HIGH)
+    if (channel.id != kind.channel) {
+      channel.setSound(Sounds.uri(context, "message"), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+    }
+    return channel
+  }
+
+  /** Человек выбрал сообщениям другой звук. Остальное в новом канале — как было настроено в прежнем. */
+  fun retune(context: Context) {
+    val main = Kind.MESSAGE.channel
+    val next = newChannel(context, Kind.MESSAGE)
+    val before = manager(context).notificationChannels.filter { (it.id == main || it.id.startsWith("$main.")) && it.id != next.id }
+    before.firstOrNull()?.let {
+      next.importance = it.importance
+      next.vibrationPattern = it.vibrationPattern
+      next.enableVibration(it.shouldVibrate())
+      next.enableLights(it.shouldShowLights())
+      next.lockscreenVisibility = it.lockscreenVisibility
+      next.setShowBadge(it.canShowBadge())
+    }
+    manager(context).createNotificationChannel(next)
+    before.forEach { manager(context).deleteNotificationChannel(it.id) }
+  }
+
   /** Видны ли человеку уведомления о сообщениях: в настройках Android можно выключить и все сразу, и только их. */
   fun allowed(context: Context): Boolean {
-    val channel = manager(context).getNotificationChannel(Kind.MESSAGE.channel)
+    val channel = manager(context).getNotificationChannel(channelOf(context, Kind.MESSAGE))
     return manager(context).areNotificationsEnabled() && channel?.importance != NotificationManager.IMPORTANCE_NONE
   }
 
@@ -71,10 +103,11 @@ internal object Notices {
     }
     val chat = notice.optString(if (kind == Kind.REMINDER) "id" else "chat").ifEmpty { null }
     val msg = notice.optString("msg").ifEmpty { null }
-    manager(context).createNotificationChannel(NotificationChannel(kind.channel, kind.title(), NotificationManager.IMPORTANCE_HIGH))
+    val channel = newChannel(context, kind)
+    manager(context).createNotificationChannel(channel)
     val text = notice.getString("text")
     val builder =
-      Notification.Builder(context, kind.channel)
+      Notification.Builder(context, channel.id)
         .setSmallIcon(R.drawable.kot_notice)
         .setContentTitle(notice.getString("title"))
         .setContentText(text)
@@ -126,7 +159,7 @@ internal object Notices {
   /** Язык сменился: названия видов уведомлений в настройках Android — тоже. Те, которых ещё не было, не появляются. */
   fun rename(context: Context) {
     for (kind in Kind.entries) {
-      val channel = manager(context).getNotificationChannel(kind.channel) ?: continue
+      val channel = manager(context).getNotificationChannel(channelOf(context, kind)) ?: continue
       channel.name = kind.title()
       manager(context).createNotificationChannel(channel)
     }

@@ -6,6 +6,7 @@
 // Картинки нарисованы для Kot заново (scripts/smileys.js), с колобков ничего не перерисовано точка в точку; анимация —
 // внутри SVG: общие точки — подложкой, кадры со своими точками сменяют друг друга по кругу
 import { t } from '@/shared/lang'
+import { icqPicture } from './pictures'
 
 export interface IcqSmiley {
   id: string
@@ -17,9 +18,6 @@ export interface IcqSmiley {
   width: number
   height: number
 }
-
-// Отдельными файлами, как и Fluent: картинка — фон у невидимого кода, data:-адрес в стиле ни к чему
-const FILES = import.meta.glob<string>('./icq/*.svg', { eager: true, query: '?no-inline', import: 'default' })
 
 // Как его можно набрать: регулярное выражение без своих скобок-групп. Порядок — как в панели: лица, потом действия
 const TABLE: [id: string, code: string, title: string, pattern: string, width: number, height: number][] = [
@@ -38,7 +36,7 @@ const TABLE: [id: string, code: string, title: string, pattern: string, width: n
   ['skeptic', ':/', 'Сомневаюсь', ':-?[/\\\\]', 21, 21],
   ['worried', ':S', 'Растерянно', ':-?S', 21, 21],
   ['blush', ':[', 'Смущаюсь', ':-?\\[', 21, 21],
-  ['shy', '*SHY*', 'Стесняюсь', '\\*SHY\\*', 26, 23],
+  ['shy', '*SHY*', 'Стесняюсь', '\\*SHY\\*', 25, 24],
   ['angel', 'O:)', 'Ангел', '[O0]:-?\\)', 21, 25],
   ['devil', ']:)', 'Чертёнок', '[\\]>]:-?[)>]', 21, 24],
   ['lol', 'xD', 'Ухахатываюсь', 'xD+', 21, 22],
@@ -46,7 +44,7 @@ const TABLE: [id: string, code: string, title: string, pattern: string, width: n
   ['sleep', '|-)', 'Сплю', '\\|-\\)', 26, 22],
   ['cat', ':3', 'Мур', ':-?3', 21, 23],
   ['love', '*IN LOVE*', 'Влюблённо', '\\*IN LOVE\\*', 21, 21],
-  ['hearts', '*LOVE*', 'Пускаю сердечки', '\\*LOVE\\*', 31, 26],
+  ['hearts', '*LOVE*', 'Пускаю сердечки', '\\*LOVE\\*', 33, 30],
   ['grin', '*GRIN*', 'Во все зубы', '\\*GRIN\\*', 21, 21],
   ['crazy', '*CRAZY*', 'Крыша едет', '\\*CRAZY\\*', 21, 21],
   ['dead', '*DEAD*', 'Наповал', '\\*DEAD\\*', 21, 21],
@@ -93,7 +91,7 @@ export const ICQ_SMILEYS: IcqSmiley[] = TABLE.map(([id, code, title, , width, he
   id,
   code,
   title: t(title),
-  url: FILES['./icq/' + id + '.svg'],
+  url: icqPicture(id),
   width,
   height
 }))
@@ -101,8 +99,8 @@ export const ICQ_SMILEYS: IcqSmiley[] = TABLE.map(([id, code, title, , width, he
 // Все коды сразу. Регистр не важен: «:p», «xd», «*drink*» тоже узнаются. Группа совпадения говорит, какой смайлик
 const BEFORE = '(?<=^|[\\s(«"„])'
 const AFTER = '(?=$|[\\s.,!?;:)»"…])'
-const source = BEFORE + '(?:' + TABLE.map(([, , , pattern]) => '(' + pattern + ')').join('|') + ')' + AFTER
-export const icqCodes = () => new RegExp(source, 'giu')
+export const ICQ_CODES = BEFORE + '(?:' + TABLE.map(([, , , pattern]) => '(' + pattern + ')').join('|') + ')' + AFTER
+export const icqCodes = () => new RegExp(ICQ_CODES, 'giu')
 
 // Какой смайлик нашло выражение icqCodes
 export function icqOf(found: RegExpExecArray | RegExpMatchArray): IcqSmiley {

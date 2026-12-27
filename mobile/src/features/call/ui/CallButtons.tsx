@@ -22,15 +22,15 @@ export function CallButtons({ chat, revoked, onError }: Props) {
   if (chat.group === null) {
     return (
       <>
-        <IconButton name="Phone" label={t('Позвонить')} testID="call-button" onPress={() => void startTalk(chat.id, false).catch(fail)} />
-        <IconButton name="Camera" label={t('Позвонить с видео')} testID="video-call-button" onPress={() => void startTalk(chat.id, true).catch(fail)} />
+        <IconButton name="Phone" size={44} label={t('Позвонить')} testID="call-button" onPress={() => void startTalk(chat.id, false).catch(fail)} />
+        <IconButton name="Camera" size={44} label={t('Позвонить с видео')} testID="video-call-button" onPress={() => void startTalk(chat.id, true).catch(fail)} />
       </>
     )
   }
   const going = state?.going.find(({ chatId }) => chatId === chat.id)
   return (
     <>
-      <IconButton name="Phone" label={t('Позвонить')} testID="call-button" onPress={() => (going === undefined ? setChoosing(true) : void joinTalk(going).catch(fail))} />
+      <IconButton name="Phone" size={44} label={t('Позвонить')} testID="call-button" onPress={() => (going === undefined ? setChoosing(true) : void joinTalk(going).catch(fail))} />
       {choosing && <RoomCallSheet chat={chat} present={[]} adding={false} onCall={(people) => roomTalk(chat.id, people)} onClose={() => setChoosing(false)} />}
     </>
   )

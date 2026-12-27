@@ -2,9 +2,13 @@
 import { ask } from './bridge'
 import { PermissionsAndroid, Platform, ToastAndroid } from 'react-native'
 import { t } from '@/shared/lang'
-import KotCore, { CallView, ScannerView, ZoomView, type RecordState, type Square, type VoiceEvent } from '../../../modules/kot-core'
+import KotCore, { CallView, DrawView, FieldView, ScannerView, ZoomView, type DrawHandle, type Drawn, type FieldHandle, type RecordState, type Square, type VoiceEvent } from '../../../modules/kot-core'
 
-export { CallView as CallVideo, ScannerView, ZoomView, type RecordState, type Square, type VoiceEvent }
+export { CallView as CallVideo, DrawView, FieldView, ScannerView, ZoomView, type DrawHandle, type Drawn, type FieldHandle, type RecordState, type Square, type VoiceEvent }
+
+// Эмодзи картинками: для каких они есть, и правила, по которым их узнаёт поле ввода (~/shared/emoji)
+export const emojiNames = () => KotCore.emojiNames()
+export const startEmoji = (codes: string, ids: string[], one: string) => KotCore.emojiStart(codes, ids, one)
 
 export const pasteText = () => KotCore.paste()
 
@@ -21,14 +25,23 @@ export type Picked =
 // Сколько отправляется за один раз (Picked.kt)
 export const MOST_PICKED = 30
 
-// Выбрать, хоть сразу несколько. Ответ — ярлыки, пусто — человек передумал; left — сколько выбрано сверх MOST_PICKED.
-// Готовят выбранное по одному: prepareAttachment
-export async function chooseAttachments(kind: PickKind): Promise<{ tickets: string[]; left: number }> {
+// Ярлыки выбранного, вставленного или отданного другой программой; left — сколько оказалось сверх MOST_PICKED. Готовят
+// его по одному: prepareAttachment
+export interface Offered {
+  tickets: string[]
+  left: number
+}
+
+// Выбрать, хоть сразу несколько. Пусто — человек передумал
+export async function chooseAttachments(kind: PickKind): Promise<Offered> {
   if (kind === 'camera' && !(await allowCamera())) throw new Error(NO_CAMERA)
   return JSON.parse(await KotCore.choose(kind))
 }
 export const prepareAttachment = async (ticket: string): Promise<Picked> => JSON.parse(await KotCore.prepare(ticket))
 export const forgetAttachment = (ticket: string) => KotCore.forget(ticket)
+
+// Рисунок готов: дальше он идёт тем же путём, что выбранная картинка, под своим ярлыком
+export const finishDrawing = async (sheet: DrawHandle): Promise<string> => (JSON.parse(await sheet.finish()) as { tickets: string[] }).tickets[0]
 
 // Картинка для своих гифок и стикеров: сразу с байтами. Гифка приходит как есть, у стикера цел прозрачный фон. file —
 // для своей коллекции она не годится; null — человек передумал
@@ -37,6 +50,9 @@ export async function pickOwnPicture(kind: 'picture' | 'sticker'): Promise<OwnPi
   const picked = await KotCore.pick(kind)
   return picked === null ? null : JSON.parse(picked)
 }
+
+// Своя картинка под лентой: выбрать и оставить в папке Kot уменьшенную копию. Ответ — её адрес, null — передумали
+export const pickWallpaper = () => KotCore.pickWallpaper()
 
 // Новая аватарка: выбрать картинку, вырезать из неё квадрат (он в точках самого файла), отпустить её. Размеры — у файла,
 // data — чем его показать. flattened — анимация больше 2 МБ, останется первый кадр. null — человек передумал
@@ -123,12 +139,10 @@ export const openCallScreen = () => KotCore.openCallScreen()
 // Что просит открыть нажатое уведомление: чат и, если это напоминание, сообщение в нём. Отвечает один раз
 export const askedToOpen = () => KotCore.opened()
 
-// Что отдала другая программа через «Поделиться»: текст и ярлыки файлов, которые ещё надо готовить (prepareAttachment).
-// left — сколько файлов не поместилось, cut — текст длиннее сообщения, взято его начало. null — ничего не отдавали
-export interface Given {
+// Что отдала другая программа через «Поделиться»: текст и ярлыки файлов. cut — текст длиннее сообщения, взято его начало.
+// null — ничего не отдавали
+export interface Given extends Offered {
   text: string
-  tickets: string[]
-  left: number
   cut: boolean
 }
 export function takeGiven(): Given | null {
@@ -163,6 +177,16 @@ export async function askNotices(): Promise<boolean> {
 // остаются только его настройки
 export const noticesAllowed = () => KotCore.noticesAllowed()
 export const openNotices = () => KotCore.openNotices()
+
+// Звук у сообщения, звонка и гудков. Играет его Android, поэтому выбор хранится у системы. usual — тот, что выбран в
+// самом телефоне. play — дать послушать: false — телефон сейчас без звука
+export const USUAL_SOUND = 'usual'
+export const sounds = {
+  of: (kind: string) => KotCore.sound(kind),
+  choose: (kind: string, id: string) => KotCore.chooseSound(kind, id),
+  play: (kind: string, id: string) => KotCore.playSound(kind, id),
+  hush: () => KotCore.hushSound()
+}
 
 // Есть ли разрешение; нет — система спросит человека
 async function allowed(name: 'android.permission.POST_NOTIFICATIONS' | 'android.permission.RECORD_AUDIO' | 'android.permission.CAMERA'): Promise<boolean> {

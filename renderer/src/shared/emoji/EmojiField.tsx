@@ -53,6 +53,11 @@ const BLOCKS = new Set(['DIV', 'P', 'LI'])
 const TYPED = new Set(['insertText', 'insertReplacementText', 'insertCompositionText'])
 const DROPPED = new Set(['insertFromPaste', 'insertFromDrop', 'insertFromYank'])
 
+// Больше картинок в поле не ставим, дальше — знаки и коды текстом: вставка тысяч смайликов останавливала бы окно. То же
+// число — у поля на телефоне (EmojiArt.kt)
+const MANY = 200
+const spansOf = (value: string) => emojiSpans(value, MANY)
+
 const codeOf = (node: Node) => (node instanceof HTMLImageElement && node.dataset.code !== undefined ? node.dataset.code : null)
 
 // Текст узла: картинка — её код, <br> — перевод строки, блок (div, p) — с новой строки
@@ -101,7 +106,7 @@ function nodesOf(value: string, from = 0, to = value.length): Node[] {
   const text = (end: number) => {
     if (end > last) out.push(document.createTextNode(value.slice(last, end)))
   }
-  for (const span of emojiSpans(value)) {
+  for (const span of spansOf(value)) {
     if (span.start < from || span.end > to) continue
     text(span.start)
     out.push(pictureNode(span))
@@ -241,7 +246,7 @@ export function EmojiField({
   // Место курсора в значении от этого не меняется, его и возвращаем
   const sync = (root: HTMLElement, from: number, to: number, caret: number, keep = true) => {
     const text = valueOf(root)
-    const spans = emojiSpans(text)
+    const spans = spansOf(text)
     const pictures = picturesIn(root)
     const isPicture = (start: number, end: number) => pictures.some((p) => p.start === start && p.end === end)
     const make = spans.filter((span) => span.end > from && span.start < to && !isPicture(span.start, span.end))

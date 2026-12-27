@@ -4,6 +4,7 @@
   z-index: var(--z-lightbox);
   display: grid;
   place-items: center;
+  overflow: hidden;
   background: var(--color-overlay-lightbox);
   cursor: zoom-out;
 }
@@ -12,6 +13,21 @@
   max-width: 94cqw;
   max-height: 94cqh;
   object-fit: contain;
+  transition: transform var(--motion-fast);
+}
+
+/* Увеличена: её двигают мышью, и за указателем она идёт без задержки */
+.enlarged {
+  cursor: grab;
+  user-select: none;
+}
+
+.moving {
+  cursor: grabbing;
+}
+
+.moving > img {
+  transition: none;
 }
 
 /* Место картинки в сетке меню не занимает */

@@ -35,7 +35,8 @@ const NO_CAMERA = { on: false, opening: false, front: true }
 const NO_VOICES = { speaking: [], muted: [] }
 
 // Всё, что кончается вместе со звонком. Что значит каждое поле — CallSessionState в callSession.ts. Здесь picture —
-// есть ли картинка собеседника (рисует её система), route и routes — куда идёт звук и куда можно
+// есть ли картинка собеседника (рисует её система), route и routes — куда идёт звук и куда можно, silent — микрофон
+// включён, а Android отдаёт из него тишину
 const IDLE = () => ({
   chatId: null,
   hosting: false,
@@ -45,6 +46,7 @@ const IDLE = () => ({
   since: null,
   lasted: null,
   muted: false,
+  silent: false,
   error: null,
   camera: NO_CAMERA,
   picture: false,
@@ -290,7 +292,7 @@ class PhoneCalls {
     const fresh = !moved && (before === null || before.id !== call.id || before.stage === 'ended')
     // Прежний звонок ещё на экране, а начался новый
     if (fresh) clearTimeout(this.timer)
-    const kept = fresh ? { ...IDLE(), opening: this.state.opening, camera: this.state.camera, muted: this.state.muted, route: this.state.route, routes: this.state.routes } : {}
+    const kept = fresh ? { ...IDLE(), opening: this.state.opening, camera: this.state.camera, muted: this.state.muted, silent: this.state.silent, route: this.state.route, routes: this.state.routes } : {}
     this._set({ ...kept, chatId: call.chatId, hosting: call.group !== null && call.group.host, call, ...(call.stage !== 'incoming' && { opening: false }) })
     if (moved && call.stage === 'active') this._rewire()
     const grouped = call.group !== null && call.stage === 'active' && (fresh || before.group === null)
@@ -333,6 +335,7 @@ class PhoneCalls {
   //   { camera }                  камеру отобрала другая программа (null) или она сменилась: { front }
   //   { route, routes }           куда идёт звук и куда можно
   //   { mic }                     false — микрофон отобрали, true — вернули
+  //   { silent }                  микрофон включён, а слышно ли из него хоть что-то (Hush.kt)
   //   { press }                   кнопка в уведомлении или на экране поверх замка: accept, decline, hangup, mute, speaker
   media(news) {
     const { line } = news
@@ -359,6 +362,7 @@ class PhoneCalls {
       this._closeCamera()
       this._set({ error: t('Камера отключилась: собеседник вас не видит') })
     } else if (news.route !== undefined) this._set({ route: news.route, routes: news.routes })
+    else if (news.silent !== undefined) this._set({ silent: news.silent === true })
     else if (news.mic !== undefined) {
       const lost = t('Микрофон отключился: вас не слышно')
       if (!news.mic) this._set({ error: lost })

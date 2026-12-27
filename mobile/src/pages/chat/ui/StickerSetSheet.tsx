@@ -1,7 +1,6 @@
-import { useWindowDimensions } from 'react-native'
 import { STICKER_SETS, type Sticker } from '@/entities/message'
 import { t } from '@/shared/lang'
-import { Sheet } from '~/shared/ui'
+import { Sheet, useFreeWidth } from '~/shared/ui'
 import { StickerGrid } from './StickerGrid'
 
 interface Props {
@@ -15,7 +14,7 @@ interface Props {
 // Весь набор стикеров: открывается нажатием на стикер в переписке
 export function StickerSetSheet({ sticker, onPick, onClose }: Props) {
   // Ширина панели снизу без её полей (Sheet)
-  const width = Math.min(useWindowDimensions().width, 560) - 32
+  const width = Math.min(useFreeWidth(), 560) - 32
   const title = STICKER_SETS.find((one) => one.id === sticker.set)?.title ?? ''
   return (
     <Sheet title={onPick === null ? t('Стикеры «{title}»', { title }) : t('Стикеры «{title}»: нажатие сразу отправляет', { title })} testID="sticker-set" onClose={onClose}>

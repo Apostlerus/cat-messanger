@@ -2,8 +2,12 @@ import { memo } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { chatPreview, chatTitle, chatWhen, isGroup, unreadLabel, type ChatInfo } from '@/entities/chat'
 import { shortAddress } from '@/shared/lib'
+import { EmojiText } from '~/shared/emoji'
 import { Counter, Icon, Text, useColors } from '~/shared/ui'
 import { ChatAvatar } from './ChatAvatar'
+
+// Больше знаков в одну строку не поместится, а раскладывал бы Android весь текст
+const LINE = 200
 
 interface Props {
   chat: ChatInfo
@@ -39,7 +43,7 @@ export const ChatRow = memo(function ChatRow({ chat, twin, quiet, onPress, onLon
         <View style={s.line}>
           <Text size="s" tone={fresh ? 'normal' : 'muted'} numberOfLines={1} style={s.grow}>
             {line.author !== null && <Text size="s" tone="accent">{line.author + ': '}</Text>}
-            {line.text.replace(/\s+/g, ' ')}
+            <EmojiText text={line.text.slice(0, LINE).replace(/\s+/g, ' ')} />
           </Text>
           {asked ? (
             <Counter>1</Counter>

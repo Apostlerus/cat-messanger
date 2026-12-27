@@ -21,6 +21,8 @@ android {
 }
 
 dependencies {
+  // Смайлики внутри надписей и поле ввода с ними (EmojiSpan.kt, FieldView.kt) встают в текст самого React Native
+  implementation "com.facebook.react:react-android"
   // Движок Bare для Android (Holepunch). Версия точная: от неё зависит, запустится ли ядро
   implementation "com.github.holepunchto.bare-kit-kotlin:bare-kit-kotlin:v0.2.10"
   // Opus на чистой Java: записывать голосовые там, где у Android своего кодировщика нет (Recorder.kt)

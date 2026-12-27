@@ -6,6 +6,9 @@
 // переписывает в renderer/src/shared/emoji/icq.ts (между строками «<smileys>» и «</smileys>»): поправить смайлик
 // или добавить новый можно здесь, в одном месте.
 //
+// Телефон SVG с анимацией не рисует. Для него команда пишет те же точки и те же времена кадров текстом:
+// mobile/modules/kot-core/emoji/icq.txt, рисует их EmojiArt.kt.
+//
 // У колобков общая сетка 19×19. Силуэт, свет на макушке и тени заданы по рядам пикселей,
 // глаза и рот меняются независимо. Предметы и движения дорисованы для каждого смайлика.
 //
@@ -15,6 +18,7 @@ const path = require('path')
 
 const OUT = path.join(__dirname, '..', 'renderer', 'src', 'shared', 'emoji', 'icq')
 const TABLE = path.join(__dirname, '..', 'renderer', 'src', 'shared', 'emoji', 'icq.ts')
+const PHONE = path.join(__dirname, '..', 'mobile', 'modules', 'kot-core', 'emoji', 'icq.txt')
 
 // Буквы в спрайтах — ключи палитры, точка оставляет прежний цвет.
 const PAL = {
@@ -57,18 +61,24 @@ const PAL = {
   O: '#ff7b1c', // оранжевое
   E: '#f3eedc', // бумага
   L: '#fffbe6', // свет
-  q: '#ff6f61', // румянец гуще
-  Q: '#ff4d6d',
-  m: '#b03a5e', // контур розового на свету
-  // Та же голова в других тонах: красная, зелёная, персиковая и коралловая (краснеет), розовая
+  m: '#a83262', // контур сквозь розовое стекло
+  F: '#8f1573', // оправа розовых очков
+  f: '#d94fb8',
+  x: '#ffb3d9', // розовое стекло, за которым пусто
+  X: '#8e2f9b', // косички
+  y: '#dc7fe0',
+  Y: '#fbc9fb',
+  U: '#7a2bc4', // бантики на них
+  u: '#b06cf0',
+  // Та же голова в других тонах: красная, зелёная, румянец у края щеки и в середине, сквозь розовое стекло
   r1: '#ffe9b1', r2: '#ffa268', r3: '#ff6340', r4: '#fa422d', r5: '#ec292b', r6: '#cf203a', r7: '#a51b38',
   g1: '#ffffcd', g2: '#e5fc74', g3: '#c1eb46', g4: '#a4dc35', g5: '#7abd3e', g6: '#52a248', g7: '#31723a',
   e1: '#fff3c4', e2: '#ffd98a', e3: '#ffbd62', e4: '#ffa351', e5: '#ff8a49', e6: '#ee6c3f', e7: '#cb5033',
   o1: '#ffe6d6', o2: '#ffb9a0', o3: '#ff9584', o4: '#ff7b74', o5: '#f86466', o6: '#df4a57', o7: '#b5324a',
-  p1: '#fff4f8', p2: '#ffd9e8', p3: '#ffbad5', p4: '#ffa0c4', p5: '#fb84b1', p6: '#ea659b', p7: '#c4447c'
+  p1: '#ffe0ee', p2: '#ffb3d3', p3: '#ff8fbe', p4: '#f873ab', p5: '#e95a98', p6: '#cf4182', p7: '#9c2a66'
 }
 // Тон: приставка к цветам заливки, контур, контур на свету
-const TONES = { yellow: ['', 'K', 'k'], red: ['r', 'K', 'K'], green: ['g', 'K', 'K'], peach: ['e', 'K', 'K'], coral: ['o', 'K', 'K'], pink: ['p', 'M', 'm'] }
+const TONES = { yellow: ['', 'K', 'k'], red: ['r', 'K', 'K'], green: ['g', 'K', 'K'] }
 
 class Frame {
   constructor(w, h) {
@@ -183,8 +193,8 @@ function layer(frames, w, h) {
 
 // Глаза почти соприкасаются. Положение зрачков меняется, а белки остаются
 // на месте. Для правого глаза отражаем спрайт вместе со зрачком.
-function eye(x, y) {
-  const rows = ['..KKK.', '.KWWWK', 'KWWWWK', 'KWWWWK', 'KWWWWK', '.KwwwK', '..kkk.'].map((row) => [...row])
+function eye(x, y, heavy = false) {
+  const rows = [...(heavy ? ['..DDD.', '.DDDDK'] : ['..KKK.', '.KWWWK']), 'KWWWWK', 'KWWWWK', 'KWWWWK', '.KwwwK', '..kkk.'].map((row) => [...row])
   for (const dy of [0, 1]) for (const dx of [0, 1]) rows[y + dy][x + dx] = 'i'
   return { y: -6, rows: rows.map((row) => row.join('')) }
 }
@@ -193,7 +203,8 @@ const EYE = {
   in: eye(3, 4),
   out: eye(1, 3),
   mid: eye(2, 3),
-  down: eye(2, 4),
+  lidin: eye(3, 2, true),
+  lidout: eye(1, 2, true),
   up: eye(3, 1),
   upout: eye(1, 2),
   side: eye(1, 3),
@@ -561,35 +572,53 @@ add('skeptic', ':/', 'Сомневаюсь', ':-?[/\\\\]', [
 }
 
 {
-  // Стесняшка: лицо краснеет всё сильнее, а пальчик у рта всё крутится. Рука — отдельный слой: за один круг лица
-  // она делает пять своих
-  const size = { w: 26, h: 23 }
-  const CHEEKS = [['rrr.', '.r..'], ['rrrr', 'rqqr', '.rr.'], ['qqqq', 'qQQq', '.qq.'], ['QQQQ', 'QRRQ', '.QQ.']]
-  const shy = (left, right, red, smile) => {
-    const f = new Kol({ ...size, tone: ['yellow', 'yellow', 'peach', 'coral'][red] })
-    f.eyes(left, right)
-    f.at(smile ? ['D...D', '.DDD.'] : ['..DD', 'DD..'], -5, 4)
-    f.at(CHEEKS[red], -8, red === 0 ? 1 : 0)
-    f.at(flip(CHEEKS[red]), 5, red === 0 ? 1 : 0)
+  // Стесняшка: глядит вверх из-под век, щёки разгораются, а пальчик смотрит прямо вниз и ввинчивается: его кончик почти
+  // на месте, а кулачок поворачивается вокруг. Рука — отдельный слой: за один круг лица она делает пять своих
+  const size = { w: 25, h: 24 }
+  // Румянец расходится от щёк: в середине коралловый, дальше персиковый, а свет и тень головы остаются
+  const glow = (f, far) => {
+    f.px.forEach((row, y) =>
+      row.forEach((c, x) => {
+        const d = Math.hypot(Math.abs(x - f.ax) - 7, y - f.ay - 3)
+        if (/^[1-7]$/.test(c) && d < far) row[x] = (d < far * 0.55 ? 'o' : 'e') + c
+      })
+    )
+  }
+  const shy = (look, far) => {
+    const f = new Kol(size)
+    glow(f, far)
+    if (look === 'away') f.eyes('lidin', 'lidout')
+    else f.eyes(look)
+    f.at(look === 'shut' ? ['D...D', '.DDD.'] : ['....D', 'DDDD.'], -4, 4)
     return f
   }
-  const finger = (dx, dy) => {
+  // tip — в каком столбце рисунка палец
+  const HAND = {
+    front: { tip: 3, rows: ['..KKKK..', '.K2233K.', 'K223344K', 'K2k33k5K', 'K3k34k6K', '.KK34KK.', '..K34K..', '..K45K..', '..K56K..', '...KK...'] },
+    right: { tip: 1, rows: ['..KKKKK.', '.K22334K', 'K223344K', 'K23k4k5K', 'K34k5k6K', 'K34KKKK.', 'K34K....', 'K45K....', 'K56K....', '.KK.....'] },
+    left: { tip: 5, rows: ['.KKKKK..', 'K22233K.', 'K223344K', 'K2k3k34K', 'K3k4k45K', '.KKKK45K', '....K45K', '....K45K', '....K56K', '.....KK.'] }
+  }
+  const hand = (turn, down) => {
     const f = new Frame(size.w, size.h)
-    f.sprite(['.KKKKK....', 'K22233KKK.', 'K23333344K', '.KKKK3445K', '...K44556K', '....KKKKK.'], 12 + dx, 13 + dy)
+    f.sprite(HAND[turn].rows, 17 - HAND[turn].tip, 12 + down)
     return f
   }
-  const ring = [[0, 1], [1, 0], [2, 0], [3, 1], [2, 2], [1, 2]]
   add(
     'shy', '*SHY*', 'Стесняюсь', '\\*SHY\\*',
     [
-      [shy('in', 'down', 0, false), 760],
-      [shy('shut', 'shut', 1, false), 110],
-      [shy('mid', 'mid', 1, true), 640],
-      [shy('down', 'in', 2, false), 700],
-      [shy('shut', 'shut', 3, true), 1000],
-      [shy('in', 'down', 2, false), 290]
+      [shy('away', 2.6), 800],
+      [shy('shut', 3.4), 110],
+      [shy('mid', 4.4), 560],
+      [shy('away', 5.4), 760],
+      [shy('shut', 7), 1000],
+      [shy('away', 5.4), 370]
     ],
-    ring.map(([dx, dy]) => [finger(dx, dy), 700 / 6])
+    [
+      [hand('front', 0), 180],
+      [hand('right', 1), 180],
+      [hand('front', 2), 180],
+      [hand('left', 1), 180]
+    ]
   )
 }
 
@@ -711,42 +740,81 @@ add('skeptic', ':/', 'Сомневаюсь', ':-?[/\\\\]', [
 }
 
 {
-  // Весь розовый, и по бокам одно за другим взлетают сердечки: у щеки маленькие, над головой большие, там и тают
-  const size = { w: 31, h: 26 }
-  const pink = (shut, blush) => {
-    const f = new Kol({ ...size, cx: 15.5, cy: 16.5, tone: 'pink' })
-    if (shut) f.eyes('shut')
-    else f.at(['.DDD...DDD.', 'D...D.D...D'], -5, -3)
-    f.mouth('smile')
-    f.cheeks(0, blush)
+  // Влюблённая: сама жёлтая, а розовая только сквозь огромные розовые очки. Косички под бантиками покачиваются, а над
+  // головой одно за другим взлетают сердечки: растут, расходятся в стороны и тают
+  const size = { w: 33, h: 30 }
+  const LENS = ['...#####...', '.##ooooo##.', '.#ooooooo#.', '#ooooooooo#', '#ooooooooo#', '#ooooooooo#', '#ooooooooo#', '#ooooooooo#', '.#ooooooo#.', '.##ooooo##.', '...#####...']
+  // Что видно сквозь стекло: свет и тень те же, а цвет розовый. Край головы там мягче, чем глаза
+  const TINT = { K: 'm', k: 'm', D: 'M', W: 'p1', w: 'p2' }
+  const EDGE = { K: 'p6', k: 'p5' }
+  const face = (look) => {
+    const f = new Kol({ ...size, cx: 16.5, cy: 19.5 })
+    f.at(['D.....D', '.DDDDD.'], -3, 5)
+    // Волосы расчёсаны на пробор
+    f.at(['..XXX.XXX..', 'XXyYY.YYyXX', 'XyyY...YyyX'], -5, -9)
+    for (const left of [-11, 1]) {
+      LENS.forEach((row, dy) =>
+        [...row].forEach((c, dx) => {
+          if (c === '.') return
+          const [x, y] = [f.ax + left + dx, f.ay - 7 + dy]
+          const under = f.px[y][x]
+          f.put(x, y, c === '#' ? (dx + dy < 5 ? 'f' : 'F') : under === null ? 'x' : (EDGE[under] ?? 'p' + under))
+        })
+      )
+    }
+    const eye = EYE[look]
+    const seen = eye.rows.map((row) => [...row].map((c) => TINT[c] ?? c))
+    f.at(seen, -7, eye.y + 1)
+    f.at(seen.map((row) => [...row].reverse()), 2, eye.y + 1)
+    // Блики по верхнему краю стёкол, чтобы не ложились на глаза
+    f.at(['.WW', 'W..'], -9, -6)
+    f.at(['WW..', '...W'], 5, -6)
+    f.at(['F', 'F'], 0, -3)
+    return f
+  }
+  const BRAID = [
+    'UU...UU', 'UuUUUuU', 'UuuUuuU', 'UuUUUuU', 'UU...UU', '.XXXXX.', 'XYYyyYX', 'XYyyYYX', 'XyyYYyX', '.XYYyyX', 'XYYyyX.', 'XYyyYYX',
+    '.XyYYyX', '.XYYyX.', '..XyX..', '..UUU..', '.XYYyX.', '..XXX..'
+  ]
+  const braids = (out) => {
+    const f = new Frame(size.w, size.h)
+    const rows = BRAID.map((row, y) => (out && y > 8 ? '.' + row : row + '.'))
+    f.sprite(rows, 25, 10)
+    f.sprite(flip(rows), 0, 10)
     return f
   }
   const tiny = ['H.H', 'HHH', '.H.']
   const large = ['.MM.MM.', 'MhHMHHM', 'MHHHHHM', '.MHHHM.', '..MHM..', '...M...']
   const fading = ['.hh.hh.', 'h..h..h', 'h.....h', '.h...h.', '..h.h..', '...h...']
-  const way = [
-    [3, 17, tiny], [2, 15, tiny], [0, 13, HEART_S], [0, 11, HEART_S], [1, 9, HEART_S], [1, 7, HEART_S],
-    [0, 5, large], [1, 3, large], [2, 2, large], [2, 1, large], [3, 0, fading], null
+  const aside = [
+    [13, 7, tiny], [12, 6, tiny], [10, 5, HEART_S], [9, 4, HEART_S], [7, 3, HEART_S], [6, 2, HEART_S],
+    [4, 1, large], [3, 1, large], [3, 0, large], [2, 0, large], [2, 0, fading], null
+  ]
+  const straight = [
+    [15, 6, tiny], [15, 5, tiny], [14, 4, HEART_S], [14, 3, HEART_S], [14, 2, HEART_S], [14, 1, HEART_S],
+    [13, 0, large], [13, 0, large], [13, 0, large], [13, 0, large], [13, 0, fading], null
   ]
   const hearts = (k) => {
     const f = new Frame(size.w, size.h)
-    for (const [shift, right] of [[0, false], [way.length / 2, true]]) {
-      const step = way[(k + shift) % way.length]
-      if (step === null) continue
+    ;[[aside, false], [straight, false], [aside, true]].forEach(([way, right], i) => {
+      const step = way[(k + i * 4) % way.length]
+      if (step === null) return
       const [x, y, rows] = step
       f.sprite(rows, right ? size.w - rows[0].length - x : x, y)
-    }
+    })
     return f
   }
   add(
     'hearts', '*LOVE*', 'Пускаю сердечки', '\\*LOVE\\*',
+    [[braids(false), 420], [braids(true), 420]],
     [
-      [pink(false, 'H'), 1000],
-      [pink(false, 'Q'), 440],
-      [pink(true, 'H'), 880],
-      [pink(true, 'Q'), 320]
+      [face('in'), 900],
+      [face('shut'), 110],
+      [face('up'), 1000],
+      [face('happy'), 1100],
+      [face('shut'), 90]
     ],
-    way.map((_, k) => [hearts(k), 110])
+    aside.map((_, k) => [hearts(k), 120])
   )
 }
 
@@ -1471,6 +1539,18 @@ function rotate(f, quarter) {
 
 // ------------------------------------------------------------------ запись
 
+// Точки кадров для телефона: цвет — одна буква, пусто — точка. Строка смайлика: имя, ширина, высота и слои через
+// пробел; слой — кадры через запятую, кадр — сколько он держится в миллисекундах и его точки ряд за рядом
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&()*+-/;<=>?@[]^_{|}~'
+function phoneText() {
+  const colors = Object.keys(PAL)
+  if (colors.length > LETTERS.length) throw new Error('Цветов в палитре больше, чем букв для телефона')
+  const letter = new Map(colors.map((name, index) => [name, LETTERS[index]]))
+  const points = (fr) => fr.px.map((row) => row.map((c) => (c === null ? '.' : letter.get(c))).join('')).join('')
+  const lines = SMILEYS.map(({ id, layers, w, h }) => [id, w, h, ...layers.map((frames) => frames.map(([fr, ms]) => ms + ':' + points(fr)).join(','))].join(' '))
+  return ['Этот файл пишет scripts/smileys.js. Руками не править', colors.map((name) => letter.get(name) + PAL[name]).join(' '), ...lines].join('\n') + '\n'
+}
+
 const js = (s) => "'" + s.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'"
 
 function writeAll() {
@@ -1488,6 +1568,8 @@ function writeAll() {
   const to = source.lastIndexOf('\n', end) + 1
   const rows = SMILEYS.map(({ id, code, title, pattern, w, h }) => `  [${js(id)}, ${js(code)}, ${js(title)}, ${js(pattern)}, ${w}, ${h}],`)
   fs.writeFileSync(TABLE, source.slice(0, from) + rows.join('\n') + '\n' + source.slice(to))
+  fs.mkdirSync(path.dirname(PHONE), { recursive: true })
+  fs.writeFileSync(PHONE, phoneText())
   console.log('смайликов ' + SMILEYS.length + ': ' + path.relative(process.cwd(), OUT))
 }
 

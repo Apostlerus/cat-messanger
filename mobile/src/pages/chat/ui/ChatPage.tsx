@@ -1,35 +1,41 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AppState, FlatList, Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, View, type TextInputInstance } from 'react-native'
+import { AppState, FlatList, Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native'
 import { useMissedCalls } from '@/features/mention-people'
 import { useToggleReaction } from '@/features/message-actions'
 import { useCardEditor } from '@/features/saved-notes'
 import { useSendMessage } from '@/features/send-message'
 import { answerInvite, canEraseIn, canWriteIn, chatKnown, chatStatus, chatTitle, eventText, isSaved, personName, personOf, type ChatInfo, type Person } from '@/entities/chat'
-import { layoutFeed, locateMessage, markFeedSeen, removeMessage, stickerOf, type FeedEntry, type FeedRow } from '@/entities/message'
+import { layoutFeed, locateMessage, markFeedSeen, openSaved, removeMessage, stickerOf, type FeedEntry, type FeedRow } from '@/entities/message'
 import { shortAddress, useAction } from '@/shared/lib'
 import { useFeed } from '@/widgets/chat'
 import { t } from '@/shared/lang'
-import { useAttachDraft } from '~/features/attach-file'
+import { ticketOf, useAttachDraft, type AttachDraft } from '~/features/attach-file'
 import { CallButtons, GoingNotice } from '~/features/call'
+import { DrawScreen, type DrawBase } from '~/features/draw-picture'
 import { useVoiceRecorder } from '~/features/record-voice'
 import { EraseSheet } from '~/features/manage-group'
 import { MissedCalls } from '~/features/mention-people'
 import { Scene } from '~/features/new-year'
-import { CardScreen, ReminderNotice, SecretGateScreen } from '~/features/saved-notes'
+import { CardScreen, COVERED, KeptNotice, ReminderNotice, SecretGateScreen } from '~/features/saved-notes'
+import { ChatSearchField, ChatSearchSteps, useChatSearch, useFound } from '~/features/search-in-chat'
 import { ChatAvatar } from '~/entities/chat'
-import { stopVoice } from '~/entities/message'
+import { pictureFile, stopVoice } from '~/entities/message'
 import { useChat, useKot } from '~/entities/messenger'
+import { type EmojiFieldHandle } from '~/shared/emoji'
 import { toast, type Given } from '~/shared/native'
-import { type ScreenProps } from '~/shared/nav'
+import { useNav, type ScreenProps } from '~/shared/nav'
 import { BAR_GROWTH, Button, ErrorText, Header, IconButton, Notice, Page, Pill, Row, Text, useBottomInset, useColors, Wallpaper } from '~/shared/ui'
 import { MessageBubble } from '~/widgets/message'
+import { usePickPanel } from '../model/usePickPanel'
 import { useSeekMessage } from '../model/useSeekMessage'
 import { Composer } from './Composer'
 import { InviteNotice } from './InviteNotice'
+import { KeyNotice } from './KeyNotice'
 import { MessageMenu } from './MessageMenu'
 import { OwnStickerSheet } from './OwnStickerSheet'
 import { PictureView } from './PictureView'
 import { StickerSetSheet } from './StickerSetSheet'
+import { ReactorsSheet } from './WhoSheet'
 
 // Почему сейчас нельзя писать: слова на месте поля ввода
 const CLOSED: Partial<Record<ChatInfo['state'], string>> = {
@@ -74,7 +80,7 @@ interface ChatProps {
 
 function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) {
   const c = useColors()
-  const floor = useBottomInset()
+  const { navigate } = useNav()
   const { profile } = useKot()
   const [error, setErrorHere] = useState<string | null>(null)
   // Из чата можно уйти, пока сообщения ещё отправляются. Об отказе человек тогда узнаёт там, где он сейчас
@@ -90,15 +96,25 @@ function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) 
     else if (text !== null) toast(text)
   }, [])
   const [menu, setMenu] = useState<FeedEntry | null>(null)
+  // Чьи реакции показать
+  const [reacted, setReacted] = useState<FeedEntry | null>(null)
   const [picture, setPicture] = useState<{ entry: FeedEntry; url: string } | null>(null)
+  // Рисуют: base — на чём, over — вложение, вместо которого встанет нарисованное
+  const [drawing, setDrawing] = useState<{ base: DrawBase; over: AttachDraft | null } | null>(null)
   // Нажали на стикер: показан весь его набор
   const [sticker, setSticker] = useState<FeedEntry | null>(null)
   // Он же, если это стикер из встроенного набора
   const builtIn = sticker === null ? null : stickerOf(sticker.text)
+  // Который раз положили сообщение в «Сохранённые»: об этом полоска над полем ввода. 0 — её нет
+  const [kept, setKept] = useState(0)
+  const closeKept = useCallback(() => setKept(0), [])
   // Вопрос «Удалить группу?»: нас в ней больше нет
   const [erasing, setErasing] = useState(false)
   const list = useRef<FlatList<FeedRow>>(null)
-  const input = useRef<TextInputInstance>(null)
+  const input = useRef<EmojiFieldHandle>(null)
+  const panel = usePickPanel(input)
+  // Под панелью смайликов кнопки Android видны всегда: клавиатуры под ней нет или вот-вот не будет
+  const floor = useBottomInset(panel.shown)
   const bottom = useRef(true)
   const [away, setAway] = useState(false)
 
@@ -211,6 +227,13 @@ function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) 
     // Только когда просят: show новая при каждом чтении ленты
   }, [jump, asked])
 
+  const search = useChatSearch(chat.id, show, setError)
+  const startSearch = () => {
+    panel.close()
+    search.start()
+  }
+  const foundIn = useFound(search.found, search.current)
+
   const quote = useCallback(
     (entry: FeedEntry) => {
       if (entry.reply === null) return
@@ -238,31 +261,38 @@ function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) 
 
   return (
     <View style={s.fill} testID="chat">
-      <View style={s.fill} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>
-        <Header
-          onBack={onBack}
-          middle={
-            <Pressable testID="chat-header" accessibilityRole="button" accessibilityHint={t('Сведения')} disabled={saved || !chatKnown(chat)} onPress={onInfo} style={s.who}>
-              <ChatAvatar chat={chat} size={40} />
-              <View style={s.fill}>
-                <Text weight="bold" numberOfLines={1} maxFontSizeMultiplier={BAR_GROWTH}>
-                  {chatTitle(chat)}
-                </Text>
-                <Text size="xs" tone="muted" numberOfLines={1} maxFontSizeMultiplier={BAR_GROWTH} testID="chat-status">
-                  {chatStatus(chat)}
-                </Text>
-              </View>
-            </Pressable>
-          }
-        >
-          <CallButtons chat={chat} revoked={revoked} onError={setError} />
-        </Header>
+      <View style={[s.fill, covered && s.covered]} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>
+        {search.open ? (
+          <ChatSearchField search={search} />
+        ) : (
+          <Header
+            onBack={onBack}
+            middle={
+              <Pressable testID="chat-header" accessibilityRole="button" accessibilityHint={t('Сведения')} disabled={saved || !chatKnown(chat)} onPress={onInfo} style={s.who}>
+                <ChatAvatar chat={chat} size={40} />
+                <View style={s.fill}>
+                  <Text weight="bold" numberOfLines={1} maxFontSizeMultiplier={BAR_GROWTH}>
+                    {chatTitle(chat)}
+                  </Text>
+                  <Text size="xs" tone="muted" numberOfLines={1} maxFontSizeMultiplier={BAR_GROWTH} testID="chat-status">
+                    {chatStatus(chat)}
+                  </Text>
+                </View>
+              </Pressable>
+            }
+          >
+            {/* Пока идёт запись, поле ввода занято ею, а поиск встал бы на его место */}
+            <IconButton name="Search" size={44} label={t('Поиск в этом чате')} testID="chat-find-open" disabled={voice.phase !== 'idle'} onPress={startSearch} />
+            <CallButtons chat={chat} revoked={revoked} onError={setError} />
+          </Header>
+        )}
         <ReminderNotice />
         <GoingNotice chat={chat} onError={setError} />
-        <KeyboardAvoidingView behavior="padding" enabled={!covered} style={s.fill}>
+        <KeyboardAvoidingView behavior="padding" enabled={!covered && !panel.shown} style={s.fill}>
           <Wallpaper>
             {chat.state === 'invited' && group !== null && <GroupInvite chat={chat} canAnswer={!revoked} />}
             {chat.state === 'ready' && group === null && !chat.peerJoined && <InviteNotice chat={chat} />}
+            {canWrite && <KeyNotice chat={chat} />}
             <MissedCalls
               count={missed.left.length}
               onShow={() => {
@@ -306,7 +336,7 @@ function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) 
                     {entry.event !== null ? (
                       <Pill>{eventText(entry.event, entry.author, group === null ? [] : group.people)}</Pill>
                     ) : (
-                      <MessageBubble entry={entry} chatId={chat.id} head={head} tail={tail} author={authorOf(entry)} nameOf={nameOf} flash={flash === entry.pos} ticked={!saved} onMenu={setMenu} onQuote={quote} onReact={react} onOpenPicture={openPicture} onSticker={setSticker} ensure={cards.gate.ensure} onCard={canWrite ? editCard : undefined} />
+                      <MessageBubble entry={entry} chatId={chat.id} head={head} tail={tail} author={authorOf(entry)} nameOf={nameOf} flash={flash === entry.pos} found={foundIn(entry.pos)} ticked={!saved} onMenu={setMenu} onQuote={quote} onReact={react} onReactors={group === null || saved ? undefined : setReacted} onOpenPicture={openPicture} onSticker={setSticker} ensure={cards.gate.ensure} onCard={canWrite ? editCard : undefined} />
                     )}
                   </View>
                 )}
@@ -316,11 +346,14 @@ function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) 
                   <Pill>{saved ? t('Пишите сюда заметки самому себе.') : chat.state === 'invited' ? t('Переписка появится, когда вступите.') : t('Сообщений пока нет.')}</Pill>
                 </View>
               )}
-              {away && (
-                <View style={[s.down, { backgroundColor: c.bg }]}>
-                  <IconButton name="ChevronDown" label={t('К последним сообщениям')} onPress={toBottom} />
-                </View>
-              )}
+              <View style={s.low} pointerEvents="box-none">
+                {away && (
+                  <View style={[s.down, { backgroundColor: c.bg }]}>
+                    <IconButton name="ChevronDown" label={t('К последним сообщениям')} onPress={toBottom} />
+                  </View>
+                )}
+                {kept > 0 && <KeptNotice key={kept} onOpen={() => void openSaved().then(({ id }) => navigate('Chat', { id }), (err: Error) => setError(err.message))} onClose={closeKept} />}
+              </View>
             </Scene>
           </Wallpaper>
           <View style={{ backgroundColor: c.bg, paddingBottom: floor }}>
@@ -329,8 +362,10 @@ function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) 
                 <ErrorText testID="chat-error">{error}</ErrorText>
               </Pressable>
             )}
-            {canWrite ? (
-              <Composer message={message} attach={attach} voice={voice} input={input} nameOf={nameOf} people={group === null || saved ? null : group.people} placeholder={saved ? t('Заметка себе…') : t('Сообщение')} onCard={saved ? cards.create : undefined} onError={setError} />
+            {search.open ? (
+              <ChatSearchSteps search={search} />
+            ) : canWrite ? (
+              <Composer message={message} attach={attach} voice={voice} input={input} panel={panel} nameOf={nameOf} people={group === null || saved ? null : group.people} placeholder={saved ? t('Заметка себе…') : t('Сообщение')} onDraw={(draft) => setDrawing({ base: draft === null ? {} : { ticket: ticketOf(draft) }, over: draft })} onCard={saved ? cards.create : undefined} onError={setError} />
             ) : (
               <View style={s.closed}>
                 <Text tone="muted" style={s.middle}>
@@ -351,8 +386,9 @@ function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) 
         <MessageMenu
           entry={menu}
           canWrite={canWrite}
-          others={group === null || saved ? null : group.people.filter((person) => person.member && !person.me).length}
+          people={group === null || saved ? null : group.people}
           saved={saved}
+          nameOf={nameOf}
           onReact={(cat, mine) => react(menu, cat, mine)}
           onReply={() => {
             message.replyTo(menu)
@@ -363,12 +399,15 @@ function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) 
             message.edit(menu)
             focus()
           }}
+          onDraw={message.target?.kind === 'edit' ? undefined : () => void pictureFile(chat.id, menu).then((path) => setDrawing({ base: { path }, over: null }), (err: Error) => setError(err.message))}
           onRemove={(scope) => void removeMessage(chat.id, menu.pos, scope).catch((err: Error) => setError(err.message))}
+          onKept={() => setKept((count) => count + 1)}
           onError={setError}
           chatId={chat.id}
           onClose={() => setMenu(null)}
         />
       )}
+      {reacted !== null && group !== null && <ReactorsSheet entry={reacted} people={group.people} nameOf={nameOf} onClose={() => setReacted(null)} />}
       {builtIn !== null && (
         <StickerSetSheet
           sticker={builtIn}
@@ -402,9 +441,20 @@ function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) 
       )}
       {erasing && <EraseSheet chat={chat} onErased={onBack} onClose={() => setErasing(false)} />}
       {picture !== null && <PictureView chatId={chat.id} entry={picture.entry} url={picture.url} onClose={() => setPicture(null)} />}
+      {drawing !== null && (
+        <DrawScreen
+          base={drawing.base}
+          onDone={(ticket) => {
+            setDrawing(null)
+            void attach.draw(ticket, drawing.over)
+          }}
+          onClose={() => setDrawing(null)}
+        />
+      )}
       {cards.card !== null && (
         <CardScreen
           edit={cards.card.edit}
+          covered={cards.gate.asking !== null}
           onClose={cards.close}
           onSave={(draft) => {
             if (cards.card?.pos === null) toBottom()
@@ -444,10 +494,12 @@ function GroupInvite({ chat, canAnswer }: { chat: ChatInfo; canAnswer: boolean }
 
 const s = StyleSheet.create({
   fill: { flex: 1 },
+  covered: COVERED,
   who: { flex: 1, flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', gap: 10 },
   feed: { paddingVertical: 8, flexGrow: 1 },
   empty: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
-  down: { position: 'absolute', right: 12, bottom: 12, borderRadius: 24, elevation: 4 },
+  low: { position: 'absolute', left: 12, right: 12, bottom: 12, gap: 8 },
+  down: { alignSelf: 'flex-end', borderRadius: 24, elevation: 4 },
   error: { paddingHorizontal: 14, paddingTop: 8 },
   closed: { alignItems: 'center', gap: 10, padding: 16 },
   middle: { textAlign: 'center' }

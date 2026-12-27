@@ -17,7 +17,7 @@ function phone(dir, { left = [], ...options }) {
   // где это разрешают. installed: какие APK отданы системе. refuses: такой APK телефон не примет
   // web: что отвечает сеть по адресам, sites: по каким адресам за ней ходили
   // alarm: на какое время поставлен будильник. kept: о каких напоминаниях велено помнить, что уже звонили. blind: Kot не на экране, и буфер обмена ему не прочесть
-  const system = { clip: '', secretClip: false, blind: false, notices: new Map(left), alarm: null, kept: null, picked: new Map(), shown: [], outside, full: false, paid: false, allowed: true, settings: 0, installed: [], refuses: null, web: {}, sites: [] }
+  const system = { clip: '', clipPicture: null, secretClip: false, blind: false, notices: new Map(left), alarm: null, kept: null, picked: new Map(), shown: [], outside, full: false, paid: false, allowed: true, settings: 0, installed: [], refuses: null, web: {}, sites: [] }
   const pending = new Map()
   // Звонок: подставные соединения договариваются теми же сообщениями, что и настоящие (CallLine.kt), только звука
   // в них нет. deaf — разрешения на микрофон нет, blindfold — камера не включается, walled — прямого пути нет.
@@ -91,6 +91,7 @@ function phone(dir, { left = [], ...options }) {
       system.clip = text
       system.secretClip = secret === true
     },
+    'clipboard.picture': ({ path }) => void (system.clipPicture = path),
     'clipboard.clear': () => {
       system.clip = ''
     },

@@ -2,11 +2,8 @@ import { useMemo, useState } from 'react'
 import { StyleSheet, useWindowDimensions, View } from 'react-native'
 import Svg, { Path, Rect } from 'react-native-svg'
 import { t } from '@/shared/lang'
-import { qrModules, qrPath } from '@/shared/qr'
+import { MARGIN, qrModules, qrPath } from '@/shared/qr'
 import { Button, Sheet, Text } from '~/shared/ui'
-
-// Белая рамка вокруг кода в клетках: по правилам QR не меньше четырёх, иначе камера не находит края
-const MARGIN = 4
 
 interface Props {
   // Что зашифровать: адрес, приглашение, запрос или ответ на подключение

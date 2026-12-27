@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native'
 import { entryTitle, type FeedEntry, type RemoveScope } from '@/entities/message'
 import { plural, t } from '@/shared/lang'
+import { EmojiText } from '~/shared/emoji'
 import { MenuRow, Text } from '~/shared/ui'
 
 interface Props {
@@ -25,7 +26,7 @@ export function RemoveChoice({ entry, canWrite, others, saved, onChoose }: Props
         {saved ? t('Удалить запись?') : t('Удалить сообщение?')}
       </Text>
       <Text size="s" tone="muted" numberOfLines={2} testID="remove-quote" style={s.quote}>
-        {entryTitle(entry)}
+        <EmojiText text={entryTitle(entry)} />
       </Text>
       {saved ? (
         <>

@@ -11,6 +11,23 @@ export function fold(text: string): string {
   return out
 }
 
+// Где в тексте стоят слова запроса: [начало, конец) по порядку. Задевшие друг друга места слиты
+export function placesOf(text: string, terms: string[]): [from: number, to: number][] {
+  const folded = fold(text)
+  const found: [number, number][] = []
+  for (const term of terms) {
+    for (let at = folded.indexOf(term); at !== -1; at = folded.indexOf(term, at + term.length)) found.push([at, at + term.length])
+  }
+  found.sort((a, b) => a[0] - b[0])
+  const out: [number, number][] = []
+  for (const [from, to] of found) {
+    const last = out[out.length - 1]
+    if (last !== undefined && from <= last[1]) last[1] = Math.max(last[1], to)
+    else out.push([from, to])
+  }
+  return out
+}
+
 // Самый короткий запрос, по которому ядро ищет
 const SHORTEST = 2
 

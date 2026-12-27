@@ -39,8 +39,7 @@ export function SoundSettings() {
     if (tune === null || choice.volume <= 0) return
     stop.current = playSound(kind, choice)
     setPlaying(kind)
-    const length = tune.period ?? tune.render(8000).length / 8000
-    timer.current = window.setTimeout(silence, length * 1000 + 200)
+    timer.current = window.setTimeout(silence, tune.length * 1000 + 200)
   }
 
   const change = (kind: SoundKind, next: SoundChoice, hear: boolean) => {

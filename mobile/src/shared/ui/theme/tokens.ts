@@ -51,6 +51,7 @@ export interface Colors {
   shadowStrong: string
   wallpaper: Wallpaper
   wallpaperDot: string
+  wallpaperDim: string
 }
 
 export type Theme = 'light' | 'dark' | 'manul' | 'busya'
@@ -122,7 +123,8 @@ export const THEMES: Record<Theme, Colors> = {
         ]
       ]
     },
-    wallpaperDot: 'rgba(255, 255, 255, 0.22)'
+    wallpaperDot: 'rgba(255, 255, 255, 0.22)',
+    wallpaperDim: 'rgba(0, 0, 0, 0)'
   },
   dark: {
     dark: true,
@@ -182,7 +184,8 @@ export const THEMES: Record<Theme, Colors> = {
         ]
       ]
     },
-    wallpaperDot: 'rgba(255, 255, 255, 0.04)'
+    wallpaperDot: 'rgba(255, 255, 255, 0.04)',
+    wallpaperDim: 'rgba(0, 0, 0, 0.38)'
   },
   manul: {
     dark: false,
@@ -250,7 +253,8 @@ export const THEMES: Record<Theme, Colors> = {
         ]
       ]
     },
-    wallpaperDot: 'rgba(255, 255, 255, 0.24)'
+    wallpaperDot: 'rgba(255, 255, 255, 0.24)',
+    wallpaperDim: 'rgba(0, 0, 0, 0)'
   },
   busya: {
     dark: true,
@@ -314,7 +318,8 @@ export const THEMES: Record<Theme, Colors> = {
         ]
       ]
     },
-    wallpaperDot: 'rgba(255, 255, 255, 0.04)'
+    wallpaperDot: 'rgba(255, 255, 255, 0.04)',
+    wallpaperDim: 'rgba(0, 0, 0, 0.38)'
   }
 }
 

@@ -9,6 +9,8 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -34,6 +36,9 @@ internal object Pictures {
   private const val STICKER_BYTES = 2 * 1024 * 1024
   private const val STICKER_SIDE = 512
   private const val STICKER_QUALITY = 90
+  /** Своя картинка под лентой (renderer/src/features/choose-wallpaper/lib/shrink.ts). */
+  private const val WALLPAPER_SIDE = 1920
+  private const val WALLPAPER_QUALITY = 82
   /** Короткая сторона картинки в полоске над полем ввода, в точках. */
   const val THUMB_SIDE = 240
 
@@ -121,6 +126,23 @@ internal object Pictures {
       bitmap.recycle()
     }
   }
+
+  /**
+   * Своя картинка под лентой: уменьшенная копия в закрытой папке Kot, прежней больше нет. Ответ — её адрес. Имя каждый
+   * раз новое: картинку с прежним окно показало бы из памяти.
+   */
+  fun wallpaper(context: Context, uri: Uri): String {
+    val opened = mustOpen(context, uri, WALLPAPER_SIDE)
+    val bytes = try { jpeg(opened.bitmap, WALLPAPER_QUALITY) } finally { opened.bitmap.recycle() }
+    val place = File(context.filesDir, "wallpaper").apply { mkdirs() }
+    val before = place.listFiles() ?: emptyArray()
+    val file = place.resolve(UUID.randomUUID().toString() + ".jpg").apply { writeBytes(bytes) }
+    before.forEach { it.delete() }
+    return Uri.fromFile(file).toString()
+  }
+
+  /** Картинка, поверх которой рисуют (DrawView): не крупнее, чем уйдёт потом. */
+  fun under(context: Context, uri: Uri): Bitmap = mustOpen(context, uri, MAX_SIDE).bitmap
 
   /** Есть ли в картинке прозрачные места. */
   private fun clear(bitmap: Bitmap): Boolean {

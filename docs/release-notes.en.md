@@ -70,17 +70,24 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 
 ## By version
 
-### 0.31.0 — 26 December 2026
+### 0.31.0 — 27 December 2026
 
+- **Emoji and ICQ smileys are now on the phone too.** The smiley button next to the message field opens the same panel as on the computer: 343 emoji and 62 “ICQ style” smileys. They are pictures both in messages and in the message field itself: type `:)` and you see the smiley right away.
+- **The phone has caught up with the computer in the rest too.** Search in a chat: the magnifier in its header. “Read by” and “Reactions”: in the message menu. Drawing: in the paperclip menu or on a ready picture. In “Settings”: sounds for messages and calls, the chat background, even your own from the gallery, the name of your device and revoking devices, and what was new in earlier versions. In a call Kot says if nobody can hear you or the other person turned the camera off.
+- **On the phone you can copy a picture and paste it** into the message field. A GIF from the phone's keyboard goes there too.
 - **Several photos and files at once,** up to 30, on the computer and on the phone. Pick them together, and on the computer you can also drag or paste them. They line up above the message field, and a cross removes the ones you don't need. Each goes as its own message, with your text as the caption of the first.
 - **On the computer, what you attached doesn't get lost.** Enter won't send the text without a picture that is still being prepared. If something didn't go through, the attachments and the text come back to the message field, even if you are already in another chat, and Kot says why.
-- **Two new smileys in “ICQ style”:** the shy one blushes and twirls a finger, the one in love has turned pink and sends hearts. By hand: `*SHY*` and `*LOVE*`. The phone and older versions show the code.
-- **Pinch to zoom photos on the phone.** A double tap brings the spot you tapped closer, another one shows the whole photo again. Move a zoomed photo with one finger.
+- **Two new smileys in “ICQ style”:** the shy one blushes and twirls a finger, the one in love wears pigtails and huge pink glasses and sends hearts. By hand: `*SHY*` and `*LOVE*`. Older versions show the code.
+- **You can zoom photos.** On the phone, pinch or double-tap. On the computer, turn the mouse wheel: it brings the spot under the pointer closer. Move a zoomed photo with your finger or the mouse. Another double tap, or a click on the computer, shows the whole photo again.
 - **“Share” from other apps.** On the phone you can hand a photo, file, text or link straight to a chat: “Share” → “Kot” → who gets it. Nothing goes by itself: everything waits in the message field until you tap “Send”.
 - **You can set your avatar from the phone too:** your circle at the top left → “Choose a photo”. Move and zoom the picture under the circle. An animation up to 2 MB stays animated.
 - **Tabs above the chat list can be set up on the phone too:** with the button at the end of their row, a long press on a tab, or “Add to tab…” in the chat menu. You can create your own, reorder them, and hide a ready-made one.
 - **Ten photos in a row ring once,** not ten times: on the phone and on the computer.
+- **You can copy the QR code of your Kot invite as a picture** on the computer too, and paste it into an email or another messenger.
+- **A link preview shows up even if its picture did not load.** Before, when the picture server kept silent, the title was lost too.
 - **On the phone there is no longer an empty strip between the message field and the keyboard.**
+- **On Android 10, a new to-do list or reminder always shows its title and Back button.** Before, they could disappear.
+- **On the phone, a password from “Saved” no longer flashes in a screen recording.** Before, it could end up in a couple of frames when you hid it.
 
 ### 0.30.0 — 25 December 2026
 

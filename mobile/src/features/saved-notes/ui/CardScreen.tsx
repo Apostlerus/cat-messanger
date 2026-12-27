@@ -8,6 +8,8 @@ import { TodoForm } from './TodoForm'
 
 interface Props {
   edit: CardEdit
+  // Поверх спрашивают код-пароль
+  covered: boolean
   // Записать карточку. Отказ остаётся на экране, и набранное не пропадает
   onSave: (draft: CardDraft) => Promise<unknown>
   onClose: () => void
@@ -20,9 +22,9 @@ const TITLES: Record<Card['kind'], [string, string]> = {
 }
 
 // Экран, в котором заводят и правят список дел, напоминание или пароль
-export function CardScreen({ edit, onSave, onClose }: Props) {
+export function CardScreen({ edit, covered, onSave, onClose }: Props) {
   return (
-    <Cover title={TITLES[edit.kind][edit.card === null ? 0 : 1]} onClose={onClose} testID="card-form">
+    <Cover title={TITLES[edit.kind][edit.card === null ? 0 : 1]} covered={covered} onClose={onClose} testID="card-form">
       {edit.kind === 'todo' && <TodoForm card={edit.card} onSave={onSave} onClose={onClose} />}
       {edit.kind === 'remind' && <RemindForm card={edit.card} onSave={onSave} onClose={onClose} />}
       {edit.kind === 'secret' && <SecretForm card={edit.card} secret={edit.secret} onSave={onSave} onClose={onClose} />}

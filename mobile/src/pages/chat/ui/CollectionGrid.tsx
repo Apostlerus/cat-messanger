@@ -91,6 +91,7 @@ export function CollectionGrid({ kind, width, onPick, onError }: Props) {
         data={tiles}
         numColumns={columns}
         keyExtractor={(tile) => (tile === 'add' ? 'add' : tile.chat + ':' + tile.id)}
+        keyboardShouldPersistTaps="always"
         initialNumToRender={12}
         windowSize={3}
         renderItem={({ item }) =>

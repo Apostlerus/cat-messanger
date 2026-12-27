@@ -2,13 +2,15 @@ import { type ReactNode } from 'react'
 import { type AvatarRef, usePhoto } from '@/shared/api'
 import { bigEmoji, EmojiText } from '@/shared/emoji'
 import { t } from '@/shared/lang'
-import { formatMoment, formatTime, formatWritten } from '@/shared/lib'
+import { formatTime, formatWritten } from '@/shared/lib'
 import { Avatar, Bubble, BubbleAuthor, BubbleMeta, BubbleReactions, BubbleText, BubbleTicks, Clickable, Quote, Reaction, Text } from '@/shared/ui'
 import { reactionOf } from '../config/reactions'
+import { deliveryText } from '../lib/delivery'
+import { fromText } from '../lib/keptFrom'
 import { quoteText } from '../lib/quote'
 import { STICKER_SETS } from '../config/stickers'
 import { isOwnSticker, stickerOf } from '../lib/sticker'
-import { type FeedEntry, type KeptFrom } from '../model/types'
+import { type FeedEntry } from '../model/types'
 import { MessageFile } from './MessageFile'
 import { MessagePicture } from './MessagePicture'
 import { MessagePreview } from './MessagePreview'
@@ -22,33 +24,6 @@ import s from './MessageBubble.module.css'
 function AuthorAvatar({ author }: { author: { address: string; short: string; avatar?: AvatarRef | null } }) {
   const photo = usePhoto(author.avatar)
   return <Avatar seed={author.address} name={author.short} size={34} photo={photo} />
-}
-
-// Что значат отметки у своего сообщения. В группе ✓✓ говорит о другом, чем в чате на двоих
-const TICKS = {
-  pair: {
-    sent: t('Отправлено. Дойдёт само, когда собеседник окажется в сети: повторять не нужно'),
-    fixed: t('Сообщение уже на большинстве устройств чата: оно дойдёт, даже если это устройство выключить')
-  },
-  group: {
-    sent: t('Сообщения пока нет ни у кого, кроме вас: дойдёт, когда в сети окажется кто-нибудь из группы'),
-    fixed: t('Сообщение есть хотя бы у одного участника: до остальных оно дойдёт и без вас')
-  }
-}
-
-// Подсказка у галочек своего сообщения
-function ticksTitle(entry: FeedEntry, group: boolean) {
-  const { read } = entry
-  if (read === null) return TICKS[group ? 'group' : 'pair'][entry.fixed ? 'fixed' : 'sent']
-  if (group) return t('Прочитали: {count}. Кто именно — в меню сообщения', { count: read.count })
-  return read.at === null ? t('Прочитано') : t('Прочитано: {moment}', { moment: formatMoment(read.at) })
-}
-
-// Откуда сообщение сохранено: «Анна · 12 декабря, 14:05», «Анна, группа «Дача» · …»
-function fromText(from: KeptFrom) {
-  const who = from.mine ? t('Вы') : from.who
-  const place = from.group ? t(', группа «{chat}»', { chat: from.chat }) : from.mine ? t(', чат: {chat}', { chat: from.chat }) : ''
-  return who + place + ' · ' + formatMoment(from.ts)
 }
 
 interface Props {
@@ -211,7 +186,7 @@ export function MessageBubble({ entry, chatId, tail, head, author, onOpenPicture
         )}
         {formatTime(entry.ts)}
         {entry.mine && ticked && (
-          <BubbleTicks state={entry.read !== null ? 'read' : entry.fixed ? 'fixed' : 'sent'} title={ticksTitle(entry, group)} data-testid="message-ticks" />
+          <BubbleTicks state={entry.read !== null ? 'read' : entry.fixed ? 'fixed' : 'sent'} title={deliveryText(entry, group)} data-testid="message-ticks" />
         )}
       </BubbleMeta>
     </Bubble>

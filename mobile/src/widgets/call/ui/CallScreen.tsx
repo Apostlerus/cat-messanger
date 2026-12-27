@@ -34,9 +34,9 @@ function Shown({ state, chats, onHide }: { state: PhoneCall; chats: ChatInfo[]; 
   const { width, height } = useWindowDimensions()
   const wide = width > height
   const sides = (room: number) => ({ paddingLeft: insets.left + room, paddingRight: insets.right + room })
-  const now = useNow(state.since)
   const [sheet, setSheet] = useState<'add' | 'members' | null>(null)
-  const { call, opening, error, camera, picture, pictureScreen, canVideo } = state
+  const { call, opening, error, camera, picture, pictureScreen, canVideo, muted, silent, since } = state
+  const now = useNow(since)
   const stage = call === null ? (opening ? 'opening' : 'refused') : call.stage
   const over = stage === 'ended' || stage === 'refused'
   const group = call === null ? null : call.group
@@ -44,7 +44,8 @@ function Shown({ state, chats, onHide }: { state: PhoneCall; chats: ChatInfo[]; 
   const video = !over && (picture || camera.on)
   // Полосы спрятаны нажатием. Есть что сказать человеку — стоят в любом случае
   const [bare, setBare] = useState(false)
-  const clear = bare && video && error === null
+  const hushed = !over && silent && !muted
+  const clear = bare && video && error === null && !hushed
   useEffect(() => {
     if (!video) setBare(false)
   }, [video])
@@ -136,6 +137,11 @@ function Shown({ state, chats, onHide }: { state: PhoneCall; chats: ChatInfo[]; 
                 <ErrorText testID="call-error">{error}</ErrorText>
               </Note>
             )}
+            {hushed && (
+              <Text size="s" tone={video ? tone : 'warning'} style={s.center} testID="call-mic-silent">
+                {t('Микрофон молчит: вас не слышно')}
+              </Text>
+            )}
             {stage === 'active' && call !== null && call.video && canVideo === false && (
               <Text size="s" tone={video ? tone : 'muted'} style={s.center} testID="call-no-video">
                 {group === null ? t('У собеседника старая версия Kot: видео она не умеет. Звонок остался голосовым') : t('У того, кто держит звонок, старая версия Kot: видео в группе она не умеет')}
@@ -144,6 +150,12 @@ function Shown({ state, chats, onHide }: { state: PhoneCall; chats: ChatInfo[]; 
             {video && picture && pictureScreen && group === null && (
               <Text size="s" tone={tone} style={s.center} testID="call-screen-note">
                 {t('Собеседник показывает экран')}
+              </Text>
+            )}
+            {/* Пока разговор не начался, о чужой камере ничего не известно */}
+            {video && !picture && since !== null && canVideo !== false && (
+              <Text size="s" tone={tone} style={s.center} testID="call-picture-off">
+                {group === null ? t('Камера собеседника выключена') : t('Камеры остальных выключены')}
               </Text>
             )}
             {video && group !== null && (

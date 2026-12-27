@@ -1,6 +1,6 @@
-import { emojiOnly } from '@/shared/lib'
 import { fluentUrl } from './fluent'
 import { icqCodes, icqOf } from './icq'
+import { emojiOnly, emojiSigns } from './signs'
 
 // Смайлик, который рисуется картинкой. text — то, что в сообщении на самом деле: знак Юникода или код «:)».
 // У «аськиного» смайлика есть размер рисунка в точках: он пиксельный и бывает шире квадрата
@@ -20,47 +20,41 @@ export interface EmojiSpan extends EmojiPicture {
   end: number
 }
 
-const HAS_EMOJI = /\p{Extended_Pictographic}/u
-const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-
-// Знаки Юникода: те, что есть в наборе Fluent, становятся картинками. offset — где кусок стоит во всём тексте
-function unicodeSpans(text: string, offset: number, out: EmojiSpan[]) {
-  if (text === '' || !HAS_EMOJI.test(text)) return
-  for (const { segment, index } of graphemes.segment(text)) {
-    const url = HAS_EMOJI.test(segment) ? fluentUrl(segment) : null
-    if (url === null) continue
-    const start = offset + index
-    out.push({ text: segment, url, title: '', size: null, start, end: start + segment.length })
-  }
-}
-
-// Все смайлики-картинки текста по порядку
-export function emojiSpans(text: string): EmojiSpan[] {
+// Смайлики-картинки текста по порядку, не больше most. Дальше текст и не смотрим: прислать могут и тысячи подряд.
+// Коды и знаки Юникода общих букв не имеют, поэтому ищутся порознь, каждые за один проход
+export function emojiSpans(text: string, most = Infinity): EmojiSpan[] {
   const out: EmojiSpan[] = []
-  let last = 0
-  for (const found of text.matchAll(icqCodes())) {
-    const at = found.index ?? 0
-    unicodeSpans(text.slice(last, at), last, out)
-    const smiley = icqOf(found)
-    out.push({
-      text: found[0],
-      url: smiley.url,
-      title: smiley.title + '  ' + smiley.code,
-      size: { width: smiley.width, height: smiley.height },
-      start: at,
-      end: at + found[0].length
-    })
-    last = at + found[0].length
+  const codes = icqCodes()
+  const signs = emojiSigns()
+  let code = codes.exec(text)
+  let sign = signs.exec(text)
+  while (out.length < most) {
+    if (code !== null && (sign === null || code.index < sign.index)) {
+      const smiley = icqOf(code)
+      out.push({
+        text: code[0],
+        url: smiley.url,
+        title: smiley.title + '  ' + smiley.code,
+        size: { width: smiley.width, height: smiley.height },
+        start: code.index,
+        end: code.index + code[0].length
+      })
+      code = codes.exec(text)
+    } else if (sign !== null) {
+      // Картинками становятся те, что есть в наборе Fluent
+      const url = fluentUrl(sign[0])
+      if (url !== null) out.push({ text: sign[0], url, title: '', size: null, start: sign.index, end: sign.index + sign[0].length })
+      sign = signs.exec(text)
+    } else break
   }
-  unicodeSpans(text.slice(last), last, out)
   return out
 }
 
 // Текст по кускам: где смайлики-картинки, где текст
-export function emojiParts(text: string): EmojiPart[] {
+export function emojiParts(text: string, most?: number): EmojiPart[] {
   const out: EmojiPart[] = []
   let last = 0
-  for (const { start, end, ...picture } of emojiSpans(text)) {
+  for (const { start, end, ...picture } of emojiSpans(text, most)) {
     if (start > last) out.push(text.slice(last, start))
     out.push(picture)
     last = end
@@ -71,5 +65,5 @@ export function emojiParts(text: string): EmojiPart[] {
 
 // Сообщение из одних смайликов, не больше трёх: рисуется крупно. Аськины коды считаются смайликами
 export function bigEmoji(text: string): boolean {
-  return emojiOnly(text.replace(icqCodes(), '😀'))
+  return text.length <= 100 && emojiOnly(text.replace(icqCodes(), '😀'))
 }

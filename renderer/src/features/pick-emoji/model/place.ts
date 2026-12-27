@@ -4,10 +4,13 @@ import { EMOJI } from '../config/emoji'
 // Раздел панели: смайлики, стикеры или свои гифки
 export type PanelSection = 'emoji' | 'stickers' | 'gifs'
 
+// Вкладка «аськиных» смайликов: стоит после групп Юникода
+export const ICQ_GROUP = 'icq'
+
 // Вкладка стикеров: встроенный набор или свои
 export type StickerTab = StickerSet | 'own'
 
-// Где панель была в последний раз: там она и откроется. Помнится, пока открыто окно
+// Где панель была в последний раз: там она и откроется. Помнится, пока открыто окно. group — EMOJI или ICQ_GROUP
 export const place: { section: PanelSection; group: string; set: StickerTab } = {
   section: 'emoji',
   group: EMOJI[0].id,

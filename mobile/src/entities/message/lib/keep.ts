@@ -22,4 +22,7 @@ export async function saveAttachment(chatId: string, entry: FeedEntry) {
 export const shareAttachment = (chatId: string, entry: FeedEntry) =>
   entry.file !== null ? filesRequest('share', { id: chatId, pos: entry.pos, name: entry.file.name }) : filesRequest('sharePicture', { id: chatId, pos: entry.pos, name: pictureName(entry.ts) })
 
+// Картинка сообщения временным файлом: на ней рисуют
+export const pictureFile = async (chatId: string, entry: FeedEntry) => (await filesRequest<{ path: string }>('drawPicture', { id: chatId, pos: entry.pos, name: pictureName(entry.ts) })).path
+
 export const openAttachment = (chatId: string, entry: FeedEntry) => openFile(chatId, entry.pos, entry.file!.name)

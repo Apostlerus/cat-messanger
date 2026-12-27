@@ -1,8 +1,9 @@
 import { type ReactNode } from 'react'
 import { t } from '@/shared/lang'
-import { formatSeen, formatSpan, shortAddress } from '@/shared/lib'
+import { formatSeen } from '@/shared/lib'
 import { Badge, Card, Text } from '@/shared/ui'
-import { isAccepted, revokeLabel, revokeSettled } from '../lib/state'
+import { deviceNotes, revokeNotes, revokeSteps } from '../lib/notes'
+import { isAccepted, revokeSettled } from '../lib/state'
 import { type DeviceInfo, type DeviceState } from '../model/types'
 import s from './DeviceCard.module.css'
 
@@ -19,11 +20,6 @@ const tone = (state: DeviceState) => (revokeSettled(state) ? 'muted' : 'warning'
 
 // Одно своё устройство: имя, когда было в сети, принято ли оно везде и как идёт его отзыв
 export function DeviceCard({ device, silentAfter, children }: Props) {
-  const accepted = isAccepted(device)
-  const inChats = device.chats.filter((chat) => chat.state === 'active').length
-  // В скольких чатах ключ сменился, а устройство нового ещё не получило
-  const behind = device.chats.filter((chat) => chat.state === 'waiting').length
-
   return (
     <Card
       tone={device.silent ? 'warning' : 'default'}
@@ -33,7 +29,7 @@ export function DeviceCard({ device, silentAfter, children }: Props) {
       data-current={device.current}
       data-silent={device.silent}
       data-account={device.account}
-      data-accepted={accepted}
+      data-accepted={isAccepted(device)}
       data-revoke={device.revoke ?? 'none'}
     >
       <div className={s.head}>
@@ -48,49 +44,23 @@ export function DeviceCard({ device, silentAfter, children }: Props) {
         {t('{seen} · ключ {key}', { seen: device.current ? t('в сети сейчас') : formatSeen(device.seen), key: device.device.slice(0, 8) })}
       </Text>
 
-      {device.silent && (
-        <Text tone="warning" size="s" className={s.note} data-testid="device-silent">
-          {t('Не отмечалось в сети дольше {span}. Пока оно числится в чатах, его голос нужен, чтобы закреплять порядок сообщений. Если устройство потеряно или заброшено, отзовите его: ключи сменятся, и новых сообщений на нём никто не прочтёт.', { span: formatSpan(silentAfter) })}
+      {deviceNotes(device, silentAfter).map(({ kind, text }) => (
+        <Text key={kind} tone={kind === 'silent' ? 'warning' : 'muted'} size={kind === 'silent' ? 's' : undefined} className={kind === 'silent' ? s.note : s.line} data-testid={'device-' + kind}>
+          {text}
         </Text>
-      )}
-
-      {device.account === 'waiting' && (
-        <Text tone="muted" className={s.line} data-testid="device-waiting">
-          {t('Нового ключа ещё не получило: список ваших устройств сменил ключ при отзыве. Получит само, когда окажется в сети вместе с другим вашим устройством.')}
-        </Text>
-      )}
-
-      {device.revoke === null && device.account === 'active' && behind > 0 && (
-        <Text tone="muted" className={s.line} data-testid="device-behind">
-          {t('Нового ключа чата ещё не получило, таких чатов: {behind}. Получит само, когда окажется в сети вместе с другим вашим устройством.', { behind })}
-        </Text>
-      )}
-
-      {device.revoke === null && device.account !== 'waiting' && behind === 0 && !accepted && (
-        <Text tone="muted" className={s.line} data-testid="device-joining">
-          {t('Подключается: {list}, в чатах принято в {inChats} из {total}. Вход подтверждают остальные устройства каждого чата, когда бывают в сети.', { list: device.account === 'active' ? t('в списке устройств принято') : t('в список устройств ещё входит'), inChats, total: device.chats.length })}
-        </Text>
-      )}
+      ))}
 
       {device.revoke !== null && (
         <div className={s.status} data-testid="device-status" data-state={device.revoke}>
-          {device.revoke === 'pending' && (
-            <p>
-              {t('Ключи чатов меняются сами, но собеседник получает новый, только когда вы оба в сети. До этого он пишет прежним ключом, и отозванное устройство такое сообщение прочтёт. Ваших новых сообщений оно уже не прочтёт.')}
+          {revokeNotes(device).map(({ kind, text }) => (
+            <p key={kind} data-testid={kind === 'groups' ? 'device-groups' : undefined}>
+              {text}
             </p>
-          )}
-          {device.chats.some((chat) => chat.group && chat.state === 'revoking') && (
-            <p data-testid="device-groups">
-              {t('Ключ группы меняет тот, кто её ведёт: это случится, когда он окажется в сети. До этого новое в ней отозванное устройство ещё может прочесть.')}
-            </p>
-          )}
+          ))}
           <ul>
-            <Text as="li" tone={tone(device.account)} size="s" data-testid="device-account" data-state={device.account}>
-              {t('Список моих устройств — {revokeLabel}', { revokeLabel: revokeLabel(device.account) })}
-            </Text>
-            {device.chats.map((chat) => (
-              <Text as="li" tone={tone(chat.state)} size="s" key={chat.id} data-testid="device-chat" data-state={chat.state}>
-                {chat.group ? t('Группа «{name}»', { name: chat.name }) : t('Чат {with}', { with: chat.peer === null ? t('без собеседника') : t('с {name}', { name: chat.name || shortAddress(chat.peer) }) })} — {revokeLabel(chat.state)}
+            {revokeSteps(device).map(({ id, state, text }) => (
+              <Text as="li" tone={tone(state)} size="s" key={id} data-testid={id === null ? 'device-account' : 'device-chat'} data-state={state}>
+                {text}
               </Text>
             ))}
           </ul>

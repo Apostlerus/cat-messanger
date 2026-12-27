@@ -49,7 +49,7 @@ export function InviteToKotDialog({ onClose }: { onClose: () => void }) {
               <Button variant="soft" data-testid="kot-invite-stop" onClick={() => setStopping(true)}>
                 {t('Отключить')}
               </Button>
-              <ShowQrButton text={invite} title={t('Приглашение в Kot')} hint={t('В Kot на другом устройстве: «Войти по приглашению» → «Сканировать QR».')} testId="kot-invite-qr" />
+              <ShowQrButton text={invite} title={t('Приглашение в Kot')} hint={t('В Kot на другом устройстве: «Войти по приглашению» → «Сканировать QR».')} asPicture testId="kot-invite-qr" />
               <CopyButton text={inviteMessage(invite)} label={t('Скопировать сообщение')} testId="kot-invite-copy" />
             </DialogActions>
           )}

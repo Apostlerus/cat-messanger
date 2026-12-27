@@ -12,7 +12,10 @@
 //                       22 — звонки с двумя окнами Kot на этом компьютере: до неё нужен npm run build
 //                       25 — новогоднее оформление: переставляет часы эмулятора и возвращает их; кусками — KOT_NEWYEAR=look,lock,night
 //                       26–30 (несколько фото сразу, «Поделиться» в Kot, картинка под пальцами и аватарка, вкладки) — androidphotos.js;
-//                       27, 28 и 30 можно кусками, например KOT_PIECES=many,lock
+//                       27, 28 и 30 можно кусками, например KOT_PIECES=many,lock; у 32 отдельно идёт KOT_PIECES=flood —
+//                       сообщения из тысяч смайликов и ссылок
+//                       32–37 (эмодзи; поиск в чате, прочитавшие и реакции; свои устройства; фон, звуки, что нового;
+//                       рисование; всё это крупным шрифтом и на боку) — androidsame.js
 //     --scene           эмулятор запущен с -camera-back virtualscene: в части 13 QR-код вешают на стену нарисованной
 //                       комнаты, и Kot читает его камерой. Без этого проверяется только, что вид с камеры открылся
 //
@@ -34,6 +37,7 @@ const { phone: fakePhone } = require('../test/fakephone')
 const { Publisher } = require('./release/publisher')
 const calls = require('./androidcalls')
 const photos = require('./androidphotos')
+const same = require('./androidsame')
 const { KEYTOOL, ALIAS } = require('./release/apkkey')
 
 const ROOT = path.join(__dirname, '..')
@@ -48,8 +52,12 @@ let serial = null
 // Что не влезает в одну строку: время встаёт в конце последней
 const LONG = 'Манул, он же палласов кот, размером с домашнюю кошку, а шерсть у него самая густая среди кошачьих: до девяти тысяч волосков на квадратный сантиметр.\n\nБегает он плохо и от опасности прячется.'
 
-// Настоящая страница для превью ссылок (часть 16): свой сайт с https проверке взять неоткуда, а другого Kot не загружает
-const PAGE = 'en.wikipedia.org/wiki/Cat'
+// Настоящие страницы для превью ссылок (часть 16): свой сайт с https проверке взять неоткуда, а другого Kot не загружает.
+// Берётся первая, которая открылась. pictures — откуда у неё картинка, title — что должно быть в заголовке
+const PAGES = [
+  { page: 'en.wikipedia.org/wiki/Cat', pictures: 'upload.wikimedia.org', title: /Cat/ },
+  { page: 'github.com/electron/electron', pictures: 'opengraph.githubassets.com', title: /electron/ }
+]
 // Картинка для карточки: кружок с глазами, JPEG 96 × 96
 const FACE = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqmx5moq6T/2wBDARweHigjKE4rK06kbl1upKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKT/wAARCABgAGADASIAAhEBAxEB/8QAGQABAAMBAQAAAAAAAAAAAAAAAAIEBQMB/8QALRAAAgIBAgQDBwUAAAAAAAAAAAECAxEEBSExUWESIkETFDJxgZGhIzNCcsH/xAAYAQEBAQEBAAAAAAAAAAAAAAAAAwQBAv/EAB4RAQEAAgICAwAAAAAAAAAAAAABAxECMRIiIUFC/9oADAMBAAIRAxEAPwC0ADYxAAAAAAAAAAAAAAAAABKMZTeIptgRBeq0kY8Z+Z9PQ7xjGKxFJLsiNzSdLTDb2ygarSksNJrozjZpYT4x8r7chM0+3bhv0oAnZXKuWJLHfqQLS7Rs0AAOAAA9SbeFxZoUVKqGObfNlXRwUrctcIrP1L5nzcvy04eP6AYe87tdRqPd9P5HDDlJpPOVyX3O2ybnZq3Ki/zWRXiU0sZWfX7kdLtYGdvO4S0NMVWv1LMqLfKOPX8mftm86iWqjVqX7SNjUU0knF/QaG9bWrYOL+/QzpxcJOL5o1CnroJSjNLnwZXFy1dI5uO5tVABpZQAAW9B/P6f6WyjopYtcc/EvyXjJlns14r6snddnert9vRKMbHwmpN4fc6bTta0KlZZJSuksZjySNIHjaqlum3x19KWfDZDLg/T5Mo7dscqNQrtTOMvA04xg3z7m2BsCvrf2V/YsFTXS+GGe7R6xz2ieS+tVAAbGMAAHqbi01zXE0qrFbDxLh1RmE67JVPMX811J5OHlFMfPxrTBxq1ELOGfDLozsZbLO2uWXoAOdl8K/ifHouYkt6LZO0pzUIOUuSM2ybsm5P1JW3StfHgvRHM1Y+Hj81lyc/L4gACiQAAAAAEoznFYjKSXZkQBJ2TksOcmujZEAOgADgAAP/Z'
 
@@ -102,8 +110,9 @@ function hostAddress() {
 
 // --- экран ---
 
-const UNESCAPE = { '&quot;': '"', '&apos;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&', '&#10;': '\n' }
-const plain = (text) => text.replace(/&(quot|apos|lt|gt|amp|#10);/g, (code) => UNESCAPE[code])
+const UNESCAPE = { '&quot;': '"', '&apos;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&' }
+// Эмодзи и перенос строки система пишет числом: &#128570;
+const plain = (text) => text.replace(/&(?:quot|apos|lt|gt|amp|#(\d+));/g, (code, point) => (point === undefined ? UNESCAPE[code] : String.fromCodePoint(Number(point))))
 
 // Пока на экране идут часы или снег, uiautomator не отвечает: он ждёт секунду тишины. Для таких экранов свой читатель
 // (ScreenDump.java). on = false — снова uiautomator
@@ -140,13 +149,13 @@ function tools() {
   built = true
 }
 
-// Всё, что сейчас на экране: { id, text, desc, box, enabled, checked }
+// Всё, что сейчас на экране: { id, text, desc, box, enabled, checked, selected }
 function screen() {
   const xml = shell(quick ? TOOLS + 'ScreenDump 2>/dev/null' : 'rm -f /sdcard/kot-ui.xml; uiautomator dump /sdcard/kot-ui.xml >/dev/null 2>&1; cat /sdcard/kot-ui.xml', { quiet: true })
   const nodes = [...xml.matchAll(/<node ([^>]*)>/g)].map(([, attrs]) => {
     const of = (name) => plain((new RegExp(' ' + name + '="([^"]*)"').exec(' ' + attrs) || ['', ''])[1])
     const box = (/\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(of('bounds')) || [0, 0, 0, 0, 0]).slice(1).map(Number)
-    return { id: of('resource-id'), text: of('text'), desc: of('content-desc'), box, enabled: of('enabled') === 'true', checked: of('checked') === 'true' }
+    return { id: of('resource-id'), text: of('text'), desc: of('content-desc'), box, enabled: of('enabled') === 'true', checked: of('checked') === 'true', selected: of('selected') === 'true' }
   })
   // Занятый компьютер: у эмулятора не успевают ответить сама система или домашний экран, и их окно встаёт поверх Kot.
   // Про Kot такое окно значило бы ошибку
@@ -256,7 +265,7 @@ async function reach(what, swipes = 12) {
 }
 // Нажимает строку настроек. На маленьком экране она бывает ниже края или под кнопками системы: сначала листает к ней
 async function pick(id) {
-  const [width, height] = size()
+  const [width, height] = shown()
   for (let i = 0; i < 5; i++) {
     const node = await see(id, i === 0 ? 3000 : 500)
     if (node !== null && middle(node)[1] < height * 0.88) break
@@ -292,7 +301,6 @@ async function back() {
   key('BACK')
   await h.sleep(500)
 }
-const size = () => /(\d+)x(\d+)\s*$/.exec(shell('wm size').trim()).slice(1).map(Number)
 // Сколько точек экрана в одной точке вёрстки
 const density = () => Number((/density: (\d+)/.exec(shell('wm density')) || [0, 420])[1]) / 160
 // Размер экрана так, как он сейчас повёрнут
@@ -338,6 +346,20 @@ function covered(ids) {
     return under || left < 0 || top < 0 || right > width || bottom > height
   })
 }
+// То же проверкой: место — где это на экране, словами
+const whole = (place, ids) => {
+  const lost = covered(ids)
+  check(place + ': всё видно, и Android ничего не закрывает', lost.length === 0, lost.join(', ') + ' кнопки Android: ' + systemBar())
+}
+const tidy = (place) => {
+  const bad = squeezed()
+  check(place + ': надписи не налезают друг на друга', bad.length === 0, bad.join('; '))
+}
+// Плитки в сетке одной ширины: уже бывает только та, которую срезал край
+const even = (place, id) => {
+  const sides = screen().filter((one) => one.id === id && visible(one)).map(({ box }) => box[2] - box[0])
+  check(place + ': плитки у края целые', sides.length > 0 && Math.max(...sides) - Math.min(...sides) <= 2, [...new Set(sides)].join(', '))
+}
 // Листает список чатов, пока нужное не встанет выше кнопки «+». Полосы с просьбами стоят в начале списка: при крупном
 // шрифте и на боку чаты начинаются ниже края экрана
 async function roll(what, swipes = 8) {
@@ -352,7 +374,7 @@ async function roll(what, swipes = 8) {
 }
 // Листает экран к концу (или к началу: up). Если всё помещается, ничего не сдвинется
 async function scroll(up = false) {
-  const [width, height] = size()
+  const [width, height] = shown()
   const [from, to] = up ? [0.35, 0.8] : [0.75, 0.3]
   for (let i = 0; i < 2; i++) shell(`input swipe ${width / 2} ${Math.round(height * from)} ${width / 2} ${Math.round(height * to)} 300`)
   await h.sleep(500)
@@ -360,7 +382,7 @@ async function scroll(up = false) {
 // Нажимает строку экрана, где бы она на нём ни стояла: на маленьком телефоне сначала листает к ней
 async function reveal(what) {
   const node = await see(what, 1500)
-  if (node !== null && middle(node)[1] < size()[1] * 0.88) return tap(what)
+  if (node !== null && middle(node)[1] < shown()[1] * 0.88) return tap(what)
   await scroll(true)
   await pick(what)
 }
@@ -568,6 +590,17 @@ function pixel([x, y]) {
   const at = (y * width + x) * 4
   return [...data.subarray(at, at + 3)]
 }
+// Надписи и кнопки, которые на экране есть, а не нарисованы: на их месте все точки одного цвета
+function unpainted() {
+  const nodes = screen().filter(({ text, desc, box: [left, top, right, bottom] }) => (text !== '' || desc !== '') && right > left && bottom > top)
+  const { width, height, data } = points()
+  const same = ({ box: [left, top, right, bottom] }) => {
+    const first = data.readUInt32LE((top * width + left) * 4)
+    for (let y = top; y < Math.min(bottom, height); y++) for (let x = left; x < right; x++) if (data.readUInt32LE((y * width + x) * 4) !== first) return false
+    return true
+  }
+  return nodes.filter(same).map(({ text, desc }) => text || desc)
+}
 
 // QR-код: прочитать с точек; null — его нет. Адреса и приглашения в коде заглавные
 function readQr({ width, height, data }) {
@@ -757,7 +790,9 @@ async function main() {
       await tap('send')
       check('правка дошла', await h.until(async () => (await find('An answer edited')) !== undefined, 20000))
       await tap('stickers-button')
-      check('панель стикеров открылась', (await see('stickers')) !== null)
+      check('панель смайликов открылась', (await see('stickers')) !== null)
+      await tap('panel-stickers')
+      await need('sticker-hello')
       shot('7-стикеры')
       await tap('sticker-hello')
       check('стикер дошёл', await h.until(async () => (await feed(chat.id)).length === 4, 20000))
@@ -1252,6 +1287,7 @@ async function main() {
       check('над чатами полоса с просьбой, а при поиске её нет, и чаты на месте', strip !== null && (await gone('online-notice', 5000)) && (await see('chat-item', 5000)) !== null && !screen().some((one) => one.id === 'tab'))
       await type('search', 'hello')
       check('поиск нашёл сообщение', (await see('found-message', 20000)) !== null)
+      check('сказано, что это сообщения, а в строке — кто написал', (await need('found-title')).text === 'Сообщения' && (await see({ id: 'found-text', text: 'Вы: ' }, 3000)) !== null, JSON.stringify(screen().filter((one) => one.id.startsWith('found')).map((one) => one.text)))
       shot('11а-поиск')
       await tap('found-message')
       const there = await see({ id: 'message-text', text: 'Hello from the phone' })
@@ -1534,6 +1570,9 @@ async function main() {
       shell("input text 'rope'")
       await h.sleep(500)
       shot('19-новый-список')
+      // Android 10 рисовал часть формы под чатом, который она закрывает: в ней не было ни шапки, ни первой надписи
+      const lost = unpainted()
+      check('в форме нарисовано всё, что в ней есть', lost.length === 0, 'не видно: ' + lost.join(', '))
       check('ввод переходит к следующему делу', screen().filter((one) => one.id === 'todo-line').map((one) => one.text.toLowerCase()).slice(0, 2).join() === 'tent,rope')
       key('BACK')
       await pick('card-save')
@@ -1735,7 +1774,8 @@ async function main() {
       await type('secret-word', 'qwe-777')
       key('BACK')
       await h.sleep(500)
-      const secure = () => shell('dumpsys window windows').split(/Window #\d+/).some((one) => one.includes(APP + '/') && /\bSECURE\b/.test(one))
+      const banned = (windows) => windows.split(/Window #\d+/).some((one) => one.includes(APP + '/') && /\bSECURE\b/.test(one))
+      const secure = () => banned(shell('dumpsys window windows'))
       check('набирают пароль — снимок экрана запрещён', secure())
       await pick('card-save')
       check('пароль с телефона у компьютера', await state('outer', ({ kind, login }) => kind === 'secret' && login === 'admin'))
@@ -1747,8 +1787,11 @@ async function main() {
       check('код только что вводили: пароль показан сразу', (await see({ id: 'secret-password', text: 'qwe-777' })) !== null)
       check('пароль на экране — снимок запрещён', secure())
       shot('30-пароль-показан')
-      await tap('secret-show')
+      // Пароль спрятали, а кадр с ним Android держит на экране ещё мгновение: запрет должен пережить и его
+      const [x, y] = middle(await need('secret-show'))
+      check('пароль прячут — снимок запрещён ещё секунду', banned(shell(`input tap ${x} ${y}; sleep 0.4; dumpsys window windows`)))
       check('спрятали', await gone('secret-password', 5000))
+      check('и снимать экран снова можно', await h.until(() => !secure(), 5000))
       await tap('secret-copy')
       check('сказано, что пароль скопирован и сотрётся', (await see({ id: 'secret-copied', text: '30 секунд' })) !== null)
       // Android ненадолго показывает поверх строки ввода свою плашку «Скопировано»
@@ -1973,29 +2016,36 @@ async function main() {
       check('нажатие на ссылку в тексте — тоже', await opened('example.org'))
       await fromBrowser()
 
-      const online = await fetch('https://' + PAGE, { method: 'HEAD', signal: AbortSignal.timeout(10000) }).then((reply) => reply.ok, () => false)
-      if (online) {
-        await type('message-input', 'Look: ' + PAGE)
+      // Kot ждёт страницу восемь секунд. Если она и компьютеру не ответила за три, проверялась бы сеть, а не Kot
+      const answers = (at) => fetch('https://' + at, { method: 'HEAD', signal: AbortSignal.timeout(3000) }).then(() => true, () => false)
+      let site = null
+      for (const one of PAGES) if (site === null && (await answers(one.page))) site = one
+      if (site !== null) {
+        const { page } = site
+        // Картинки у обеих страниц на другом сервере, и открывается он не всегда: тогда должен прийти один заголовок
+        const pictures = await answers(site.pictures)
+        await type('message-input', 'Look: ' + page)
         check('над строкой ввода встало превью страницы', (await see('link-preview', 25000)) !== null)
         await h.sleep(500)
         shot('61-превью')
         await lower()
         await tap('send')
-        const got = await h.until(async () => (await last()).text === 'Look: ' + PAGE, 30000)
+        const got = await h.until(async () => (await last()).text === 'Look: ' + page, 30000)
         const { pos, preview } = await last()
-        check('на компьютер пришли заголовок и картинка', got && preview !== null && /Cat/.test(preview.title) && preview.image !== null, JSON.stringify(preview))
+        const titled = got && preview !== null && site.title.test(preview.title)
+        check(pictures ? 'на компьютер пришли заголовок и картинка' : 'сервер картинок не отвечает — пришёл хотя бы заголовок', titled && (!pictures || preview.image !== null), JSON.stringify(preview))
         const picture = preview === null || preview.image === null ? null : Buffer.from(await pc('preview.read', { id: chat.id, pos }), 'base64')
-        check('картинка — небольшой JPEG', picture !== null && picture.readUInt16BE(0) === 0xffd8 && picture.length <= 48 * 1024 && Math.max(preview.image.width, preview.image.height) <= 560, picture && picture.length)
+        if (pictures) check('картинка — небольшой JPEG', picture !== null && picture.readUInt16BE(0) === 0xffd8 && picture.length <= 48 * 1024 && Math.max(preview.image.width, preview.image.height) <= 560, picture && picture.length)
         await h.sleep(1500)
         shot('62-своя-ссылка')
-        await type('message-input', PAGE)
+        await type('message-input', page)
         await tap('link-preview-refuse', 25000)
         check('от превью отказались — полоски нет', await gone('link-preview', 5000))
         await lower()
         await tap('send')
         // Клавиатура Android 16 сама ставит первую букву заглавной
-        check('и ушла ссылка без него', (await h.until(async () => (await last()).text.toLowerCase() === PAGE.toLowerCase(), 30000)) && (await last()).preview === null)
-      } else console.log('       интернета нет: превью настоящей страницы не проверено')
+        check('и ушла ссылка без него', (await h.until(async () => (await last()).text.toLowerCase() === page.toLowerCase(), 30000)) && (await last()).preview === null)
+      } else console.log('       интернета нет или он еле отвечает: превью настоящей страницы не проверено')
 
       await pc('msg.send', { id: chat.id, text: '🐱 Стикер: Привет' })
       await tap('message-sticker', 40000)
@@ -2016,7 +2066,7 @@ async function main() {
       const openShelf = async () => {
         if ((await see('gif-grid', 1500)) !== null) return
         if ((await see('stickers', 500)) === null) await tap('stickers-button')
-        await tap('shelf-gifs')
+        await tap('panel-gifs')
         await need('gif-grid')
       }
       // Галерея с Android 13 имён не говорит и даёт последнее по времени: файл кладётся прямо перед выбором
@@ -2085,7 +2135,8 @@ async function main() {
       const openShelf = async () => {
         if ((await see('own-sticker-grid', 1500)) !== null) return
         if ((await see('stickers', 500)) === null) await tap('stickers-button')
-        await tap('shelf-stickers')
+        await tap('panel-stickers')
+        await tap('shelf-own')
         await need('own-sticker-grid')
       }
       const fromGallery = async (bytes, name) => {
@@ -2130,7 +2181,7 @@ async function main() {
       check('нажатие отправило его: на компьютере та же картинка', (await came(sent)) && (await bytesOf((await last()).pos)).equals(disc))
 
       // Из галереи: уменьшается, прозрачное остаётся; без прозрачного — JPEG
-      await fromGallery(discPng(900, 600, [40, 120, 220]), 'kot-blue')
+      await fromGallery(discPng(900, 600, [40, 120, 220]), 'kot-ball')
       check('картинка из галереи легла в свои', await h.until(async () => tiles().length === 2, 30000))
       let before = (await last()).pos
       press(tiles()[0])
@@ -2138,7 +2189,7 @@ async function main() {
       const small = await bytesOf((await last()).pos)
       const seen = (await last()).image
       check('она уменьшена до 512 и осталась прозрачной', seen.mime === 'image/png' && seen.width === 512 && seen.height === 341 && small[25] === 6, JSON.stringify([seen.mime, seen.width, seen.height, small[25]]))
-      await fromGallery(discPng(300, 300, [40, 160, 80], true), 'kot-green')
+      await fromGallery(discPng(300, 300, [40, 160, 80], true), 'kot-coin')
       await h.until(async () => tiles().length === 3, 30000)
       before = (await last()).pos
       press(tiles()[0])
@@ -2469,15 +2520,7 @@ async function main() {
         return row
       }
       const HEAD = ['me-button', 'search-button', 'settings-button', 'add-button']
-      const CHAT = ['chat-header', 'call-button', 'stickers-button', 'message-input', 'attach-button', 'voice-record']
-      const seen = (place, ids) => {
-        const lost = covered(ids)
-        check(place + ': всё видно, и Android ничего не закрывает', lost.length === 0, lost.join(', ') + ' кнопки Android: ' + systemBar())
-      }
-      const tidy = (place) => {
-        const bad = squeezed()
-        check(place + ': надписи не налезают друг на друга', bad.length === 0, bad.join('; '))
-      }
+      const CHAT = ['chat-header', 'chat-find-open', 'call-button', 'stickers-button', 'message-input', 'attach-button', 'voice-record']
       let three = false
       try {
         for (const scale of ['1.3', '2.0']) {
@@ -2485,7 +2528,7 @@ async function main() {
           await h.sleep(3500) // Android пересоздаёт окно, и Kot открывается со списка чатов
           await need('chats', 30000)
           await h.sleep(1500)
-          seen('список чатов, шрифт ×' + scale, HEAD)
+          whole('список чатов, шрифт ×' + scale, HEAD)
           tidy('список чатов, шрифт ×' + scale)
           shot('80-список-' + scale)
           await tap('add-button')
@@ -2503,7 +2546,7 @@ async function main() {
           await tap(NEIGHBOURS)
           await need('message-text')
           await h.sleep(800)
-          seen('чат, шрифт ×' + scale, CHAT)
+          whole('чат, шрифт ×' + scale, CHAT)
           shot('80-чат-' + scale)
           await hold({ text: 'Завтра в шесть' })
           await need('message-menu')
@@ -2513,8 +2556,13 @@ async function main() {
           await tap('stickers-button')
           await need('stickers')
           await h.sleep(800)
-          seen('стикеры, шрифт ×' + scale, ['shelf-manul', 'shelf-stickers', 'shelf-gifs', 'message-input'])
+          whole('смайлики, шрифт ×' + scale, ['panel-emoji', 'panel-stickers', 'panel-gifs', 'emoji-erase', 'emoji-tab-faces', 'emoji-tab-icq', 'message-input'])
+          shot('80-смайлики-' + scale)
+          await tap('panel-stickers')
+          await need('shelf-manul')
+          whole('стикеры, шрифт ×' + scale, ['shelf-manul', 'shelf-own', 'message-input'])
           shot('80-стикеры-' + scale)
+          await tap('panel-emoji')
           await back()
           await toChats()
           await tap('settings-button')
@@ -2536,7 +2584,7 @@ async function main() {
           const place = side === 1 ? 'на левом боку' : 'на правом боку'
           const [left, top, right, bottom] = systemBar()
           check(place + ': кнопки Android встали сбоку', right > left && right - left < bottom - top, 'от ' + left + ' до ' + right + ' из ' + shown()[0])
-          seen('список чатов ' + place, HEAD)
+          whole('список чатов ' + place, HEAD)
           tidy('список чатов ' + place)
           shot('81-список-' + side)
           await toNeighbours('список чатов ' + place)
@@ -2544,13 +2592,14 @@ async function main() {
           await tap(NEIGHBOURS)
           await need('message-text')
           await h.sleep(800)
-          seen('чат ' + place, CHAT)
+          whole('чат ' + place, CHAT)
           shot('81-чат-' + side)
           await tap('stickers-button')
           await need('stickers')
           await h.sleep(800)
-          seen('стикеры ' + place, ['message-input', 'shelf-manul', 'shelf-gifs'])
-          shot('81-стикеры-' + side)
+          whole('смайлики ' + place, ['message-input', 'panel-emoji', 'panel-gifs', 'emoji-erase', 'emoji-tab-faces', 'emoji-tab-icq', 'emoji-item'])
+          even('смайлики ' + place, 'emoji-item')
+          shot('81-смайлики-' + side)
           await back()
           await hold({ text: 'Завтра в шесть' })
           const { box } = await need('message-menu')
@@ -2743,12 +2792,18 @@ async function main() {
       }
     })
 
-    const kit = { APP, STORE, root, chat, computer, pc, feed, configure, bootstrap, address, shell, adb, screen, see, gone, either, need, tap, hold, pick, reveal, roll, scroll, type, keyboard, lower, key, back, turn, shown, density, systemBar, buttons, covered, squeezed, check, shot, notices, open, toKot, points, pixel, middle, visible, media, put, scan, png, apiLevel, reader, fingers, pid, kill, cameraFalls, takePhoto, choosePhoto, inGallery, fromCamera, allow, toChats, toPeer }
+    const kit = { APP, STORE, root, chat, computer, pc, feed, configure, bootstrap, address, shell, adb, screen, see, gone, either, need, tap, hold, pick, reveal, roll, scroll, type, keyboard, lower, key, back, turn, shown, density, systemBar, buttons, covered, whole, tidy, check, shot, notices, open, toKot, points, pixel, middle, visible, media, put, scan, png, apiLevel, reader, fingers, pid, kill, cameraFalls, takePhoto, choosePhoto, inGallery, fromCamera, allow, toChats, toPeer }
     await part(26, 'Несколько фото и файлов сразу', () => photos.several(kit))
     await part(27, '«Поделиться» в Kot', () => photos.given(kit))
     await part(28, 'Картинка под пальцами и своя аватарка', () => photos.zooming(kit))
     await part(29, 'Вкладки чатов', () => photos.tabs(kit))
     await part(30, 'Новые экраны: крупный шрифт и телефон на боку', () => photos.cramped(kit))
+    await part(32, 'Эмодзи и «аськины» смайлики', () => same.emoji(kit))
+    await part(33, 'Поиск в чате, кто прочитал и кто поставил реакцию', () => same.finding(kit))
+    await part(34, 'Свои устройства', () => same.devices(kit))
+    await part(35, 'Фон чата, звуки, что нового', () => same.looks(kit))
+    await part(36, 'Рисование и картинка в буфере обмена', () => same.drawing(kit))
+    await part(37, 'Они же: крупный шрифт и телефон на боку', () => same.tight(kit))
 
     if (only !== null && only.includes(14)) await part(14, 'Большой файл и настоящая запись', async () => {
       const last = async () => (await feed(chat.id)).at(-1)
@@ -2791,7 +2846,7 @@ async function main() {
     })
 
     // Последней: после неё на телефоне стоит другая версия
-    await part(22, 'Звонки с Kot на компьютере', () => calls({ bootstrap, address, tools: { APP, on: serial, reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, pick, turn, buttons, shown, covered, squeezed, allow, refuse } }))
+    await part(22, 'Звонки с Kot на компьютере', () => calls({ bootstrap, address, tools: { APP, on: serial, reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, pick, turn, buttons, shown, covered, squeezed, allow, refuse, configure, apiLevel } }))
 
     await part(15, 'Новая версия Kot', async () => {
       const pair = crypto.keyPair()

@@ -8,7 +8,7 @@ export const ticketOf = (draft: AttachDraft) => (draft.kind === 'picture' ? draf
 // Картинки и файлы, выбранные к отправке. Выбирает и готовит их система, и до отправки каждое лежит у неё под своим
 // ярлыком: ненужное надо отпустить. onError — отказ текстом для человека; null снимает прежний
 export function useAttachDraft(onError: (message: string | null) => void) {
-  const { list, change, waiting, begin, take, remove, clear } = useAttachments<string, AttachDraft>({
+  const { list, change, waiting, preparing, begin, take, replace, remove, clear } = useAttachments<string, AttachDraft>({
     most: MOST_PICKED,
     prepare: prepareAttachment,
     forget: (one) => forgetAttachment(typeof one === 'string' ? one : ticketOf(one)),
@@ -30,9 +30,12 @@ export function useAttachDraft(onError: (message: string | null) => void) {
   return {
     drafts: list,
     setDrafts: change,
-    // Пока что-то готовится, отправлять рано
+    // Сколько из выбранного ещё готовится. preparing — готовится хоть что-то, отправлять рано
     waiting,
+    preparing,
     pick,
+    // Нарисованное: на место прежнего (over) или ещё одним. Принимается и сверх предела: терять его нельзя
+    draw: (ticket: string, over: AttachDraft | null) => (over === null ? take([ticket], { over: true }) : replace(over, ticket)),
     // Приложить то, чем поделились из другой программы. left — сколько лишнего уже осталось за дверью
     take: (tickets: string[], left: number) => take(tickets, { left }),
     // Убрать одно из выбранного или всё

@@ -33,6 +33,9 @@ const PAINTS = {
   'kot-blue': { size: [400, 300], color: [32, 80, 208] }
 }
 const near = (color, wanted, by = 30) => color.every((value, i) => Math.abs(value - wanted[i]) < by)
+// Имя файла у каждого запуска своё. Файлу под прежним именем Android 16 возвращает и прежний номер, а галерея по номеру
+// показывает старую миниатюру
+const paintFile = (name) => name + '-' + process.pid + '.png'
 const paintOf = (color) => Object.keys(PAINTS).find((name) => near(color, PAINTS[name].color)) ?? String(color)
 
 // Куски одной части. Друг от друга они не зависят, поэтому можно пройти только нужные: KOT_PIECES=many,lock
@@ -72,19 +75,25 @@ function outside(kit) {
     copies: () => shell(`run-as ${APP} ls cache/picked 2>/dev/null`, { quiet: true }).split(/\s+/).filter((name) => name !== '').length,
     // Отметить в галерее несколько, в этом порядке. С Android 13 имён она не говорит: там узнаём по цвету
     photos: async (names) => {
-      if (apiLevel() < 33) await mark(names.map((name) => name + '.png'))
+      if (apiLevel() < 33) await mark(names.map(paintFile))
       else {
-        await h.until(() => screen().filter((one) => one.desc.includes(' taken on') && visible(one)).length >= names.length, 20000)
-        await h.sleep(1500)
-        const { width, data } = points()
-        const tiles = screen().filter((one) => one.desc.includes(' taken on') && visible(one))
-        for (const name of names) {
-          const tile = tiles.find((one) => {
-            const [x, y] = middle(one)
-            const at = (y * width + x) * 4
-            return paintOf([...data.subarray(at, at + 3)]) === name
-          })
-          if (tile === undefined) throw new Error('В галерее нет ' + name)
+        // Плитки галерея показывает раньше самих снимков: пока те грузятся, цвета на них нет
+        let found = []
+        await h.until(async () => {
+          await h.sleep(1500)
+          const { width, data } = points()
+          const tiles = screen().filter((one) => one.desc.includes(' taken on') && visible(one))
+          found = names.map((name) =>
+            tiles.find((one) => {
+              const [x, y] = middle(one)
+              const at = (y * width + x) * 4
+              return paintOf([...data.subarray(at, at + 3)]) === name
+            })
+          )
+          return !found.includes(undefined)
+        }, 25000)
+        if (found.includes(undefined)) throw new Error('В галерее нет ' + names[found.indexOf(undefined)])
+        for (const tile of found) {
           press(tile)
           await h.sleep(600)
         }
@@ -158,7 +167,7 @@ async function several(kit) {
   const ready = (count) => h.until(() => tiles('attach-remove').length === count && screen().some((one) => one.id === 'attach-words' && !one.text.startsWith('Готовим')), 30000)
 
   shell(`rm -rf ${STORE}DCIM/Camera ${STORE}Download/*`)
-  for (const [name, { size, color }] of Object.entries(PAINTS)) put(plainPng(png, size, color), 'DCIM/Camera/' + name + '.png')
+  for (const [name, { size, color }] of Object.entries(PAINTS)) put(plainPng(png, size, color), 'DCIM/Camera/' + paintFile(name))
   const pdf = Buffer.alloc(70000, 'кот на даче ')
   const note = Buffer.from('Рыба в холодильнике\n')
   put(pdf, 'Download/2024.pdf')
@@ -232,7 +241,7 @@ async function several(kit) {
 // ---------------------------------------------------------------- 27. «Поделиться» в Kot
 
 async function given(kit) {
-  const { APP, STORE, shell, screen, see, need, gone, tap, type, key, back, check, shot, visible, put, scan, png, apiLevel, pc, chat, feed, toPeer, toChats, open, pick, lower, keyboard } = kit
+  const { APP, STORE, shell, screen, see, need, gone, tap, type, key, back, check, shot, visible, put, scan, png, apiLevel, pc, chat, feed, toPeer, toChats, open, pick, lower, keyboard, configure, bootstrap } = kit
   const { came, last, copies, mark, share, toKot } = outside(kit)
   const LINK = 'https://kot.example/manul?a=1&b=2'
   // Так текстом делятся браузер и другие программы: заголовок страницы идёт темой
@@ -273,6 +282,16 @@ async function given(kit) {
       await need('give', 20000)
       await back()
       check('«Назад» — ничего не выбрано, чат прежний', (await see('message-input', 5000)) !== null && !(await field()).includes('Третий'), await field())
+      await toChats()
+
+      // Телефон медленный: чат открывается, текст ему уже дали, а поле ввода Android ещё строит
+      configure({ bootstrap, tone: 440, deafField: 1500 })
+      send('Четвёртый текст')
+      await need('give', 20000)
+      await toBarsik()
+      check('поле ввода ещё строилось — текст встал в него следом', await h.until(async () => (await field()) === 'Четвёртый текст', 15000), await field())
+      configure({ bootstrap, tone: 440 })
+      await clean()
       await toChats()
     },
     files: async () => {
@@ -793,16 +812,8 @@ async function tabs(kit) {
 // ---------------------------------------------------------------- 30. Новые экраны: крупный шрифт и телефон на боку
 
 async function cramped(kit) {
-  const { APP, STORE, shell, screen, see, need, gone, tap, hold, back, turn, type, lower, check, shot, shown, covered, squeezed, buttons, density, systemBar, choosePhoto, roll, put, png, open, toPeer, toChats } = kit
+  const { APP, STORE, shell, screen, see, need, gone, tap, hold, back, turn, type, lower, check, shot, shown, whole, tidy, buttons, density, choosePhoto, roll, put, png, open, toPeer, toChats } = kit
   const { photos, press } = outside(kit)
-  const seen = (place, ids) => {
-    const lost = covered(ids)
-    check(place + ': всё видно, и Android ничего не закрывает', lost.length === 0, lost.join(', ') + ' кнопки Android: ' + systemBar())
-  }
-  const tidy = (place) => {
-    const bad = squeezed()
-    check(place + ': надписи не налезают друг на друга', bad.length === 0, bad.join('; '))
-  }
   const send = () => shell(`am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://kot.example/manul-and-his-friends' -n ${APP}/.MainActivity`)
   // Все новые экраны подряд. Начинает и кончает списком чатов
   const tour = async (mark, place) => {
@@ -810,18 +821,18 @@ async function cramped(kit) {
     await need('tabs-page')
     await h.sleep(500)
     tidy('вкладки ' + place)
-    seen('вкладки ' + place, ['back', 'tabs-item'])
+    whole('вкладки ' + place, ['back', 'tabs-item'])
     shot('110-вкладки-' + mark)
     await tap('tabs-new')
     await need('tab-page')
     await h.sleep(500)
     tidy('новая вкладка ' + place)
-    seen('новая вкладка ' + place, ['back', 'tab-name', 'tab-save'])
+    whole('новая вкладка ' + place, ['back', 'tab-name', 'tab-save'])
     shot('111-новая-вкладка-' + mark)
     await tap('tab-name')
     await kit.keyboard()
     await h.sleep(800)
-    seen('новая вкладка с клавиатурой ' + place, ['tab-name', 'tab-save'])
+    whole('новая вкладка с клавиатурой ' + place, ['tab-name', 'tab-save'])
     shot('111-с-клавиатурой-' + mark)
     await lower()
     await back()
@@ -831,19 +842,19 @@ async function cramped(kit) {
     await need('avatar-change')
     await h.sleep(500)
     tidy('профиль ' + place)
-    seen('профиль ' + place, ['back', 'avatar-change'])
+    whole('профиль ' + place, ['back', 'avatar-change'])
     shot('112-профиль-' + mark)
     await tap('avatar-change')
     await need('avatar-sheet')
     await h.sleep(500)
     tidy('аватарка ' + place)
-    seen('аватарка ' + place, ['avatar-gallery', 'avatar-camera'])
+    whole('аватарка ' + place, ['avatar-gallery', 'avatar-camera'])
     await tap('avatar-gallery')
     await choosePhoto('kot-red')
     await need('avatar-zoom', 20000)
     await h.sleep(800)
     tidy('круг для аватарки ' + place)
-    seen('круг для аватарки ' + place, ['avatar-zoom', 'avatar-save', 'avatar-cancel'])
+    whole('круг для аватарки ' + place, ['avatar-zoom', 'avatar-save', 'avatar-cancel'])
     shot('112-круг-' + mark)
     await tap('avatar-cancel')
     await gone('avatar-crop')
@@ -852,7 +863,7 @@ async function cramped(kit) {
     await need('give', 20000)
     await h.sleep(800)
     tidy('кому отправить ' + place)
-    seen('кому отправить ' + place, ['back', 'give-what', 'give-search'])
+    whole('кому отправить ' + place, ['back', 'give-what', 'give-search'])
     shot('113-кому-' + mark)
     await back()
     await need('chats')
@@ -860,7 +871,7 @@ async function cramped(kit) {
     await need('tab-menu')
     await h.sleep(500)
     tidy('меню вкладки ' + place)
-    seen('меню вкладки ' + place, ['tab-menu-hide', 'tab-menu-new', 'tab-menu-list'])
+    whole('меню вкладки ' + place, ['tab-menu-hide', 'tab-menu-new', 'tab-menu-list'])
     shot('114-меню-вкладки-' + mark)
     await back()
   }
@@ -875,20 +886,20 @@ async function cramped(kit) {
     await need('attach-sheet')
     await h.sleep(500)
     tidy('что прикрепить ' + place)
-    seen('что прикрепить ' + place, ['attach-gallery', 'attach-camera', 'attach-file'])
+    whole('что прикрепить ' + place, ['attach-gallery', 'attach-camera', 'attach-file'])
     shot('115-что-прикрепить-' + mark)
     await tap('attach-gallery')
     await photos(['kot-red', 'kot-green', 'kot-blue'])
     await see({ id: 'attach-words', text: '3 вложения' }, 30000)
     await h.sleep(800)
-    seen('вложения ' + place, ['attach-words', 'attach-clear', 'message-input', 'send'])
+    whole('вложения ' + place, ['attach-words', 'attach-clear', 'message-input', 'send'])
     shot('115-вложения-' + mark)
     await tap('attach-clear')
     await gone('attach-drafts', 5000)
   }
 
   shell(`rm -rf ${STORE}DCIM/Camera`)
-  for (const [name, { size, color }] of Object.entries(PAINTS)) put(plainPng(png, size, color), 'DCIM/Camera/' + name + '.png')
+  for (const [name, { size, color }] of Object.entries(PAINTS)) put(plainPng(png, size, color), 'DCIM/Camera/' + paintFile(name))
   await inPieces({
     keyboard: async () => {
       // Между полем ввода и клавиатурой пустого места нет
@@ -902,7 +913,7 @@ async function cramped(kit) {
       shell('input keyevent KEYCODE_DEL KEYCODE_DEL')
       await lower()
       await h.sleep(500)
-      seen('поле ввода без клавиатуры', ['message-input', 'attach-button'])
+      whole('поле ввода без клавиатуры', ['message-input', 'attach-button'])
       await toChats()
     },
     font: async () => {

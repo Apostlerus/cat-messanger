@@ -1,5 +1,5 @@
 import { FOUND_HIGHLIGHT } from '@/shared/ui'
-import { fold } from './terms'
+import { placesOf } from './terms'
 
 // Где в сообщении искать слова: текст и имя файла. Цитату, имя автора и время не подсвечиваем
 const PARTS = '[data-testid="message-text"], [data-testid="file-name"]'
@@ -23,14 +23,11 @@ export function paintFound(root: HTMLElement | null, terms: string[], positions:
     for (const part of message.querySelectorAll(PARTS)) {
       const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT)
       for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-        const folded = fold(node.nodeValue ?? '')
-        for (const term of terms) {
-          for (let at = folded.indexOf(term); at !== -1; at = folded.indexOf(term, at + term.length)) {
-            const range = new Range()
-            range.setStart(node, at)
-            range.setEnd(node, at + term.length)
-            ;(pos === current ? now : all).push(range)
-          }
+        for (const [from, to] of placesOf(node.nodeValue ?? '', terms)) {
+          const range = new Range()
+          range.setStart(node, from)
+          range.setEnd(node, to)
+          ;(pos === current ? now : all).push(range)
         }
       }
     }

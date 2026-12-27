@@ -1,69 +1,39 @@
-import { memo, useState, type ReactNode } from 'react'
-import { Dimensions, ScrollView, StyleSheet, useWindowDimensions, View, type ViewProps } from 'react-native'
-import Svg, { Circle, Defs, LinearGradient, Path, Pattern, Rect, Stop } from 'react-native-svg'
+import { useState, type ReactNode } from 'react'
+import { Dimensions, Image, ScrollView, StyleSheet, useWindowDimensions, View, type ViewProps } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { t } from '@/shared/lang'
 import { IconButton } from './Button'
+import { PaperFill } from './Paper'
 import { Text } from './Text'
-import { useColors, useTheme, type Backdrop } from './theme/theme'
+import { useColors, useTheme } from './theme/theme'
 import { radius, size } from './theme/tokens'
 import { useBottomInset } from './useBottomInset'
 
-// Обои под лентой: перелив темы и сетка точек, как на компьютере, а в праздник — праздничный фон
+// Обои под лентой: фон темы, выбранный готовый или своя картинка, а в праздник вместо фона темы — праздничный
 export function Wallpaper({ children, style, ...rest }: ViewProps) {
-  const { colors: c, backdrop } = useTheme()
+  const { colors: c, wallpaper, picture, paper } = useTheme()
   const { width, height } = useWindowDimensions()
-  const screen = Dimensions.get('screen')
-  const side = Math.max(height, screen.height)
+  // Своя картинка, которая не открылась: вместо неё фон темы
+  const [lost, setLost] = useState<string | null>(null)
+  const own = wallpaper === 'custom' && picture !== null && picture !== lost ? picture : null
+  const look = paper(wallpaper === 'custom' ? 'theme' : wallpaper)
+  // По росту всего экрана: когда открывается клавиатура, рисунок под лентой стоит на месте
+  const place = { width: Math.max(width, 1), height: Math.max(height, Dimensions.get('screen').height) }
   return (
-    <View {...rest} style={[s.fill, { backgroundColor: (backdrop ?? c.wallpaper).stops[0][0] }, style]}>
-      {backdrop !== null ? (
-        <Festive backdrop={backdrop} width={Math.max(width, 1)} height={side} />
+    <View {...rest} style={[s.fill, { backgroundColor: look.sheen.stops[0][0] }, style]}>
+      {own === null ? (
+        <PaperFill paper={look} {...place} />
       ) : (
-        <Svg width={Math.max(width, 1)} height={side} style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Defs>
-            <LinearGradient id="theme" x1="0" y1="0" x2="1" y2="1">
-              {c.wallpaper.stops.map(([color, at]) => (
-                <Stop key={at} offset={at} stopColor={color} />
-              ))}
-            </LinearGradient>
-            <Pattern id="dots" width={22} height={22} patternUnits="userSpaceOnUse">
-              <Circle cx={11} cy={11} r={1.6} fill={c.wallpaperDot} />
-            </Pattern>
-          </Defs>
-          <Rect width="100%" height="100%" fill="url(#theme)" />
-          <Rect width="100%" height="100%" fill="url(#dots)" />
-        </Svg>
+        <>
+          <Image source={{ uri: own }} resizeMode="cover" fadeDuration={0} onError={() => setLost(own)} style={[s.under, place]} />
+          <View pointerEvents="none" style={[s.under, place, { backgroundColor: c.wallpaperDim }]} />
+        </>
       )}
       {children}
     </View>
   )
 }
-
-const Festive = memo(function Festive({ backdrop, width, height }: { backdrop: Backdrop; width: number; height: number }) {
-  const { angle, stops, line, ink, stroke, tile } = backdrop
-  // Перелив идёт под углом, и крайние цвета приходятся ровно на углы места: так его считает и CSS
-  const turn = (angle * Math.PI) / 180
-  const reach = (Math.abs(width * Math.sin(turn)) + Math.abs(height * Math.cos(turn))) / 2
-  const [x, y, dx, dy] = [width / 2, height / 2, Math.sin(turn) * reach, -Math.cos(turn) * reach]
-  return (
-    <Svg width={width} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Defs>
-        <LinearGradient id="sky" gradientUnits="userSpaceOnUse" x1={x - dx} y1={y - dy} x2={x + dx} y2={y + dy}>
-          {stops.map(([color, at]) => (
-            <Stop key={at} offset={at} stopColor={color} />
-          ))}
-        </LinearGradient>
-        <Pattern id="drawing" width={tile[0]} height={tile[1]} patternUnits="userSpaceOnUse">
-          <Path d={line} fill="none" stroke={ink.color} strokeOpacity={ink.opacity} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" />
-        </Pattern>
-      </Defs>
-      <Rect width="100%" height="100%" fill="url(#sky)" />
-      <Rect width="100%" height="100%" fill="url(#drawing)" />
-    </Svg>
-  )
-})
 
 interface CardPageProps {
   children: ReactNode
@@ -177,6 +147,19 @@ export function Pill({ children }: { children: string }) {
   )
 }
 
+// Пометка у имени: «это устройство», «отозвано»
+export function Badge({ children, tone = 'accent' }: { children: string; tone?: 'accent' | 'neutral' | 'warning' }) {
+  const c = useColors()
+  const look = { accent: { backgroundColor: c.accentSoft }, neutral: { backgroundColor: c.field }, warning: { borderWidth: 1, borderColor: c.warning } }[tone]
+  return (
+    <View style={[s.badge, look]}>
+      <Text size="2xs" tone={tone === 'neutral' ? 'muted' : tone}>
+        {children}
+      </Text>
+    </View>
+  )
+}
+
 // Длинная строка, которую копируют целиком: адрес, приглашение
 export function Code({ children, testID }: { children: string; testID?: string }) {
   const c = useColors()
@@ -191,6 +174,7 @@ export function Code({ children, testID }: { children: string; testID?: string }
 
 const s = StyleSheet.create({
   fill: { flex: 1 },
+  under: { position: 'absolute', top: 0, left: 0 },
   center: { flexGrow: 1, justifyContent: 'center' },
   // Снизу вверх: что нарисовано позже, то и лежит поверх
   upwards: { flexDirection: 'column-reverse', alignItems: 'center' },
@@ -202,5 +186,6 @@ const s = StyleSheet.create({
   foot: { gap: 6, paddingTop: 10, paddingHorizontal: 16, width: '100%', maxWidth: 640, alignSelf: 'center' },
   notice: { padding: 14, gap: 6, borderBottomWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   pill: { alignSelf: 'center', borderRadius: radius.l, paddingHorizontal: 11, paddingVertical: 4, marginVertical: 6, maxWidth: '88%' },
+  badge: { borderRadius: radius.m, paddingHorizontal: 8, paddingVertical: 1 },
   code: { borderRadius: radius.s, padding: 10 }
 })

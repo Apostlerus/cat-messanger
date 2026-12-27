@@ -2,13 +2,16 @@ import { spoken, t } from '@/shared/lang'
 import { type Card, type FeedEntry } from '../model/types'
 import { isOwnSticker, stickerOf } from './sticker'
 
+// Цитата занимает строку. Больше знаков ни на одном экране в неё не поместится, а раскладывался бы весь текст
+const LINE = 1000
+
 // Что показать в цитате вместо сообщения, в одну строку: начало текста; у стикера — его название,
 // у картинки — что это картинка
 export function quoteText(text: string, image: boolean): string {
   if (isOwnSticker(text, image)) return t('Стикер')
   const sticker = image ? null : stickerOf(text)
   if (sticker !== null) return t('Стикер «{label}»', { label: sticker.label })
-  const line = (image ? text : spoken(text)).replace(/\s+/g, ' ').trim()
+  const line = (image ? text : spoken(text)).slice(0, LINE).replace(/\s+/g, ' ').trim()
   if (line === '') return image ? t('Картинка') : '…'
   return image ? t('Картинка: {line}', { line }) : line
 }

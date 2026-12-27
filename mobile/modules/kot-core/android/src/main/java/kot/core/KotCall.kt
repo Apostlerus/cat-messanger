@@ -38,6 +38,7 @@ internal object KotCall {
   private val egl: EglBase by lazy { EglBase.create() }
   private lateinit var app: Context
   private lateinit var sound: CallSound
+  private lateinit var hush: Hush
   private var ready = false
 
   private val lines = HashMap<Int, CallLine>()
@@ -45,7 +46,7 @@ internal object KotCall {
   private val fed = HashMap<Int, Any?>()
   private var mixer: CallMixer? = null
   private var camera: Camera? = null
-  private var muted = false
+  @Volatile private var muted = false
   /** Чья картинка сейчас крупно на своём экране. */
   private var stage: Int? = null
 
@@ -91,6 +92,7 @@ internal object KotCall {
     app = context.applicationContext
     PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions())
     sound = CallSound(app) { now, all -> tell(JSONObject().put("route", now).put("routes", JSONArray(all))) }
+    hush = Hush(app) { now -> tell(JSONObject().put("silent", now)) }
     ready = true
   }
 
@@ -108,6 +110,7 @@ internal object KotCall {
     muted = false
     KotCallService.start(app, video)
     sound.open(video)
+    hush.reset()
     return JSONObject().put("front", if (video) film() else true)
   }
 
@@ -218,8 +221,11 @@ internal object KotCall {
 
   // ---------------------------------------------------------------- соединения
 
+  /** Кусочек звука из микрофона. Когда человек сам его выключил, ноль ничего не значит. */
+  private fun listen(heard: Boolean) = hush.take(heard || muted)
+
   private fun line(id: Int, offer: Boolean, group: Boolean, video: Boolean) {
-    val line = CallLine(app, id, eglContext, group, { mixer }, { thread.execute(it) }, ::tell) { on -> tell(JSONObject().put("mic", on)) }
+    val line = CallLine(app, id, eglContext, group, { mixer }, { thread.execute(it) }, ::tell, { on -> tell(JSONObject().put("mic", on)) }, ::listen)
     lines[id] = line
     line.mute(muted)
     mixer?.add(id)
@@ -243,7 +249,7 @@ internal object KotCall {
   private fun host(on: Boolean) {
     if (on == (mixer != null)) return
     if (on) {
-      val now = CallMixer(tone()) { speaking, own -> tell(JSONObject().put("speaking", JSONArray(speaking)).put("own", own)) }
+      val now = CallMixer(tone(), ::listen) { speaking, own -> tell(JSONObject().put("speaking", JSONArray(speaking)).put("own", own)) }
       now.mute(muted)
       for (id in lines.keys) now.add(id)
       mixer = now
@@ -280,7 +286,7 @@ internal object KotCall {
 
   private fun show(about: JSONObject) {
     when (if (about.isNull("stage")) null else about.getString("stage")) {
-      "incoming" -> sound.ring()
+      "incoming" -> sound.ring(about.optBoolean("video"))
       "ringing" -> sound.beep()
       else -> sound.hush()
     }

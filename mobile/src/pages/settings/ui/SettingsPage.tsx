@@ -76,6 +76,7 @@ export function SettingsPage({ navigation }: ScreenProps<'Settings'>) {
         <MenuRow icon="Devices" label={t('Мои устройства')} note={silent > 0 ? t('Давно молчат: {silent}', { silent }) : devices === null ? undefined : t('Всего: {count}', { count: devices.devices.filter((one) => one.revoke === null).length })} testID="open-devices" onPress={() => navigation.navigate('Devices')} />
         <MenuRow icon="Lock" label={t('Код-пароль')} note={locked === null ? undefined : locked ? t('Включён') : t('Выключен')} testID="open-passcode" onPress={() => navigation.navigate('Passcode')} />
         <MenuRow icon="Bell" label={t('Уведомления и работа в фоне')} note={calls} testID="open-background" onPress={() => navigation.navigate('Background')} />
+        <MenuRow icon="Sound" label={t('Звуки')} note={t('Сообщения, звонки, гудки')} testID="open-sounds" onPress={() => navigation.navigate('Sounds')} />
         <MenuRow icon="Tabs" label={t('Вкладки чатов')} note={t('Какие показывать над списком и в каком порядке')} testID="open-tabs" onPress={() => navigation.navigate('Tabs')} />
         <MenuRow icon="Palette" label={t('Оформление')} note={THEME_TITLES[choice]} testID="open-look" onPress={() => navigation.navigate('Look')} />
         <MenuRow icon="Download" label={t('Обновление')} note={updateTitle(info) ?? t('Новее версии нет')} testID="open-update" onPress={() => navigation.navigate('Update')} />

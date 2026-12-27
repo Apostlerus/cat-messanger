@@ -4,6 +4,7 @@ import { describeRemind, useReached } from '@/features/saved-notes'
 import { finishReminder, snoozeReminder, type RemindCard } from '@/entities/message'
 import { t } from '@/shared/lang'
 import { useAction } from '@/shared/lib'
+import { EmojiText } from '~/shared/emoji'
 import { Attachment, AttachmentAction, ErrorText, Text } from '~/shared/ui'
 import { SnoozeSheet } from './SnoozeSheet'
 
@@ -54,7 +55,7 @@ export function RemindNote({ chatId, pos, card, onEdit, onLongPress }: Props) {
         }
       />
       <Text testID="card-text" tone={done ? 'muted' : 'normal'} style={[s.text, done && s.done]}>
-        {card.text}
+        <EmojiText text={card.text} />
       </Text>
       {error !== null && <ErrorText testID="card-error">{error}</ErrorText>}
       {snoozing && <SnoozeSheet onPick={(until) => run(() => snoozeReminder(chatId, pos, until))} onClose={() => setSnoozing(false)} />}

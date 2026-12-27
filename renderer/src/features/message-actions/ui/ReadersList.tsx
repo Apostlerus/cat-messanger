@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react'
 import { PersonAvatar, personName, personOf, type GroupPerson } from '@/entities/chat'
-import { fetchReaders, type MessageReader } from '@/entities/message'
 import { t } from '@/shared/lang'
 import { formatMoment, shortAddress } from '@/shared/lib'
 import { Text } from '@/shared/ui'
+import { useReaders } from '../model/useReaders'
 import s from './ReadersList.module.css'
 
 interface Props {
@@ -13,24 +12,9 @@ interface Props {
   people: GroupPerson[]
 }
 
-// Кто прочитал своё сообщение в группе и когда, последние — сверху. Список не полный по своей природе: Kot узнаёт
-// о прочтении, только когда оба в сети, и об этом сказано под ним
+// Кто прочитал своё сообщение в группе и когда. Если прочитали не все, под списком сказано, когда Kot узнает об остальных
 export function ReadersList({ chatId, pos, people }: Props) {
-  const [readers, setReaders] = useState<MessageReader[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    let gone = false
-    fetchReaders(chatId, pos).then(
-      (list) => !gone && setReaders(list),
-      (err: Error) => !gone && setError(err.message)
-    )
-    return () => {
-      gone = true
-    }
-  }, [chatId, pos])
-
-  const everyone = readers !== null && people.every((person) => person.me || !person.member || readers.some((one) => one.address === person.address))
+  const { readers, error, everyone } = useReaders(chatId, pos, people)
   return (
     <div className={s.root}>
       <div className={s.list} data-testid="readers">

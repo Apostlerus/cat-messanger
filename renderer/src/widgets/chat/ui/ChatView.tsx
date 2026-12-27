@@ -359,7 +359,7 @@ export function ChatView({ chat, chats, revoked, calling, covered, onCall, onJoi
       )}
 
       {canWrite && !chat.peerJoined && <InviteBanner chat={chat} />}
-      {canWrite && !saved && (chat.moving || chat.peerBehind) && <KeyNotice key={String(chat.moving)} moving={chat.moving} group={group !== null} />}
+      {canWrite && <KeyNotice chat={chat} />}
       {group !== null && chat.state === 'invited' && <GroupInviteNotice id={chat.id} group={group} canAnswer={!revoked} />}
 
       {onJoin !== null && <GoingNotice group={group !== null} onJoin={onJoin} />}

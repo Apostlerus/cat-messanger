@@ -34,10 +34,10 @@ export function MenuRow({ icon, label, note, trailing, tone = 'normal', disabled
 }
 
 // Строка с переключателем: нажимается вся
-export function SwitchRow({ label, note, value, onChange, testID }: { label: string; note?: string; value: boolean; onChange: (value: boolean) => void; testID?: string }) {
+export function SwitchRow({ label, note, value, disabled = false, onChange, testID }: { label: string; note?: string; value: boolean; disabled?: boolean; onChange: (value: boolean) => void; testID?: string }) {
   const c = useColors()
   return (
-    <Pressable testID={testID} accessibilityRole="switch" accessibilityState={{ checked: value }} accessibilityLabel={label} android_ripple={{ color: c.shadow }} onPress={() => onChange(!value)} style={s.row}>
+    <Pressable testID={testID} accessibilityRole="switch" accessibilityState={{ checked: value, disabled }} accessibilityLabel={label} disabled={disabled} android_ripple={{ color: c.shadow }} onPress={() => onChange(!value)} style={s.row}>
       <View style={s.grow}>
         <Text>{label}</Text>
         {note !== undefined && (
@@ -64,15 +64,17 @@ interface CheckProps {
   disabled?: boolean
   onChange: (on: boolean) => void
   onLongPress?: () => void
-  children: string
+  // Что прочесть вслух
+  label: string
+  children: ReactNode
   testID?: string
 }
 
 // Дело в списке: квадратик, в котором ставят галочку. Нажимается вся строка, сделанное зачёркнуто
-export function CheckLine({ checked, disabled = false, onChange, onLongPress, children, testID }: CheckProps) {
+export function CheckLine({ checked, disabled = false, onChange, onLongPress, label, children, testID }: CheckProps) {
   const c = useColors()
   return (
-    <Pressable testID={testID} accessibilityRole="checkbox" accessibilityState={{ checked, disabled }} accessibilityLabel={children} disabled={disabled} onPress={() => onChange(!checked)} onLongPress={onLongPress} style={s.check}>
+    <Pressable testID={testID} accessibilityRole="checkbox" accessibilityState={{ checked, disabled }} accessibilityLabel={label} disabled={disabled} onPress={() => onChange(!checked)} onLongPress={onLongPress} style={s.check}>
       <View style={[s.box, { borderColor: checked ? c.accentFill : c.textMuted }, checked && { backgroundColor: c.accentFill }]}>{checked && <Icon name="Check" color={c.onAccent} size={18} />}</View>
       <Text tone={checked ? 'muted' : 'normal'} style={[s.words, checked && s.struck]}>
         {children}

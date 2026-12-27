@@ -94,6 +94,13 @@ async function finding(report) {
   down = false
   site['https://a.ru/later'] = { url: 'https://a.ru/later', mime: 'text/html', html: '<title>Потом</title>' }
   report.check('связь вернулась — превью нашлось', (await previews.find('https://a.ru/later')).title === 'Потом')
+  site['https://a.ru/slow'] = { url: 'https://a.ru/slow', mime: 'text/html', html: '<title>Заголовок</title><meta property="og:image" content="https://pictures.ru/1.png">' }
+  let silent = true
+  const patient = new Previews({ pictureLimit: 50, web: { page: async (url) => site[url], picture: () => (silent ? new Promise(() => {}) : Promise.resolve(picture)) } })
+  const bare = await patient.find('https://a.ru/slow')
+  report.check('сервер картинок молчит — превью с одним заголовком', bare !== null && bare.title === 'Заголовок' && bare.picture === null, JSON.stringify(bare))
+  silent = false
+  report.check('ответил — в другой раз превью с картинкой', (await patient.find('https://a.ru/slow')).picture === picture)
   const before = asked.length
   previews.clear()
   await previews.find('https://a.ru/later')

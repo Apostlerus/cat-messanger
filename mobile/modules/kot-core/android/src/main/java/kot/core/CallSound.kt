@@ -6,9 +6,9 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.Ringtone
 import android.media.RingtoneManager
-import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -45,8 +45,9 @@ internal class CallSound(private val context: Context, private val onRoute: (now
   private var on = false
   private var route = EAR
   private var video = false
-  private var ringtone: Ringtone? = null
-  private var tones: ToneGenerator? = null
+  private var ringing = false
+  private var melody: Ringtone? = null
+  private var beeps: MediaPlayer? = null
 
   @Synchronized
   fun open(withVideo: Boolean) {
@@ -150,18 +151,18 @@ internal class CallSound(private val context: Context, private val onRoute: (now
 
   // ---------------------------------------------------------------- мелодия и гудки
 
-  /** Входящий: мелодия, которую человек выбрал для звонков телефона, и вибрация. Телефон без звука — звонок тоже. */
+  /** Входящий: выбранная мелодия (Sounds) и вибрация. Телефон без звука — звонок тоже. */
   @Synchronized
-  fun ring() {
-    if (ringtone != null) return
+  fun ring(video: Boolean) {
+    if (ringing) return
+    ringing = true
     val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     if (audio.ringerMode != AudioManager.RINGER_MODE_SILENT) {
       @Suppress("DEPRECATION")
       context.getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createWaveform(longArrayOf(0, 800, 1200), 0), attributes)
     }
-    val melody = RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE)
-    ringtone =
-      RingtoneManager.getRingtone(context, melody ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))?.apply {
+    melody =
+      Sounds.uri(context, if (video) "video" else "call")?.let { RingtoneManager.getRingtone(context, it) }?.apply {
         audioAttributes = attributes
         isLooping = true
         if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) play()
@@ -171,18 +172,29 @@ internal class CallSound(private val context: Context, private val onRoute: (now
   /** Гудки: у собеседника звонит. */
   @Synchronized
   fun beep() {
-    if (tones != null) return
+    if (beeps != null) return
+    val uri = Sounds.uri(context, "outgoing") ?: return
+    val player = MediaPlayer()
+    beeps = player
     // Звуковой выход бывает занят, и гудков тогда нет: звонку это не мешает
-    tones = runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 60).apply { startTone(ToneGenerator.TONE_SUP_RINGTONE) } }.getOrNull()
+    runCatching {
+        player.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+        player.setDataSource(context, uri)
+        player.isLooping = true
+        player.prepare()
+        player.start()
+      }
+      .onFailure { Log.w("Kot", "звонок: гудков не будет", it) }
   }
 
   @Synchronized
   fun hush() {
-    ringtone?.stop()
-    if (ringtone != null) context.getSystemService(Vibrator::class.java).cancel()
-    ringtone = null
-    tones?.release()
-    tones = null
+    melody?.stop()
+    if (ringing) context.getSystemService(Vibrator::class.java).cancel()
+    ringing = false
+    melody = null
+    beeps?.release()
+    beeps = null
   }
 
   companion object {

@@ -17,6 +17,12 @@ export function Text({ size = 'm', tone = 'normal', weight = 'normal', style, ..
   return <Native {...rest} style={[{ color, fontSize: font(size), fontWeight: WEIGHTS[weight] }, style]} />
 }
 
+// Подсвеченное место внутри текста: найденное поиском. Шрифт и размер — как у текста вокруг. strong — то, к которому перешли
+export function Mark({ strong = false, children }: { strong?: boolean; children: string }) {
+  const c = useColors()
+  return <Native style={strong ? { backgroundColor: c.foundCurrent, color: c.onFoundCurrent } : { backgroundColor: c.found }}>{children}</Native>
+}
+
 export const Title = (props: Props) => <Text size="3xl" weight="bold" accessibilityRole="header" {...props} />
 export const Heading = (props: Props) => <Text size="l" weight="bold" accessibilityRole="header" {...props} style={[{ marginTop: 20, marginBottom: 6 }, props.style]} />
 // Отказ: читается вслух сразу, как появился

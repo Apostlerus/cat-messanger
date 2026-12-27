@@ -11,6 +11,9 @@ export function restoreQr(text: string): string {
   return /^[A-Z0-9]+$/.test(trimmed) ? trimmed.toLowerCase() : trimmed
 }
 
+// Белая рамка вокруг кода в клетках: по правилам QR не меньше четырёх, иначе камера не находит края
+export const MARGIN = 4
+
 // Клетки QR-кода по строкам: true — тёмная. Запас на повреждение — средний (M): код читается и с бликом на экране
 export function qrModules(text: string): boolean[][] {
   const code = qrcode(0, 'M')

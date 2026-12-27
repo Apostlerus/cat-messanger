@@ -10,6 +10,8 @@ const { t } = require('../core/lang')
 const KEEP = 20
 // Дольше человек ждать превью не станет
 const LIMIT = 12 * 1000
+// А картинку ждём меньше: заголовок уже есть. Её сервер часто другой и бывает недоступен, когда сама страница открылась
+const PICTURE_LIMIT = 5 * 1000
 
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', laquo: '«', raquo: '»', mdash: '—', ndash: '–', hellip: '…', middot: '·', bull: '•', copy: '©', reg: '®', trade: '™', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”' }
 
@@ -112,13 +114,27 @@ function parse(html, page) {
   return { title, text: text === title ? '' : text, image: resolve(first('og:image:secure_url', 'og:image', 'og:image:url', 'twitter:image', 'twitter:image:src'), page) }
 }
 
+// Ждёт не дольше ms
+async function within(ms, work) {
+  let timer = null
+  const late = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(t('страница не открылась вовремя'))), ms)
+  })
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 class Previews {
   // web, кто загружает (только по https, даже если в адресе http):
   //   page(url)      страница { url, mime, html }: url — куда привели переадресации; html — null, если это не страница
   //   picture(url)   картинка в том виде, в каком её ждёт окно; null — не вышло
-  constructor({ web, log = () => {} }) {
+  constructor({ web, log = () => {}, pictureLimit = PICTURE_LIMIT }) {
     this.web = web
     this.log = log
+    this.pictureLimit = pictureLimit
     this.known = new Map() // адрес -> обещание
   }
 
@@ -141,18 +157,11 @@ class Previews {
 
   async _find(url) {
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error(t('это не адрес страницы'))
-    let timer = null
-    const late = new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(t('страница не открылась вовремя'))), LIMIT)
-    })
-    try {
-      return await Promise.race([this._load(url), late])
-    } finally {
-      clearTimeout(timer)
-    }
+    return within(LIMIT, this._load(url, Date.now() + LIMIT))
   }
 
-  async _load(url) {
+  // end — когда человек перестанет ждать
+  async _load(url, end) {
     const page = await this.web.page(url)
     // Ссылка прямо на картинку
     if (/^image\//i.test(page.mime)) {
@@ -161,8 +170,15 @@ class Previews {
     }
     if (page.html === null) return null
     const { title, text, image } = parse(page.html, page.url)
-    // Не вышло с картинкой — останется заголовок
-    const picture = image === null ? null : await this.web.picture(image).catch(() => null)
+    let picture = null
+    if (image !== null) {
+      try {
+        picture = await within(Math.min(this.pictureLimit, end - Date.now() - 100), this.web.picture(image))
+      } catch {
+        // Останется заголовок. Помнить такое превью незачем: в другой раз картинка может и прийти
+        this.known.delete(url)
+      }
+    }
     return title === '' && picture === null ? null : { title, text, picture }
   }
 

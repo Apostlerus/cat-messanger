@@ -8,6 +8,8 @@ export interface PhoneCall extends CallProgress {
   // front — камера, что смотрит на человека: такую картинку показывают зеркально
   camera: { on: boolean; opening: boolean; front: boolean }
   picture: boolean
+  // Микрофон включён, а Android отдаёт из него тишину: его взяла другая программа или он выключен в шторке
+  silent: boolean
   route: Route | null
   routes: Route[]
 }

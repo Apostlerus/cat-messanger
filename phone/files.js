@@ -5,9 +5,10 @@
 // ядро живёт в том же процессе и читает его прямо с места. Копии большого файла поэтому не бывает.
 //
 // Получение. «Сохранить» кладёт файл в «Загрузки», а картинку — в галерею, в папку Kot. Место даёт система, и пишем
-// мы тоже в уже открытый файл. «Открыть» и «Поделиться» отдают файл другой программе, а той нужна копия: она лежит
-// в закрытой для других папке Kot и только на время. Копии стираются при запуске и когда Kot закрывают код-паролем,
-// а через час — когда в Kot вернулись: внутри они уже не зашифрованы.
+// мы тоже в уже открытый файл. «Открыть», «Поделиться» и «Копировать картинку» отдают файл другой программе, а той
+// нужна копия: она лежит в закрытой для других папке Kot и только на время. На такой же копии картинки дорисовывают.
+// Копии стираются при запуске и когда Kot закрывают код-паролем, а через час — когда в Kot вернулись: внутри они уже
+// не зашифрованы.
 const fs = require('fs')
 const path = require('path')
 const b4a = require('b4a')
@@ -95,6 +96,12 @@ class Files {
     return file
   }
 
+  // Временная копия картинки из сообщения. Поделиться, скопировать и дорисовать берут одну и ту же
+  async _pictureCopy(id, pos, key, name) {
+    const { bytes, ext } = await this._picture(id, pos)
+    return this._copy(key, name + ext, (to) => fs.promises.writeFile(to, bytes))
+  }
+
   async action(action, payload) {
     try {
       return await this._do(action, payload)
@@ -127,11 +134,16 @@ class Files {
           out.end(bytes)
         }))
       }
-      case 'sharePicture': {
-        const { bytes, ext } = await this._picture(id, pos)
-        await show(await this._copy(key, name + ext, (to) => fs.promises.writeFile(to, bytes)), true)
+      case 'sharePicture':
+        await show(await this._pictureCopy(id, pos, key, name), true)
         return null
-      }
+      // Другим программам картинку отдаёт сам Kot, из временной копии: вставить её можно, пока та цела
+      case 'copyPicture':
+        await this.ask('clipboard.picture', { path: await this._pictureCopy(id, pos, key, name) })
+        return null
+      // На картинке дорисовывают: окну достаётся, где лежит её копия
+      case 'drawPicture':
+        return { path: await this._pictureCopy(id, pos, key, name) }
       default:
         throw new Error(t('Неизвестная команда: {action}', { action }))
     }

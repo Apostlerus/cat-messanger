@@ -3,7 +3,7 @@ import { UpdateNotice, type Update } from '@/features/apply-update'
 import { ChatMenu, NotifyDialog, type ChatAction } from '@/features/chat-actions'
 import { ChatTabsDialog, RemoveFromTabDialog, RemoveTabDialog, TabMenu, TabsDialog, type TabsStart } from '@/features/chat-tabs'
 import { ChatSearchField, filterChats } from '@/features/search-chats'
-import { FoundMessageRow, useMessageSearch } from '@/features/search-messages'
+import { FoundMessageRow, foundTitle, useMessageSearch } from '@/features/search-messages'
 import { GuestsNotice } from '@/features/welcome-guests'
 import {
   arrangeTabs,
@@ -256,7 +256,7 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
         ))}
         {found.length > 0 && (
           <ListHeading data-testid="found-messages-heading">
-            {search.found!.total > found.length ? t('Сообщения: последние {count} из {total}', { count: found.length, total: search.found!.total }) : t('Сообщения')}
+            {foundTitle(found.length, search.found!.total)}
           </ListHeading>
         )}
         {found.map(({ one, chat }) => (

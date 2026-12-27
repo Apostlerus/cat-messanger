@@ -3,14 +3,17 @@ import { Image, Pressable, StyleSheet, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 import { type SecretGate } from '@/features/saved-notes'
 import { personName, type Person } from '@/entities/chat'
-import { isOwnSticker, quoteText, reactionOf, stickerOf, textParts, type FeedEntry } from '@/entities/message'
+import { fromText, isOwnSticker, quoteText, reactionOf, stickerOf, textParts, type FeedEntry } from '@/entities/message'
 import { openLink } from '@/shared/api'
+import { bigEmoji } from '@/shared/emoji'
 import { t } from '@/shared/lang'
-import { emojiOnly, formatMoment, formatTime, formatWritten } from '@/shared/lib'
+import { formatTime, formatWritten } from '@/shared/lib'
 import { SavedCard } from '~/features/saved-notes'
+import { FoundText, foundUntil, type Found } from '~/features/search-in-chat'
 import { PersonAvatar } from '~/entities/chat'
 import { MessageFile, MessageVoice } from '~/entities/message'
 import { art } from '~/shared/art'
+import { emojiShares, EmojiText } from '~/shared/emoji'
 import { font, hue, Icon, Text, useColors } from '~/shared/ui'
 import { MessagePicture } from './MessagePicture'
 import { MessagePreview } from './MessagePreview'
@@ -28,11 +31,15 @@ interface Props {
   nameOf: (address: string) => string
   // К сообщению только что перешли: подсветить
   flash: boolean
+  // Нашлось поиском по чату: слова запроса в нём подсвечены
+  found: Found | null
   // Чат «Сохранённые»: галочек доставки нет
   ticked: boolean
   onMenu: (entry: FeedEntry) => void
   onQuote: (entry: FeedEntry) => void
   onReact: (entry: FeedEntry, cat: string, mine: boolean) => void
+  // Подержали реакцию в группе: показать, кто их поставил. Нет — откроется меню
+  onReactors?: (entry: FeedEntry) => void
   onOpenPicture: (entry: FeedEntry, url: string) => void
   // Нажали на стикер: показать весь его набор, а стикер не из встроенных — взять себе
   onSticker: (entry: FeedEntry) => void
@@ -41,31 +48,42 @@ interface Props {
   onCard?: (entry: FeedEntry) => void
 }
 
+// Цвет человека в группе: им написано имя и отмечена цитата. solid — насколько он плотный
+const paintOf = (address: string, tone: string, solid = 1) => `hsla(${hue(address)}, ${tone.replace(' ', ', ')}, ${solid})`
+
 const NBSP = '\u00A0'
 // Совсем прозрачный цвет React Native принимает за «не задан» и берёт цвет текста вокруг
 const UNSEEN = 'rgba(0, 0, 0, 0.004)'
+// Больше ссылок и упоминаний в одном сообщении не выделяем, дальше простой текст. Каждая — надпись внутри надписи, и
+// сообщение из тысячи ссылок, а прислать могут и такое, останавливало бы телефон
+const MARKS = 200
 
-// Текст сообщения: ссылки в нём нажимаются, упоминания выделены. Зовут самого человека — выделены заливкой
-function RichText({ entry, onLongPress }: { entry: FeedEntry; onLongPress: () => void }) {
+// Текст сообщения: ссылки в нём нажимаются, упоминания выделены, смайлики картинками. Зовут самого человека — его имя
+// выделено заливкой
+function RichText({ entry, found, onLongPress }: { entry: FeedEntry; found: Found | null; onLongPress: () => void }) {
   const c = useColors()
-  const parts = useMemo(() => textParts(entry), [entry])
-  return parts.map((part) =>
+  const parts = useMemo(() => textParts(entry, MARKS), [entry])
+  const shares = useMemo(() => emojiShares(parts.map((part) => (part.kind === 'text' ? part.text : ''))), [parts])
+  const until = useMemo(() => (found === null ? 0 : foundUntil(entry.text, found)), [entry, found])
+  // start — где в тексте сообщения стоят эти слова
+  const words = (text: string, start: number) => (found === null ? text : <FoundText text={text} found={found} until={until - start} />)
+  return parts.map((part, index) =>
     part.kind === 'link' ? (
       <Text key={part.start} testID="message-link" tone="accent" accessibilityRole="link" style={s.link} onPress={() => openLink(part.url)} onLongPress={onLongPress}>
-        {part.text}
+        {words(part.text, part.start)}
       </Text>
     ) : part.kind === 'mention' ? (
       <Text key={part.start} weight="medium" tone="accent" style={part.strong ? { color: c.onAccent, backgroundColor: c.accentFill } : undefined}>
-        {part.strong ? NBSP + part.text + NBSP : part.text}
+        {part.strong ? NBSP + part.text + NBSP : words(part.text, part.start)}
       </Text>
     ) : (
-      part.text
+      <EmojiText key={part.start} text={part.text} most={shares[index]} paint={found === null ? undefined : (text, at) => words(text, part.start + at)} />
     )
   )
 }
 
 // Одно сообщение в ленте: цитата, текст, стикер или картинка, время, отметка доставки и реакции
-export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, tail, author, nameOf, flash, ticked, onMenu, onQuote, onReact, onOpenPicture, onSticker, ensure, onCard }: Props) {
+export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, tail, author, nameOf, flash, found, ticked, onMenu, onQuote, onReact, onReactors, onOpenPicture, onSticker, ensure, onCard }: Props) {
   const c = useColors()
   const { mine, reply, image, file, voice, card } = entry
   const attached = image !== null || file !== null || voice !== null || card !== null
@@ -73,7 +91,7 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
   // Свой стикер: картинка с особой подписью, подпись не показывается
   const own = image !== null && isOwnSticker(entry.text, true)
   const plain = (sticker !== null || own) && !entry.late
-  const big = !attached && sticker === null && emojiOnly(entry.text)
+  const big = !attached && sticker === null && bigEmoji(entry.text)
   // У картинки без подписи время стоит поверх неё
   const bare = image !== null && (entry.text === '' || own)
   const over = plain || bare
@@ -88,6 +106,11 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
     const known = reactionOf(one.cat)
     return known === null ? [] : [{ ...one, ...known }]
   })
+  // В группе цитата — цвета того, кого цитируют
+  const quoted =
+    reply !== null && entry.author !== null
+      ? { borderLeftColor: paintOf(reply.author, c.author), backgroundColor: paintOf(reply.author, c.author, 0.12) }
+      : { borderLeftColor: c.accent, backgroundColor: c.accentSoft }
   const menu = () => onMenu(entry)
   const label = (mine ? t('Вы') : author !== null ? personName(author) : '') + ' ' + (sticker !== null ? t('Стикер: {label}', { label: sticker.label }) : own ? t('Стикер') : image !== null ? t('Картинка {text}', { text: entry.text }) : entry.text) + ', ' + time
 
@@ -113,7 +136,7 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
             style={plain ? s.plain : [s.bubble, { backgroundColor: back }, entry.late && { borderLeftWidth: 3, borderLeftColor: c.warning }, tail && (mine ? s.tailOut : s.tailIn)]}
           >
             {author !== null && head && (
-              <Text size="s" weight="bold" numberOfLines={1} style={{ color: `hsl(${hue(author.address)}, ${c.author.replace(' ', ', ')})` }}>
+              <Text size="s" weight="bold" numberOfLines={1} style={{ color: paintOf(author.address, c.author) }}>
                 {personName(author)}
               </Text>
             )}
@@ -128,23 +151,23 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
               </Text>
             )}
             {entry.from !== null && (
-              <Text size="s" tone="accent">
-                {(entry.from.mine ? t('Вы') : entry.from.who) + ' · ' + formatMoment(entry.from.ts)}
+              <Text size="s" tone="accent" testID="message-from">
+                {fromText(entry.from)}
               </Text>
             )}
             {reply !== null && (
-              <Pressable testID="message-quote" onPress={() => onQuote(entry)} onLongPress={menu} style={[s.quote, { borderLeftColor: c.accent, backgroundColor: c.accentSoft }]}>
-                <Text size="s" weight="medium" tone="accent" numberOfLines={1}>
+              <Pressable testID="message-quote" onPress={() => onQuote(entry)} onLongPress={menu} style={[s.quote, quoted]}>
+                <Text size="s" weight="medium" numberOfLines={1} style={{ color: quoted.borderLeftColor }}>
                   {nameOf(reply.author)}
                 </Text>
                 <Text size="s" numberOfLines={1}>
-                  {quoteText(reply.text, reply.image)}
+                  <EmojiText text={quoteText(reply.text, reply.image)} />
                 </Text>
               </Pressable>
             )}
             {own && <MessageSticker chatId={chatId} entry={entry} onPress={() => onSticker(entry)} onLongPress={menu} />}
             {image !== null && !own && <MessagePicture chatId={chatId} entry={entry} onOpen={(url) => onOpenPicture(entry, url)} onLongPress={menu} />}
-            {file !== null && <MessageFile chatId={chatId} entry={entry} file={file} onLongPress={menu} />}
+            {file !== null && <MessageFile chatId={chatId} entry={entry} file={file} name={found === null ? undefined : <FoundText text={file.name} found={found} />} onLongPress={menu} />}
             {voice !== null && <MessageVoice chatId={chatId} entry={entry} voice={voice} onLongPress={menu} />}
             {card !== null && <SavedCard chatId={chatId} pos={entry.pos} card={card} ensure={ensure} onEdit={onCard === undefined ? undefined : () => onCard(entry)} onLongPress={menu} />}
             {sticker !== null ? (
@@ -155,7 +178,7 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
               !bare &&
               (card === null && entry.text !== '' ? (
                 <Text testID="message-text" style={big ? s.big : undefined}>
-                  <RichText entry={entry} onLongPress={menu} />
+                  <RichText entry={entry} found={found} onLongPress={menu} />
                   {entry.preview === null && <Text style={{ fontSize: font('2xs'), color: UNSEEN }}>{' ' + room}</Text>}
                 </Text>
               ) : (
@@ -186,7 +209,8 @@ export const MessageBubble = memo(function MessageBubble({ entry, chatId, head, 
                 accessibilityRole="button"
                 accessibilityLabel={one.title + ': ' + one.people.map(nameOf).join(', ')}
                 onPress={() => onReact(entry, one.cat, one.mine)}
-                onLongPress={menu}
+                onLongPress={onReactors === undefined ? menu : () => onReactors(entry)}
+                delayLongPress={280}
                 style={[s.reaction, { backgroundColor: one.mine ? c.accentFill : c.bg }]}
               >
                 <Image source={art(one.url)} style={s.cat} />
@@ -218,7 +242,7 @@ const s = StyleSheet.create({
   hornOut: { right: -8, transform: [{ scaleX: -1 }] },
   plain: { padding: 0 },
   sticker: { width: 168, height: 168 },
-  big: { fontSize: 40, lineHeight: 50 },
+  big: { fontSize: 40 },
   link: { textDecorationLine: 'underline' },
   meta: { position: 'absolute', right: 10, bottom: 5, flexDirection: 'row', alignItems: 'center', gap: 3 },
   over: { right: 4, bottom: 4, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 1 },

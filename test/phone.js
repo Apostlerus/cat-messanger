@@ -346,6 +346,9 @@ module.exports = async function (report) {
   report.check('картинка сохраняется в галерею с расширением по её виду', shot.path === 'Kot 2026-12-20.png' && b4a.equals(fs.readFileSync(path.join(b.system.outside, 'pictures', 'Kot', shot.path)), png))
   ok(await b.ask('files', 'sharePicture', { id: idB, pos: picture.pos, name: 'Kot 2026-12-20' }))
   report.check('картинкой можно поделиться', b.system.shown.length === 3 && b4a.equals(fs.readFileSync(b.system.shown[2].path), png))
+  ok(await b.ask('files', 'copyPicture', { id: idB, pos: picture.pos, name: 'Kot 2026-12-20' }))
+  const under = ok(await b.ask('files', 'drawPicture', { id: idB, pos: picture.pos, name: 'Kot 2026-12-20' }))
+  report.check('скопировать её и дорисовать — из той же временной копии', b.system.clipPicture === b.system.shown[2].path && under.path === b.system.clipPicture, JSON.stringify([b.system.clipPicture, under]))
 
   // Выбранные в галерее картинки уже лежат у системы: окно называет ярлык, а байты берёт сам Kot
   const ready2 = path.join(folder('выбранное'), 'готовая.png')

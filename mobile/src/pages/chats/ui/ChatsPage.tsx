@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { FlatList, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { filterChats } from '@/features/search-chats'
-import { useMessageSearch } from '@/features/search-messages'
+import { foundAuthor, foundTitle, useMessageSearch } from '@/features/search-messages'
 import { canWriteIn, chatsInTab, chatTitle, isSaved, SAVED_HINT, SAVED_TITLE, tabRow, tabUnread, twinFinder, type ChatInfo } from '@/entities/chat'
 import { fetchLock, lockNow } from '@/entities/identity'
 import { openSaved, type FoundMessage } from '@/entities/message'
@@ -18,10 +18,11 @@ import { OnlineNotice } from '~/features/stay-online'
 import { GuestsNotice } from '~/features/welcome-guests'
 import { gatherTalk, useCall } from '~/entities/call'
 import { ChatAvatar, ChatRow } from '~/entities/chat'
+import { SilentDevicesNotice } from '~/entities/device'
 import { useKot } from '~/entities/messenger'
 import { OwnAvatar } from '~/entities/viewer'
 import { useBack, type ScreenProps } from '~/shared/nav'
-import { Avatar, BAR_GROWTH, Counter, ErrorText, Header, IconButton, Input, MenuRow, Notice, Sheet, Text, useColors } from '~/shared/ui'
+import { Avatar, BAR_GROWTH, Counter, ErrorText, Header, IconButton, Input, Mark, MenuRow, Notice, Sheet, Text, useColors } from '~/shared/ui'
 import { ChatMenu } from './ChatMenu'
 
 // Список чатов: поиск, вкладки и сами чаты. Поиск находит и чаты, и сообщения во всех чатах, поэтому вкладок при нём
@@ -29,7 +30,7 @@ import { ChatMenu } from './ChatMenu'
 export function ChatsPage({ navigation, route }: ScreenProps<'Chats'>) {
   const c = useColors()
   const insets = useSafeAreaInsets()
-  const { profile, chats, tabs, peers, fatal } = useKot()
+  const { profile, chats, tabs, peers, devices, fatal } = useKot()
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
   const [tab, setTab] = useChatTab()
@@ -63,7 +64,10 @@ export function ChatsPage({ navigation, route }: ScreenProps<'Chats'>) {
   const asked = searching ? query : ''
   const shown = searching ? filterChats(chats, asked) : chatsInTab(chats, current)
   const search = useMessageSearch(asked)
-  const found = search.found === null ? [] : search.found.results
+  const found = (search.found === null ? [] : search.found.results).flatMap((one) => {
+    const chat = chats.find((chat) => chat.id === one.chatId || chat.formerly.includes(one.chatId))
+    return chat === undefined ? [] : [{ one, chat }]
+  })
   const twin = twinFinder(chats)
   const quiet = profile !== null && profile.state === 'dnd'
   const waiting = profile !== null && !profile.accountReady
@@ -179,6 +183,7 @@ export function ChatsPage({ navigation, route }: ScreenProps<'Chats'>) {
                       </Text>
                     </Notice>
                   )}
+                  {!revoked && <SilentDevicesNotice devices={devices} onOpen={() => navigation.navigate('Devices')} />}
                   {!revoked && <GuestsNotice />}
                   <UpdateNotice />
                   {!revoked && <OnlineNotice />}
@@ -210,20 +215,24 @@ export function ChatsPage({ navigation, route }: ScreenProps<'Chats'>) {
                         : t('Во вкладке пока нет чатов. Добавить: подержите чат и нажмите «Во вкладку…» или подержите саму вкладку и нажмите «Изменить вкладку…».')}
                 </Text>
               )
-            ) : found.length === 0 && search.fresh ? (
+            ) : !search.active || (search.fresh && found.length === 0 && search.error === null) ? (
               <Text tone="muted" style={s.empty}>
                 {t('Ничего не найдено')}
               </Text>
             ) : undefined
           }
           ListFooterComponent={
-            found.length === 0 ? undefined : (
+            search.error !== null ? (
+              <Text tone="muted" style={s.empty} testID="found-error">
+                {t('Сообщения не найти: {error}', { error: search.error })}
+              </Text>
+            ) : found.length === 0 ? undefined : (
               <View>
-                <Text size="s" tone="muted" style={s.found}>
-                  {t('Сообщения')}
+                <Text size="s" tone="muted" style={s.found} testID="found-title">
+                  {foundTitle(found.length, search.found!.total)}
                 </Text>
-                {found.map((one) => (
-                  <FoundRow key={one.chatId + ':' + one.pos} one={one} chat={chats.find((chat) => chat.id === one.chatId || chat.formerly.includes(one.chatId)) ?? null} onOpen={(chat) => navigation.navigate('Chat', { id: chat.id, pos: one.pos })} />
+                {found.map(({ one, chat }) => (
+                  <FoundRow key={one.chatId + ':' + one.pos} one={one} chat={chat} onOpen={() => navigation.navigate('Chat', { id: chat.id, pos: one.pos })} />
                 ))}
               </View>
             )
@@ -272,10 +281,10 @@ export function ChatsPage({ navigation, route }: ScreenProps<'Chats'>) {
   )
 }
 
-// Найденное сообщение: чат, время и место с набранными словами
-function FoundRow({ one, chat, onOpen }: { one: FoundMessage; chat: ChatInfo | null; onOpen: (chat: ChatInfo) => void }) {
+// Найденное сообщение: чат, время, кто написал и место с набранными словами
+function FoundRow({ one, chat, onOpen }: { one: FoundMessage; chat: ChatInfo; onOpen: () => void }) {
   const c = useColors()
-  if (chat === null) return null
+  const author = foundAuthor(one, chat)
   const pieces: { text: string; marked: boolean }[] = []
   let at = 0
   for (const [from, to] of one.marks) {
@@ -285,7 +294,7 @@ function FoundRow({ one, chat, onOpen }: { one: FoundMessage; chat: ChatInfo | n
   }
   pieces.push({ text: one.text.slice(at), marked: false })
   return (
-    <Pressable testID="found-message" accessibilityRole="button" android_ripple={{ color: c.shadow }} style={s.saved} onPress={() => onOpen(chat)}>
+    <Pressable testID="found-message" accessibilityRole="button" android_ripple={{ color: c.shadow }} style={s.saved} onPress={onOpen}>
       <ChatAvatar chat={chat} size={44} />
       <View style={s.fill}>
         <View style={s.line}>
@@ -293,13 +302,19 @@ function FoundRow({ one, chat, onOpen }: { one: FoundMessage; chat: ChatInfo | n
             {chatTitle(chat)}
           </Text>
           <Text size="xs" tone="muted">
-            {formatWhen(one.ts)}
+            {formatWhen(one.at)}
           </Text>
         </View>
-        <Text size="s" tone="muted" numberOfLines={2}>
+        <Text size="s" tone="muted" numberOfLines={2} testID="found-text">
+          {author !== null && (
+            <Text size="s" tone="accent">
+              {author + ': '}
+            </Text>
+          )}
+          {one.image && '🖼️ '}
           {pieces.map((piece, i) => (
-            <Text key={i} size="s" tone={piece.marked ? 'normal' : 'muted'} style={piece.marked ? { backgroundColor: c.found } : undefined}>
-              {piece.text}
+            <Text key={i} size="s" tone={piece.marked ? 'normal' : 'muted'}>
+              {piece.marked ? <Mark>{piece.text}</Mark> : piece.text}
             </Text>
           ))}
         </Text>

@@ -1,6 +1,6 @@
 import { Image, Modal, StatusBar, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { type FeedEntry } from '@/entities/message'
+import { copyPicture, type FeedEntry } from '@/entities/message'
 import { t } from '@/shared/lang'
 import { saveAttachment, shareAttachment } from '~/entities/message'
 import { toast, ZoomView } from '~/shared/native'
@@ -14,7 +14,7 @@ interface Props {
 }
 
 // Картинка во весь экран: её увеличивают двумя пальцами или двойным нажатием. Закрывается нажатием, пока не увеличена, и
-// кнопкой «Назад»; вверху — сохранить в галерею и отдать другой программе
+// кнопкой «Назад»; вверху — отдать другой программе, скопировать и сохранить в галерею
 export function PictureView({ chatId, entry, url, onClose }: Props) {
   const c = useColors()
   const insets = useSafeAreaInsets()
@@ -29,6 +29,7 @@ export function PictureView({ chatId, entry, url, onClose }: Props) {
         </ZoomView>
         <View style={[s.buttons, { top: insets.top + 6, right: insets.right + 8, backgroundColor: c.scrim }]}>
           <IconButton name="Share" label={t('Поделиться')} testID="picture-share" color={c.onDark} onPress={run(() => shareAttachment(chatId, entry))} />
+          <IconButton name="Copy" label={t('Копировать картинку')} testID="picture-copy" color={c.onDark} onPress={run(() => copyPicture(chatId, entry).then(() => toast(t('Скопировано'))))} />
           <IconButton name="Download" label={t('Сохранить в галерею')} testID="picture-save" color={c.onDark} onPress={run(() => saveAttachment(chatId, entry))} />
           <IconButton name="Close" label={t('Закрыть')} color={c.onDark} onPress={onClose} />
         </View>

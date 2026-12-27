@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -74,6 +75,12 @@ class KotCoreModule : Module() {
       if (uri == null) null else withContext(Dispatchers.IO) { Picked.own(context, kind, uri).toString() }
     }
 
+    // Своя картинка под лентой: ответ — адрес копии в папке Kot, null — передумали
+    AsyncFunction("pickWallpaper") Coroutine { ->
+      val uri = ask("picture", null).firstOrNull()
+      if (uri == null) null else withContext(Dispatchers.IO) { Pictures.wallpaper(context, uri) }
+    }
+
     // Новая аватарка: выбрать картинку (null — передумали), вырезать квадрат, отпустить
     AsyncFunction("portraitOpen") Coroutine { kind: String -> portrait(kind)?.toString() }
     AsyncFunction("portraitCut") Coroutine { x: Int, y: Int, side: Int -> withContext(Dispatchers.IO) { Portrait.cut(context, x, y, side).toString() } }
@@ -84,6 +91,37 @@ class KotCoreModule : Module() {
       Events("onTap", "onCrop")
       Prop("picture") { view: ZoomView, size: List<Float> -> view.picture(size) }
       Prop("frame") { view: ZoomView, side: Float -> view.frame(side) }
+    }
+
+    // Рисование пальцем: base — что под рисунком. finish — готовый рисунок ярлыком, как из choose
+    View(DrawView::class) {
+      Events("onChange", "onFail")
+      Prop("base") { view: DrawView, base: Map<String, String> -> view.base(base) }
+      Prop("eraser") { view: DrawView, on: Boolean -> view.eraser = on }
+      Prop("ink") { view: DrawView, color: String -> view.color = Color.parseColor(color) }
+      Prop("brush") { view: DrawView, width: Float -> view.brush = width }
+      AsyncFunction("undo") { view: DrawView -> view.undo() }
+      AsyncFunction("redo") { view: DrawView -> view.redo() }
+      AsyncFunction("fill") { view: DrawView, color: String -> view.fill(Color.parseColor(color)) }
+      AsyncFunction("clear") { view: DrawView -> view.clear() }
+      AsyncFunction("finish") Coroutine { view: DrawView -> withContext(Dispatchers.IO) { view.finish().toString() } }
+    }
+
+    // Эмодзи картинками. emojiNames — для каких они есть. emojiStart — по каким правилам их узнаёт поле ввода, и с этой
+    // минуты надписи умеют эффект «kot-emoji». Поле ввода с картинками — FieldView
+    Function("emojiNames") { -> EmojiArt.open(context).toList() }
+    Function("emojiStart") { codes: String, ids: List<String>, one: String ->
+      EmojiRules.set(codes, ids, one)
+      EmojiSpan.register(context)
+    }
+    View(FieldView::class) {
+      Events("onPictures", "onFail", "onReady")
+      AsyncFunction("setText") { view: FieldView, text: String -> view.setText(text) }
+      AsyncFunction("insert") { view: FieldView, piece: String, apart: Boolean -> view.insert(piece, apart) }
+      AsyncFunction("replace") { view: FieldView, from: Int, to: Int, piece: String -> view.replace(from, to, piece) }
+      AsyncFunction("erase") { view: FieldView -> view.erase() }
+      AsyncFunction("hideKeyboard") { view: FieldView -> view.hideKeyboard() }
+      AsyncFunction("showKeyboard") { view: FieldView -> view.showKeyboard() }
     }
 
     // QR-код: живой вид с камеры, который его ищет, и чтение с картинки. null — передумали, "" — кода на ней нет
@@ -180,6 +218,12 @@ class KotCoreModule : Module() {
       val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
       context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+
+    // Звуки: что выбрано, выбрать, дать послушать и замолчать (Sounds.kt)
+    Function("sound") { kind: String -> Sounds.of(context, kind) }
+    Function("chooseSound") { kind: String, id: String -> Sounds.choose(context, kind, id) }
+    Function("playSound") { kind: String, id: String -> Sounds.play(context, kind, id) }
+    Function("hushSound") { -> Sounds.hush() }
 
     // Звонок во весь экран, когда телефон заперт: с Android 14 это можно запретить в настройках
     Function("callScreenAllowed") { -> Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent() }

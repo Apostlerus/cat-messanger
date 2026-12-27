@@ -10,7 +10,8 @@ export type TextPart =
   // strong — зовут самого человека: по имени или вместе со всеми
   | { kind: 'mention'; start: number; text: string; who: string; strong: boolean }
 
-export function textParts({ text, mentions, call }: Pick<FeedEntry, 'text' | 'mentions' | 'call'>): TextPart[] {
+// most — сколько ссылок и упоминаний выделить, не больше: дальше всё — простой текст
+export function textParts({ text, mentions, call }: Pick<FeedEntry, 'text' | 'mentions' | 'call'>, most = Infinity): TextPart[] {
   const links = linkSpans(text)
   // Места упоминаний ядро нашло в этом же тексте; внутри ссылки упоминания не выделяются
   const marks = [
@@ -24,7 +25,7 @@ export function textParts({ text, mentions, call }: Pick<FeedEntry, 'text' | 'me
   const plain = (end: number) => {
     if (end > last) out.push({ kind: 'text', start: last, text: text.slice(last, end) })
   }
-  for (const { start, end, part } of marks) {
+  for (const { start, end, part } of marks.slice(0, most)) {
     plain(start)
     out.push(part)
     last = end

@@ -136,7 +136,7 @@ module.exports = async function calls({ bootstrap, address, tools }) {
     const least = Math.round((Math.min(...shown()) / 412) * 58)
     return { ok: boxes.every(([left, , right], i) => right - left >= least && (i === 0 || left >= boxes[i - 1][2])), text: JSON.stringify(boxes) }
   }
-  const { reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, pick, turn, buttons, shown, covered, squeezed, allow, refuse } = tools
+  const { reader, shell, see, need, tap, gone, type, back, key, check, shot, notices, screen, open, points, pick, turn, buttons, shown, covered, squeezed, allow, refuse, configure, apiLevel } = tools
   const deny = (name) => shell(`pm revoke ${tools.APP} android.permission.${name}`, { quiet: true })
   const grant = (name) => shell(`pm grant ${tools.APP} android.permission.${name}`)
   // Последний замер телефона: по одному на соединение
@@ -149,7 +149,7 @@ module.exports = async function calls({ bootstrap, address, tools }) {
     }
     return [...last.values()]
   }
-  // KOT_CALLS=video,group — только эти куски: voice, video, side, ring, lock, group, guest, deny, code
+  // KOT_CALLS=video,group — только эти куски: voice, video, side, ring, lock, group, guest, hush, deny, code
   const wanted = process.env.KOT_CALLS ? process.env.KOT_CALLS.split(',') : null
   const piece = (name) => wanted === null || wanted.includes(name)
   // Телефон слышит: за четыре секунды звука прибавилось в каждом соединении. want — сколько соединений
@@ -271,6 +271,11 @@ module.exports = async function calls({ bootstrap, address, tools }) {
       shot('64-видео')
       const row = inRow(['call-camera', 'call-flip', 'call-mute', 'call-end'])
       check('кнопки видеозвонка стоят в ряд, у каждой есть место под подпись', row.ok, row.text)
+      await one.click('call-camera')
+      check('собеседник выключил камеру — так и сказано', (await see({ id: 'call-picture-off', exact: 'Камера собеседника выключена' }, 10000)) !== null && (await gone('call-picture', 5000)))
+      shot('64-его-камера-выключена')
+      await one.click('call-camera')
+      check('включил — его видно снова, а надписи нет', (await sees(PAINT.g1, 0.35)) && (await gone('call-picture-off', 5000)))
       await tap('call-camera')
       check('камеру выключили: у собеседника картинки нет, а его видно', (await one.until(`(() => { const el = ${q('call-picture')}; return !el || el.srcObject === null || window.callSpy.cams.some((stream) => stream.getTracks().includes(el.srcObject.getVideoTracks()[0])) })()`, 10000)) === true && (await gone('call-own', 8000)) && (await sees(PAINT.g1, 0.35)))
       await one.click('call-end')
@@ -364,6 +369,7 @@ module.exports = async function calls({ bootstrap, address, tools }) {
       // Сменилось оформление Android — и Android 16 теряет первое уведомление о звонке. Проще всего сменить кнопки внизу
       // экрана. Терять система может только то оформление, что уже держит в памяти, поэтому сначала короткий звонок
       const three = buttons(false)
+      const locked = () => /mDreamingLockscreen=true|KeyguardShowing=true|mShowing=true|showing=true/.test(shell('dumpsys window; dumpsys trust; dumpsys activity activities | grep -i keyguard'))
       shell('locksettings set-pin 1111', { quiet: true })
       try {
         await h.sleep(2000)
@@ -388,7 +394,7 @@ module.exports = async function calls({ bootstrap, address, tools }) {
         check('ответили, не отпирая', talking(await one.wait(talking)))
         await h.sleep(1500)
         check('и телефон слышно', (await one.hears([PHONE]))[0].length === 1 && (await phoneHears(1)))
-        check('замок не снят', /mDreamingLockscreen=true|isKeyguardShowing=true|KeyguardShowing=true|mShowing=true|showing=true/.test(shell('dumpsys window; dumpsys trust; dumpsys activity activities | grep -i keyguard')))
+        check('замок не снят', locked())
         // Этот экран рисует сам Android, а не React Native: общих кнопок и отступов у него нет, поэтому смотрим отдельно
         const labels = ['Выключить микрофон', 'Динамик', 'Завершить', 'Открыть Kot']
         const level = (place, name) => {
@@ -425,13 +431,16 @@ module.exports = async function calls({ bootstrap, address, tools }) {
       } finally {
         shell('settings put system font_scale 1.0')
         shell('settings put system user_rotation 0')
-        // Сначала отпереть, потом снять ПИН: иначе Android 10 оставляет на экране набор кода, которого уже нет
-        shell('input keyevent KEYCODE_WAKEUP')
-        shell('wm dismiss-keyguard')
-        await h.sleep(1500)
-        shell('input text 1111')
-        shell('input keyevent KEYCODE_ENTER')
-        await h.sleep(1500)
+        // Сначала отпереть, потом снять ПИН: иначе Android оставляет на экране набор кода, которого уже нет. На занятом
+        // компьютере набор появляется не сразу, и цифры пропадают: пробуем снова, пока не отопрётся
+        for (let i = 0; i < 4; i++) {
+          shell('input keyevent KEYCODE_WAKEUP')
+          shell('wm dismiss-keyguard')
+          await h.sleep(1500)
+          shell('input text 1111')
+          shell('input keyevent KEYCODE_ENTER')
+          if (await h.until(() => !locked(), 4000)) break
+        }
         shell('locksettings clear --old 1111', { quiet: true })
         shell('input keyevent KEYCODE_WAKEUP')
         shell('wm dismiss-keyguard')
@@ -513,6 +522,37 @@ module.exports = async function calls({ bootstrap, address, tools }) {
       check('телефон вышел, а остальные говорят дальше', talking(await one.panel()) && talking(await two.panel()) && (await h.until(async () => JSON.stringify(await one.hears([PHONE, 1330])) === '[[1330]]', 15000)))
       await one.click('call-end')
       await Promise.all([one.wait(ended), two.wait(ended)])
+    }
+    if (piece('hush') && apiLevel() >= 31) {
+      // ---- микрофон выключен в шторке: Android отдаёт из него тишину. Тона здесь нет, а микрофон эмулятора и так ничего
+      // не слышит: одной тишины для предупреждения мало
+      const forbid = (on) => shell(`cmd sensor_privacy ${on ? 'enable' : 'disable'} 0 microphone`)
+      configure({ bootstrap })
+      try {
+        open()
+        await toChats()
+        await one.wait((panel) => panel === null, 15000)
+        await one.click('call-button')
+        await tap('call-accept', 20000)
+        await one.wait(talking)
+        await h.sleep(6000)
+        check('в комнате просто тихо — о микрофоне ни слова', !screen().some((node) => node.id === 'call-mic-silent') && screen().some((node) => node.id === 'call-end'))
+        forbid(true)
+        check('микрофон выключили в шторке: сказано, что вас не слышно', (await see({ id: 'call-mic-silent', exact: 'Микрофон молчит: вас не слышно' }, 12000)) !== null)
+        shot('76-микрофон-молчит')
+        await tap('call-mute')
+        check('человек выключил его и сам — предупреждать не о чем', await gone('call-mic-silent', 5000))
+        await tap('call-mute')
+        await need('call-mic-silent', 5000)
+        forbid(false)
+        check('включили в шторке — надпись ушла', await gone('call-mic-silent', 10000))
+        await tap('call-end')
+        await one.wait(ended)
+        await gone('call-screen', 12000)
+      } finally {
+        forbid(false)
+        configure({ bootstrap, tone: PHONE })
+      }
     }
     if (piece('deny')) {
       // ---- отказ в микрофоне

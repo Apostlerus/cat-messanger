@@ -15,6 +15,7 @@
 const { spawnSync } = require('child_process')
 const path = require('path')
 const fs = require('fs')
+const { writeSounds } = require('./phonesounds')
 const { ROOT, inProject, readPackage, Refusal, refuse } = require('./release/common')
 const { ANDROID: HOME, KEYTOOL, ALIAS, PASSWORD, usual, findApkKey, openApkKey } = require('./release/apkkey')
 
@@ -65,6 +66,10 @@ function core() {
   const hosts = Object.keys(ABIS).flatMap((host) => ['--host', host])
   node(path.join(ROOT, 'node_modules', 'bare-pack', 'bin.js'), ['--linked', ...hosts, '--out', path.join(assets, 'kot.bundle'), path.join(ROOT, 'phone', 'main.js')])
   node(path.join(ROOT, 'node_modules', 'bare-link', 'bin.js'), [...hosts, '--out', libs, path.join(ROOT, 'phone', 'main.js')])
+  // Рисунки эмодзи: рисует их EmojiArt.kt
+  fs.cpSync(path.join(MOBILE, 'modules', 'kot-core', 'emoji'), path.join(assets, 'emoji'), { recursive: true })
+  // Звуки Kot: уведомление и звонок играет сам Android (Sounds.kt)
+  writeSounds(path.join(MODULE, 'res', 'raw'))
   // Лицензии сторонних частей едут вместе с программой
   fs.cpSync(path.join(MOBILE, 'licenses'), path.join(assets, 'licenses'), { recursive: true })
   fs.cpSync(path.join(ROOT, 'renderer', 'public', 'licenses'), path.join(assets, 'licenses', 'window'), { recursive: true })

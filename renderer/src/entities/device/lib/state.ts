@@ -23,6 +23,13 @@ export const silentDevices = (list: DeviceList | null) =>
 // Это устройство в списке своих. null — списка ещё нет
 export const currentDevice = (list: DeviceList | null) => (list === null ? null : (list.devices.find((device) => device.current) ?? null))
 
+// Можно ли отсюда подключать, отзывать и переименовывать. С отозванного устройства нельзя, и с отставшего тоже: его
+// список прежний
+export function manageable(list: DeviceList): boolean {
+  const mine = currentDevice(list)
+  return mine !== null && mine.revoke === null && !list.moving
+}
+
 // Другие свои устройства, подключённые через это: сразу или по цепочке. Если через него подключал вор,
 // среди них есть чужое. Устройство, о котором неизвестно, через кого оно подключено, тоже сюда входит.
 // Тот же отбор делает ядро (dependents в core/keyring.js) и без ответа о каждом отзыв не примет

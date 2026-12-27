@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { FlatList, Image, StyleSheet, useWindowDimensions } from 'react-native'
+import { FlatList, Image, StyleSheet } from 'react-native'
+import { showOwn } from '@/features/pick-emoji'
 import { collections, findSticker, useCollection, usePicture, type FeedEntry, type OwnPicture } from '@/entities/message'
 import { t } from '@/shared/lang'
 import { toast } from '~/shared/native'
-import { MenuRow, Sheet } from '~/shared/ui'
+import { MenuRow, Sheet, useFreeWidth } from '~/shared/ui'
 import { columnsOf } from './CollectionGrid'
 import { CollectionTile } from './CollectionTile'
 
@@ -53,7 +54,11 @@ function TakeSticker({ chatId, entry, canAdd, onError, onClose }: Pick<Props, 'c
           onPress={() => {
             onClose()
             collections.stickers.keep(chatId, entry.pos).then(
-              () => toast(t('Стикер добавлен в ваши')),
+              () => {
+                // Панель в следующий раз откроется на своих стикерах
+                showOwn('stickers')
+                toast(t('Стикер добавлен в ваши'))
+              },
               (err: Error) => onError(err.message)
             )
           }}
@@ -66,7 +71,7 @@ function TakeSticker({ chatId, entry, canAdd, onError, onClose }: Pick<Props, 'c
 function OwnStickers({ current, onPick, onClose }: { current: OwnPicture } & Pick<Props, 'onPick' | 'onClose'>) {
   const { items } = useCollection('stickers')
   // Ширина панели снизу без её полей (Sheet)
-  const width = Math.min(useWindowDimensions().width, 560) - 32
+  const width = Math.min(useFreeWidth(), 560) - 32
   const columns = columnsOf('stickers', width)
   return (
     <Sheet title={onPick === null ? t('Ваши стикеры') : t('Ваши стикеры: нажатие сразу отправляет')} testID="own-stickers" scrolls onClose={onClose}>

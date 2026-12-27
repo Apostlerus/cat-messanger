@@ -4,7 +4,7 @@ import { EmojiImage, ICQ_SMILEYS } from '@/shared/emoji'
 import { t } from '@/shared/lang'
 import { Popover, Tab, Tabs, Text, TileButton } from '@/shared/ui'
 import { EMOJI } from '../config/emoji'
-import { place, type PanelSection, type StickerTab } from '../model/place'
+import { ICQ_GROUP, place, type PanelSection, type StickerTab } from '../model/place'
 import { CollectionGrid } from './CollectionGrid'
 import s from './EmojiPanel.module.css'
 
@@ -17,8 +17,6 @@ const SECTIONS: { id: PanelSection; title: string }[] = [
   { id: 'gifs', title: t('Гифки') }
 ]
 
-// Вкладка «аськиных» смайликов стоит после разделов Юникода
-const ICQ = 'icq'
 const ICQ_TITLE = t('Как в аське: «:)» можно набрать и руками — в поле он сразу станет смайликом')
 
 interface Props {
@@ -40,7 +38,7 @@ export function EmojiPanel({ onPick, onSticker, onOwn, onRemoveOwn }: Props) {
   const group = EMOJI.find((item) => item.id === groupId) ?? EMOJI[0]
   // Встроенный набор; null — открыты свои стикеры
   const stickerSet = setId === 'own' ? null : (STICKER_SETS.find((item) => item.id === setId) ?? STICKER_SETS[0])
-  const icq = groupId === ICQ
+  const icq = groupId === ICQ_GROUP
   const show = (next: PanelSection) => {
     place.section = next
     setSection(next)
@@ -102,10 +100,10 @@ export function EmojiPanel({ onPick, onSticker, onOwn, onRemoveOwn }: Props) {
               aria-selected={icq}
               className={s.tab}
               data-testid="emoji-tab"
-              data-group={ICQ}
+              data-group={ICQ_GROUP}
               title={t('Как в аське')}
               onMouseDown={keepFocus}
-              onClick={() => showGroup(ICQ)}
+              onClick={() => showGroup(ICQ_GROUP)}
             >
               <img className={s.icqTab} src={ICQ_SMILEYS[0].url} alt={t('Как в аське')} draggable={false} />
             </TileButton>

@@ -1,51 +1,51 @@
 import { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
-import { attestDevice, isAccepted, type DeviceInfo } from '@/entities/device'
+import { View } from 'react-native'
+import { attestDevice, connectedThrough, listNotes, manageable } from '@/entities/device'
 import { t } from '@/shared/lang'
-import { formatSeen, useAction } from '@/shared/lib'
+import { useAction } from '@/shared/lib'
+import { DeviceCard } from '~/entities/device'
 import { useKot } from '~/entities/messenger'
+import { RenameDevice } from '~/features/rename-device'
+import { RevokeDevice } from '~/features/revoke-device'
 import { CopyButton } from '~/shared/clipboard'
 import { pasteText } from '~/shared/native'
 import { type ScreenProps } from '~/shared/nav'
 import { ScanQrButton, ShowQrButton } from '~/shared/qr'
-import { Button, Code, ErrorText, Heading, Input, Page, Row, Text, useColors } from '~/shared/ui'
+import { Button, Code, ErrorText, Heading, Input, Page, Row, Text } from '~/shared/ui'
 
-// Свои устройства и подключение ещё одного. Отзывают устройства пока на компьютере
+// «Мои устройства»: все устройства с этой личностью и то, что с ними можно сделать
 export function DevicesPage({ navigation }: ScreenProps<'Devices'>) {
-  const { devices } = useKot()
+  const { devices: list } = useKot()
+  const active = list !== null && manageable(list)
   return (
     <Page title={t('Мои устройства')} onBack={navigation.goBack} testID="devices">
-      {devices === null ? (
+      {list === null ? (
         <Text tone="muted">{t('Загружаем…')}</Text>
       ) : (
         <>
-          {devices.devices.map((device) => (
-            <Device key={device.device} device={device} />
-          ))}
-          <Attest />
-          <Heading>{t('Отозвать устройство')}</Heading>
           <Text size="s" tone="muted">
-            {t('Потерянное или проданное устройство отзывают в Kot на компьютере: «Настройки» → «Мои устройства».')}
+            {t('Устройства с вашей личностью. У всех один адрес и одни чаты. Порядок сообщений в чате закрепляют все устройства его участников, поэтому заброшенное устройство лучше отозвать.')}
           </Text>
+          {listNotes(list).map(({ kind, text }) => (
+            <Text key={kind} size="s" tone="warning" testID={'devices-' + kind} style={{ marginTop: 10 }}>
+              {text}
+            </Text>
+          ))}
+          {list.devices.map((device) => (
+            <DeviceCard key={device.device} device={device} silentAfter={list.silentAfter}>
+              {/* Своё имя меняет только само устройство; отзывают — другие, и только с неотозванного */}
+              {active && device.current && <RenameDevice device={device} />}
+              {active && !device.current && device.revoke === null && <RevokeDevice device={device} connected={connectedThrough(list, device)} />}
+            </DeviceCard>
+          ))}
+          {active && (
+            <View style={{ marginTop: 12 }}>
+              <Attest />
+            </View>
+          )}
         </>
       )}
     </Page>
-  )
-}
-
-function Device({ device }: { device: DeviceInfo }) {
-  const c = useColors()
-  const note = device.revoke === 'done' ? t('отозвано') : device.revoke === 'pending' ? t('отзыв ещё не во всех чатах') : !isAccepted(device) ? t('подключается') : device.current ? t('в сети сейчас') : formatSeen(device.seen)
-  return (
-    <View testID="device" style={[s.device, { borderColor: c.border }]}>
-      <Text weight="medium">
-        {device.name}
-        {device.current && <Text tone="accent">{t(' · это устройство')}</Text>}
-      </Text>
-      <Text size="s" tone={device.silent ? 'warning' : 'muted'}>
-        {t('{note} · ключ {key}', { note, key: device.device.slice(0, 8) })}
-      </Text>
-    </View>
   )
 }
 
@@ -98,7 +98,3 @@ function Attest() {
     </>
   )
 }
-
-const s = StyleSheet.create({
-  device: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, gap: 2 }
-})

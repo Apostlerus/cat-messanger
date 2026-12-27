@@ -31,6 +31,7 @@
 // Проход 11, два экземпляра: несколько вложений сразу, см. scripts/selftest-attach.js.
 //
 // Запуск: npm run selftest
+//   npm run selftest -- main        только проходы 1 и 2: чат на двоих и второе устройство;
 //   npm run selftest -- group       только групповой звонок;
 //   npm run selftest -- groupchat   только групповой чат;
 //   npm run selftest -- saved       только «Сохранённые»;
@@ -84,6 +85,8 @@ const SILENT_MS = 12000
 // Пункты меню, которые с 0.15.0 стали разделами окна настроек
 const SETTINGS_SECTIONS = { 'my-name-button': 'profile', 'my-address': 'profile', 'devices-button': 'devices', 'passcode-button': 'passcode' }
 const usePublic = process.argv.includes('--public')
+// Только первые два прохода
+const onlyMain = process.argv.includes('main')
 // Только третий, четвёртый или пятый проход, без первых двух
 const onlyGroup = process.argv.includes('group')
 const onlyGroupChat = process.argv.includes('groupchat')
@@ -1226,6 +1229,28 @@ async function main() {
     const notInSet = await pictured(a, 'Тает 🫠')
     report.check('смайлик, которого нет в наборе, рисует Windows: картинкой он не подменяется', notInSet !== null && notInSet.emojis.length === 0)
     await a.shot('2-a-emoji-pictures')
+    // Вставили тысячи смайликов: картинок не больше 200, остальное текстом, и поле не замирает ни при вставке, ни при очистке
+    const flood = await a.eval(`(async () => {
+      const el = ${q('composer-input')}
+      const text = ':) 😺 '.repeat(1500).trim()
+      const transfer = new DataTransfer()
+      transfer.setData('text/plain', text)
+      el.focus()
+      const at = performance.now()
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+      await new Promise((done) => setTimeout(done, 50))
+      const whole = el.dataset.value === text
+      const pics = el.querySelectorAll('img').length
+      document.execCommand('selectAll')
+      document.execCommand('delete')
+      await new Promise((done) => setTimeout(done, 50))
+      return { whole, pics, empty: el.dataset.value === '', took: Math.round(performance.now() - at) }
+    })()`)
+    report.check(
+      'тысячи смайликов вставляются в поле целиком, картинками — первые 200, и окно от этого не замирает',
+      flood.whole && flood.pics === 200 && flood.empty && flood.took < 5000,
+      JSON.stringify(flood)
+    )
 
     // Стикеры: второй раздел той же панели (с 0.26.0 разделов три: эмодзи, стикеры, гифки). Нажатие отправляет сразу,
     // набранное в поле остаётся
@@ -1710,6 +1735,65 @@ async function main() {
       zoomed === 800 && zoomClosedByKey === true && zoomClosedByClick === true && shotZoom.colors > 2,
       'ширина ' + zoomed + ', Esc: ' + zoomClosedByKey + ', нажатие: ' + zoomClosedByClick
     )
+
+    // Увеличение (с 0.31.0): колёсиком к указателю, мышью — в сторону, щелчком — обратно целиком. Плавность проматываем:
+    // нужны места, где картинка встала
+    await b.eval(openZoom)
+    await b.waitFor(`!!${q('lightbox')}`, 'картинка во всё окно', 5000).catch(() => false)
+    const big = await b.eval(`(async () => {
+      const box = ${q('lightbox')}
+      const img = box.querySelector('img')
+      const place = async () => {
+        await new Promise((done) => setTimeout(done, 80))
+        for (const one of img.getAnimations()) one.finish()
+        const { left, top, right, bottom, width, height } = img.getBoundingClientRect()
+        return { left, top, right, bottom, width, height }
+      }
+      const point = (type, x, y, buttons) => box.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'mouse', isPrimary: true, button: 0, buttons, clientX: x, clientY: y }))
+      const lead = (dx, dy) => {
+        const [x, y] = [innerWidth / 2, innerHeight / 2]
+        point('pointerdown', x, y, 1)
+        point('pointermove', x + dx / 2, y + dy / 2, 1)
+        point('pointermove', x + dx, y + dy, 1)
+        point('pointerup', x + dx, y + dy, 0)
+        box.click()
+      }
+      const whole = await place()
+      const at = [whole.left + whole.width / 4, whole.top + whole.height / 4]
+      for (let i = 0; i < 4; i++) img.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100, clientX: at[0], clientY: at[1] }))
+      const near = await place()
+      lead(-60, -40)
+      const led = await place()
+      lead(5000, 5000)
+      const edge = await place()
+      return { whole, at, near, led, edge, screen: [innerWidth, innerHeight] }
+    })()`)
+    const shotNear = await b.shot('2-b-picture-near')
+    await b.click('lightbox')
+    const backWhole = await b.eval(`(async () => {
+      await new Promise((done) => setTimeout(done, 80))
+      const box = ${q('lightbox')}
+      return box !== null && box.querySelector('img').style.transform === ''
+    })()`)
+    await b.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true, cancelable: true }))`)
+    const byKey = await b.waitFor(`/scale\\(1\\.25\\)/.test((${q('lightbox')} || document.body).querySelector('img').style.transform)`, 'увеличена клавишей', 5000).catch(() => false)
+    await b.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    const nearClosedByKey = await b.waitFor(`!${q('lightbox')}`, 'крупный вид закрыт', 5000).catch(() => false)
+    const same = (a, b) => Math.abs(a - b) < 1.5
+    report.check(
+      'колёсико увеличивает место под указателем: оно под ним и остаётся',
+      same(big.near.width, big.whole.width * 1.25 ** 4) &&
+        same((big.at[0] - big.near.left) / big.near.width * 1000, 250) &&
+        same((big.at[1] - big.near.top) / big.near.height * 1000, 250) &&
+        shotNear.colors > 2,
+      JSON.stringify([big.whole, big.near])
+    )
+    report.check(
+      'увеличенную картинку ведут мышью, и её край внутрь окна не заходит',
+      same(big.led.left, big.near.left - 60) && same(big.led.top, big.near.top - 40) && same(big.edge.left, 0) && same(big.edge.top, 0),
+      JSON.stringify([big.led, big.edge, big.screen])
+    )
+    report.check('щелчок возвращает её целиком и не закрывает; «+» увеличивает, Esc закрывает сразу', backWhole === true && byKey === true && nearClosedByKey === true, [backWhole, byKey, nearClosedByKey].join())
 
     // Скопировать и сохранить картинку (с 0.22.0): кнопками и меню в крупном виде и из меню сообщения.
     // Буфер обмена и окно «Сохранить как…» подставные
@@ -4929,15 +5013,17 @@ async function main() {
     const secondPassErrors = errors.slice(firstPassErrors)
     report.check('ошибок в окнах не было', secondPassErrors.length === 0, secondPassErrors.slice(0, 3).join(' | '))
 
-    await runGroup(groupPass)
-    await runGroup(groupChatPass)
-    await runGroup(roomPass)
-    await runGroup(savedPass)
-    await runGroup(guestsPass)
-    await runGroup(linksPass)
-    await runGroup(languagePass)
-    await runGroup(newYearPass)
-    await runGroup(attachPass)
+    if (!onlyMain) {
+      await runGroup(groupPass)
+      await runGroup(groupChatPass)
+      await runGroup(roomPass)
+      await runGroup(savedPass)
+      await runGroup(guestsPass)
+      await runGroup(linksPass)
+      await runGroup(languagePass)
+      await runGroup(newYearPass)
+      await runGroup(attachPass)
+    }
     report.note('снимки окон: ' + SHOTS)
   } catch (err) {
     fail(err)

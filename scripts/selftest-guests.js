@@ -30,6 +30,14 @@ module.exports = async function guestsPass({ report, launch, create, stop, q, ch
   report.check('приглашение — 104 знака', /^[a-z0-9]{104}$/.test(invite), invite.slice(0, 16))
   const code = await anna.qrImage('kot-invite-qr')
   report.check('в QR-коде то же приглашение', code.text === invite, code.modules + ' клеток')
+  await anna.click('kot-invite-qr')
+  await anna.click('qr-show-copy')
+  const taken = await anna.waitFor(`(${q('qr-show-copy')} || {}).textContent === 'Скопировано'`, 'код скопирован картинкой', 10000).catch(() => false)
+  const { copied } = await anna.command({ cmd: 'files' })
+  // Клетка — 12 точек, вокруг белая рамка в четыре клетки
+  const side = (code.modules + 8) * 12
+  report.check('QR-код можно скопировать картинкой', taken === true && copied.length === 1 && copied[0].width === side && copied[0].height === side, JSON.stringify(copied))
+  await anna.click('qr-show-done')
   await anna.shot('7-m1-invite')
   await anna.click('dialog-close')
 

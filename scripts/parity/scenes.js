@@ -1050,6 +1050,18 @@ const SCENES = [
   { name: 'chat-emoji-cats', steps: [openChat(0), click('emoji-button'), click('emoji-tab', 1)] },
   { name: 'chat-emoji-dark', theme: 'dark', steps: [openChat(0), click('emoji-button')] },
   { name: 'chat-lightbox', steps: [openChat(0), `t.q('message-picture').querySelector('img').click()`] },
+  {
+    name: 'chat-lightbox-near',
+    steps: [
+      openChat(0),
+      `t.q('message-picture').querySelector('img').click()`,
+      `{
+        const img = t.q('lightbox').querySelector('img')
+        const box = img.getBoundingClientRect()
+        for (let i = 0; i < 4; i++) img.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100, clientX: box.left + box.width / 4, clientY: box.top + box.height / 4 }))
+      }`
+    ]
+  },
   { name: 'chat-contact', steps: [openChat(1), click('chat-info')] },
   { name: 'chat-contact-noname', steps: [openChat(3), click('chat-info')] },
   { name: 'chat-contact-joining', twin: 'chat-joining', steps: [openChat(5), click('chat-info')] },

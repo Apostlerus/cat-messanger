@@ -27,7 +27,7 @@ import kotlin.math.sin
  *
  * tone — для проверок: ровный тон вместо микрофона, настоящий при этом не включается.
  */
-internal class CallMixer(private val tone: Int, private val onSpeaking: (lines: List<Int>, own: Boolean) -> Unit) {
+internal class CallMixer(private val tone: Int, private val onSound: (heard: Boolean) -> Unit, private val onSpeaking: (lines: List<Int>, own: Boolean) -> Unit) {
   private class Voice {
     /** Что пришло от человека и ещё не ушло другим. Больше трёх кусков не копим: лишнее стало бы задержкой. */
     val heard = ArrayBlockingQueue<ShortArray>(3)
@@ -95,6 +95,7 @@ internal class CallMixer(private val tone: Int, private val onSpeaking: (lines: 
     try {
       while (!closed) {
         if (source == null) Thread.sleep(10) else if (!source.read(own)) own.fill(0)
+        if (tone == 0) onSound(own.any { it.toInt() != 0 })
         if (muted) own.fill(0)
         if (loud(own)) ownLoudAt = System.currentTimeMillis()
         mix(own)
