@@ -49,6 +49,13 @@ function cleanData() {
   } catch {}
 }
 
+// Библиотеки в папке node_modules, вложенные тоже
+function librariesIn(dir) {
+  if (!fs.existsSync(dir)) return []
+  const names = fs.readdirSync(dir).flatMap((name) => (name.startsWith('@') ? fs.readdirSync(path.join(dir, name)).map((one) => name + '/' + one) : [name]))
+  return names.filter((name) => fs.existsSync(path.join(dir, name, 'package.json'))).flatMap((name) => [{ name, dir: path.join(dir, name) }, ...librariesIn(path.join(dir, name, 'node_modules'))])
+}
+
 async function main() {
   if (!fs.existsSync(EXE)) {
     console.error('Нет файла ' + EXE)
@@ -140,6 +147,12 @@ async function main() {
     const secretBytes = fs.existsSync(path.join(DATA, 'pack-a', 'identity.secret')) ? fs.readFileSync(path.join(DATA, 'pack-a', 'identity.secret')) : Buffer.alloc(0)
     report.check('в файле секрета нет открытого текста', secretBytes.length > 0 && !secretBytes.toString('latin1').includes('mnemonic'))
     report.check('в папку приложения данные не пишутся', !fs.existsSync(path.join(APP_DIR, 'resources', 'kot', '.data')))
+    // Лицензии велят отдавать их текст вместе с программой. У библиотеки он лежит в её папке, а если автор его туда не
+    // положил — у нас: renderer/public/licenses/<имя библиотеки>.txt
+    const kot = path.join(APP_DIR, 'resources', 'kot')
+    const libraries = librariesIn(path.join(kot, 'node_modules'))
+    const silent = libraries.filter(({ name, dir }) => !fs.readdirSync(dir).some((file) => /^(licen[cs]e|copying)(\.|$)/i.test(file)) && !fs.existsSync(path.join(kot, 'renderer', 'dist', 'licenses', name.replace('/', '-') + '.txt')))
+    report.check('у каждой библиотеки в сборке есть текст лицензии', libraries.length > 0 && silent.length === 0, silent.length === 0 ? 'библиотек: ' + libraries.length : 'нет у ' + silent.map(({ name }) => name).join(', '))
 
     // ---------------------------------------------------------------
     report.step('3. Второй экземпляр со своим именем и своей папкой данных')
