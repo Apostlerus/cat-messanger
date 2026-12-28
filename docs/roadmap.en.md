@@ -1,28 +1,23 @@
 # Kot: roadmap
 
-As of 25 December 2026. Future versions have no dates.
+As of 28 December 2026. Future versions have no dates.
 
-## Now: version 0.30.0
+## Now: version 0.31.0
 
-Released on 25 December 2026 for Windows, Linux and Android. [Download it from GitHub](https://github.com/Apostlerus/cat-messanger/releases/latest).
+Released on 28 December 2026 for Windows, Linux and Android. [Download it from GitHub](https://github.com/Apostlerus/cat-messanger/releases/latest).
 
-- **A New Year look** from 23 December to 9 January.
-- **Your own stickers:** from a file or from the ones people send you.
-- **Before you delete a message, you see who will lose it.**
-- **Frequent actions come first in menus.**
-- **Menus and dialogs work from the keyboard; Do not disturb and the lock are in the icon by the clock.**
-- **Phone:** settings in plain sight, search without clutter, large text on every screen, calls with the phone on its side.
-- **The invitation says where to download Kot.**
+- **The phone has caught up with the computer:** emoji and ICQ smileys, search in a chat, who read a message, drawing, chat background, sounds, your own devices.
+- **Several photos and files at once,** up to 30, on the computer and on the phone.
+- **Photo zoom:** with your fingers on the phone, with the mouse wheel on the computer.
+- **Share from other Android apps** straight to a Kot chat.
+- **Your picture and chat tabs can be changed on the phone too.**
+- **When a phone or laptop wakes up, messages arrive right away,** not ten minutes later.
+- **Messages that come in a row ring once.**
 
-## Next: the phone catches up with the computer
+## Next: live checks
 
-The order may change.
-
-- **Share from other apps.** A photo or a link goes straight to a Kot chat.
-- **Several photos at once.** For now they are sent one by one.
-- **Pinch to zoom a photo.**
-- **Your picture and chat tabs.** For now you can change them only on the computer.
-- **Live checks:** a phone-to-phone call and a group of 30 people. Neither has been tried yet.
+- **A phone-to-phone call.** Nobody has tried it yet.
+- **A group of 30 people.** Not tried yet either. Whether to take on a company's own node depends on it.
 
 ## Later: not decided yet
 

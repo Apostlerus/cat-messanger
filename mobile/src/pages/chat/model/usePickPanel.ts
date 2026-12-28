@@ -35,7 +35,7 @@ export function usePickPanel(input: RefObject<EmojiFieldHandle | null>) {
       known[way] = endCoordinates.height
       setTall(endCoordinates.height)
       // Панель открыли, пока клавиатура ещё выезжала: её уже отослали обратно
-      if (Date.now() - opened.current < SLIDE) return
+      if (performance.now() - opened.current < SLIDE) return
       setPhase((now) => (now === 'closed' ? now : 'leaving'))
       closeAfter(SLIDE)
     })
@@ -48,7 +48,7 @@ export function usePickPanel(input: RefObject<EmojiFieldHandle | null>) {
   // Клавиатура уезжает, когда панель уже построена: уехала бы раньше — на её месте мелькала бы пустота
   useEffect(() => {
     if (phase !== 'open') return
-    opened.current = Date.now()
+    opened.current = performance.now()
     input.current?.hideKeyboard()
   }, [phase, input])
 

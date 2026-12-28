@@ -586,7 +586,8 @@ async function invites(report) {
   report.check('приглашение открылось отдельным чатом', accepted.id !== atB)
   report.check('чаты свелись в прежний', await until(async () => (await b.listChats()).length === 1 && (await b.listChats())[0].id === atB))
   a1.review = review
-  report.check('под прежним номером он тоже открывается', (await b.listChats())[0].formerly.includes(accepted.id) && (await said(b, accepted.id)) === (await said(b, atB)))
+  // Переписка ещё сходится, и между двумя чтениями может прийти сообщение
+  report.check('под прежним номером он тоже открывается', (await b.listChats())[0].formerly.includes(accepted.id) && (await until(async () => (await said(b, accepted.id)) === (await said(b, atB)))))
   report.check('переписка сложилась по порядку', await until(async () => (await said(b, atB)) === 'до входа|после смены|от Боба|снимок'), await said(b, atB))
   report.check('картинка открывается', await until(async () => {
     const last = (await b.readFeed(atB)).entries.pop()

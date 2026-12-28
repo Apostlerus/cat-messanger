@@ -29,7 +29,7 @@
 //
 // База здесь — объект с полями:
 //   key, origin                        ключ (hex) и с чего началась (readStart в core/groupbase.js) или null
-//   admin, heir, people, outs, gone, devices, helpers, fired   что в ней записано (readGroup там же)
+//   admin, heir, people, late, outs, gone, devices, helpers, fired   что в ней записано (readGroup там же)
 //   adders                             Map «личность -> кто её добавил»: только о тех, о ком спросили (strays)
 // me — своя личность
 const lineage = require('./lineage')
@@ -285,8 +285,9 @@ const bossesOf = (now, bases, me) => new Set([now.admin, ...helpersOf(now, bases
 
 // В счёт ли решение, записанное в базе base. Принял его тот, чьи решения в силе и сейчас, — или помощник, которого
 // сняли в этой же базе: тогда что раньше, решил порядок самой базы, а помощником он тогда был (иначе база записи не
-// приняла бы). Помощник, которого сняли в другой базе, мог написать в эту и потом
-const decides = (base, author, bosses) => bosses.has(author) || base.fired.some((one) => one.identity === author)
+// приняла бы). Помощник, которого сняли в другой базе, мог написать в эту и потом. Исключённому, которого база снова
+// числит своим (late в core/groupbase.js), не верим: она вернула ему и права помощника
+const decides = (base, author, bosses) => bosses.has(author) || (base.fired.some((one) => one.identity === author) && !base.late.includes(author))
 
 // Уходы, о которых говорят базы: Map «номер записи -> { id, identity, here }»; here — записан в нынешней.
 // Об уходе говорит и запись о нём, и база, которая его уже учла: вторая порой приходит раньше первой. Кто вышел сам,
@@ -346,7 +347,10 @@ function dutyOf(now, bases, lost, me) {
   const add = new Set(strays(now, bases, me).filter(({ base, identity }) => base.adders !== undefined && decides(base, base.adders.get(identity), bosses)).map((one) => one.identity))
   // Голосует в базе устройство того, кто её завёл. Если он больше не помощник, порядок за ним не оставляем
   const foreign = isHelped(now) && now.origin.identity !== now.admin && !helpers.some((one) => one.identity === now.origin.identity)
-  const rekey = heir !== null || leaked || foreign || outs.some((out) => out.here || inside.has(out.identity))
+  // Прежняя база числит участником ушедшего (late в core/groupbase.js): сборка до 0.31.0, меняя её на эту, могла
+  // отдать ему новый ключ. Меняем его ещё раз. Дальше прежней будет уже эта, и третьей базы не понадобится
+  const told = parents(now, bases).some((base) => base.late.some((identity) => !inside.has(identity)))
+  const rekey = heir !== null || leaked || foreign || told || outs.some((out) => out.here || inside.has(out.identity))
 
   // Кого назначили или сняли в другой базе, пока заводили эту. Назначает только ведущий, поэтому и базы — только те,
   // которые вёл он же

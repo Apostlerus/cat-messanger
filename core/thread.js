@@ -14,7 +14,7 @@
 const crypto = require('hypercore-crypto')
 
 const { ops, hex, unhex } = require('./chat')
-const { readChains, readNode, fetchNode, fetchLogs, logsOf } = require('./base')
+const { closeBase, readChains, readNode, fetchNode, fetchLogs, logsOf } = require('./base')
 const { Feed } = require('./feed')
 const { Pictures } = require('./pictures')
 const { sniffAudio } = require('./attach')
@@ -55,7 +55,7 @@ class Part {
   async close() {
     if (this.logs !== null) await this.logs.stop()
     if (this.pictures !== null) await this.pictures.close().catch(() => {})
-    if (this.base !== null) await this.base.close().catch(() => {})
+    if (this.base !== null) await closeBase(this.base)
   }
 }
 
@@ -69,6 +69,9 @@ class Thread {
     this.word = 'чат' // как назвать её в сообщениях о неполадках
     this.parts = new Map() // ключ базы -> Part, вместе с ожидающими
     this.now = null // нынешняя база
+    // Базы, по которым последний проход решил, кто здесь свой. Ключи отдают только от них (review): о базе новее ещё
+    // не известно, кого в неё не взяли, и её ключ ушёл бы тому, из-за кого её и завели
+    this.judged = []
     this.strayed = new Map() // ключ -> запись базы этого чата, которая занята другим чатом
     this.unfit = new Set() // базы, которые предлагали, а они не подошли
     this.clock = 0 // счёт событий: о какой базе когда узнали

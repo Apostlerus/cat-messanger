@@ -33,6 +33,7 @@ const createTestnet = require('hyperdht/testnet')
 const crypto = require('hypercore-crypto')
 const electron = require('electron') // из Node это путь к electron.exe
 const h = require('../test/helpers')
+const Messenger = require('../core/messenger')
 const { phone: fakePhone } = require('../test/fakephone')
 const { Publisher } = require('./release/publisher')
 const calls = require('./androidcalls')
@@ -149,9 +150,15 @@ function tools() {
   built = true
 }
 
+// На каком боку лежит телефон, см. turn(). uiautomator в Android 10 обрезает всё по ширине экрана без кнопок, даже когда
+// они слева: полосы справа, такой же широкой, как они, для него нет. Поэтому на правом боку экран читает ScreenDump.java,
+// он называет места как есть
+let lying = 0
+const cuts = () => lying === 3 && apiLevel() < 30
+
 // Всё, что сейчас на экране: { id, text, desc, box, enabled, checked, selected }
 function screen() {
-  const xml = shell(quick ? TOOLS + 'ScreenDump 2>/dev/null' : 'rm -f /sdcard/kot-ui.xml; uiautomator dump /sdcard/kot-ui.xml >/dev/null 2>&1; cat /sdcard/kot-ui.xml', { quiet: true })
+  const xml = shell(quick || cuts() ? TOOLS + 'ScreenDump 2>/dev/null' : 'rm -f /sdcard/kot-ui.xml; uiautomator dump /sdcard/kot-ui.xml >/dev/null 2>&1; cat /sdcard/kot-ui.xml', { quiet: true })
   const nodes = [...xml.matchAll(/<node ([^>]*)>/g)].map(([, attrs]) => {
     const of = (name) => plain((new RegExp(' ' + name + '="([^"]*)"').exec(' ' + attrs) || ['', ''])[1])
     const box = (/\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(of('bounds')) || [0, 0, 0, 0, 0]).slice(1).map(Number)
@@ -312,6 +319,8 @@ async function turn(side) {
   shell('settings put system user_rotation ' + side)
   const turned = await h.until(() => shown()[0] > shown()[1] === (side % 2 === 1), 10000)
   if (!turned) check('телефон повернулся: ' + (side === 0 ? 'стоит' : 'на боку'), false, shown().join('×'))
+  lying = side
+  if (cuts()) tools()
   await h.sleep(2000)
 }
 // Где на экране кнопки Android: [слева, сверху, справа, снизу]. Когда телефон лежит, они встают сбоку
@@ -1414,7 +1423,9 @@ async function main() {
       await h.sleep(5000)
       adb(['wait-for-device'])
       await h.until(() => shell('getprop sys.boot_completed', { quiet: true }).trim() === '1', 180000)
-      check('Kot запустился сам', await h.until(service, 120000))
+      // О конце загрузки Android говорит программам по очереди, а на медленном эмуляторе кто-то перед Kot может думать
+      // и две минуты: сам Kot после этого запускается сразу
+      check('Kot запустился сам', await h.until(service, 300000))
       await pc('msg.send', { id: chat.id, text: 'С добрым утром' })
       check('сообщение пришло, окно не открывали', await h.until(() => notices().some((one) => one.text === 'С добрым утром'), 90000), JSON.stringify(notices()))
       shell('input keyevent KEYCODE_WAKEUP')
@@ -2410,6 +2421,10 @@ async function main() {
       // Процессор эмулятора не засыпает. Замерший процесс — то же самое для Kot: часы ядра стоят, на пакеты никто
       // не отвечает, и собеседник теряет связь
       await stranger('Перед сном')
+      // Kot у собеседника запущен давно, и искать он перестал. Пока он искал, встречу после сна мог устроить и он,
+      // а проверяем мы телефон
+      const { _seek } = Messenger.prototype
+      Messenger.prototype._seek = () => {}
       const halt = (how) => { const one = pid(); shell(`run-as ${APP} kill -${how} ${one} 2>/dev/null || su 0 kill -${how} ${one}`) }
       key('HOME')
       await h.sleep(1500)
@@ -2423,6 +2438,7 @@ async function main() {
       const told = await h.until(() => notices().some((one) => one.text === 'Пока ты спал'), 240000)
       check('проснулся — сообщение пришло за полминуты', told && Date.now() - woke < 30000, 'прошло ' + Math.round((Date.now() - woke) / 1000) + ' с' + (told ? '' : ', так и не пришло'))
       console.log('       после пробуждения: ' + ((Date.now() - woke) / 1000).toFixed(1) + ' с')
+      Messenger.prototype._seek = _seek
     })
 
     await part(21, 'Язык', async () => {
@@ -2604,7 +2620,7 @@ async function main() {
           await hold({ text: 'Завтра в шесть' })
           const { box } = await need('message-menu')
           const free = left > 0 ? [0, left] : [right, shown()[0]]
-          // С запасом: место окна поверх экрана Android 10 называет со сдвигом, когда кнопки слева
+          // С запасом: важно, что панель не прижата к краю, а не точная середина
           check('меню сообщения ' + place + ': панель посередине', Math.abs(box[0] + box[2] - free[0] - free[1]) < shown()[0] * 0.06, box + ' в ' + free)
           tidy('меню сообщения ' + place)
           shot('81-меню-' + side)
@@ -2752,11 +2768,12 @@ async function main() {
         await toChats()
       }
 
+      // До полуночи — почти минута: на занятом компьютере Kot запускается и дольше полуминуты
       const nights = async () => {
-        await live('2026-12-31T23:59:30')
+        await live('2026-12-31T23:59:10')
         reader(true)
         const before = screen().some((one) => one.id === 'fireworks')
-        const show = await see('fireworks', 60000)
+        const show = await see('fireworks', 80000)
         await h.sleep(2500)
         shot('86-салют')
         check('в полночь 31 декабря салют начался сам', !before && show !== null)
@@ -2765,9 +2782,9 @@ async function main() {
         check('в ту же ночь второго салюта нет', (await see('fireworks', 3000)) === null && recall('kot.newyear.show') === '2027')
         reader(false)
 
-        await live('2027-01-09T23:59:30')
+        await live('2027-01-09T23:59:10')
         const last = winter()
-        check('9 января ещё праздник, а в полночь Kot сам стал обычным', last && (await gone('new-year-hat', 60000)))
+        check('9 января ещё праздник, а в полночь Kot сам стал обычным', last && (await gone('new-year-hat', 80000)))
         shot('87-список-обычный')
         await openLook()
         check('и выключателей в настройках больше нет', !screen().some((one) => /^new-year/.test(one.id)))

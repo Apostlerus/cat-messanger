@@ -28,7 +28,7 @@ export function useSeekMessage(list: RefObject<FlatList<FeedRow> | null>, rows: 
     if (now === null) return
     const index = latest.current.findIndex(({ entry }) => entry.pos === now.pos)
     now.calm = visible.current.has(now.pos) ? now.calm + 1 : 0
-    if (index === -1 || now.calm > 2 || Date.now() > now.till) {
+    if (index === -1 || now.calm > 2 || performance.now() > now.till) {
       goal.current = null
       setFlash(now.pos)
       return
@@ -46,7 +46,7 @@ export function useSeekMessage(list: RefObject<FlatList<FeedRow> | null>, rows: 
   const seek = useCallback(
     (pos: number) => {
       stop()
-      goal.current = { pos, till: Date.now() + PATIENCE, calm: 0 }
+      goal.current = { pos, till: performance.now() + PATIENCE, calm: 0 }
       step()
     },
     [step, stop]

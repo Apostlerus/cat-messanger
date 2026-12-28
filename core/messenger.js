@@ -24,7 +24,7 @@ const b4a = require('b4a')
 
 const { imageRef, hex, unhex } = require('./chat')
 const { MAX_TEXT, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE } = require('./chat')
-const { readOne, isKey, isName, cleanName, MAX_NAME } = require('./base')
+const { readOne, within, isKey, isName, cleanName, MAX_NAME } = require('./base')
 const account = require('./account')
 const { Keyring } = require('./keyring')
 const { Chat } = require('./conversation')
@@ -64,13 +64,21 @@ const HOUR = 60 * 60 * 1000
 // Hyperswarm, не найдя никого или трижды не соединившись, вернётся к поиску через 10–12 минут. Для слабой связи это
 // долго, поэтому ищем и сами:
 //   данных чата или списка своих устройств ещё нет — каждые 15 секунд, первые пять минут;
-//   остальные чаты — пять раз после запуска и после смены сети: через 15 и 30 секунд, 1, 2 и 4 минуты
+//   остальные чаты — пять раз после запуска, смены сети и сна: через 15 и 30 секунд, 1, 2 и 4 минуты
 const SEEK = 15 * 1000
 const SEEK_FOR = 5 * 60 * 1000
 const SEEK_TURNS = [1, 2, 4, 8, 16]
+// Проснувшись, соединения проверяем так (_awoke): столько ждём, пока дойдёт накопленное за сон, столько — отклика,
+// и столько — пока молчащие закроются
+const WAKE_SETTLE = 500
+const WAKE_ANSWER = 2500
+const WAKE_CLOSE = 200
 const DAY = 24 * HOUR
 // Через столько молчания своё устройство считается заброшенным, и приложение напоминает о нём
 const SILENT_AFTER = 14 * DAY
+// Сколько запуск ждёт первой сверки с личной базой, а список устройств — её чтения, мс
+const START_WAIT = 5000
+const READ_WAIT = 2000
 // Сколько ждать, что ключ чата сменит то устройство, которое отзывало, прежде чем взяться самим
 const REKEY_WAIT = 15 * 1000
 // Столько помощник ждёт ведущего группы, прежде чем ему предложат вести её самому
@@ -206,6 +214,7 @@ class Messenger extends EventEmitter {
     this.timer = null
     this.seeker = null
     this.turn = 0
+    this.waking = null
     this.closed = false
     this.closing = null
   }
@@ -239,6 +248,7 @@ class Messenger extends EventEmitter {
       if (dht.online && !online) this.turn = 0
       online = dht.online
     })
+    dht.on('wakeup', () => this._awoke())
 
     await this.keyring.open(this.paired)
 
@@ -257,7 +267,10 @@ class Messenger extends EventEmitter {
     // Сводить устройство с личной базой можно, только когда открыты все чаты с диска:
     // иначе чат, который ещё не успел открыться, был бы принят за новый и открыт второй раз
     this.loaded = true
-    await this.reconcile()
+    // Личная база бывает здесь не вся: устройство догнало её разом, и связь тут же пропала. Чтение тогда ждёт другого
+    // своего устройства, а ждать можно долго. Чаты лежат на диске, и запуск из-за неё не стоит: сверка закончится, когда
+    // данные придут
+    await within(this.reconcile(), START_WAIT)
     await this.unite()
     this.groups.review()
     this.guests.start()
@@ -320,6 +333,35 @@ class Messenger extends EventEmitter {
       const waiting = chat.state === 'waiting' || chat.state === 'joining'
       for (const part of chat.parts.values()) seek(part, waiting)
     }
+  }
+
+  // Kot спал вместе с телефоном или ноутбуком: сеть узнаёт об этом по часам, если сон был дольше 15 секунд. Собеседники
+  // за это время связь разорвали, трижды не дозвонились и больше не ищут. А здесь прежние соединения числятся живыми,
+  // и пока числятся, никого не ищем и мы: написанное за время сна могло прийти через десять минут. Поэтому просим
+  // каждое соединение откликнуться, молчащие закрываем и ищем всех, кого нет, как после запуска. Если Kot не спал,
+  // а просто перевели часы, откликнутся все, и ничего не изменится
+  _awoke() {
+    clearTimeout(this.waking)
+    if (this.closed) return
+    const links = [...this.links.keys()]
+    const heard = () => links.map(({ rawStream }) => rawStream.packetsReceived)
+    const later = (ms, step) => (this.waking = setTimeout(step, ms))
+    // Пришедшее до разрыва система придержала и отдаёт сейчас: это не отклик
+    later(WAKE_SETTLE, () => {
+      const before = heard()
+      for (const link of links) link.sendKeepAlive()
+      later(WAKE_ANSWER, () => {
+        const after = heard()
+        links.forEach((link, i) => {
+          if (after[i] === before[i]) link.destroy()
+        })
+        // Пока соединение закрывается, найденный собеседник ещё считается подключённым
+        later(WAKE_CLOSE, () => {
+          this.turn = 0
+          this._seek()
+        })
+      })
+    })
   }
 
   // На том конце знают ключ одной из наших баз: теперь можно обмениваться журналами. Одно соединение обслуживает
@@ -782,11 +824,13 @@ class Messenger extends EventEmitter {
   //            null — неизвестно. При отзыве окно спрашивает о тех, кого подключило отзываемое
   async listDevices() {
     const now = this.now()
-    const snap = await this._readAccount()
-    const silent = new Set(this._silent(snap, now))
+    // Если личная база пришла не вся (ready), чтение ждёт другого своего устройства, а с этим ответом окно ждёт и профиль.
+    // Тогда отдаём прочитанное раньше, а не читали ни разу — пустой список
+    const snap = (await within(this._readAccount(), READ_WAIT)) || this.snapshot
+    const silent = new Set(snap === null ? [] : this._silent(snap, now))
 
     const out = []
-    for (const [device, { chain }] of snap.own) {
+    for (const [device, { chain }] of snap === null ? [] : snap.own) {
       const here = device === this.deviceKey && this.keyring.told ? 'revoked' : stateOf(snap, device)
       // Группа, в которой человек уже не состоит, ключ сменила без него: говорить о ней нечего
       const chats = [...this.chats.values()].filter((chat) => !chat.group || chat.member).map((chat) => ({
@@ -818,7 +862,7 @@ class Messenger extends EventEmitter {
     out.sort((a, b) => Number(b.current) - Number(a.current) || a.name.localeCompare(b.name) || a.device.localeCompare(b.device))
     return {
       // Личная база ещё не получена от другого своего устройства: список пуст не потому, что устройств нет
-      accountReady: snap.ready,
+      accountReady: snap !== null && snap.ready,
       silentAfter: this.silentAfter,
       // Это устройство само долго молчало и ещё не успело узнать новости: напоминания придержаны
       quiet: this.quietUntil !== null && now < this.quietUntil,
@@ -1454,6 +1498,7 @@ class Messenger extends EventEmitter {
     this.closed = true
     if (this.timer !== null) clearInterval(this.timer)
     if (this.seeker !== null) clearInterval(this.seeker)
+    clearTimeout(this.waking)
     this.groups.close()
     this.search.close()
     await this.profiles.close()
@@ -1462,6 +1507,7 @@ class Messenger extends EventEmitter {
     await this.tabs.close()
     await this.guests.close()
     this.reminders.close()
+    await this.keyring.finish()
     await this.saved.close()
     await this.gifs.close()
     await this.stickers.close()

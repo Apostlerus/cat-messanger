@@ -175,7 +175,7 @@ export function ChatsPage({ navigation, route }: ScreenProps<'Chats'>) {
                       <Text>{t('Это устройство отозвано: писать с него нельзя, а новые сообщения сюда не приходят.')}</Text>
                     </Notice>
                   )}
-                  {waiting && (
+                  {waiting && chats.length === 0 && (
                     <Notice tone="accent" testID="waiting-account">
                       <Text weight="bold">{t('Ждём ваши чаты')}</Text>
                       <Text size="s" tone="muted">

@@ -133,6 +133,28 @@ module.exports = async function rereadCheck(report) {
   report.check('запись о каждом устройстве находится по ключу', found.every(Boolean))
   const people = (await members(b)).map((m) => m.key).sort()
   report.check('в участниках Алиса и Боб', people.join() === [alice, bob].map((p) => hex(p.identityPublicKey)).sort().join())
+  // Хвост переставили посреди чтения. Поймать это настоящей перестановкой нельзя, поэтому первые снимки портим сами
+  const { view } = b
+  let spoiled = 0
+  const spoil = (times) => {
+    spoiled = 0
+    view.snapshot = function (...args) {
+      const snap = Object.getPrototypeOf(view).snapshot.apply(this, args)
+      if (spoiled++ < times) {
+        snap.createReadStream = () => {
+          throw Object.assign(new Error('snapshot at index 13 not available (max compat length 9)'), { code: 'SNAPSHOT_NOT_AVAILABLE' })
+        }
+      }
+      return snap
+    }
+  }
+  spoil(3)
+  const calmly = await devices(b).catch((err) => err.code)
+  report.check('хвост переставили посреди чтения: база читается заново', honest(calmly) && calmly.length === owner.size && spoiled === 4, 'снимков ' + spoiled)
+  spoil(Infinity)
+  const never = await devices(b).catch((err) => err.code)
+  delete view.snapshot
+  report.check('но не без конца: если не выходит, чтение отвечает ошибкой', never === 'SNAPSHOT_NOT_AVAILABLE', 'снимков ' + spoiled)
   const texts = async (chat) => (await messages(chat)).map((m) => m.key + ' ' + m.text)
   const [atAlice, atBob] = [await texts(a1), await texts(b)]
   report.check('сообщения те же и в том же порядке, что у Алисы', atBob.length === LATER + 1 && atBob.join('|') === atAlice.join('|'))

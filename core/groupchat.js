@@ -132,6 +132,7 @@ class GroupChat extends Thread {
     const own = await this._ownLost(parts)
     this.lost = rules.lostIn(parts, me, own)
     this.now = rules.current(parts, this.lost, me)
+    this.judged = parts
     const now = this.now
 
     // Сначала решаем, чьи сообщения не считать: база, только что попавшая в ленту, читается сразу
@@ -334,7 +335,7 @@ class GroupChat extends Thread {
     const mine = (parts) => parts.flatMap((part) => part.outs).filter((one) => one.identity === this.messenger.identity)
     const past = new Set(this.attached.flatMap((part) => (part.origin === null ? [] : part.origin.outs.map((one) => one.id))))
     const all = mine(this.attached)
-    return mine(this.now === null ? [] : [this.now])[0] || all.find((one) => !past.has(one.id)) || all[0]
+    return mine(this.now === null ? [] : [this.now])[0] || all.find((one) => !past.has(one.id)) || all[all.length - 1]
   }
 
   // Наша запись о выходе, которой у других может ещё не быть: база, где она лежит, журнал и номер записи в нём и кто
@@ -623,7 +624,7 @@ class GroupChat extends Thread {
     }
     this.attachedAt = ++this.clock
     await this._store()
-    m.groups.changed(this)
+    m.groups.changed()
   }
 
   // Кто должен сменить ключ, по порядку: кто исключил человека, из-за которого его меняют, потом ведущий (или тот,
@@ -692,10 +693,10 @@ class GroupChat extends Thread {
     return this.attached.some((part) => part.devices.some((d) => d.device === link.device && d.identity === link.identity))
   }
 
-  // Ключи баз группы: для новичка, для участника и для своего устройства. bases — базы какого вида читает сборка
-  // на том конце: вместо остальных ей дают табличку (core/groupbase.js)
-  keys(bases) {
-    const out = this.attached.filter((part) => part.origin === null || part.origin.version <= bases).map(({ key, encryptionKey }) => ({ key, encryptionKey }))
+  // Ключи баз группы: для новичка и для участника, а с parts — для своего устройства. bases — базы какого вида читает
+  // сборка на том конце: вместо остальных ей дают табличку (core/groupbase.js)
+  keys(bases, parts = this.judged) {
+    const out = parts.filter((part) => part.origin === null || part.origin.version <= bases).map(({ key, encryptionKey }) => ({ key, encryptionKey }))
     const notice = this._notice()
     if (notice !== null && bases < VERSION) out.push(notice)
     return out
@@ -801,13 +802,15 @@ class GroupChat extends Thread {
     }
   }
 
-  // Запись того, кто ведёт группу. check — что проверить перед ней, helper — это может и помощник
-  async _lead(make, check = () => {}, { helper = false } = {}) {
+  // Запись того, кто ведёт группу. check — что проверить перед ней, after — что сразу после, helper — это может
+  // и помощник
+  async _lead(make, check = () => {}, { helper = false, after = () => {} } = {}) {
     await this.target()
     this._needLead(helper)
     check()
     await this.now.base.append(make(this.messenger.now()))
     await this.refresh()
+    after()
     await this.feed.update()
   }
 
@@ -828,8 +831,12 @@ class GroupChat extends Thread {
 
   async add(identity) {
     if (this.isMember(identity)) return
-    await this._lead((ts) => ops.addMember(identity, ts), () => {}, { helper: true })
-    if (!this.isMember(identity)) throw new Error(t('В группе уже {maxPeople} человек: больше нельзя', { maxPeople: MAX_PEOPLE }))
+    // Принят ли, смотрим сразу. Пока обновляется лента, человека могут уже исключить: это не отказ, а позвавший принял
+    // бы его за отказ и через секунду добавил бы человека снова (_answered в core/groups.js)
+    const after = () => {
+      if (!this.isMember(identity)) throw new Error(t('В группе уже {maxPeople} человек: больше нельзя', { maxPeople: MAX_PEOPLE }))
+    }
+    await this._lead((ts) => ops.addMember(identity, ts), () => {}, { helper: true, after })
   }
 
   async remove(identity) {

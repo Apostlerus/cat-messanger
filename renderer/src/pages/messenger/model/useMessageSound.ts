@@ -20,7 +20,8 @@ interface Known {
 export function useMessageSound(chats: ChatInfo[], activeId: string | null, covered: boolean, muted: boolean) {
   // Последнее известное сообщение каждого чата: по нему видно, что пришло новое. И при каком выборе уведомлений
   const seen = useRef<Map<string, Known> | null>(null)
-  const cameAt = useRef(0)
+  // По performance.now(): обычные часы могут перевести назад, и звук тогда пропал бы
+  const cameAt = useRef(-Infinity)
   // Что открыто сейчас: эффект ниже не должен срабатывать от смены чата, только от новых сообщений
   const view = useRef({ activeId, covered, muted })
   view.current = { activeId, covered, muted }
@@ -48,8 +49,9 @@ export function useMessageSound(chats: ChatInfo[], activeId: string | null, cove
     const front = isWatching()
     const inView = (chat: ChatInfo) => front && !view.current.covered && (chat.id === view.current.activeId || chat.formerly.includes(view.current.activeId ?? ''))
     if (fresh.every(inView)) return
-    const since = Date.now() - cameAt.current
-    cameAt.current = Date.now()
+    const now = performance.now()
+    const since = now - cameAt.current
+    cameAt.current = now
     if (since >= GAP) playSound('message')
   }, [chats])
 }

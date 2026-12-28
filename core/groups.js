@@ -395,8 +395,17 @@ class Groups {
     })
   }
 
+  // Исключает человека. Приглашение, по которому он пришёл, больше не действует: согласие, на которое ещё не ответили,
+  // вернуло бы его в группу, а его Kot, если ключей не получил, ждал бы их всегда
   async remove(id, address) {
-    await this._leading(id).chat.remove(hex(decodeAddress(address)))
+    const identity = hex(decodeAddress(address))
+    await this._leading(id).chat.remove(identity)
+    await this._locked(() => {
+      const { record, chat } = this._leading(id)
+      const invite = record.invites[identity]
+      if (invite === undefined || (invite.state !== 'asked' && invite.state !== 'in') || chat.isMember(identity)) return
+      return this._change(record, { invites: { ...record.invites, [identity]: this._decide(invite, 'off') } })
+    })
   }
 
   // Приглашения, на которые ещё не ответили, больше не действуют
@@ -548,12 +557,12 @@ class Groups {
     }).catch(() => {})
   }
 
-  // У группы появилась база: каналы по ней и свои устройства
-  changed(chat) {
+  // У группы появилась база: каналы по ней и свои устройства. Участникам её ключ назовёт проход, который идёт следом:
+  // до него ещё не решено, кто в новой базе есть (judged в core/thread.js)
+  changed() {
     this.messenger.handover.refresh()
     this.messenger.keyring.review()
     this.messenger.emit('chats')
-    chat.review()
   }
 
   // ------------------------------------------------------------------ разговор с теми, кого зовём, и с теми, кто зовёт
@@ -710,7 +719,7 @@ class Groups {
     for (const record of this.records.values()) {
       const { gid, id, encryptionKey, ...rest } = record
       const chat = this.chat(record)
-      link.say({ type: 'group', group: gid, ...rest, bases: chat === null ? [] : chat.keys(link.bases) }, 'group' + gid)
+      link.say({ type: 'group', group: gid, ...rest, bases: chat === null ? [] : chat.keys(link.bases, chat.attached) }, 'group' + gid)
     }
   }
 

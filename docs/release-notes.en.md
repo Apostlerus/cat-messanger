@@ -70,7 +70,7 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 
 ## By version
 
-### 0.31.0 — 27 December 2026
+### 0.31.0 — 28 December 2026
 
 - **Emoji and ICQ smileys are now on the phone too.** The smiley button next to the message field opens the same panel as on the computer: 343 emoji and 62 “ICQ style” smileys. They are pictures both in messages and in the message field itself: type `:)` and you see the smiley right away.
 - **The phone has caught up with the computer in the rest too.** Search in a chat: the magnifier in its header. “Read by” and “Reactions”: in the message menu. Drawing: in the paperclip menu or on a ready picture. In “Settings”: sounds for messages and calls, the chat background, even your own from the gallery, the name of your device and revoking devices, and what was new in earlier versions. In a call Kot says if nobody can hear you or the other person turned the camera off.
@@ -82,6 +82,9 @@ Windows Firewall may ask about Kot once. Choose “Allow”.
 - **“Share” from other apps.** On the phone you can hand a photo, file, text or link straight to a chat: “Share” → “Kot” → who gets it. Nothing goes by itself: everything waits in the message field until you tap “Send”.
 - **You can set your avatar from the phone too:** your circle at the top left → “Choose a photo”. Move and zoom the picture under the circle. An animation up to 2 MB stays animated.
 - **Tabs above the chat list can be set up on the phone too:** with the button at the end of their row, a long press on a tab, or “Add to tab…” in the chat menu. You can create your own, reorder them, and hide a ready-made one.
+- **Someone removed from a group can no longer learn its new key.** This could happen if they were removed right after joining. If it did in your group, the key will change once more by itself when the person who runs the group updates.
+- **Kot no longer hangs at start.** It could happen if you closed it at the very second another device was joining a chat, or if your second device lost its connection before it got everything from the first one.
+- **When a phone or laptop wakes up, Kot finds people right away.** What they wrote to you while it slept arrives within seconds. Before, it could take about ten minutes.
 - **Ten photos in a row ring once,** not ten times: on the phone and on the computer.
 - **You can copy the QR code of your Kot invite as a picture** on the computer too, and paste it into an email or another messenger.
 - **A link preview shows up even if its picture did not load.** Before, when the picture server kept silent, the title was lost too.

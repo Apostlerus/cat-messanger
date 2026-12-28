@@ -7,13 +7,15 @@
 // без первого, а чат, появившийся на одном устройстве, сам появляется на другом.
 // Отдельно — что бывает, если первое устройство выключили слишком рано (функция early).
 const createTestnet = require('hyperdht/testnet')
+const Corestore = require('corestore')
 const crypto = require('hypercore-crypto')
 const path = require('path')
 const b4a = require('b4a')
 const Messenger = require('../core/messenger')
 const chat = require('../core/chat')
-const { nudge } = require('../core/base')
-const { createSecret } = require('../core/identity')
+const { nudge, within } = require('../core/base')
+const { createSecret, openSecret } = require('../core/identity')
+const { openVault } = require('../core/vault')
 const { encodeAddress } = require('../core/codec')
 const h = require('./helpers')
 
@@ -242,6 +244,9 @@ async function early(report) {
 
   // ---------------------------------------------------------------
   report.step('10. Первое устройство закрыли сразу после ответа: второе списка чатов не получило')
+  // Последний голос Боба должен дойти до первого. Иначе в шаге 12 первое проголосует, не видя его, голоса разойдутся,
+  // и закрепить без первого станет нечем (см. шаг 15)
+  await h.calmChat([[a1, created.id], [b, atB.id]])
   secrets.a2 = h.pairWith(a1)
   await a1.close()
   let a2 = create(root, testnet, secrets, 'a2')
@@ -536,9 +541,53 @@ async function stall(report) {
   report.check('то же без нового сообщения: вернулось первое устройство — всё закреплено у всех троих', back.fixed === false && back.after === true)
 }
 
+// Второе устройство догнало личную базу разом, а связь пропала раньше, чем оно её скачало. Поймать этот миг трудно, поэтому
+// записи стираем сами, пока Kot закрыт
+async function partial(report) {
+  report.step('16. Личная база дошла до второго устройства не вся, а первое выключено')
+  const w = await h.world('multi-partial')
+  const a1 = await w.start('a1')
+  const b = await w.start('b')
+  const { id } = await a1.createChat(b.profile().address)
+  await a1.send(id, 'привет')
+  const a2 = await w.pair('a2', a1)
+  await h.until(async () => (await a2.listChats()).length === 1)
+  await h.until(() => a2.snapshot.chats.length === 1)
+  const here = (await a2.listChats())[0].id
+  await h.until(async () => (await texts(a2, here)).includes('я: привет'))
+  const { key } = a2.keyring.base.view.core
+  await w.stop('a2', 'a1', 'b')
+
+  const { cores, local } = await openVault(path.join(w.root, 'a2'), openSecret(w.secrets.a2).storageKey)
+  const store = new Corestore(cores)
+  const core = store.get({ key })
+  await core.ready()
+  await core.clear(0, core.length)
+  const gone = !(await core.has(0))
+  await core.close()
+  await local.close()
+  await store.close()
+
+  // Уложилось ли: запуск и выход ждут личную базу по пять секунд
+  const intime = (work) => within(work.then(() => true), 15000).then((done) => done === true)
+  const starting = w.start('a2')
+  report.check('Kot запускается без неё', gone && (await intime(starting)))
+  const app = await starting
+  report.check('чаты и сообщения на месте', (await app.listChats()).length === 1 && (await texts(app, here)).includes('я: привет'))
+  report.check('список устройств отвечает и без неё: вместе с ним окно ждёт профиль', await intime(app.listDevices()))
+  report.check('и закрывается', await intime(w.stop('a2')))
+
+  const again = w.start('a2')
+  await w.start('a1')
+  await h.until(async () => (await again).profile().accountReady, 30000).catch(() => {})
+  report.check('первое вернулось: личная база дочиталась', (await again).profile().accountReady && (await (await again).listDevices()).devices.length === 2)
+  await w.end()
+}
+
 module.exports = async function multiCheck(report) {
   await scenario(report)
   await early(report)
   await unseen(report)
   await stall(report)
+  await partial(report)
 }

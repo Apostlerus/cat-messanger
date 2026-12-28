@@ -1,0 +1,4 @@
+<!-- Что добавляет к манифесту сборка для проверок (-PkotTest, gradle.js). Сама она debuggable не помечена нарочно -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <application android:debuggable="true" tools:ignore="HardcodedDebugMode"/>
+</manifest>

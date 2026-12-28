@@ -8,6 +8,7 @@ const crypto = require('hypercore-crypto')
 const model = require('../core/groupbase')
 const rules = require('../core/groupline')
 const { newer } = require('../core/groups')
+const { createSecret, openSecret } = require('../core/identity')
 const chat = require('../core/chat')
 const { messages } = chat
 const h = require('./helpers')
@@ -99,10 +100,11 @@ function judge(report) {
     admin: by[1],
     heir: fields.heir || null,
     people: (fields.people || ['А', 'Б', 'В']).map((name) => ({ key: name })),
+    late: fields.late || [],
     outs: fields.outs || [],
     gone: fields.gone || [],
     helpers: [],
-    fired: [],
+    fired: fields.fired || [],
     devices: [by, ...(fields.joined || [])].map(([key, identity]) => ({ key, identity, device: key, revoked: false })),
     adders: new Map(fields.adders || [])
   })
@@ -138,6 +140,15 @@ function judge(report) {
   report.check('после смены — уже нечего', duty([without, base('n1', ['a1', 'А'], ['g'], { people: ['А', 'Б'], counted })], 'А') === null)
   report.check('ушёл в прежней базе, пока ключ меняли по другой причине: ещё одна смена', duty([without, n1], 'А') === 'ключ')
   report.check('вернулся в следующую базу: прежний уход не в счёт', duty([without, base('n1', ['a1', 'А'], ['g'], { counted })], 'А') === null)
+  const risen = base('g', ['a1', 'А'], [], { people: ['А', 'Б'], outs: [out('В', 'w:3')], late: ['В'] })
+  const told = base('n1', ['a1', 'А'], ['g'], { people: ['А', 'Б'], counted })
+  report.check('прежняя база числит ушедшего своим: ключ новой он мог узнать, и его меняют ещё раз', duty([risen, told], 'А') === 'ключ')
+  report.check('но только раз', duty([risen, told, base('n2', ['a1', 'А'], ['n1'], { people: ['А', 'Б'], counted })], 'А') === null)
+  report.check('а если он вернулся, менять нечего', duty([risen, base('n1', ['a1', 'А'], ['g'], { counted })], 'А') === null)
+  const guest = { people: ['А', 'Б', 'Г'], outs: [out('В', 'w:3')], fired: [{ identity: 'В', id: 'h' }], adders: [['Г', 'В']] }
+  const told2 = base('n2', ['a1', 'А'], ['n1'], { people: ['А', 'Б'], counted })
+  report.check('кого добавил помощник, пока им был, того добавят и в следующую', duty([base('g', ['a1', 'А'], [], guest), told, told2], 'А') === '+Г')
+  report.check('а кого он добавил, войдя снова после исключения, — нет', duty([base('g', ['a1', 'А'], [], { ...guest, late: ['В'] }), told, told2], 'А') === null)
   const dropped = base('g', ['a1', 'А'], [], { gone: [{ identity: 'Б', device: 'b2', keep: [] }] })
   report.check('участник отозвал устройство — тоже смена', duty([dropped], 'А') === 'ключ')
   report.check('админ отозвал своё — тоже', duty([g], 'А', new Map([['a2', []]])) === 'ключ')
@@ -197,6 +208,48 @@ function judge(report) {
   const choice = (state, at, stamp = 's') => ({ state, at, stamp })
   report.check('о приглашении верно то, что решено, даже если вопрос другое устройство увидело позже', newer(choice('yes', 1), choice('asked', 5)) && !newer(choice('asked', 5), choice('yes', 1)))
   report.check('новое приглашение важнее прежнего решения', newer(choice('asked', 9, 'r'), choice('left', 5)) && !newer(choice('left', 5), choice('asked', 9, 'r')))
+}
+
+// Человека исключили, а его устройство тогда было не на связи и вошло в базу позже: { raw, read, writes }.
+//   raw      числит ли его участником сама база
+//   read     кем его считает тот, кто её читает (readGroup): 'member' — участником, 'late' — ушедшим и вошедшим снова
+// Hyperbee порой снова находит удалённую запись, если спросить её по ключу. Нужно для этого вот что: записывая ключ,
+// таблица разрезала узел, а сам он оказался посередине; справа от него потом прибавилась ещё одна запись. Личность
+// исключённого поэтому последняя по порядку, а перед ним в базе восемь разных ключей
+async function late(root) {
+  const id = (one) => chat.hex(one.identityPublicKey)
+  const people = [await h.newPerson(), await h.newPerson(), await h.newPerson()].sort((a, b) => (id(a) < id(b) ? -1 : 1))
+  const encryptionKey = crypto.randomBytes(32)
+  const open = []
+  for (const name of ['lead', 'friend', 'late']) {
+    open.push(await model.openGroup(await h.makeStore(root, name), { key: open.length === 0 ? null : open[0].key, encryptionKey, ackInterval: 100 }))
+    if (open.length > 1) continue
+    const start = { group: chat.hex(crypto.randomBytes(32)), title: { name: 'Дача', ts: 1 }, people: [id(people[1])], after: [], from: [], gone: [], outs: [], at: 1 }
+    await open[0].append(model.ops.next(open[0], people[0].device, start))
+  }
+  const [lead, friend, late] = open
+  h.link(lead, friend)
+  await h.settle([lead, friend])
+  await model.join(friend, people[1].device)
+  await h.settle([lead, friend])
+  await lead.append(chat.ops.msg('без него'))
+  await lead.append(model.ops.addMember(id(people[2]), 2))
+  const unlink = h.link(lead, late)
+  await h.settle(open)
+  unlink()
+  await model.join(late, people[2].device)
+  await lead.append(model.ops.remove(id(people[2]), 3))
+  await h.settle([lead, friend])
+  h.link(lead, late)
+  await h.settle(open)
+  const out = { raw: [], read: [], writes: late.writable }
+  for (const it of open) {
+    const { people: inside, outs, late: back } = await model.readGroup(it)
+    out.raw.push((await chat.members(it)).some((one) => one.key === id(people[2])))
+    out.read.push(inside.some((one) => one.key === id(people[2])) || outs.length !== 1 ? 'member' : back.join() === id(people[2]) ? 'late' : '')
+  }
+  await h.cleanup(root, open)
+  return out
 }
 
 // -------------------------------------------------------------------------
@@ -279,6 +332,13 @@ async function base(report) {
   await future.append({ ...model.ops.create(future, people.a.device, { title: 'Будущее', at: 1 }), version: model.VERSION + 1 })
   report.check('базу более новой сборки эта не применяет, но узнаёт', (await model.readStart(future)).newer && (await model.readGroup(future)).admin === null)
   await h.cleanup(root, [many, future, ...open])
+
+  const back = await late(h.tmpRoot('groupchat-late'))
+  // Эта проверка держит ошибку библиотеки, а не нашу: пока ошибка на месте, вид базы у всех сборок одинаков. Не прошла —
+  // значит, Hyperbee обновили и у новой сборки вид базы разойдётся с прежними. Сначала прочитайте docs/decisions.md,
+  // «Исключённый из группы мог получить её новый ключ»
+  report.check('исключённый вошёл с устройства, которого не было на связи: таблица под базой ведёт себя как прежде', back.raw.every((x) => x) && back.writes, JSON.stringify(back))
+  report.check('но участником его никто не считает, а ведущий знает, что ключ пора сменить ещё раз', back.read.every((x) => x === 'late'), JSON.stringify(back))
 }
 
 // -------------------------------------------------------------------------
@@ -355,6 +415,12 @@ async function life(report) {
 async function leaving(report) {
   report.step('5. Исключили, вышел, вернулся')
   const w = await world('leaving')
+  // Личность Алисы — последняя по порядку: в конце её исключат из базы, где это важно (late)
+  const secrets = []
+  for (let i = 0; i < 4; i++) secrets.push(await createSecret())
+  const order = (secret) => chat.hex(openSecret(secret).identityPublicKey)
+  secrets.sort((x, y) => (order(x) < order(y) ? -1 : 1))
+  for (const name of ['bob', 'vera', 'gena', 'alice']) w.secrets[name] = secrets.shift()
   const a = await w.start('alice')
   let b = await w.start('bob')
   const c = await w.start('vera')
@@ -426,9 +492,43 @@ async function leaving(report) {
   await until(async () => (await stateIn(a2, 'Дом')) === 'invited')
   await a2.groups.answer(id, true)
   await until(async () => (await stateIn(a2, 'Дом')) === 'ready' && (await has(a2, id, 'без Алисы')))
+  // Кому и что отдадут, видно по списку ключей: спрашиваем его в ту минуту, когда новая база уже заведена
+  const { changed } = d.groups
+  const early = []
+  d.groups.changed = function (...args) {
+    const { attached } = core(d, atD)
+    early.push(core(d, atD).keys(model.VERSION).some((one) => one.key === attached[attached.length - 1].key))
+    return changed.apply(this, args)
+  }
   await d.groups.remove(atD, a2.profile().address)
-  await until(async () => (await stateIn(a2, 'Дом')) !== 'ready')
-  report.check('вышла, вернулась и исключена: Алиса видит, что её исключили, а не прежний свой выход', (await stateIn(a2, 'Дом')) === 'removed' && (await refused(() => a2.send(id, 'эй'))) === 'Вас исключили из этой группы', await stateIn(a2, 'Дом'))
+  d.groups.changed = changed
+  const removed = await until(async () => (await stateIn(a2, 'Дом')) === 'removed')
+  report.check('вышла, вернулась и исключена: Алиса видит, что её исключили, а не прежний свой выход', removed && (await refused(() => a2.send(id, 'эй'))) === 'Вас исключили из этой группы', await stateIn(a2, 'Дом'))
+  report.check('ключ новой базы никому не отдают, пока не решено, кто в ней есть', early.length > 0 && !early.includes(true), JSON.stringify(early))
+  await d.send(atD, 'снова без Алисы')
+  await until(() => has(b, atB, 'снова без Алисы'))
+  report.check('ключа новой базы у неё нет', !core(a2, id).parts.has(keyOf(d, atD)) && !(await reads(a2, id)).includes('снова без Алисы'))
+
+  // Позвали опять и исключили сразу: она согласилась, а ключей ещё не получила — Гена обновляет ленту
+  const { feed: slow } = core(d, atD)
+  const update = slow.update
+  let held = false
+  slow.update = async function (...args) {
+    if (!held && core(d, atD).isMember(a2.identity)) {
+      held = true
+      await until(() => !core(d, atD).isMember(a2.identity))
+    }
+    return update.apply(this, args)
+  }
+  await d.groups.invite(atD, [a2.profile().address])
+  await until(async () => (await stateIn(a2, 'Дом')) === 'invited')
+  await a2.groups.answer(id, true)
+  await until(() => held)
+  await d.groups.remove(atD, a2.profile().address)
+  report.check('исключили раньше, чем она получила ключи: группу она не ждёт', await until(async () => (await stateIn(a2, 'Дом')) === 'removed'), await stateIn(a2, 'Дом'))
+  // Повтор ответа, если он будет, — через секунду (_answered в core/groups.js)
+  await h.sleep(2000)
+  report.check('и согласие её не вернуло', (await members(d, 'Дом')) === 'Боб,Гена' && (await stateIn(a2, 'Дом')) === 'removed', (await members(d, 'Дом')) + ', ' + (await stateIn(a2, 'Дом')))
   report.check('предупреждений не было', w.warnings.length === 0, w.warnings.join('; '))
   await w.end()
 }
@@ -457,7 +557,8 @@ async function departing(report) {
   report.check('Вера ушла из сети — группа перейдёт к Бобу', await until(async () => (await successor(a)) === b.profile().address))
   await a.groups.leave(id, b.profile().address)
   report.check('Алиса вышла', (await stateIn(a, 'Сад')) === 'left')
-  report.check('группу ведёт Боб: новую базу завёл он', (await until(() => core(b, atB).now.admin === b.identity)) && (await groupIn(b, 'Сад')).group.leading)
+  // Кто ведёт, ядро узнаёт на миг раньше, чем забывает, что группу передают
+  report.check('группу ведёт Боб: новую базу завёл он', await until(async () => core(b, atB).now.admin === b.identity && (await groupIn(b, 'Сад')).group.leading))
   c = await w.start('vera')
   report.check('Вера вернулась и видит, что ведёт Боб', await until(async () => core(c, atC).now.admin === b.identity && (await together([[b, atB], [c, atC]]))))
 

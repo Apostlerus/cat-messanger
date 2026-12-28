@@ -249,6 +249,15 @@ module.exports = async function (report) {
   await crowd.soon()
   await h.sleep(400)
   report.check('прочитали раньше, чем уведомление сменилось, — оно ушло и не вернулось', chimes.at(-1) === 'hide|фото|||false' && chimes.length === 4, chimes.join())
+  pack = [photo(9)]
+  await crowd.soon()
+  // Часы телефона исправились сами, как только появилась сеть: на час назад
+  const clock = Date.now
+  Date.now = () => clock() - 60 * 60 * 1000
+  pack = [photo(10)]
+  await crowd.soon()
+  Date.now = clock
+  report.check('часы перевели назад — о новом сказано сразу и со звуком', chimes.at(-1) === 'show|фото|фото 10|10|false' && chimes.length === 6, chimes.join())
 
   report.step('5. Просьбы о чате по приглашению в Kot')
   const c = phone(folder('c'), options)

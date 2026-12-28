@@ -162,7 +162,7 @@ export function Sidebar({ profile, chats, tabs, activeId, silent, update, revoke
 
       <UpdateNotice update={update} />
       <SilentDevicesNotice silent={silent} onOpen={onDevices} />
-      {waiting && <WaitingAccountNotice />}
+      {waiting && chats.length === 0 && <WaitingAccountNotice />}
       {!revoked && <GuestsNotice onAccepted={onGuest} />}
 
       {chats.length > 0 && !searching && (

@@ -5,8 +5,9 @@ import java.io.PrintStream;
 
 /**
  * Что сейчас на экране эмулятора, тем же XML, что и uiautomator dump, но сразу: тот ждёт секунду полной тишины,
- * а на экране звонка идут часы, в новогоднем чате — снег. Нужен scripts/androidtest.js, частям 22 и 25; собирает его
- * она же (tools).
+ * а на экране звонка идут часы, в новогоднем чате — снег. Нужен scripts/androidtest.js, частям 22 и 25, а на Android 10
+ * ещё и там, где телефон лежит на правом боку: uiautomator отрезает у такого экрана правый край. Собирает его она же
+ * (tools).
  */
 public class ScreenDump {
   public static void main(String[] args) throws Exception {

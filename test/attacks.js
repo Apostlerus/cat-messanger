@@ -316,9 +316,10 @@ async function thief(w, a2) {
   return t
 }
 
-// Своя «следующая» база вора с ключом меньше нынешней: обычно её выбрали бы
+// Своя «следующая» база вора с ключом меньше нынешней: обычно её выбрали бы. Ключи случайные: чаще хватает нескольких
+// попыток, но если нынешний сам очень мал, их нужны сотни
 async function forgedNext(t, old, smaller, peer) {
-  for (let i = 0; i < 64; i++) {
+  for (let i = 0; i < 4000; i++) {
     const encryptionKey = crypto.randomBytes(32)
     const next = await chat.openChat(t.store.namespace('forge-' + i), { encryptionKey, ackInterval: 100, wakeup: t.wakeup })
     if (b4a.toString(next.key, 'hex') > smaller) {

@@ -154,9 +154,16 @@ class Notices {
     }
   }
 
+  // Сколько прошло, как это уведомление показали. Часы с тех пор могли перевести назад — тогда считаем, что давно:
+  // лучше позвонить лишний раз, чем промолчать, пока они не догонят
+  _age(id) {
+    const age = Date.now() - (this.told.get(id) ?? -Infinity)
+    return age < 0 ? Infinity : age
+  }
+
   // Это уведомление показали только что. Когда его можно будет сменить, посмотрим на чаты ещё раз
   _early(id) {
-    const left = (this.told.get(id) ?? -Infinity) + this.pause - Date.now()
+    const left = this.pause - this._age(id)
     if (left <= 0) return false
     if (this.timer === null) {
       this.timer = setTimeout(() => {
@@ -170,7 +177,7 @@ class Notices {
 
   async _show(id, params) {
     // Ненамного позже, чем было можно, — это та же пачка
-    const again = Date.now() - (this.told.get(id) ?? -Infinity) < this.pause * 1.5
+    const again = this._age(id) < this.pause * 1.5
     this.shown.add(id)
     this.told.set(id, Date.now())
     await this.ask('notice.show', { kind: 'message', tag: id, ...params, ...(again ? { again } : {}) })

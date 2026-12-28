@@ -604,7 +604,9 @@ async function looks(kit) {
   check('что нового в этой версии', (await see('update-notes', 10000)) !== null)
   await h.sleep(400)
   shot('95-обновление')
-  await reveal('update-older')
+  // Кнопка под списком нового, а он бывает и на несколько экранов
+  for (let i = 0; i < 12 && (await see('update-older', 500)) === null; i++) await scroll()
+  await pick('update-older')
   // Первой в прежних — предпоследняя: последняя вся на экране до этого
   const before = [...fs.readFileSync(path.join(__dirname, '..', 'docs', 'release-notes.md'), 'utf8').matchAll(/^### (\d+\.\d+\.\d+)/gm)][1][1]
   check('и в прежних', (await see('news', 10000)) !== null && (await see({ text: before }, 5000)) !== null, before)

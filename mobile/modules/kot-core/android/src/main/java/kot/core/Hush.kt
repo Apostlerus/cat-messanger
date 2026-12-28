@@ -2,6 +2,7 @@ package kot.core
 
 import android.content.Context
 import android.media.AudioManager
+import android.os.SystemClock
 
 /**
  * Слышно ли человека в разговоре. Микрофон включён, а Android отдаёт из него тишину: его взяла программа поважнее,
@@ -19,14 +20,14 @@ internal class Hush(context: Context, private val report: (Boolean) -> Unit) {
   /** Начинается новый разговор. */
   @Synchronized
   fun reset() {
-    heardAt = System.currentTimeMillis()
+    heardAt = SystemClock.elapsedRealtime()
     silent = false
   }
 
   /** Пришёл кусочек звука из микрофона. heard — есть ли в нём хоть что-то или судить по нему нельзя. */
   @Synchronized
   fun take(heard: Boolean) {
-    val now = System.currentTimeMillis()
+    val now = SystemClock.elapsedRealtime()
     if (heard) {
       heardAt = now
       say(false)

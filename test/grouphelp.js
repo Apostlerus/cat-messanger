@@ -92,6 +92,7 @@ function judge(report) {
     admin: f.lead || 'А',
     heir: f.heir || null,
     people: (f.people || ['А', 'Б', 'В', 'Г']).map((key) => ({ key })),
+    late: f.late || [],
     outs: f.outs || [],
     gone: [],
     helpers: f.now || f.helpers || [],
@@ -176,6 +177,8 @@ function judge(report) {
   const q = base('q', ['a1', 'А'], ['p'], { helpers: [vera], after: ['g', 'p'] })
   report.check('исключение помощника, которого сняли в той же базе, в силе', duty(q, [g, kick([['Б', 'б1']]), q], 'А') === 'ключ')
   report.check('а снятого в другой базе — нет', duty(q, [g, kick([]), q], 'А') === null)
+  // Исключённого база может снова числить своим, и с прежней ролью (late в core/groupbase.js)
+  report.check('и того, кто вошёл в базу снова, когда его уже исключили, — тоже', duty(q, [g, { ...kick([['Б', 'б1']]), late: ['Б'] }, q], 'А') === null)
   const passed = base('p', ['a1', 'А'], ['g'], { ...both, heir: 'Г' })
   const it = rules.dutyOf(passed, [g, passed], lost([g, passed]), 'Б')
   report.check('группу передали, а нового ведущего нет на связи: базу заведёт помощник, но ведущим в ней будет тот', it.rekey && it.lead === 'Г' && rules.dutyOf(passed, [g, passed], lost([g, passed]), 'А') === null)

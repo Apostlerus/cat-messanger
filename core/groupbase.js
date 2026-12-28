@@ -303,29 +303,40 @@ async function readStart(chat, opts) {
   }
 }
 
-// Всё, что нужно знать о базе, кроме сообщений
 // Что readGroup отдаёт о базе, которую ещё не читали: никого и ничего. Новая база попадает в список баз группы
 // раньше, чем её прочтут, а список в это время могут читать другие (info в core/groupchat.js)
 function blankGroup() {
-  return { admin: null, heir: null, title: null, people: [], devices: [], outs: [], gone: [], helpers: [], fired: [], profiles: [] }
+  return { admin: null, heir: null, title: null, people: [], late: [], devices: [], outs: [], gone: [], helpers: [], fired: [], profiles: [] }
 }
 
+// Всё, что нужно знать о базе, кроме сообщений.
+//
+// Ушедший участником не считается, даже если в списке участников он есть. Таблица под базой (Hyperbee 2.27.3) порой
+// снова находит удалённую запись, когда её спрашивают по ключу. Устройство, вошедшее после исключения, база тогда
+// принимает, а человека вписывает в участники ещё раз. До 0.31.0 его из-за этого считали своим, пока заводили
+// следующую базу, и отдавали ему её ключ. Отвечать иначе при записи нельзя: вид базы обязан выйти одинаковым у всех,
+// и у прежних сборок тоже. А вернуться в ту же базу человек не может (add-member), поэтому верен уход. Уходы читаем
+// позже участников: о том, кто уже в списке, они знают не меньше
 async function readGroup(chat) {
   const title = await base.readOne(chat, 'meta/title')
   const heir = await base.readOne(chat, 'meta/heir')
-  const people = await base.members(chat)
-  const admin = people.find((person) => person.role === 'admin')
+  const listed = await base.members(chat)
+  const helpers = await base.readAll(chat, 'helper')
+  const admin = listed.find((person) => person.role === 'admin')
   const init = await base.readOne(chat, 'meta/init')
+  const outs = (await base.readAll(chat, 'out')).map(({ key, id, reason, fixed }) => ({ identity: key, id, reason, fixed }))
+  const away = new Set(outs.map((out) => out.identity))
   return {
     // Кто ведёт группу. Он же, даже если сам уже вышел: об этом говорит out
     admin: admin === undefined ? (init === null ? null : init.value.lead || init.value.by) : admin.key,
     heir: heir === null ? null : heir.value.identity,
     title: title === null ? null : title.value,
-    people,
+    people: listed.filter((person) => !away.has(person.key)),
+    late: listed.filter((person) => away.has(person.key)).map((person) => person.key),
     devices: await base.devices(chat),
-    outs: (await base.readAll(chat, 'out')).map(({ key, id, reason, fixed }) => ({ identity: key, id, reason, fixed })),
+    outs,
     gone: (await base.readAll(chat, 'gone')).map(({ key, keep, fixed }) => ({ identity: key.slice(0, 64), device: key.slice(65), keep, fixed })),
-    helpers: (await base.readAll(chat, 'helper')).map(({ key, id }) => ({ identity: key, id })),
+    helpers: helpers.filter(({ key }) => !away.has(key)).map(({ key, id }) => ({ identity: key, id })),
     fired: (await base.readAll(chat, 'fired')).map(({ key, identity }) => ({ identity, id: key })),
     profiles: await base.readAll(chat, 'profile')
   }

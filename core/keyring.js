@@ -34,7 +34,7 @@
 const crypto = require('hypercore-crypto')
 const account = require('./account')
 const { Handover } = require('./handover')
-const { hex, unhex, isKey, readOne, proofChain, logsOf } = require('./base')
+const { closeBase, within, hex, unhex, isKey, readOne, proofChain, logsOf } = require('./base')
 const { t } = require('./lang')
 
 // Запись входа повторяется не чаще, чем раз в столько миллисекунд
@@ -43,17 +43,10 @@ const JOIN_RETRY = 3000
 const MOVE_WAIT = 8000
 // Сколько один шаг перехода ждёт данных новой базы, прежде чем отпустить очередь
 const READ_WAIT = 2000
+// Сколько выход ждёт того, что ещё делается с личной базой
+const FINISH_WAIT = 2000
 
 const isSubset = (a, b) => a.every((key) => b.includes(key))
-
-// Ждёт не дольше ms; null — не дождались
-function within(promise, ms) {
-  let timer = null
-  const late = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(null), ms)
-  })
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
-}
 
 class Keyring {
   // messenger  ядро (core/messenger.js): хранилище, сеть, ключи устройства
@@ -66,6 +59,7 @@ class Keyring {
     this.unfit = new Set() // базы, которые предлагали, а они не подошли: второй раз не открываем
     this.topics = new Set() // по каким базам ищем свои устройства в сети
     this.queue = Promise.resolve()
+    this.closing = null
     this.waiting = new Set()
     this.chain = proofChain(hex(messenger.device.proof))
     this.handover = new Handover({
@@ -514,12 +508,22 @@ class Keyring {
 
   // ------------------------------------------------------------------ закрытие
 
-  async close() {
+  // Перед выходом: доделывает начатое. То, что ждёт данных, которых здесь нет, само не кончится, а за ним стоят и чаты,
+  // и «Сохранённые»: его обрывает закрытая база
+  async finish() {
+    if ((await within(this.queue.then(() => true), FINISH_WAIT)) === null) await this.close()
+  }
+
+  close() {
+    if (this.closing === null) this.closing = this._close()
+    return this.closing
+  }
+
+  async _close() {
     this.handover.close()
     this._release()
-    // Запись, которая ждёт недостающих данных, очередь не отпустит; закрытая база её прервёт
-    if (this.next !== null) await this.next.base.close().catch(() => {})
-    if (this.base !== null) await this.base.close().catch(() => {})
+    if (this.next !== null) await closeBase(this.next.base)
+    if (this.base !== null) await closeBase(this.base)
     await this.queue
   }
 }

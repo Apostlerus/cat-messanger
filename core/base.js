@@ -21,6 +21,7 @@ const { ProofEncoding } = require('keet-identity-key/lib/encoding')
 const c = require('compact-encoding')
 const b4a = require('b4a')
 const { VALUE } = require('./strict')
+require('./moves')
 const { t } = require('./lang')
 
 const hex = (buf) => b4a.toString(buf, 'hex')
@@ -224,6 +225,27 @@ async function openBase(store, { key = null, encryptionKey, ackInterval = 1000, 
   return base
 }
 
+// Сколько ждать, пока база закроется сама, мс
+const CLOSE_WAIT = 2000
+
+// Закрывает базу. Autobase сначала доделывает начатое, а оно может ждать записи, которой здесь нет, и не кончиться никогда.
+// Тогда закрываем журналы под ней: ожидание обрывается, и база закрывается следом. Ни запуск Kot, ни выход из него
+// из-за одной базы стоять не должны
+async function closeBase(base) {
+  const closing = base.close().then(() => true, () => true)
+  if (await within(closing, CLOSE_WAIT)) return
+  await within(Promise.all([base.store.close().catch(() => {}), closing]), CLOSE_WAIT)
+}
+
+// Ждёт не дольше ms; null — не дождались
+function within(promise, ms) {
+  let timer = null
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), ms)
+  })
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
+}
+
 // Через сколько тишины в базе спрашивать о журналах, мс
 const ASK_AFTER = 300
 
@@ -374,6 +396,9 @@ async function join(base, device) {
   await base.append(ops.join(base, device), { optimistic: true })
 }
 
+// Сколько раз читать вид заново, если хвост переставляют под рукой
+const REREADS = 5
+
 // Читает вид базы: fn получает снимок вида и читает из него что нужно.
 //
 // Сам base.view читать нельзя. Он живёт всё время, пока база открыта, и держит прочитанные записи
@@ -381,14 +406,22 @@ async function join(base, device) {
 // тем временем вошло ещё одно, Autobase догоняет историю разом и переносит вид на другой журнал:
 // записи на прежних местах меняются, а события truncate нет. До перезапуска base.view отдаёт
 // прежние записи вместо новых: устройство пропадает из списка, а другое стоит в нём дважды.
-// У снимка память своя и пустая, поэтому он читает то, что на диске (проверка: test/reread.js)
+// У снимка память своя и пустая, поэтому он читает то, что на диске (проверка: test/reread.js).
+//
+// База может переставить хвост, пока его читают: снимок обрезается вместе с ним, и hypercore отвечает
+// SNAPSHOT_NOT_AVAILABLE. Это не сбой: читаем заново, со свежего снимка, поэтому fn вызывается и по нескольку раз.
+// Иначе ошибку получил бы тот, кто ждал, а чат, который в эту минуту открывают, пропал бы до следующего запуска
 async function readView(base, fn) {
-  const view = base.view.snapshot()
-  try {
-    await view.ready()
-    return await fn(view)
-  } finally {
-    await view.close().catch(() => {})
+  for (let left = REREADS; ; left--) {
+    const view = base.view.snapshot()
+    try {
+      await view.ready()
+      return await fn(view)
+    } catch (err) {
+      if (err.code !== 'SNAPSHOT_NOT_AVAILABLE' || left === 0) throw err
+    } finally {
+      await view.close().catch(() => {})
+    }
   }
 }
 
@@ -588,6 +621,8 @@ function deviceState(list, device) {
 module.exports = {
   createApply,
   openBase,
+  closeBase,
+  within,
   nudge,
   ops,
   join,

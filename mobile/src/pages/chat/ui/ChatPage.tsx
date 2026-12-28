@@ -170,18 +170,19 @@ function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) 
     markFeedSeen(chat.id, last).catch(() => {})
   }, [chat.id, last])
   // Новое пришло, пока лента внизу: она едет к нему. В дороге до низа далеко, но читать раннее человек не уходил.
-  // Без этого второе из пришедших подряд сообщений ленту бы остановило
+  // Без этого второе из пришедших подряд сообщений ленту бы остановило. Время — по performance.now(): обычные часы
+  // могут перевести назад, и лента не дала бы читать раннее
   const chase = useRef(0)
   useLayoutEffect(() => {
-    if (bottom.current) chase.current = Date.now() + CHASE
+    if (bottom.current) chase.current = performance.now() + CHASE
   }, [last])
   // Плавную прокрутку обрывает сдвиг, которым список удерживает место при вставке. Если после неё лента больше не росла,
   // она так и стояла бы выше последнего, а Kot считал бы, что оно на экране. Поэтому доводим её до низа ещё раз
   useEffect(() => {
-    if (Date.now() >= chase.current) return // читают раннее: новое ленту не трогает
+    if (performance.now() >= chase.current) return // читают раннее: новое ленту не трогает
     const timer = setInterval(() => {
       if (chase.current !== 0) list.current?.scrollToOffset({ offset: 0, animated: false })
-      if (Date.now() >= chase.current) clearInterval(timer)
+      if (performance.now() >= chase.current) clearInterval(timer)
     }, CHASE_CHECK)
     return () => clearInterval(timer)
   }, [last])
@@ -313,8 +314,8 @@ function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) 
                 // Пока читают раннее, новое снизу ленту не сдвигает
                 maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: NEAR }}
                 onContentSizeChange={() => {
-                  if (Date.now() >= chase.current) return
-                  chase.current = Date.now() + CHASE
+                  if (performance.now() >= chase.current) return
+                  chase.current = performance.now() + CHASE
                   list.current?.scrollToOffset({ offset: 0, animated: true })
                 }}
                 onScrollBeginDrag={() => {
@@ -322,7 +323,7 @@ function Chat({ chat, jump, asked, given, onTaken, onBack, onInfo }: ChatProps) 
                   stop()
                 }}
                 onScroll={({ nativeEvent }) => {
-                  bottom.current = nativeEvent.contentOffset.y < NEAR || Date.now() < chase.current
+                  bottom.current = nativeEvent.contentOffset.y < NEAR || performance.now() < chase.current
                   setAway(!bottom.current)
                   if (bottom.current) markSeen()
                 }}

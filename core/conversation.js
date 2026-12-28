@@ -108,6 +108,7 @@ class Chat extends Thread {
     this.intruders = lineage.sift(parts, (d) => (this.chains.has(d.key) ? this.chains.get(d.key) : null), me)
     this.lost = lineage.revokedIn(parts, this.gone, this.intruders)
     this.now = lineage.current(parts, this.lost, this.intruders)
+    this.judged = parts
     const now = this.now
 
     // Сообщения — в ленту. Сначала решаем, чьи не считать: база, только что попавшая в ленту, читается сразу
@@ -555,7 +556,7 @@ class Chat extends Thread {
   review() {
     const m = this.messenger
     if (m.revoked !== null || this.revoked !== null || this.peer === null) return
-    const parts = this.attached
+    const parts = this.judged
     const told = new Set() // каналов к одному устройству столько, сколько у нас общих баз: о прочтении — по одному
     for (const link of m.handover.met()) {
       if (!this._knows(link)) continue

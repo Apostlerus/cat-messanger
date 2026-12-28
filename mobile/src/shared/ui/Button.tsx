@@ -21,13 +21,13 @@ const SETTLE_MS = 500
 export function Button({ children, variant = 'primary', icon, block = false, disabled, onPress, ...rest }: Props) {
   const c = useColors()
   // Опасная кнопка часто встаёт на место той, которой её вызвали. Второе касание двойного нажатия пришлось бы уже на
-  // неё, и вопрос «точно?» ничего бы не спросил
+  // неё, и вопрос «точно?» ничего бы не спросил. Время — по performance.now(): обычные часы могут перевести назад
   const since = useRef(0)
   useLayoutEffect(() => {
-    since.current = Date.now()
+    since.current = performance.now()
   }, [variant])
   const press = (evt: GestureResponderEvent) => {
-    if (variant !== 'danger' || Date.now() - since.current >= SETTLE_MS) onPress?.(evt)
+    if (variant !== 'danger' || performance.now() - since.current >= SETTLE_MS) onPress?.(evt)
   }
   const look = {
     primary: { back: c.accentFill, text: c.onAccent },

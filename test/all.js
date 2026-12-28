@@ -10,8 +10,10 @@ const SUITES = {
   devices: ['Устройства и справки', () => require('./devices')],
   feed: ['Лента по приходу', () => require('./feed')],
   reread: ['Чтение базы после догона', () => require('./reread')],
+  moves: ['Переезд базы', () => require('./moves')],
   votes: ['Закрепление порядка', () => require('./votes')],
   messenger: ['Два приложения через Hyperswarm', () => require('./messenger')],
+  wake: ['Kot проснулся', () => require('./wake')],
   // ступень 2: несколько устройств одного человека
   account: ['Личная база и сопряжение', () => require('./account')],
   multi: ['Второе устройство через Hyperswarm', () => require('./multi')],
